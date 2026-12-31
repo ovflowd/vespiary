@@ -79,6 +79,20 @@ queueSuite(
       assert.equal(parked.attempts, 1);
     });
 
+    it('waits for a usage limit at most eight days', async () => {
+      const job = await enqueue('held');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      const requeued = await t.services.queue.fail(
+        job.id,
+        String(leased?.leaseToken),
+        {
+          error: 'usage limit',
+          usageLimited: { availableAt: t.clock.now() + 900 * 86_400_000 },
+        }
+      );
+      assert.equal(requeued.availableAt, t.clock.now() + 8 * 86_400_000);
+    });
+
     it('reserves scheduling history at enqueue', async () => {
       const job = await enqueue('client', {
         metadata: {
@@ -86,6 +100,7 @@ queueSuite(
           attemptedTargets: { '["codex",null]': null },
           usageLimitUntil: 1000,
           usageLimitRequeues: 20,
+          unfinished: { id: 'j_other', node: 'n1' },
           fallback: { reason: 'fake' },
           custom: 'kept',
         },

@@ -151,6 +151,7 @@ export class WebPlatform extends PlatformBase {
     const stored = await dispatch(() =>
       this.#chat.append({
         personId: message.to,
+        sourceMessageId: message.sourceMessageId,
         direction: 'out',
         kind: webKind(message.kind),
         text:
@@ -257,9 +258,10 @@ export class WebPlatform extends PlatformBase {
    * @param {string} personId - The person
    * @param {number} [messageId] - The changed message, absent for inbox
    * delivery and read marks
+   * @param {string} [conversationId] - The conversation changed as a whole
    * @returns {void}
    */
-  announce(personId, messageId) {
+  announce(personId, messageId, conversationId) {
     this.#events.emit(WEB_CHAT_EVENT, {
       id: /** @type {any} */ (undefined),
       at: this.#clock.now(),
@@ -267,7 +269,11 @@ export class WebPlatform extends PlatformBase {
       nodeId: '',
       subjectKind: null,
       subjectId: null,
-      data: messageId === undefined ? { personId } : { personId, messageId },
+      data: {
+        personId,
+        ...(messageId !== undefined && { messageId }),
+        ...(conversationId && { conversationId }),
+      },
     });
   }
 }

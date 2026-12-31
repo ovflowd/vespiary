@@ -1,8 +1,12 @@
 import { useListActions } from '../../lib/list-actions.mjs';
+import { mayEverywhere } from '../../lib/rights.mjs';
 import { runAction } from './actions.mjs';
 
 /** @import {RunnerKind,UnitsProps} from './types.d.ts' */
 /** @import {Command} from '../../lib/list-actions.mjs' */
+
+/** @returns {boolean} Whether the viewer may start, stop and drain pools */
+const operates = () => mayEverywhere('operate');
 
 /** @param {string} action - Existing lifecycle action
  * @param {string} label - Visible name
@@ -59,7 +63,10 @@ export function usePoolActions(pools, items, kindOf, reload) {
       r => !r.kind.unknown && r.pool.desired !== 'stopped'
     ),
   ];
-  const bulk = useListActions(pools.map(row), commands, reload, items.map(row));
+  const bulk = useListActions(pools.map(row), commands, reload, {
+    page: items.map(row),
+    allowed: operates,
+  });
   return {
     active: bulk.active,
     bar: bulk.bar,
@@ -97,7 +104,8 @@ export function useSlotActions({ pool, kind, reload }) {
   const bulk = useListActions(
     kind ? (pool.slots ?? []).map(row) : [],
     commands,
-    reload
+    reload,
+    { allowed: operates }
   );
   return {
     active: bulk.active,

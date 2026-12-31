@@ -1,14 +1,15 @@
+import { testPath } from '#src/review/convergence.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { inheritContext } from '../queue/continuation.mjs';
 import { partialFixReview } from './children.mjs';
-import { recurring } from './consolidation.mjs';
+import { mentionedFiles, recurring } from './consolidation.mjs';
 import {
   independentReviewer,
   readRound,
   recordConvergence,
 } from './convergence.mjs';
-import { queueFix } from './dispatch.mjs';
+import { declinedProviders, queueFix } from './dispatch.mjs';
 import { approve, escalate, requestReview, requestTriage } from './owner.mjs';
 import { outcomes } from './reports.mjs';
 import { failedReview } from './retry.mjs';
@@ -55,13 +56,14 @@ export async function verifyFix(ctx) {
     delete data.reason;
     return requestReview(ctx);
   }
-  if (work.metadata.testsOnlyFix === true) {
+  const prior = data.history.findLast(r => r.reviewedSha);
+  const { testsOnlyFix, testsKept } = work.metadata;
+  if (testsOnlyFix === true && !(testsKept === true && testBlockers(prior))) {
     return escalate(
       ctx,
       'The fix changed only tests or snapshots. Check that it corrects the reported behavior.'
     );
   }
-  const prior = data.history.findLast(r => r.reviewedSha);
   if (!prior) {
     return requestReview(ctx);
   }
@@ -97,6 +99,22 @@ export async function verifyFix(ctx) {
     return escalate(ctx, 'Fix returned a previously reviewed commit.');
   }
   return requestReview(ctx);
+}
+
+/** @param {Round|undefined} prior - Last complete review
+ * @returns {boolean} Whether every effective blocker concerns a test */
+function testBlockers(prior) {
+  if (!prior?.blockers.length) {
+    return false;
+  }
+  return prior.findings
+    ? prior.findings
+        .filter(item => item.blocks)
+        .every(item => testPath(item.location.file))
+    : prior.blockers.every(text => {
+        const files = mentionedFiles(text);
+        return files.length > 0 && files.every(testPath);
+      });
 }
 
 /** @param {Context} ctx - Locked series
@@ -235,6 +253,9 @@ function reviewFailure(ctx, job, round) {
   const head = work.metadata.commit;
   if (job.state !== 'succeeded') {
     return `Reviewer job state is ${job.state}.`;
+  }
+  if (declinedProviders(ctx.data).has(job.provider)) {
+    return 'This provider declined the review. A different provider must review this commit.';
   }
   if (!round.reviewedSha) {
     return (

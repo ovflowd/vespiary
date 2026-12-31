@@ -1,6 +1,8 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { NodeDialog } from '../../pages/nodes.mjs';
 import {
   Calls,
   ReasonBadge,
@@ -52,6 +54,22 @@ const VIEW = {
     'POST /cluster/heartbeat': { total: 5800, failed: 0, timedOut: 0 },
     'POST /cluster/lease': { total: 310, failed: 3, timedOut: 0 },
   },
+};
+
+/** The primary's SSH connection to a machine that cannot open it. */
+const FORWARD = {
+  target: 'me@203.0.113.7',
+  state: 'connected',
+  since: NOW - 3 * 3_600_000,
+  error: null,
+};
+
+const FORWARD_DOWN = {
+  ...FORWARD,
+  state: 'down',
+  since: NOW - 12 * 60_000,
+  error:
+    'The machine does not answer the primary (Connection timed out). Is it on, and can the primary open this address? If the address changed, add the machine again over SSH.',
 };
 
 /** @type {Meta<typeof TunnelBadge>} */
@@ -152,6 +170,161 @@ export const Details = {
     for (const call of canvasElement.querySelectorAll('tbody code')) {
       await expect(call.getClientRects()).toHaveLength(1);
     }
+  },
+};
+
+/**
+ * A node that cannot open the primary goes through the primary's SSH
+ * connection. The badge says when that is why the tunnel is down, or that the
+ * problem is on the machine. A machine that may sleep is no warning, nor is a
+ * node that reports to the primary without a tunnel here.
+ *
+ * @type {StoryObj<typeof TunnelBadge>}
+ */
+export const OverSsh = {
+  render: () => {
+    const down = {
+      state: 'down',
+      since: null,
+      version: '0.4.0',
+      latencyMs: null,
+    };
+
+    return html`<div class="row wrap">
+      <${TunnelBadge}
+        tunnel=${{ state: 'connected', since: NOW - 60_000, latencyMs: 31 }}
+        forward=${FORWARD}
+      />
+      <${TunnelBadge}
+        tunnel=${{ ...down, state: 'reconnecting' }}
+        forward=${FORWARD_DOWN}
+      />
+      <${TunnelBadge} tunnel=${down} health="stale" forward=${FORWARD} />
+      <${TunnelBadge}
+        tunnel=${{ ...down, version: null }}
+        forward=${{ ...FORWARD, state: 'connecting', since: null }}
+      />
+      <${TunnelBadge} tunnel=${down} health="asleep" forward=${FORWARD_DOWN} />
+      <${TunnelBadge}
+        tunnel=${{ ...down, version: null }}
+        health="online"
+        forward=${FORWARD}
+      />
+    </div>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [cause, asleep] = canvas.getAllByText('SSH connection down');
+
+    await expect(cause).toHaveClass('warn');
+    await expect(asleep).not.toHaveClass('warn');
+    await expect(cause).toHaveTextContent(/, The machine does not answer/);
+    const down = canvas.getByText('Down');
+
+    await expect(down).toHaveClass('warn');
+    await expect(down).toHaveTextContent(/the problem is on the machine/);
+    const polls = canvas.getByText('No tunnel');
+
+    await expect(polls).not.toHaveClass('warn');
+    await expect(polls).toHaveTextContent(/polls over HTTPS/);
+    await expect(canvas.getByText('Connecting')).not.toHaveClass('warn');
+  },
+};
+
+/** @type {StoryObj<typeof TunnelBadge>} */
+export const DetailsOverSsh = {
+  render: () =>
+    html`<${Card} title="Tunnel of gpu-box"
+      ><${TunnelDetails}
+        view=${{ ...VIEW, remoteAddress: 'ssh://me@203.0.113.7', forward: FORWARD }}
+    /><//>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByText('SSH connection').nextElementSibling
+    ).toHaveTextContent(/^me@203\.0\.113\.7, up since /);
+    await expect(canvas.queryByText('Address')).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * Why the SSH connection is down comes first, with what to do about it.
+ *
+ * @type {StoryObj<typeof TunnelBadge>}
+ */
+export const DetailsWithoutSsh = {
+  render: () =>
+    html`<${Card} title="Tunnel of gpu-box"
+      ><${TunnelDetails}
+        view=${{
+          ...VIEW,
+          state: 'down',
+          since: null,
+          downSince: NOW - 3 * 3_600_000,
+          forward: FORWARD_DOWN,
+        }}
+    /><//>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByText(/^The machine does not answer/, { selector: '.notice' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByText('State').nextElementSibling
+    ).toHaveTextContent(/since 12 min/);
+    await expect(
+      canvas.getByText('SSH connection').nextElementSibling
+    ).toHaveTextContent(/^me@203\.0\.113\.7$/);
+  },
+};
+
+/**
+ * The dialog of such a node also has the command that mends the connection.
+ *
+ * @type {StoryObj<typeof TunnelBadge>}
+ */
+export const DialogWithoutSsh = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path.startsWith('/cluster/tunnel/sessions')
+        ? { sessions: [], nodes: [], total: 0, from: NOW - 86_400_000, to: NOW }
+        : {
+            ...VIEW,
+            state: 'down',
+            since: null,
+            downSince: NOW - 12 * 60_000,
+            forward: FORWARD_DOWN,
+          }
+    );
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${NodeDialog}
+      dialog=${{
+        kind: 'tunnel',
+        node: { id: 'n_gpubox', name: 'gpu-box', forward: FORWARD_DOWN },
+      }}
+      onClose=${() => {}}
+      reload=${async () => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByText(/^The machine does not answer/, {
+      selector: '.notice',
+    });
+    const commands = canvas.queryByRole('button', { name: 'CLI commands' });
+    if (!commands) {
+      // A phone has no terminal to type them in.
+      await expect(matchMedia('(max-width: 600px)').matches).toBe(true);
+      return;
+    }
+    await userEvent.click(commands);
+    await expect(
+      canvas.getByText('vespiary nodes add --ssh <host>')
+    ).toBeVisible();
   },
 };
 

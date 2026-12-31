@@ -18,7 +18,7 @@ export interface QueueHooks {
   /** Recheck leadership before the next operation. */
   authorize?: () => Promise<void>;
   /** Host checks pass unless a scenario supplies an answer. */
-  required?: (sha: string, named?: boolean) => Promise<boolean>;
+  required?: (sha: string, named?: boolean | 'configured') => Promise<boolean>;
   /** Run daemon Git in its sandbox and fixture Git outside it. */
   sandboxed?: boolean;
   /** Build a candidate outside the fixture checkout. */
@@ -27,12 +27,15 @@ export interface QueueHooks {
     signing?: string[][]
   ) => Promise<{ result: FinalizeResult; from: string }>;
   /** An absent result simulates a worker crash. */
-  check: (ref: string, job: Job) => Promise<string | undefined>;
+  checkRuns?: object[];
+  check: (ref: string, job: Job) => Promise<string | string[] | undefined>;
   crash?: string;
   /** Fail before the worker starts. */
   end?: (job: Job) => MaybeEnd | Promise<MaybeEnd>;
   /** Workers take turns leasing jobs. */
   nodes?: string[];
+  /** Those of them that are satellites, where Vespiary writes no commits. */
+  satellites?: string[];
   repair?: (job: Job) => Promise<void>;
   signing?: string[][] | ((job: LeasedJob) => string[][] | undefined);
   problem?: string;

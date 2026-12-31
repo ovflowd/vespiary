@@ -10,7 +10,7 @@ import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
-import { workBases } from '../work-base.mjs';
+import { baseFor, workBases } from '../work-base.mjs';
 import { continuation, continueFix, pendingFixes } from './followup-match.mjs';
 import {
   audiences,
@@ -32,10 +32,11 @@ import { activeSeries } from './state.mjs';
  * } from '../types.d.ts'
  */
 /** @import {Finding} from '#src/review/contract.mjs' */
+/** @import {Targets} from './followup-match.mjs' */
 /** @import {Followup,Scope} from './followups.mjs' */
 /** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
 /** @typedef {(input:Parameters<QueueService['enqueue']>[0],actor:Actor)=>Promise<Job>} Enqueue */
-/** @typedef {{note?:string,enqueue?:Enqueue}} JobOptions */
+/** @typedef {{note?:string,enqueue?:Enqueue,append?:boolean}} JobOptions */
 
 /** Follow-ups one clean-up job takes. */
 export const BATCH = 20;
@@ -111,32 +112,43 @@ async function assertQuotable({ store }, items) {
 
 /** @param {Deps} deps - Services
  * @param {Followup[]} items - Open records of one project
- * @returns {Promise<Map<string,string>|undefined>} Known branches of a Git project */
-async function basesOf(deps, items) {
+ * @returns {Promise<Targets & {required:boolean}>}
+ * Their project and known branches. Only a Git project has to have one for each. */
+async function targetsOf(deps, items) {
   const project = await deps.projects.get(items[0].projectId);
-  if (project.sourceKind !== 'git') {
-    return;
-  }
-  return workBases(
+  const bases = await workBases(
     deps,
     project,
     items.map(item => item.workId)
   );
+  return { project, bases, required: project.sourceKind === 'git' };
+}
+
+/** @param {Awaited<ReturnType<typeof targetsOf>>} targets - Known branches
+ * @param {Followup[]} items - Follow-ups for one job
+ * @returns {string|undefined} The base that is right for all records */
+function sharedBase({ bases, required }, items) {
+  const base = bases.get(items[0].workId);
+  if (
+    (required && !base) ||
+    items.some(item => bases.get(item.workId) !== base)
+  ) {
+    throw conflict('Select follow-ups from one known base branch');
+  }
+  return base && baseFor(base);
 }
 
 /** @param {Deps} deps - Services
- * @param {Followup[]} items - Follow-ups for one job
- * @returns {Promise<string|undefined>} The one branch of a Git project's records */
-async function sharedBase(deps, items) {
-  const bases = await basesOf(deps, items);
-  if (!bases) {
-    return;
+ * @param {Followup[]} items - Open follow-ups
+ * @param {Awaited<ReturnType<typeof targetsOf>>} targets - Where their work belongs
+ * @param {{plan?:Awaited<ReturnType<typeof continueFix>>,prompt:string,actor:Actor|undefined}} request - A person's decision, or what to look for
+ * @returns {ReturnType<typeof continueFix>} The job to reuse or continue */
+async function routeFor(deps, items, targets, { plan, prompt, actor }) {
+  if (plan) {
+    return plan;
   }
-  const base = bases.get(items[0].workId);
-  if (!base || items.some(item => bases.get(item.workId) !== base)) {
-    throw conflict('Select follow-ups from one known base branch');
-  }
-  return base;
+  const route = await continueFix(deps, items, targets, { prompt, actor });
+  return route;
 }
 
 /** Queue one job for open records and claim them, in the caller's transaction.
@@ -144,7 +156,7 @@ async function sharedBase(deps, items) {
  * @param {Deps} deps - Services
  * @param {Followup[]} items - Open follow-ups of one project
  * @param {Actor} actor - Who queues it
- * @param {JobOptions & {enqueue:Enqueue,append?:boolean,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point and a person's decision
+ * @param {JobOptions & {enqueue:Enqueue,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point, a person's decision, and whether a waiting job of theirs may take it
  * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
  * many records it claimed. */
 async function claim(
@@ -153,13 +165,12 @@ async function claim(
   actor,
   { note, enqueue, append = false, plan }
 ) {
-  const baseRef = await sharedBase(deps, items);
+  const targets = await targetsOf(deps, items);
+  const baseRef = sharedBase(targets, items);
   await assertQuotable(deps, items);
   const prompt = jobPrompt(items, note);
-  let route = plan;
-  if (!route) {
-    route = await continueFix(deps, items, prompt, append);
-  }
+  const request = { plan, prompt, actor: append ? actor : undefined };
+  const route = await routeFor(deps, items, targets, request);
   const { joined, deferFrom, ...source } = route;
   let job;
   if (joined) {
@@ -243,8 +254,8 @@ export const makeQueueJob =
       }
       return claim(deps, items, actor, {
         enqueue,
-        ...options,
         append: !options.enqueue,
+        ...options,
       });
     });
 
@@ -278,7 +289,7 @@ const priority = (a, b) =>
 /** Pick the most severe follow-up nobody tried yet and those closest to it.
  * Private ones get a job of their own, so its marker hides nothing else.
  * @param {Followup[]} items - Open follow-ups of one project
- * @param {Map<string,string>} [bases] - Known Git branches
+ * @param {Map<string,string>} [bases] - Known branches
  * @returns {Followup[]} One job's worth */
 export function related(items, bases) {
   const ordered = items.toSorted(priority);
@@ -365,12 +376,13 @@ const makeOverview =
  * @param {JobOptions & {enqueue:Enqueue}} options - Queue entry point
  * @returns {ReturnType<typeof claim>} The queued group */
 async function claimRelated(deps, items, actor, options) {
-  const bases = await basesOf(deps, items);
-  const known = bases ? items.filter(item => bases.has(item.workId)) : items;
+  const targets = await targetsOf(deps, items);
+  const { bases, required } = targets;
+  const known = required ? items.filter(item => bases.has(item.workId)) : items;
   if (!known.length) {
     throw conflict('No follow-ups with a known base branch to clean up');
   }
-  const groups = await pendingFixes(deps, known.toSorted(priority));
+  const groups = await pendingFixes(deps, known.toSorted(priority), targets);
   for (const [id, group] of groups) {
     const batch = related(group, bases);
     if (!id) {

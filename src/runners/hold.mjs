@@ -23,7 +23,8 @@ import { assertNoUnauthorizedAsk } from '#mcp/tools/request-checks.mjs';
 export const enqueueWatched = async (services, input, actor) => {
   const settings = await services.settings.get('runners');
   const { tainted, requestIds } = await services.runners.exposure(
-    settings.approval.windowMin * MINUTE_MS
+    settings.approval.windowMin * MINUTE_MS,
+    true
   );
 
   if (!tainted) {

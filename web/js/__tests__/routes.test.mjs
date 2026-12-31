@@ -173,7 +173,9 @@ describe('dashboard serving', () => {
       assert.ok(response.headers.get('etag'), `${url} has an etag`);
       assert.equal(
         response.headers.get('cache-control'),
-        'public, max-age=31536000, immutable',
+        ['/push/manifest.webmanifest', '/push/180.png'].includes(url)
+          ? 'no-cache'
+          : 'public, max-age=31536000, immutable',
         url
       );
       await response.arrayBuffer();
@@ -460,4 +462,47 @@ describe('data behind the dashboard', () => {
       'type',
     ]);
   });
+});
+
+it('serves the push worker only at its narrow, revalidated URL', async () => {
+  const worker = await daemon.httpFetch('/push/worker.js');
+  assert.equal(worker.status, 200);
+  assert.match(worker.headers.get('content-type') ?? '', /javascript/);
+  assert.equal(worker.headers.get('cache-control'), 'no-cache');
+  assert.equal(worker.headers.get('service-worker-allowed'), null);
+  const unknown = await daemon.httpFetch('/push/devices');
+  assert.equal(unknown.status, 404);
+  const versioned = await daemon.httpFetch('/assets/old/ui/push/worker.js');
+  assert.equal(versioned.status, 404);
+});
+
+it('links a standalone manifest and correctly sized PNGs', async () => {
+  const response = await daemon.httpFetch('/');
+  const page = await response.text();
+  assert.match(page, /rel="manifest" href="\/push\/manifest.webmanifest"/);
+  assert.match(page, /rel="apple-touch-icon" href="\/push\/180.png"/);
+  const manifest = await daemon.httpFetch('/push/manifest.webmanifest');
+  assert.match(manifest.headers.get('content-type') ?? '', /manifest\+json/);
+  const { id, start_url, scope, display, icons } = await manifest.json();
+  assert.deepEqual(
+    [id, start_url, scope, display],
+    ['/', '/', '/', 'standalone']
+  );
+  for (const size of [180, 192, 512]) {
+    const src = `/push/${size}.png`;
+    if (size !== 180) {
+      assert.ok(
+        icons.some(
+          (/** @type {any} */ icon) =>
+            icon.src === src &&
+            icon.sizes === `${size}x${size}` &&
+            icon.type === 'image/png'
+        )
+      );
+    }
+    const png = await daemon.httpFetch(src);
+    const bytes = await png.arrayBuffer();
+    const data = new DataView(bytes);
+    assert.deepEqual([data.getUint32(16), data.getUint32(20)], [size, size]);
+  }
 });

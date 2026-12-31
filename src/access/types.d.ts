@@ -1,11 +1,17 @@
-import type { PersonPermissions } from '#services/types.d.ts';
+import type { Membership, PersonPermissions } from '#services/types.d.ts';
 
-/** Identity and current grants used by feature permission checks. */
+/**
+ * What the rights of somebody are read from. `groups` is what the store
+ * resolved; without it, the roles and own permissions from before groups
+ * count.
+ */
 export interface Principal {
   /** Currently assigned roles. */
   roles: readonly string[];
   /** Personal grants, when set. */
   permissions?: PersonPermissions | null;
+  /** Groups the store resolved, which count instead of the two above. */
+  groups?: readonly Membership[];
   /** Person identifier, required for personal resources. */
   id?: string;
 }

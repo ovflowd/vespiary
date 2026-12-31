@@ -3,9 +3,10 @@ import { describe, it } from 'node:test';
 
 import { call, connect, ok, resourceText } from '#test/mcp-client.mjs';
 
-/** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
-/** @import { TestDaemon } from '#test/types.d.ts' */
 import { picked, setupMcp } from './mcp-helpers.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 
 describe('MCP server', () => {
   /** @type {TestDaemon} */

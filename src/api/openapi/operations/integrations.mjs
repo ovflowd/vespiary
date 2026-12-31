@@ -25,7 +25,7 @@ export const INTEGRATION_OPERATIONS = [
     summary: 'Request a single-use terms challenge',
     description:
       'Returns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.',
-    roles: ADMIN,
+    roles: READ,
     ownerOnly: true,
     body: challengeBody,
   },

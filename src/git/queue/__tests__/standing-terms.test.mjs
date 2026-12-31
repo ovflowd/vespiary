@@ -5,9 +5,10 @@ import { swarmSchema } from '#config/sections/agents.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
-import { reviewKey } from '../grant-reviews.mjs';
+import { turnedDownBy } from '../approvals.mjs';
+import { reviewKey } from '../grant-cover.mjs';
 import { laneFor } from '../policy.mjs';
-import { grantReview, holdGranted } from '../standing-grant.mjs';
+import { grantReview } from '../standing-grant.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 
@@ -178,8 +179,11 @@ const queueSettings = {
   requiredChecks: [[], true],
   requireSignature: [false, true],
   checks: [[['npm', 'test']], true],
+  checkReaders: [[{ command: ['npm', 'test'], reader: 'node' }], true],
   // The queue runs all of `checks` before anything lands, whatever a job ran.
   jobChecks: [[['npm', 'run', 'test:changed']], false],
+  // The job's first fix precedes review and cannot repair a queue entry.
+  firstFixModel: ['claude:other', false],
   allowBaselineFailures: [false, true],
   mergeMethod: ['rebase', true],
   preparationConcurrency: [3, false],
@@ -481,35 +485,25 @@ it('reads an answered request without options as turned down, unless it expired'
     ['expired', false],
   ])) {
     const entry = { id: 'j_1', actor: 'pe_owner', candidate: 'abc' };
-    const request = { state, detail: { landing: { base: 'main' } } };
-    const ctx = {
-      clock: { now: () => 0 },
-      services: {
-        projects: { get: async () => ({ id: 'demo', defaultBranch: 'main' }) },
-        jobs: {
-          workBases: async () => new Map([[entry.id, 'main']]),
-          independentReview: async () => true,
-        },
-        approvals: { list: async () => [request] },
-      },
-      requiredChecks: async () => async () => true,
+    const request = {
+      state,
+      detail: { landing: { base: 'main' } },
+      deciderPersonId: 'pe_owner',
+      decidedAt: 1,
     };
-    const work = { lane: { base: 'main', entries: [entry] }, entry };
-    const waits = await holdGranted(
-      /** @type {Parameters<typeof holdGranted>[0]} */ (
+    const ctx = { services: { approvals: { list: async () => [request] } } };
+    const { all } = await turnedDownBy(
+      /** @type {Parameters<typeof turnedDownBy>[0]} */ (
         /** @type {unknown} */ (ctx)
       ),
-      /** @type {Project} */ (/** @type {unknown} */ ({})),
-      /** @type {Parameters<typeof holdGranted>[2]} */ (
-        /** @type {unknown} */ (work)
+      /** @type {Parameters<typeof turnedDownBy>[1]} */ (
+        /** @type {unknown} */ ({ base: 'main', entries: [entry] })
       ),
-      {
-        approvalMode: 'standing',
-        autoLandAfterRepair: true,
-        checks: [['npm', 'test']],
-      }
+      /** @type {Parameters<typeof turnedDownBy>[2]} */ (
+        /** @type {unknown} */ (entry)
+      )
     );
-    assert.equal(waits, held, state);
+    assert.equal(all.length > 0, held, state);
   }
 });
 

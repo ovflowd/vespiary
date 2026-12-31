@@ -242,6 +242,49 @@ const registerListAndAdd = (io, projects) => {
   bind(io, clientOptions(add), addProject);
 };
 
+/** @type {Column[]} */
+const MEMBER_COLUMNS = [
+  { key: 'name' },
+  {
+    key: 'roles',
+    /**
+     * @param {any} row - A member
+     * @returns {string} The cell
+     */
+    get: row =>
+      row.groups
+        .map(
+          (/** @type {any} */ group) =>
+            `${group.name ?? 'own permissions'}${group.everywhere ? ' (every project)' : ''}`
+        )
+        .join(', '),
+  },
+  { key: 'id' },
+];
+
+/**
+ * Registers `projects members`.
+ *
+ * @param {Io} io - Streams
+ * @param {Command} projects - Parent command
+ * @returns {void}
+ */
+const registerMembers = (io, projects) => {
+  const members = projects
+    .command('members')
+    .argument('<name>', 'project name')
+    .description('list who has a role in a project');
+
+  bind(io, clientOptions(members), async (ctx, name) => {
+    const client = await ctx.client();
+    const body = await client.get(`/projects/${enc(name)}/members`);
+
+    ctx.out.result(body, data =>
+      ctx.out.table(data.members, MEMBER_COLUMNS, { empty: 'no members' })
+    );
+  });
+};
+
 /**
  * Register project policy reads, writes and cleanup.
  * @param {Io} io - Streams
@@ -313,6 +356,7 @@ export const registerProjectCommands = (io, program) => {
   registerCi(io, projects);
   registerPolicy(io, projects);
   registerListAndAdd(io, projects);
+  registerMembers(io, projects);
   registerImportCommands(io, projects);
   registerWriteCommand(io, projects);
   registerGitBrowseCommands(io, projects);

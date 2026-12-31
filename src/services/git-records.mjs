@@ -15,6 +15,50 @@ import { fromFlag, fromJson, num } from '#store/columns.mjs';
  */
 /** @import { SecretsService, ServiceDeps } from './types.d.ts' */
 
+/**
+ * Whose accounts and profiles an operation sees: one person's, or without one
+ * Vespiary's own. Nothing sees both, so nobody gets a person's by accident.
+ *
+ * @typedef {ServiceDeps & { personId?: string }} GitScope
+ */
+
+/** What every read of an account or profile asks, with `ownerOf`. */
+export const OWNED = "COALESCE(person_id, '') = ?";
+
+/**
+ * @param {GitScope} deps - Whose accounts and profiles
+ * @returns {string} The value of `OWNED`
+ */
+export const ownerOf = ({ personId }) => personId ?? '';
+
+/**
+ * A label or name as the table keeps it. It is unique there, so a person's
+ * carries their id: nobody learns what somebody else calls theirs.
+ *
+ * @param {GitScope} deps - Whose it is
+ * @param {string} name - The label or name
+ * @returns {string} The stored one
+ */
+export const storedName = ({ personId }, name) =>
+  personId ? `${personId}/${name}` : name;
+
+/**
+ * @param {Row} row - An account or profile
+ * @param {string} name - Its stored label or name
+ * @returns {string} The one its owner gave it
+ */
+const shownName = ({ person_id: personId }, name) =>
+  personId ? name.slice(personId.length + 1) : name;
+
+/**
+ * What the secret of an account is called where owners list secrets.
+ *
+ * @param {Pick<GitAccountRecord, 'label' | 'personId'>} account - The account
+ * @returns {string} The label
+ */
+export const secretLabel = ({ label: name, personId }) =>
+  personId ? `git account of ${personId}` : `git account ${name}`;
+
 /** A host name with an optional port, lower case. */
 export const hostName = z
   .string()
@@ -211,7 +255,7 @@ const storedCheckState = row => ({
  */
 export const toAccount = row => ({
   id: row.id,
-  label: row.label,
+  label: shownName(row, row.label),
   host: row.host,
   hostType: row.host_type,
   apiUrl: row.api_url ?? null,
@@ -225,6 +269,13 @@ export const toAccount = row => ({
   isDefault: fromFlag(row.is_default),
   expiresAt: num(row.expires_at),
   ...storedCheckState(row),
+  ...(row.person_id
+    ? {
+        personId: row.person_id,
+        personDefault: fromFlag(row.person_default),
+        emails: fromJson(row.emails, []),
+      }
+    : {}),
 });
 
 /**
@@ -235,7 +286,7 @@ export const toAccount = row => ({
  */
 export const toProfile = row => ({
   id: row.id,
-  name: row.name,
+  name: shownName(row, row.name),
   userName: row.user_name,
   userEmail: row.user_email,
   signing: row.signing,
@@ -249,6 +300,12 @@ export const toProfile = row => ({
   hosts: fromJson(row.hosts, []),
   isDefault: fromFlag(row.is_default),
   ...storedCheckState(row),
+  ...(row.person_id
+    ? {
+        personId: row.person_id,
+        personDefault: fromFlag(row.person_default),
+      }
+    : {}),
 });
 
 /**
@@ -297,15 +354,15 @@ export const changed = async ({ tx }, kind, id) => {
 /**
  * Reads an account by id or unique label.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {GitScope} deps - The store, and whose account
  * @param {string} idOrLabel - Its id or label
  * @returns {Promise<Row | undefined>} The row
  */
-export const findAccountRow = ({ store }, idOrLabel) =>
-  store.get(
-    `SELECT * FROM git_accounts WHERE id = ? OR label = ?
+export const findAccountRow = (deps, idOrLabel) =>
+  deps.store.get(
+    `SELECT * FROM git_accounts WHERE (id = ? OR label = ?) AND ${OWNED}
     ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1`,
-    [idOrLabel, idOrLabel, idOrLabel]
+    [idOrLabel, storedName(deps, idOrLabel), ownerOf(deps), idOrLabel]
   );
 
 /**

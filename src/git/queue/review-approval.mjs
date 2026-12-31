@@ -1,6 +1,6 @@
-import { can } from '#access/index.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { mayDecide } from '#services/approval-decision.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Approval} from '#services/types.d.ts' */
@@ -10,7 +10,7 @@ import { conflict } from '#core/errors.mjs';
  * @param {Job} root - Approved series
  * @param {Job} job - Published work
  * @param {Job} review - Latest review
- * @returns {Promise<boolean>} Whether this exact attempt has owner approval */
+ * @returns {Promise<boolean>} Whether somebody who still may accepted this exact attempt */
 export async function acceptedFindings(ctx, root, job, review) {
   const pilot = root.autopilot;
   if (!pilot?.ownerDecision) {
@@ -28,9 +28,10 @@ export async function acceptedFindings(ctx, root, job, review) {
   const person = await ctx.services.people.get(decision.deciderPersonId, {
     idOnly: true,
   });
-  if (!can(person, 'instance.owner')) {
+  const scope = await ctx.services.approvals.scopeOf(decision);
+  if (!mayDecide(person, decision, scope)) {
     throw conflict(
-      'The person who accepted the findings is no longer an owner. Request a fresh review.'
+      'The person who accepted the findings may no longer do so in this project. Request a fresh review.'
     );
   }
   return true;
@@ -40,7 +41,7 @@ export async function acceptedFindings(ctx, root, job, review) {
  * stored the confirmation count.
  * @param {Approval} decision - Recorded approval
  * @param {string} root - Review series ID
- * @returns {decision is Approval & {deciderPersonId:string}} Whether it records owner passkey evidence */
+ * @returns {decision is Approval & {deciderPersonId:string}} Whether it records a person's passkey evidence */
 export function passkeyAcceptance(decision, root) {
   return (
     decision.kind === 'approval' &&
@@ -78,7 +79,7 @@ function assertSameReview(decision, root, job, review) {
 
 /** @param {Job} review - Latest attempt
  * @param {Job['metadata']} m - Work evidence
- * @param {boolean} accepted - An owner accepted this exact review
+ * @param {boolean} accepted - Somebody accepted the findings of this exact review
  * @returns {boolean}
  * True only when the successful review accepts this published commit.
  */

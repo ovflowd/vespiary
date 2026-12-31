@@ -112,11 +112,19 @@ for (const failure of ['refusal', 'runner']) {
     const work = await setup(t);
     const { reviews, jobs, queue, eventsLog } = t.services;
     await reviews.tick();
+    if (failure === 'refusal') {
+      await t.services.settings.update('swarm', {
+        fallbacks: ['claude', 'grok'],
+      });
+    }
+    const providers = new Set();
     for (const delay of [15000, 30000, 0]) {
       if (failure === 'refusal') {
         const job = await finish(t, 'I cannot review this.');
         assert.equal(job.metadata.reviewCommit, head);
         assert.equal(job.metadata.verdict, 'review failed');
+        assert.ok(!providers.has(job.provider));
+        providers.add(job.provider);
       } else {
         await fail(t);
       }

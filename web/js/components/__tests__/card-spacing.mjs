@@ -43,6 +43,22 @@ export const expectCardGaps = async (cards, count) => {
   await expect(checked).toBeGreaterThanOrEqual(count);
 };
 
+/** Nothing in a card reaches into its padding on the right.
+ * @param {Element} canvas - Story with cards */
+export const expectInsideCards = async canvas => {
+  for (const card of canvas.querySelectorAll('.card')) {
+    const style = getComputedStyle(card);
+    const edge =
+      card.getBoundingClientRect().right -
+      Number.parseFloat(style.paddingRight) -
+      Number.parseFloat(style.borderRightWidth);
+    for (const child of card.querySelectorAll('*')) {
+      const { right } = child.getBoundingClientRect();
+      await expect(right, child.outerHTML).toBeLessThanOrEqual(edge + 1);
+    }
+  }
+};
+
 /** @param {Element} card - Last card or card row on the page */
 export const expectPagePadding = async card => {
   const page = /** @type {HTMLElement} */ (card.closest('main'));

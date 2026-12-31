@@ -15,11 +15,12 @@ import { authOf } from './auth/caller.mjs';
  * @returns {Promise<void>}
  */
 export const audit = async (services, request, entry) => {
-  const { actor, via, personId } = authOf(request);
+  const { actor, via, personId, tokenId } = authOf(request);
 
   await services.audit.record({
     actor,
     actorPersonId: personId,
+    tokenId,
     via,
     action: entry.action,
     target: entry.target ?? null,

@@ -140,14 +140,15 @@ const registerStateChanges = (io, queue) => {
 const registerRerun = (io, queue) => {
   const again = queue
     .command('again')
+    .option('--start-fresh', 'ignore unfinished work from the previous attempt')
     .argument('<id>', JOB_ID)
     .description('run again, keeping the job when possible');
   bind(io, clientOptions(accountOptions(again)), async (ctx, id) => {
     const client = await ctx.client();
-    const result = await client.post(
-      `/jobs/${enc(id)}/run-again`,
-      accountBody(ctx.opts)
-    );
+    const result = await client.post(`/jobs/${enc(id)}/run-again`, {
+      ...accountBody(ctx.opts),
+      ...(ctx.opts.startFresh && { startFresh: true }),
+    });
     ctx.out.result(result, () =>
       ctx.out.success(`${result.mode} job ${result.job.id}`)
     );

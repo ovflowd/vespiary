@@ -182,7 +182,7 @@ const subscribedFrequency = ({ kind }, category, level) =>
  * @param {T[]} rows - Entries the person chose and has not had
  * @returns {T[]} Those that may go out now
  */
-const scheduled = (deps, channel, rows) => {
+export const scheduled = (deps, channel, rows) => {
   if (silent(deps)) {
     return [];
   }
@@ -271,6 +271,7 @@ const revalidate = async (
   if (
     destination === runtime &&
     isDeepStrictEqual(latest.roles, person.roles) &&
+    isDeepStrictEqual(latest.groups, person.groups) &&
     isDeepStrictEqual(
       effectivePermissions(latest),
       effectivePermissions(person)

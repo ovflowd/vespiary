@@ -358,7 +358,7 @@ export const findingsFormat = head =>
     'Set status to "incomplete" if you could not inspect the code or finish the review.',
     'Each finding has class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
     'location has single-line file (repo-relative) and symbol, component (stable subsystem), and line (positive integer).',
-    'Omit the id. The daemon assigns it. Reuse the same symbol and component across rounds.',
+    'Omit the id. Vespiary assigns it. Reuse the same symbol and component across rounds.',
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,
     'origin: previous-unfixed | introduced-by-fix | pre-existing-in-branch | out-of-scope.',
@@ -368,3 +368,72 @@ export const findingsFormat = head =>
     'blocking is a JSON boolean. reproduction is exact steps or a test path (null if unavailable). suggestion is text.',
     'Use findings: [] only after a complete review with no findings.',
   ].join('\n');
+
+/** @param {string} report - Original text
+ * @param {string} tag - Expected fence language
+ * @returns {string} Candidate for validation only */
+const normalizeFence = (report, tag) =>
+  report.replace(/^```json\r?$/m, `\`\`\`${tag}`).replace(/\}$/, '}\n```');
+
+/** Allow a single fence correction only when the original evidence already
+ * proves a complete review. No content inside or before the block may change.
+ * @param {string} report - First response
+ * @param {string} head - Pinned checkout
+ * @param {string[]|undefined} paths - Executor diff
+ * @returns {string|undefined} The only acceptable correction */
+export function correctedFence(report, head, paths) {
+  if (Buffer.byteLength(report) > RESULT_TEXT_MAX) {
+    return;
+  }
+  const fixed = normalizeFence(report, 'vespiary-review');
+  if (
+    fixed !== report &&
+    fixed.split(/^```vespiary-review\r?$/m).length === 2 &&
+    parseFindings(fixed, head, paths)
+  ) {
+    return fixed;
+  }
+}
+
+const listed = z.object({
+  files: z.array(z.unknown()).min(1),
+  checks: z.array(z.unknown()).min(1),
+});
+
+/** Distinguish a refusal from an incomplete inspection even when another
+ * schema error was reported first. Neither gets a format repair.
+ * @param {string} text - Failed report
+ * @param {unknown} head - Work commit
+ * @param {unknown} paths - Executor diff
+ * @param {boolean} triage - Whether sampling is allowed
+ * @returns {'declined'|'incomplete'|undefined} Why the same reviewer cannot
+ * retry, undefined when in doubt */
+export function reportProblem(text, head, paths, triage) {
+  const tag = triage ? 'vespiary-triage' : 'vespiary-review';
+  const fixed = normalizeFence(text, tag);
+  const prose = fixed.split(/^```vespiary-(?:review|triage)\r?$/m)[0];
+  if (incompleteInspection(prose)) {
+    return 'declined';
+  }
+  const data = z
+    .object({
+      head: z.unknown().optional(),
+      status: z.unknown().optional(),
+      inspected: z.unknown().optional(),
+    })
+    .safeParse(readBlock(fixed, tag).value).data;
+  if (data?.status === 'incomplete') {
+    return 'incomplete';
+  }
+  if (data?.status !== 'complete' || data.head !== head) {
+    return;
+  }
+  const evidence = listed.safeParse(data.inspected).data;
+  if (!evidence) {
+    return 'declined';
+  }
+  const changed = Array.isArray(paths) ? paths.length : 0;
+  if (evidence.files.length < (triage ? Math.ceil(changed / 2) : changed)) {
+    return 'incomplete';
+  }
+}

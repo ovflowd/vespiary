@@ -9,6 +9,7 @@ import { processIo } from './io.mjs';
 import { createOutput } from './output.mjs';
 import { CliExit } from './prompts.mjs';
 import { guardRoot } from './root.mjs';
+import { handleStreamErrors } from './streams.mjs';
 
 /** @import { Io, Output } from './types.d.ts' */
 
@@ -107,6 +108,30 @@ const printError = ({ io, out, json }, error) => {
 };
 
 /**
+ * Prints why a command failed.
+ *
+ * @param {Io} io - The process streams
+ * @param {unknown} error - The error
+ * @param {boolean} [json] - Whether to print it as JSON
+ * @returns {number} The exit code
+ */
+export const reportFailure = (io, error, json = false) => {
+  const out = createOutput(io, { json });
+
+  if (error instanceof CliExit) {
+    if (error.message) {
+      out.error(error.message);
+    }
+
+    return error.exitCode;
+  }
+
+  printError({ io, out, json }, error);
+
+  return 1;
+};
+
+/**
  * Runs one invocation and returns its exit code. Errors are printed (as
  * JSON with `--json`), never thrown.
  *
@@ -141,46 +166,8 @@ export const main = async (args, io = processIo()) => {
       return error.exitCode;
     }
 
-    const out = createOutput(io, { json });
-
-    if (error instanceof CliExit) {
-      if (error.message) {
-        out.error(error.message);
-      }
-
-      return error.exitCode;
-    }
-
-    printError({ io, out, json }, error);
-
-    return 1;
+    return reportFailure(io, error, json);
   }
-};
-
-/**
- * The handler for errors on stdout and stderr. When the reader of the output
- * went away (`vespiary jobs ls | head`) the process ends quietly: nothing is
- * left to write to, and pending writes would fail too.
- *
- * @param {(code: number) => void} exit - Ends the process at once
- * @returns {(error: NodeJS.ErrnoException) => void} The `error` listener
- */
-const createStreamErrorHandler = exit => {
-  /**
-   * Exits on EPIPE and rethrows anything else.
-   *
-   * @param {NodeJS.ErrnoException} error - The stream error
-   * @returns {void}
-   */
-  const onStreamError = error => {
-    if (error.code !== 'EPIPE') {
-      throw error;
-    }
-
-    exit(0);
-  };
-
-  return onStreamError;
 };
 
 /**
@@ -192,11 +179,7 @@ const createStreamErrorHandler = exit => {
  * @returns {Promise<void>}
  */
 export const run = async (argv, { exit }) => {
-  const onStreamError = createStreamErrorHandler(exit);
-
-  for (const stream of [process.stdout, process.stderr]) {
-    stream.on('error', onStreamError);
-  }
+  handleStreamErrors(exit);
 
   const code = await main(argv.slice(2), { ...processIo(), exit });
 

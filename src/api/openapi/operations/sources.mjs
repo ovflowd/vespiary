@@ -38,6 +38,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'Refresh default branch CI or a published job commit',
     roles: ADMIN,
+    person: 'may `steer` in the project',
     params: idParams,
     body: refreshBody,
   },
@@ -74,6 +75,7 @@ const PROJECTS = [
     description:
       'Pulls a new snapshot from its remote on the node that answers, however recent the last one is, and returns it.',
     roles: ADMIN,
+    person: 'may `steer` in the project',
     params: remoteParams,
     body: 'none',
   },

@@ -45,21 +45,63 @@ export const followLive = (events, quietMs, refresh) => {
 };
 
 /**
+ * Keeps a refresh that comes while the tab is hidden until it is shown.
+ *
+ * @param {() => Promise<void>} refresh - Loads the data again
+ * @returns {{ call: () => Promise<void>, stop: () => void }} Refreshes now or
+ * then, and stops waiting
+ */
+const onceShown = refresh => {
+  let waiting = false;
+  /** Refreshes a tab in view, and notes it for a hidden one. */
+  const call = async () => {
+    waiting = document.visibilityState === 'hidden';
+    if (!waiting) {
+      await refresh();
+    }
+  };
+  /** Catches up once the tab is shown. */
+  const show = () => {
+    if (waiting) {
+      void call();
+    }
+  };
+  /**
+   * Stops waiting.
+   *
+   * @returns {void} Nothing; the listener is removed.
+   */
+  const stop = () => document.removeEventListener('visibilitychange', show);
+  document.addEventListener('visibilitychange', show);
+
+  return { call, stop };
+};
+
+/**
  * Calls `reload` as `followLive` does while the component is mounted.
  *
- * @param {string[] | undefined} events - Live event patterns, or none
- * @param {number} debounceMs - Quiet time before reloading
+ * @param {ResourceOptions} options - Live event patterns, the quiet time before
+ * reloading, and whether a hidden tab waits until it is shown
  * @param {() => Promise<void>} reload - Refresh function
  * @returns {void}
  */
-const useLiveReload = (events, debounceMs, reload) => {
+const useLiveReload = (
+  { events, whenShown, debounceMs = LIVE_RELOAD_DEBOUNCE_MS },
+  reload
+) => {
   const key = events?.join(',') ?? '';
   useEffect(() => {
     if (!key) {
       return undefined;
     }
 
-    return followLive(key.split(','), debounceMs, reload);
+    const shown = whenShown ? onceShown(reload) : null;
+    const stop = followLive(key.split(','), debounceMs, shown?.call ?? reload);
+
+    return () => {
+      stop();
+      shown?.stop();
+    };
   }, [key]);
 };
 
@@ -103,11 +145,7 @@ const useReloadTriggers = (options, { controller, refreshPending }, reload) => {
     }
     await reload();
   };
-  useLiveReload(
-    options.events,
-    options.debounceMs ?? LIVE_RELOAD_DEBOUNCE_MS,
-    refresh
-  );
+  useLiveReload(options, refresh);
   usePolling(options.intervalMs, async () => {
     if (!controller.current) {
       await reload();

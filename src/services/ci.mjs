@@ -8,6 +8,7 @@ import { parseRemote } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
+import { publicationLineage } from './job-branch.mjs';
 import { createKvService } from './kv.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -104,24 +105,28 @@ export async function publishedJob(deps, row, { replacedCommit, ...fields }) {
 async function satelliteUpdate(deps, row, metadata, previous) {
   const { branch } = row;
   const { mergeSource, mergeBranch, commit, pushed } = metadata;
+  const owner = branch && branchJob(branch);
   if (
     row.mode !== 'rw' ||
-    !branch ||
+    !owner ||
     branch !== mergeBranch ||
     pushed !== true ||
     typeof previous !== 'string' ||
     typeof commit !== 'string' ||
     previous === commit ||
-    !/^[a-f0-9]{40}$/.test(commit) ||
-    ![row.id, row.review_root].includes(branchJob(branch) ?? '')
+    !/^[a-f0-9]{40}$/.test(commit)
   ) {
     return;
   }
   const project = await deps.projects.get(row.project_id, { idOnly: true });
   if (
-    project.sourceKind === 'git' &&
-    repositoryKey(project.source) === mergeSource
+    project.sourceKind !== 'git' ||
+    repositoryKey(project.source) !== mergeSource
   ) {
+    return;
+  }
+  const lineage = await publicationLineage(deps, project.id, [row.id]);
+  if (lineage.includes(owner)) {
     await replaced(createKvService(deps), project, branch, previous);
   }
 }

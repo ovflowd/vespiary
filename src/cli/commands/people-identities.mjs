@@ -74,7 +74,7 @@ const registerLinkCode = (io, people) => {
 
     ctx.out.result(code, data => {
       ctx.out.line(
-        `Send this from the chat app (group or DM with the bot): ${ctx.out.style('bold', `/link ${data.code}`)}`
+        `Send this from the chat app (in a private message to the bot): ${ctx.out.style('bold', `/link ${data.code}`)}`
       );
       ctx.out.line(
         ctx.out.style('dim', `expires ${formatTime(data.expiresAt)}`)

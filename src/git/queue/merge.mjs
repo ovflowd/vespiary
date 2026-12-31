@@ -9,8 +9,9 @@ import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { landingRange } from './batch.mjs';
-import { needsReconciliation } from './edit-entry.mjs';
+import { isAside, needsReconciliation } from './edit-entry.mjs';
 import { asRepairing, effortsOf } from './entry-work.mjs';
+import { grantReason } from './grant-cover.mjs';
 import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import {
@@ -22,7 +23,7 @@ import {
   projectPage,
 } from './policy.mjs';
 import { unchanged } from './retry.mjs';
-import { grantReason, grantReview, grantScope } from './standing-grant.mjs';
+import { grantReview, grantScope } from './standing-grant.mjs';
 import { laneWithPolicy } from './state.mjs';
 import { summary } from './summary.mjs';
 
@@ -145,9 +146,18 @@ export async function lanes(ctx) {
   }
   return out;
 }
+/** The states of work that the queue has started on. */
+const working = new Set([
+  'checking',
+  'rebasing',
+  'landing',
+  'approved',
+  'needs decision',
+]);
+
 /**
  * @param {Lane} lane - Current queue
- * @param {Set<string>} [waiting] - Leaders waiting for a person this pass
+ * @param {Set<string>} [waiting] - Work passed over because a check never reported
  * @returns {QueueEntry | undefined}
  * The eligible queue entry, or undefined when the lane has no available work.
  */
@@ -155,15 +165,26 @@ export function nextEntry(lane, waiting = new Set()) {
   if (lane.paused || lane.entries.some(needsReconciliation)) {
     return;
   }
+  // Repaired work counts only on the target it was made for, so approved work
+  // that stood aside does not land past it.
+  const repaired = lane.entries.filter(
+    e => e.repair && !isAside(e) && working.has(e.state)
+  );
+  /** @param {QueueEntry} e - Work that stood aside
+   * @returns {boolean} Whether it lets repaired work go first */
+  const held = e =>
+    repaired.some(other => other !== e && (!other.aside || !e.repair));
+
   return (
-    lane.entries.find(
-      e => !e.stackedOn && (e.inFlight || e.state === 'landing')
-    ) ??
+    lane.entries.find(e => e.inFlight) ??
+    lane.entries.find(e => !e.stackedOn && e.state === 'landing') ??
     lane.entries.find(
       e =>
         !waiting.has(e.id) &&
         !e.stackedOn &&
-        ['checking', 'rebasing', 'approved', 'needs decision'].includes(e.state)
+        !isAside(e) &&
+        !(e.aside && held(e)) &&
+        working.has(e.state)
     ) ??
     lane.entries.find(
       e =>

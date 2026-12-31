@@ -5,7 +5,8 @@ import { matchNode } from '#core/node-name.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
 /**
- * A node by id, or by name for humans and the orchestrator.
+ * A node by id, or by name for humans and the orchestrator. The id wins: a
+ * node picks its own name, which could be another node's id.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {string} ref - The node id or name

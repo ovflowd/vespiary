@@ -1,3 +1,4 @@
+import { isBeyondRoles } from '#access/groups.mjs';
 import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
 import { isPlainObject } from '#config/plain-object.mjs';
 import { secretPaths, SETTINGS_SECTIONS } from '#config/settings.mjs';
@@ -149,6 +150,26 @@ const personSeed = (person, projects) => ({
 });
 
 /**
+ * Says whose groups the document leaves out, and what an import makes of
+ * them: it has room for one role and one list of actions.
+ *
+ * @param {any[]} people - The people
+ * @param {ExportOptions['warn']} [warn] - Who hears of it
+ * @returns {void}
+ */
+const warnOfGroups = (people, warn) => {
+  for (const { name, groups } of people) {
+    if (groups && isBeyondRoles(groups)) {
+      warn?.(
+        groups.length > 0
+          ? `${name} is in groups, which are left out: imported elsewhere, they may do only what holds in all their projects`
+          : `${name} is in no group, which the file cannot say: imported elsewhere, they may read what belongs to no project`
+      );
+    }
+  }
+};
+
+/**
  * An account as a seed entry, its secret an `env:` placeholder.
  *
  * @param {any} account - The account
@@ -197,6 +218,8 @@ export const exportSeed = async (client, options) => {
       `projects with a file remote left out: ${names.join(', ')}. An import cannot create them: add the remote and these projects on the other instance before you import`
     );
   }
+
+  warnOfGroups(people.people, options.warn);
 
   return {
     settings,

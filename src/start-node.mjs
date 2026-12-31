@@ -1,4 +1,4 @@
-import { readFile, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 
 import { assertSeparateFolder } from '#api/project-folders.mjs';
 import { createApiServer } from '#api/server.mjs';
@@ -7,11 +7,10 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { applySeed } from '#config/seed.mjs';
 import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { createClock } from '#core/clock.mjs';
-import { conflict } from '#core/errors.mjs';
 import { createEventBus } from '#core/events.mjs';
 import { createLogSink, sinkDestination } from '#core/log-sink.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { localUrl, socketAnswers } from '#core/net.mjs';
+import { localUrl } from '#core/net.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
@@ -25,7 +24,7 @@ import { DEFAULT_INTERVALS, PIDFILE_MODE } from './constants.mjs';
 import { handleSignals } from './daemon-signals.mjs';
 import { startTimers } from './daemon-timers.mjs';
 import { createDefaultModules, createModuleRegistry } from './modules.mjs';
-import { checkHome, checkStart } from './start-checks.mjs';
+import { assertNotRunning, checkHome, checkStart } from './start-checks.mjs';
 import { prepareStore, storeClockFor } from './start-store.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -36,45 +35,6 @@ import { prepareStore, storeClockFor } from './start-store.mjs';
 /** @import { Daemon, DaemonOptions, ModuleContext } from '#src/types.d.ts' */
 /** @import { Store } from '#store/types.d.ts' */
 /** @import { Shutdown } from './shutdown.mjs' */
-
-/**
- * The pid in a pidfile.
- *
- * @param {string} pidfile - The pidfile path
- * @returns {Promise<string>} Its trimmed content, empty when unreadable
- */
-const readPid = async pidfile => {
-  try {
-    const content = await readFile(pidfile, 'utf8');
-
-    return content.trim();
-  } catch {
-    return '';
-  }
-};
-
-/**
- * Refuses a second daemon on the same home before it touches the store: the
- * first one answers on the socket.
- *
- * @param {BootstrapConfig} config - The bootstrap configuration
- * @param {string} pidfile - The pidfile path
- * @returns {Promise<void>}
- */
-const assertNotRunning = async (config, pidfile) => {
-  const running = await socketAnswers(config.socket);
-
-  if (!running) {
-    return;
-  }
-
-  const pid = await readPid(pidfile);
-  const which = pid ? ` (pid ${pid})` : '';
-
-  throw conflict(
-    `a Vespiary daemon is already running for ${config.home}${which}`
-  );
-};
 
 /**
  * Applies the seed and registers this node.
@@ -215,7 +175,7 @@ export const loadNode = async options => {
   if (masterKey.created) {
     log.warn(
       { file: 'file' in config.masterKey ? config.masterKey.file : null },
-      'created a new master key: back it up'
+      'created a new master key, back it up'
     );
   }
 

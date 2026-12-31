@@ -10,7 +10,7 @@ import {
   approvalInProjects,
   personId,
 } from './approval-query.mjs';
-import { DECISION_KIND, RUNNER_JOB_KIND } from './constants.mjs';
+import { CHECKS_KEY, DECISION_KIND, RUNNER_JOB_KIND } from './constants.mjs';
 import { STALE_DECISION_MS } from './decision-input.mjs';
 import { clampLimit } from './pagination.mjs';
 
@@ -151,12 +151,17 @@ export const list = async ({ store }, query = {}) => {
  * Approvals still pending and not yet expired, oldest first.
  *
  * @param {ServiceDeps} deps - The store and clock
+ * @param {string[]|null} [projectIds] - Visible projects
  * @returns {Promise<Approval[]>} The approvals
  */
-export const pending = async ({ store, clock }) => {
+export const pending = async ({ store, clock }, projectIds) => {
+  const { where, params } = whereClause([
+    ["state = 'pending' AND expires_at > ?", clock.now()],
+    approvalInProjects(projectIds),
+  ]);
   const rows = await store.all(
-    "SELECT * FROM approvals WHERE state = 'pending' AND expires_at > ? ORDER BY created_at ASC",
-    [clock.now()]
+    `SELECT * FROM approvals ${where} ORDER BY created_at ASC`,
+    params
   );
 
   return rows.map(toApproval);
@@ -215,9 +220,10 @@ export const countPending = async ({ store, clock }, query = {}) => {
   const { where, params } = whereClause([
     ["state = 'pending' AND expires_at > ?", clock.now()],
     query.staleDecisions && [
-      'kind = ? AND created_at <= ?',
+      "kind = ? AND created_at <= ? AND COALESCE(decision_key, '') NOT LIKE ?",
       DECISION_KIND,
       clock.now() - STALE_DECISION_MS,
+      `${CHECKS_KEY}%`,
     ],
     approvalInProjects(query.projectIds),
   ]);

@@ -3,20 +3,26 @@ import { authOf } from '#api/auth/caller.mjs';
 import { requireRead, requireRole } from '#api/auth/guard.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
 import { validate } from '#api/validation.mjs';
+import { ownBuild } from '#core/build.mjs';
 import { conflict } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
-import { TOKEN_BINDINGS, TOKEN_PLATFORMS } from '#services/constants.mjs';
+import { accountsToSend } from '#providers/node-accounts.mjs';
+import { TOKEN_PLATFORMS } from '#services/constants.mjs';
 
-import { boundNode, nodeOf, nodeOwner } from './binding.mjs';
+import { assertNodeToken, boundNode, nodeOf, nodeOwner } from './binding.mjs';
 import { PRIMARY_FEATURES } from './constants.mjs';
+import { forwardOf, forwardViews } from './forward-state.mjs';
 import { clusterView } from './health.mjs';
 import { datePool } from './pool-reading.mjs';
-import { joinBody, nodeBody } from './schemas.mjs';
+import { primaryRules, rulesState, rulesToSend } from './primary-rules.mjs';
+import { joinBody, nodeBody, swapBody } from './schemas.mjs';
 import { getTunnelHub } from './tunnel/hub.mjs';
 
-/** @import { FastifyRequest } from 'fastify' */
+/** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { Auth, RouteSpec } from '#api/types.d.ts' */
+/** @import { AccountsAnswer } from '#providers/primary-accounts.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { PrimaryRules } from './rules-types.d.ts' */
 /** @import { PrimaryInfo } from './types.d.ts' */
 
 /**
@@ -24,14 +30,16 @@ import { getTunnelHub } from './tunnel/hub.mjs';
  *
  * @param {ModuleContext} ctx - The module context
  * @returns {Promise<Omit<PrimaryInfo, 'boundNode'>>} The instance, version,
- * node id, mode and leadership
+ * build, node id, mode and leadership
  */
 const primaryInfo = async ctx => {
   const instance = await ctx.services.settings.get('instance');
+  const build = await ownBuild();
 
   return {
     instance: instance.name,
     version: VERSION,
+    build,
     nodeId: ctx.nodeId,
     mode: ctx.config.cluster.mode,
     leader: ctx.isLeader(),
@@ -44,16 +52,30 @@ const primaryInfo = async ctx => {
  *
  * @param {ModuleContext} ctx - The module context
  * @returns {Promise<Record<string, unknown>>} The mode, this node and every
- * node's health, with each satellite's tunnel
+ * node's health, with each satellite's tunnel and the SSH connection to it, or
+ * on a satellite the rules it has from its primary and why it could not apply
+ * the last ones
  */
 const clusterStatus = async ctx => {
   const view = await clusterView(ctx);
   const hub = getTunnelHub(ctx);
-  const nodes = view.nodes.map(node =>
-    hub && node.role === 'satellite'
-      ? { ...node, tunnel: hub.info(node.id) }
-      : node
-  );
+  const rules = await primaryRules(ctx);
+  const forwards = await forwardViews(ctx);
+  const nodes = view.nodes.map(node => {
+    if (node.role !== 'satellite') {
+      return node;
+    }
+
+    return {
+      ...node,
+      ...(hub && { tunnel: hub.info(node.id) }),
+      ...forwardOf(forwards, node.id),
+      ...(node.id === ctx.nodeId && {
+        primaryRules: rules,
+        stats: { ...node.stats, rulesProblem: rulesState(ctx).problem },
+      }),
+    };
+  });
 
   return { mode: ctx.config.cluster.mode, nodeId: ctx.nodeId, ...view, nodes };
 };
@@ -172,6 +194,40 @@ const joinPlatform = async (ctx, { auth, body }) => {
 };
 
 /**
+ * Swaps the join code a machine calls with for the token it keeps. Any other
+ * `node` token is the machine's own already.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<{ token: string | null }>} The new token, or null to keep
+ * the one it has
+ */
+const swapJoinCode = async ({ services }, request, reply) => {
+  validate(swapBody, request.body, 'body');
+
+  const code = authOf(request).tokenId ?? '';
+  const created = await services.joinCodes.swap(code);
+
+  if (created) {
+    await audit(services, request, {
+      action: 'token.create',
+      target: created.id,
+      data: {
+        label: created.label,
+        role: created.role,
+        code,
+        address: request.ip ?? null,
+      },
+    });
+  }
+
+  reply.header('cache-control', 'no-store');
+
+  return { token: created?.token ?? null };
+};
+
+/**
  * Registers a satellite and binds its token to the node id and platform.
  *
  * @param {ModuleContext} ctx - The module context
@@ -184,14 +240,19 @@ const joinCluster = async (ctx, request) => {
   const body = validate(joinBody, request.body, 'body');
   const auth = authOf(request);
   const tokenId = auth.tokenId ?? null;
+
+  await assertNodeToken(services, auth);
+
   const bound = await boundNode(services, auth);
 
   await assertJoinable(ctx, { nodeId: body.nodeId, tokenId, bound });
 
   const platform = await joinPlatform(ctx, { auth, body });
 
-  if (!bound && tokenId) {
-    await services.kv.set(TOKEN_BINDINGS, tokenId, body.nodeId);
+  // Also when bound: a member that knew no join codes may have done that, and
+  // left the code's day on the token.
+  if (tokenId) {
+    await services.joinCodes.bind(tokenId, body.nodeId);
   }
 
   const node = await services.nodes.register(
@@ -234,8 +295,9 @@ const joinCluster = async (ctx, request) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ draining: boolean, capabilities: string[], features: string[] }>}
- * Whether the node should drain, what it does, and what this primary serves
+ * @returns {Promise<{ draining: boolean, capabilities: string[], features: string[], rules: PrimaryRules, accounts: AccountsAnswer }>}
+ * Whether the node should drain, what it does, what this primary serves, the
+ * rules it sets for the node's jobs and how it has the accounts reported
  */
 const nodeHeartbeat = async (ctx, request) => {
   const body = validate(nodeBody, request.body, 'body');
@@ -247,16 +309,20 @@ const nodeHeartbeat = async (ctx, request) => {
   await ctx.services.nodes.heartbeat(nodeId, { stats });
 
   const node = await ctx.services.nodes.get(nodeId);
+  const rules = await rulesToSend(ctx.services.settings);
+  const accounts = await accountsToSend(ctx, body.stats?.logins);
 
   return {
     draining: node.draining,
     capabilities: node.capabilities,
     features: [...PRIMARY_FEATURES],
+    rules,
+    accounts,
   };
 };
 
 /**
- * The overview, info, join and heartbeat routes.
+ * The overview, info, join code, join and heartbeat routes.
  *
  * @param {RouteSpec<ModuleContext>['preHandler']} node - The `node` token
  * preHandler
@@ -274,6 +340,12 @@ export const joinRoutes = node => [
     url: '/cluster/info',
     preHandler: requireRole('node', ...READ_ROLES),
     handler: clusterInfo,
+  },
+  {
+    method: 'POST',
+    url: '/cluster/node-token',
+    preHandler: node,
+    handler: swapJoinCode,
   },
   {
     method: 'POST',

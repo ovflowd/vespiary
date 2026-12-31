@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { cpuCores, cpuAffinity } from '#config/sections/capacity.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { SYSTEMD_PROBE_TIMEOUT_MS } from './constants.mjs';
@@ -19,6 +20,20 @@ export const launchLimits = z.strictObject({
     .string()
     .regex(/^\d{1,9}(?:\.\d{1,6})?%$/)
     .nullable(),
+  cpu: z
+    .strictObject({
+      cores: cpuCores.nullable(),
+      affinity: cpuAffinity.optional(),
+      unlimited: z.literal(true).optional(),
+      inherited: z.literal(true).optional(),
+      actualCores: z.number().positive().nullable(),
+      actualAffinity: z
+        .string()
+        .regex(/^[0-9,-]+$/)
+        .max(8192)
+        .nullable(),
+    })
+    .optional(),
   state: z.enum(['configured', 'enforced', 'unknown']),
   detached: z.boolean(),
 });
@@ -131,6 +146,9 @@ export const protectsWrappers = async (unit = PROBE_UNIT) => {
 export const delegated = (limits, controllers) => {
   const available = new Set(controllers.trim().split(/\s+/));
   return unitLimits(limits).filter(line => {
+    if (line.startsWith('AllowedCPUs=')) {
+      return available.has('cpuset');
+    }
     if (line.startsWith('Tasks')) {
       return available.has('pids');
     }
@@ -180,3 +198,56 @@ export const supportedProperties = async (env, limits) => {
   }
   return properties;
 };
+
+/** Only the running unit can confirm the kernel accepted a request.
+ * @param {string|null} dir - Job cgroup
+ * @param {{cores:number|null,affinity?:string}} request - Node-capped settings
+ * @returns {Promise<NonNullable<z.output<typeof launchLimits>['cpu']>>} Observed bounds
+ */
+export async function readCpu(dir, request) {
+  /** @param {string} name - Controller file
+   * @returns {Promise<string>} Empty if unavailable */
+  const read = async name => {
+    if (!dir) {
+      return '';
+    }
+    const value = await readFile(join(dir, name), 'utf8').catch(() => '');
+    return value;
+  };
+  const [quota, allowed, assigned] = await Promise.all([
+    read('cpu.max'),
+    read('cpuset.cpus.effective'),
+    read('cpuset.cpus'),
+  ]);
+  const [time, period] = quota.trim().split(/\s+/).map(Number);
+  const actualCores =
+    time > 0 && period > 0 && Number.isFinite(time / period)
+      ? time / period
+      : null;
+  const actualAffinity =
+    launchLimits.shape.cpu
+      .unwrap()
+      .shape.actualAffinity.safeParse(allowed.trim()).data ?? null;
+  return {
+    ...request,
+    actualCores,
+    actualAffinity,
+    ...(/^max [1-9]\d*$/.test(quota.trim()) && { unlimited: true }),
+    ...(actualAffinity && !assigned.trim() && { inherited: true }),
+  };
+}
+
+/** @param {string|null} dir - Job unit
+ * @param {{cores:number|null,cpuAffinity?:string}} request - Launch settings
+ * @returns {Promise<{cpu:Awaited<ReturnType<typeof readCpu>>,cpuQuota:string|null}>} Snapshot with legacy quota
+ */
+export async function cpuReport(dir, { cores, cpuAffinity: affinity }) {
+  const cpu = await readCpu(dir, { cores, affinity });
+  return {
+    cpu,
+    cpuQuota:
+      cpu.actualCores === null
+        ? null
+        : `${Number((cpu.actualCores * 100).toFixed(6))}%`,
+  };
+}

@@ -2,7 +2,7 @@ import { seesProject } from '#services/read-scope.mjs';
 
 import { EVENT_SCOPE_CACHE } from '../../constants.mjs';
 import { orNull } from './stream-access.mjs';
-import { readScope, requestPosterOf } from './visibility.mjs';
+import { isOthersDm, readScope, requestPosterOf } from './visibility.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -10,10 +10,10 @@ import { readScope, requestPosterOf } from './visibility.mjs';
 
 /**
  * What a caller whose reads are limited may hear of besides what is about
- * its projects' jobs, approvals and source writes, its own requests and the
- * file remotes: the nodes and settings, which name no job, and that some alerts
- * ended. The alerts themselves, the board, the orchestrators and chat may
- * mention any project, so they stay out.
+ * its projects' jobs, approvals, merge queues and source writes, its own
+ * requests and the file remotes: the nodes and settings, which name no job, and
+ * that some alerts ended. The alerts themselves, the board, the orchestrators
+ * and chat may mention any project, so they stay out.
  */
 const OPEN_EVENTS = new Set([
   'node.joined',
@@ -70,6 +70,28 @@ const remembered = lookup => {
     }
 
     return known.get(key) ?? null;
+  };
+};
+
+/**
+ * A check of whether a request is somebody else's private chat, whose events
+ * the caller must not hear of.
+ *
+ * @param {Services} services - The requests
+ * @param {string | null | undefined} reader - Whose private chats it reads
+ * @returns {(id: unknown) => Promise<boolean>} The check
+ */
+export const othersDmCheck = (services, reader) => {
+  const hidden = remembered(async id => {
+    const request = await orNull(services.requests.get(id));
+
+    return request && isOthersDm(request, reader) ? id : null;
+  });
+
+  return async id => {
+    const found = await hidden(id);
+
+    return found !== null;
   };
 };
 
@@ -137,7 +159,8 @@ const subjectChecks = (services, { scope, poster }) => {
 
       case 'project': {
         return (
-          event.type === 'ci.updated' && seesProject(scope, event.subjectId)
+          ['ci.updated', 'merge.updated'].includes(event.type) &&
+          seesProject(scope, event.subjectId)
         );
       }
 

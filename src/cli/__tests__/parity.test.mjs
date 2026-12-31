@@ -49,12 +49,35 @@ const BROWSER_ONLY = new Set([
   'POST /auth/login/options',
   'POST /auth/login/verify',
   'POST /auth/logout',
+  // A person's own Git accounts and names: only their session may touch them,
+  // and the CLI is nobody in particular.
+  'GET /notifications/push',
+  'POST /notifications/push',
+  'POST /notifications/push/check',
+  'POST /notifications/push/x/test',
+  'DELETE /notifications/push/x',
+  'GET /auth/profile/git',
+  'POST /auth/profile/git/accounts',
+  'PATCH /auth/profile/git/accounts/x',
+  'DELETE /auth/profile/git/accounts/x',
+  'POST /auth/profile/git/accounts/x/test',
+  'POST /auth/profile/git/device',
+  'POST /auth/profile/git/device/x/poll',
+  'GET /auth/profile/git/device/x/qr',
+  'DELETE /auth/profile/git/device/x',
+  'POST /auth/profile/git/profiles',
+  'PATCH /auth/profile/git/profiles/x',
+  'DELETE /auth/profile/git/profiles/x',
+  // An owner removes somebody's account on the People page. The API takes the
+  // socket too, but the command for it comes later.
+  'DELETE /people/x/git/x',
   // The dashboard chat is a session's own thread: tokens and the socket are
   // refused, and the CLI has chat apps and `requests post` instead.
   'GET /messaging/web/commands',
   'GET /messaging/web/messages',
   'POST /messaging/web/messages',
   'POST /messaging/web/read',
+  'POST /messaging/web/conversations',
   'PUT /messaging/web/uploads',
   'DELETE /messaging/web/uploads/x',
 ]);
@@ -790,6 +813,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['config', 'get', 'orchestrator'], { check: true });
       await run(['config', 'get', 'messaging'], { check: true });
       await run(['config', 'get', 'requests'], { check: true });
+      await run(['config', 'get', 'landing'], { check: true });
       await run(['config', 'schema'], { check: true });
       await run(['config', 'set', 'swarm.maxAttempts', '4'], { check: true });
       await run(['config', 'edit', 'instance'], {
@@ -907,7 +931,12 @@ describe('CLI parity with the dashboard', () => {
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });
       await run(['queue', 'cancel', second.id], { check: true });
-      const restored = await json(['queue', 'again', second.id]);
+      const restored = await json([
+        'queue',
+        'again',
+        second.id,
+        '--start-fresh',
+      ]);
       assert.equal(restored.mode, 'resumed');
       assert.equal(restored.job.id, second.id);
       await run(['queue', 'cancel', second.id], { check: true });
@@ -939,6 +968,9 @@ describe('CLI parity with the dashboard', () => {
       await run(['jobs', 'logs', job.id, '--stderr'], { check: true });
       await run(['jobs', 'logs', job.id, '--setup'], { check: true });
       await run(['jobs', 'result', job.id]);
+      await run(['jobs', 'diff', job.id]);
+      await run(['jobs', 'diff', job.id, 'README.md']);
+      await run(['tasks', 'ls'], { check: true });
       await run(['jobs', 'push', job.id]);
       await run(['jobs', 'pause-autopilot', job.id]);
       await run(['jobs', 'dismiss-autopilot', job.id, '--yes'], {
@@ -1240,6 +1272,51 @@ describe('CLI parity with the dashboard', () => {
       await run(['logs'], { check: true });
       await gitRoutes();
       await integrationRoutes();
+      await run(['people', 'roles'], { check: true });
+      const blank = await json(['groups', 'add', 'Guests']);
+      assert.deepEqual(blank.permissions, []);
+      const copy = await json(['groups', 'add', 'Helpers', '--from', 'write']);
+      assert.deepEqual(copy.permissions, ['ask', 'request', 'queue']);
+      const renamed = await json(['groups', 'set', copy.id, '--name', 'Staff']);
+      assert.equal(renamed.name, 'Staff');
+      assert.deepEqual(renamed.permissions, copy.permissions);
+      const changed = await json([
+        'groups',
+        'set',
+        copy.id,
+        '--permissions',
+        'queue,approve',
+      ]);
+      assert.deepEqual(changed.permissions, ['approve', 'queue']);
+      const listed = await run(['groups', 'ls'], { check: true });
+      assert.match(listed.stdout, /Staff.*approve, queue/);
+      const cleared = await json([
+        'groups',
+        'set',
+        copy.id,
+        '--permissions',
+        'none',
+      ]);
+      assert.deepEqual(cleared.permissions, []);
+      const invalidCopy = await run([
+        'groups',
+        'add',
+        'Clone',
+        '--from',
+        blank.id,
+      ]);
+      assert.notEqual(invalidCopy.code, 0);
+      const fixed = await run(['groups', 'set', 'read', '--name', 'Other']);
+      assert.notEqual(fixed.code, 0);
+      await run(['groups', 'rm', copy.id, '--yes'], { check: true });
+      const remaining = await json(['groups', 'ls']);
+      assert.ok(
+        !remaining.groups.some((/** @type {any} */ item) => item.id === copy.id)
+      );
+      await run(['projects', 'members', 'demo'], { check: true });
+      await run(['people', 'groups', 'alice', 'triage', '--project', 'demo'], {
+        check: true,
+      });
       await run(['projects', 'rm', 'demo', '--yes'], { check: true });
       await run(['people', 'rm', 'alice', '--yes'], { check: true });
 

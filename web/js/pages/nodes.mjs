@@ -20,7 +20,8 @@ import { pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { useListActions } from '../lib/list-actions.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { useUpdates } from '../lib/resources.mjs';
+import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { loadSection } from '../lib/settings.mjs';
 import { status } from '../lib/status.mjs';
@@ -134,7 +135,12 @@ const dialogCommands = (kind, node) => {
         ? [`vespiary nodes files ls ${node.id} <root>`]
         : [`vespiary nodes capabilities ${node.id} --enable files`];
     case 'tunnel':
-      return [`vespiary nodes tunnel ${node.id}`];
+      return [
+        `vespiary nodes tunnel ${node.id}`,
+        // Mends it when the machine moved or its key is gone there. Without the
+        // name, which the node chose: people run this in their own shell.
+        ...(node.forward ? ['vespiary nodes add --ssh <host>'] : []),
+      ];
     default:
       return [`vespiary updates ls --all --node ${node.id}`];
   }
@@ -212,14 +218,15 @@ const ReachBadge = ({ node, selfId }) => {
  * @returns {Map<string, number>} Node id to its count
  */
 const useUpdateCounts = () => {
-  const updates = useResource(signal => api.get('/updates', { signal }), [], {
-    events: ['node.*'],
-  });
+  const updates = useUpdates();
   /** @type {any[]} */
   const nodes = updates.data?.nodes ?? [];
 
   return new Map(nodes.map(node => [node.id, availableUpdates(node).length]));
 };
+
+/** @returns {boolean} Whether the viewer drains and resumes nodes */
+const operatesAll = () => mayEverywhere('operate');
 
 /**
  * Every node's card, with its CPU history, capabilities and actions.
@@ -232,16 +239,18 @@ const useUpdateCounts = () => {
  */
 const NodeGrid = ({ nodes, selfId, open, reload }) => {
   const counts = useUpdateCounts();
-  const admin = isAdmin();
+  const manages = mayEverywhere('manage');
   const defaults = useResource(
-    async () => (admin ? loadSection('swarm') : null),
-    [admin]
+    async () => (manages ? loadSection('swarm') : null),
+    [manages],
+    { events: ['settings.changed'], intervalMs: 60_000 }
   );
 
   const bulk = useListActions(
     nodes,
     [drainAction(true), drainAction(false)],
-    reload
+    reload,
+    { allowed: operatesAll }
   );
   return html`<h2 class="sr-only">Cluster members</h2>
     ${bulk.bar}

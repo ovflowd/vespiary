@@ -17,15 +17,9 @@ import {
   checkLandingChoice,
   fileDecision,
   landingDecision,
-  waitingForPerson,
 } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
-import {
-  comparison,
-  policyFor,
-  projectPage,
-  repositoryPage,
-} from '../policy.mjs';
+import { comparison, projectPage, repositoryPage } from '../policy.mjs';
 import { readLane, saveLane } from '../state.mjs';
 
 /** @import { Approval } from '#services/types.d.ts' */
@@ -63,6 +57,7 @@ for (const [source, host, url] of [
   ['https://github.com/acme/web', 'GitHub', GITHUB],
   ['https://github.com/acme/web.git', 'GitHub', GITHUB],
   ['https://GitHub.com/acme/web.git/', 'GitHub', GITHUB],
+  ['https://www.github.com/acme/web.git', 'GitHub', GITHUB],
   ['git@github.com:acme/web.git', 'GitHub', GITHUB],
   ['ssh://git@github.com/acme/web.git', 'GitHub', GITHUB],
   ['ssh://git@github.com:22/acme/web.git', 'GitHub', GITHUB],
@@ -580,6 +575,26 @@ it('asks again for a landing that waits since before it had a link', async () =>
   assert.equal(entry.decisionRef, decisionRef);
 });
 
+it('finds the request of a pass that could not save its queue', async () => {
+  await using t = await createTestServices();
+  const { approvals } = t.services;
+  const {
+    ctx,
+    lane,
+    entries: [entry],
+  } = await queueOf(t, 'https://github.com/acme/web');
+  await landingDecision(ctx, lane, entry);
+  await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
+  const lost = structuredClone(entry);
+  await landingDecision(ctx, lane, lost);
+  const stale = await approvals.get(String(entry.decisionRef));
+  assert.equal(stale.state, 'cancelled');
+  await landingDecision(ctx, lane, entry);
+  assert.equal(entry.decisionRef, lost.decisionRef);
+  const asked = await approvals.get(String(entry.decisionRef));
+  assert.equal(asked.state, 'pending');
+});
+
 for (const target of ['release/basic', 'release/stable']) {
   it(`retains a pending branch warning across queue passes (${target})`, async () => {
     await using t = await createTestServices();
@@ -589,8 +604,6 @@ for (const target of ['release/basic', 'release/stable']) {
       entries: [entry],
     } = await queueOf(t, 'git@github.com:acme/web.git');
     lane.base = target;
-    const project = await t.services.projects.get(lane.project);
-    const policy = await policyFor(ctx, project);
     await landingDecision(ctx, lane, entry);
     const initial = entry.decisionRef;
     assert.ok(initial);
@@ -601,13 +614,13 @@ for (const target of ['release/basic', 'release/stable']) {
     for (let i = 0; i < 2; i++) {
       await landingDecision(ctx, lane, entry);
       assert.equal(entry.decisionRef, initial);
-      const waiting = await waitingForPerson(ctx, lane, entry, policy);
-      assert.equal(waiting, true);
+      const waiting = await t.services.approvals.get(initial);
+      assert.equal(waiting.state, 'pending');
     }
     await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
-    const stale = await waitingForPerson(ctx, lane, entry, policy);
-    assert.equal(stale, false);
     await landingDecision(ctx, lane, entry);
     assert.notEqual(entry.decisionRef, initial);
+    const stale = await t.services.approvals.get(initial);
+    assert.equal(stale.state, 'cancelled');
   });
 }

@@ -1,4 +1,4 @@
-import { readScope } from '#api/auth/scope/visibility.mjs';
+import { readScope, visibleRequest } from '#api/auth/scope/visibility.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import {
@@ -27,7 +27,7 @@ export const issueSender = async (call, id) => {
     throw forbidden('An issue action requires a verified open request');
   }
   const { services, auth } = call;
-  const request = await services.requests.get(id);
+  const request = await visibleRequest(services, auth, id);
   if (
     !request.personId ||
     request.status !== 'open' ||
@@ -88,7 +88,8 @@ export const issueScope = async ({ auth, services }, sender) => {
   }
   let scope = await readableProjects(services.projects, sender.person);
 
-  for (const person of people) {
+  // Whoever is in no group reads nothing, and never hears this session.
+  for (const person of people.filter(({ groups }) => groups.length > 0)) {
     const named = await readableProjects(services.projects, person);
     scope = intersect(scope, named);
   }

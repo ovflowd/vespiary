@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 
 import { createEventBus } from '#core/events.mjs';
 import { dispatchChatCommand } from '#messaging/commands.mjs';
@@ -8,6 +10,8 @@ import { migrate } from '#store/migrate.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+
+import { MAX_CONVERSATIONS } from '../constants.mjs';
 /** @import { RunResult } from '#store/types.d.ts' */
 
 for (const driver of DRIVERS) {
@@ -511,6 +515,242 @@ for (const driver of DRIVERS) {
         { type: 'approval', ref: approval.ref },
       ]);
       assert.deepEqual(heard, [{ personId, messageId: message?.id }]);
+    });
+
+    it('names a new conversation after its first message and reuses an unused one', async () => {
+      const { webChat } = t.services;
+      await webChat.post({ personId, text: 'Hello', uploadIds: [] });
+      const first = await webChat.changeConversation(personId, {
+        action: 'create',
+      });
+      const again = await webChat.changeConversation(personId, {
+        action: 'create',
+      });
+      assert.equal(again.id, first.id);
+      const long = `Plan the\n release ${'x'.repeat(80)}`;
+      for (const text of [long, 'Second']) {
+        await webChat.post({
+          personId,
+          text,
+          uploadIds: [],
+          conversationId: first.id,
+        });
+      }
+      t.clock.advance(1);
+      const newest = await webChat.changeConversation(personId, {
+        action: 'create',
+      });
+      const chats = await webChat.conversations(personId);
+      assert.deepEqual(
+        chats.map(chat => chat.id),
+        [newest.id, first.id, 'main']
+      );
+      assert.match(chats[1]?.title ?? '', /^Plan the release x+…$/);
+      assert.equal(chats[1]?.title.length, 60);
+    });
+
+    it('refuses more conversations than a person may keep', async () => {
+      const { webChat } = t.services;
+      for (let count = 1; count < MAX_CONVERSATIONS; count += 1) {
+        await webChat.changeConversation(personId, {
+          action: 'create',
+          title: `Chat ${count}`,
+        });
+      }
+      await assert.rejects(
+        webChat.changeConversation(personId, {
+          action: 'create',
+          title: 'One more',
+        }),
+        { code: 'E_CONFLICT' }
+      );
+      const chats = await webChat.conversations(personId);
+      assert.equal(chats.length, MAX_CONVERSATIONS);
+    });
+
+    it('shows what answers no message in a conversation that still exists', async () => {
+      const { webChat } = t.services;
+      const { id } = await webChat.changeConversation(personId, {
+        action: 'create',
+        title: 'Work',
+      });
+      await webChat.changeConversation(personId, {
+        action: 'delete',
+        conversationId: 'main',
+      });
+      for (const requestId of [undefined, 'r_from_the_requests_page']) {
+        await webChat.append({
+          personId,
+          direction: 'out',
+          kind: 'text',
+          text: 'The release is out.',
+          requestId,
+        });
+      }
+      const shown = await webChat.list(personId, { conversationId: id });
+      assert.equal(shown.length, 2);
+      const state = await webChat.readState(personId, 'conversation', id);
+      assert.deepEqual(state.counts, { [id]: 2 });
+    });
+
+    it('keeps a late answer in its conversation after the retention', async () => {
+      const { webChat, requests } = t.services;
+      /** @type {{id:string,requestId:string}[]} */
+      const asked = [];
+      for (const title of ['Kept', 'Deleted', 'Closed']) {
+        const { id } = await webChat.changeConversation(personId, {
+          action: 'create',
+          title,
+        });
+        const { message } = await webChat.post({
+          personId,
+          text: `Question for ${title}`,
+          uploadIds: [],
+          conversationId: id,
+        });
+        const request = await requests.post({
+          title,
+          text: title,
+          source: 'chat',
+          channelId: 'web',
+          personId,
+          fromLabel: 'Max',
+        });
+        await webChat.linkRequest(personId, message.id, request.id);
+        asked.push({ id, requestId: request.id });
+      }
+      const [kept, deleted, closed] = asked;
+      assert.ok(kept && deleted && closed);
+      await requests.close(closed.requestId, { by: 'test' });
+      t.clock.advance(1000);
+      const before = t.clock.now();
+      t.clock.advance(1000);
+      await webChat.prune({ before, pendingBefore: before });
+      const stored = await t.store.all('SELECT text FROM web_chat_messages');
+      assert.deepEqual(
+        stored.map(row => row.text),
+        ['', '']
+      );
+      const history = await webChat.list(personId);
+      assert.deepEqual(history, []);
+      await webChat.changeConversation(personId, {
+        action: 'delete',
+        conversationId: deleted.id,
+      });
+      for (const { requestId } of [kept, deleted]) {
+        await webChat.append({
+          personId,
+          direction: 'out',
+          kind: 'text',
+          text: 'Late',
+          requestId,
+        });
+      }
+      const state = await webChat.readState(personId, 'conversation', kept.id);
+      assert.deepEqual(state.counts, { [kept.id]: 1 });
+    });
+
+    it('never quotes an answer about a project in a follow-up', async () => {
+      const { webChat, requests } = t.services;
+      const project = await createProject(t.services, 'secret');
+      const request = await requests.post({
+        title: 'Status',
+        text: 'Status',
+        source: 'chat',
+        channelId: 'web',
+        personId,
+        fromLabel: 'Max',
+      });
+      const answer = await webChat.append({
+        personId,
+        direction: 'out',
+        kind: 'text',
+        text: 'The secret project failed.',
+        requestId: request.id,
+      });
+      const { message } = await webChat.post({
+        personId,
+        text: 'Why?',
+        uploadIds: [],
+      });
+      const open = await webChat.chatContext(personId, String(message.id));
+      assert.equal(open?.text, 'The secret project failed.');
+      // Before messages named their project only the reply did.
+      await requests.reply(request.id, 'The secret project failed.', {
+        by: 'orchestrator',
+      });
+      for (const platformMessageId of [null, String(answer.id)]) {
+        await t.store.run(
+          'UPDATE replies SET project_id = ?, platform_message_id = ? WHERE request_id = ?',
+          [project.id, platformMessageId, request.id]
+        );
+        const scoped = await webChat.chatContext(personId, String(message.id));
+        assert.equal(scoped, null);
+      }
+    });
+
+    it('clears an answer that was being delivered', async () => {
+      const { webChat, withNotificationLock } = t.services;
+      await webChat.changeConversation(personId, {
+        action: 'rename',
+        conversationId: 'main',
+        title: 'Questions',
+      });
+      const { message } = await webChat.post({
+        personId,
+        text: 'How far?',
+        uploadIds: [],
+      });
+      /** @type {Promise<unknown>} */
+      let clearing = Promise.resolve();
+      const outside = AsyncLocalStorage.snapshot();
+      await withNotificationLock(personId, null, async () => {
+        await webChat.append({
+          personId,
+          direction: 'out',
+          kind: 'text',
+          text: 'Halfway',
+          sourceMessageId: String(message.id),
+        });
+        clearing = outside(() =>
+          webChat.changeConversation(personId, {
+            action: 'clear',
+            conversationId: 'main',
+          })
+        );
+        await Promise.race([clearing, setTimeout(200)]);
+      });
+      await clearing;
+      const left = await webChat.list(personId);
+      assert.deepEqual(left, []);
+    });
+
+    it('forgets old conversations without messages, keeping new ones', async () => {
+      const { webChat } = t.services;
+      const make = async (/** @type {string} */ title) => {
+        const made = await webChat.changeConversation(personId, {
+          action: 'create',
+          title,
+        });
+        return made.id;
+      };
+      const empty = await make('Old and empty');
+      const used = await make('Old and used');
+      t.clock.advance(10_000);
+      const before = t.clock.now();
+      t.clock.advance(1);
+      await webChat.post({
+        personId,
+        text: 'hi',
+        uploadIds: [],
+        conversationId: used,
+      });
+      const fresh = await make('New');
+      await webChat.prune({ before, pendingBefore: before });
+      const chats = await webChat.conversations(personId);
+      const ids = chats.map(chat => chat.id);
+      assert.ok(!ids.includes(empty));
+      assert.deepEqual(ids, [fresh, used, 'main']);
     });
   });
 }

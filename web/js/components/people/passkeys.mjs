@@ -64,15 +64,21 @@ export const accessOf = (access, person) => {
 };
 
 /**
- * Everyone's passkeys and invites, and a reload of them with the people.
+ * Everyone's passkeys and invites, which only an owner reads, and a reload of
+ * them with the people.
  *
  * @param {{ reload: () => Promise<void> }} people - The people's resource
+ * @param {boolean} [owner] - Whether the viewer is an owner
  * @returns
  * {{ access: ReturnType<typeof useResource<Access>>, reload: () => Promise<void> }}
  * The passkeys and invites, and the reload
  */
-export const useAccess = people => {
-  const access = useResource(loadAccess, []);
+export const useAccess = (people, owner = true) => {
+  const access = useResource(
+    signal => (owner ? loadAccess(signal) : Promise.resolve(undefined)),
+    [owner],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
+  );
   /** Reloads the people, their passkeys and invites. */
   const reload = async () => {
     await people.reload();
@@ -94,8 +100,8 @@ const removePasskey = async (passkey, reload) => {
   const ok = await confirmAction({
     title: `Remove passkey “${passkey.label}”?`,
     body: passkey.current
-      ? 'You signed in with this passkey, so removing it signs you out.'
-      : `Its sessions end and it can no longer sign in as ${passkey.person?.name ?? 'anyone'}.`,
+      ? 'You signed in with this passkey, so removing it signs you out. Invite links you made for yourself stop working.'
+      : `Its sessions end and it can no longer sign in as ${passkey.person?.name ?? 'anyone'}. Invite links they made for themselves stop working.`,
     confirmLabel: 'Remove passkey',
     danger: true,
   });
@@ -326,7 +332,7 @@ export const PasskeyForm = ({ passkey, people, onDone, onCancel }) => {
       onChange=${setPerson}
       options=${people.map(item => ({ value: item.id, label: item.name }))}
       error=${form.errors.person}
-      hint="Changing this moves the passkey to that person, so it can do what their roles allow."
+      hint="Changing this moves the passkey to that person, so it can do what their roles allow. It also removes the Git accounts they connected for themselves."
     />
     <${FormFooter}
       busy=${form.busy}

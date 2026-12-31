@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
+
 import { MAX_PARAM_LENGTH } from './constants.mjs';
 import { OAuthError } from './errors.mjs';
 
@@ -36,6 +38,12 @@ export const consentForm = z.looseObject({
   request: param,
   decision: param,
   role: param,
+  ...Object.fromEntries(
+    TOKEN_PERMISSIONS.map(action => [
+      `allow_${action}`,
+      z.literal('on').optional(),
+    ])
+  ),
 });
 
 /** A token request: a code (RFC 6749 §4.1.3) or a refresh (§6). */

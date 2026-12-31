@@ -12,6 +12,7 @@ import { IconButton } from './buttons/icon-button.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { FieldRow } from './field-row.mjs';
 import { Fieldset } from './fields/fieldset.mjs';
+import { Locked } from './fields/form-lock.mjs';
 import { TextField } from './fields/text-field.mjs';
 import { ArgumentsField, EnvironmentField } from './launch-fields.mjs';
 import { TargetFields } from './model-picker.mjs';
@@ -44,6 +45,28 @@ import {
 export const SettingsMatches = createContext(
   /** @type {ReadonlySet<string>} */ (new Set())
 );
+
+/**
+ * Whether the viewer may change a setting, by its dotted path; null when they
+ * may change every one.
+ */
+export const SettingsAccess = createContext(
+  /** @type {((path: string) => boolean) | null} */ (null)
+);
+
+/**
+ * A setting the viewer may read but not change, disabled.
+ *
+ * @param {{ path: string, children: Markup }} props - Its path and its field
+ * @returns {Markup} The field
+ */
+const Permitted = ({ path, children }) => {
+  const access = useContext(SettingsAccess);
+
+  return html`<${Locked} locked=${Boolean(access) && !access?.(path)}
+    >${children}<//
+  >`;
+};
 
 /**
  * Marks a setting that a search matched.
@@ -222,6 +245,35 @@ const Fallbacks = ({ value, onChange }) => {
 };
 
 /**
+ * The model selection of each orchestrator beside the default one.
+ *
+ * @param {string} path - The section
+ * @param {any} value - Its value
+ * @param {(value: any) => void} onChange - Change handler
+ * @returns {Markup[] | undefined} A fieldset each
+ */
+const instanceFields = (path, value, onChange) =>
+  value.instances?.map(
+    (/** @type {any} */ item, /** @type {number} */ index) => {
+      /**
+       * @param {any} next - Edited orchestrator
+       * @returns {void} No return value.
+       */
+      const change = next =>
+        onChange({ ...value, instances: value.instances.with(index, next) });
+      return html` <${Permitted} path=${`${path}.instances`}
+        ><${Fieldset} legend=${item.id}
+          ><${TargetFields}
+            role="orchestrator"
+            target=${item}
+            onChange=${change} /><${ProviderFallback}
+            target=${item}
+            onChange=${change} /><//
+      ><//>`;
+    }
+  );
+
+/**
  * One field per property of an object schema.
  *
  * @param
@@ -236,42 +288,27 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
       schema.properties.model
     ) {
       if (key === 'provider') {
-        return html`<${TargetFields}
-          role=${path}
-          target=${value}
-          onChange=${onChange}
-        />`;
+        return html`<${Permitted} path=${`${path}.provider`}
+          ><${TargetFields} role=${path} target=${value} onChange=${onChange}
+        /><//>`;
       }
       if (['model', 'effort', 'nodeModels', 'fallbackEfforts'].includes(key)) {
         return null;
       }
       if (key === 'fallbacks') {
-        return path === 'swarm'
-          ? html`<${Fallbacks} value=${value} onChange=${onChange} />`
-          : html`<${ProviderFallback} target=${value} onChange=${onChange} />`;
+        return html`<${Permitted} path=${`${path}.fallbacks`}
+          >${
+            path === 'swarm'
+              ? html`<${Fallbacks} value=${value} onChange=${onChange} />`
+              : html`<${ProviderFallback}
+                  target=${value}
+                  onChange=${onChange}
+                />`
+          }<//
+        >`;
       }
       if (key === 'instances') {
-        return value.instances?.map(
-          (/** @type {any} */ item, /** @type {number} */ index) => {
-            /**
-             * @param {any} next - Edited orchestrator
-             * @returns {void} No return value.
-             */
-            const change = next =>
-              onChange({
-                ...value,
-                instances: value.instances.with(index, next),
-              });
-            return html` <${Fieldset} legend=${item.id}
-              ><${TargetFields}
-                role="orchestrator"
-                target=${item}
-                onChange=${change} /><${ProviderFallback}
-                target=${item}
-                onChange=${change}
-            /><//>`;
-          }
-        );
+        return instanceFields(path, value, onChange);
       }
     }
     if (
@@ -282,7 +319,9 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
     }
     const picker = modelSetting(path, key, value, onChange);
     if (picker) {
-      return html`<${Matched} path=${`${path}.${key}`}>${picker}<//>`;
+      return html`<${Matched} path=${`${path}.${key}`}
+        ><${Permitted} path=${`${path}.${key}`}>${picker}<//><//
+      >`;
     }
     return html`<${SchemaField}
       path=${`${path}.${key}`}
@@ -345,22 +384,30 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
   if (schema.minimum !== undefined && schema.minimum === schema.maximum) {
     return null;
   }
-  const Field = fieldFor(schema, name, value);
+  const quota = path === 'executor.limits.cpuQuota';
+  const Field = quota ? NumberField : fieldFor(schema, name, value);
 
   const entry = context && { form: context.form, path: fieldPath };
+  const field = html`<${DraftFieldScope.Provider} value=${entry}
+    ><${Field}
+      path=${path}
+      name=${name}
+      trim=${name === 'extraArgs'}
+      label=${label}
+      hint=${withCode(HINTS[path])}
+      schema=${schema}
+      nullable=${nullable}
+      value=${quota && value ? Number.parseFloat(value) / 100 : value}
+      onChange=${quota ? (/** @type {number|null} */ cores) => onChange(cores === null ? null : `${Math.round(cores * 100)}%`) : onChange}
+  /><//>`;
   return html`<${Matched} path=${path}
-    ><${DraftFieldScope.Provider} value=${entry}
-      ><${Field}
-        path=${path}
-        name=${name}
-        trim=${name === 'extraArgs'}
-        label=${label}
-        hint=${withCode(HINTS[path])}
-        schema=${schema}
-        nullable=${nullable}
-        value=${value}
-        onChange=${onChange} /><//
-  ><//>`;
+    >${
+      // The fields of an object are locked one by one.
+      Field === ObjectField
+        ? field
+        : html`<${Permitted} path=${path}>${field}<//>`
+    }<//
+  >`;
 };
 
 /**

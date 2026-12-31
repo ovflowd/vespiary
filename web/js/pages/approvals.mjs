@@ -6,7 +6,7 @@ import { PageHeader } from '../components/ui/page-header.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { focusPageTitle } from '../lib/page-focus.mjs';
-import { isAdmin, isProjectLimited } from '../lib/rights.mjs';
+import { isProjectLimited, may, QUEUE_OPERATORS } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { HistoryView } from './approvals/history.mjs';
@@ -25,7 +25,7 @@ import { MergeQueue } from './queue/merge-panel.mjs';
  */
 const tabsOf = pending => [
   { id: 'pending', label: 'Pending', count: pending },
-  ...(isAdmin()
+  ...(may(QUEUE_OPERATORS)
     ? [{ id: 'merge', label: 'Merge queue', icon: 'git-merge' }]
     : []),
   { id: 'history', label: 'History', icon: 'history' },
@@ -64,7 +64,7 @@ export const ApprovalsPage = () => {
   const ref = query.get('ref');
   useFocusOnRef(ref);
   let view = query.get('view') === 'history' ? 'history' : 'pending';
-  if (isAdmin() && query.get('view') === 'merge') {
+  if (may(QUEUE_OPERATORS) && query.get('view') === 'merge') {
     view = 'merge';
   }
   const state = query.get('state') ?? '';
@@ -73,7 +73,7 @@ export const ApprovalsPage = () => {
     description=${
       isProjectLimited()
         ? 'Actions your projects’ jobs are waiting on someone to approve. Approve or deny them here, or reply in chat with the ref.'
-        : 'Actions waiting for someone to approve them. Approve or deny them here, or reply in chat with the ref.'
+        : 'Actions waiting for someone to approve them. Approve or deny them here, or reply in chat with the ref. Some can only be approved here.'
     }
   >
     <${CliCommands}

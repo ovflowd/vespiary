@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
-import { api } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
+import { PAIRING_POLL_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { SignIn } from '../../pages/accounts/sign-in/dialog.mjs';
@@ -14,6 +15,17 @@ import { Modal } from '../dialog.mjs';
 export default {
   title: 'Accounts/SignIn',
   component: SignIn,
+};
+
+/** A sign-in that waits for the person. */
+const WAITING = {
+  id: 'login_1',
+  accountId: 'claude',
+  method: 'console',
+  state: 'waiting_for_code',
+  url: 'https://platform.claude.com/oauth/authorize',
+  userCode: null,
+  detail: null,
 };
 
 /** @type {StoryObj<typeof SignIn>} */
@@ -44,9 +56,21 @@ export const ManualCommand = {
           })),
         };
       }
+      if (path === '/login-sessions/login_1') {
+        return WAITING;
+      }
+      if (path === '/login-sessions/login_1/qr?format=svg') {
+        return { svg: null };
+      }
       throw new Error(`Unexpected GET ${path}`);
     });
-    return () => get.mockRestore();
+    const post = spyOn(api, 'post').mockResolvedValue(WAITING);
+    const del = spyOn(api, 'del').mockResolvedValue(null);
+    return () => {
+      for (const spy of [get, post, del]) {
+        spy.mockRestore();
+      }
+    };
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -60,6 +84,19 @@ export const ManualCommand = {
       })
     ).toBeVisible();
     await userEvent.selectOptions(canvas.getByRole('combobox'), 'console');
+    await expect(
+      canvas.getByText('claude auth login --console', {
+        selector: '.disclosure-body > code',
+      })
+    ).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Start sign-in' })
+    );
+    await canvas.findByLabelText(/^Code from the sign-in page/);
+    await userEvent.click(
+      canvas.getByText('Run the login command by hand instead')
+    );
     await expect(
       canvas.getByText('claude auth login --console', {
         selector: '.disclosure-body > code',
@@ -93,6 +130,7 @@ const Closable = props => {
 export const ClosedWhileStarting = {
   args: {
     account: { id: 'claude', provider: 'claude' },
+    node: { id: 'n_gpu-box', name: 'gpu-box' },
     onClose: () => {},
   },
   render: args => html`<${Closable} ...${args} />`,
@@ -117,7 +155,7 @@ export const ClosedWhileStarting = {
     await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
     await canvas.findByText('Closed');
     await expect(api.del).not.toHaveBeenCalled();
-    started.resolve({ id: 'login_1', state: 'waiting_for_code' });
+    started.resolve(WAITING);
     await waitFor(() =>
       expect(api.del).toHaveBeenCalledExactlyOnceWith(
         '/login-sessions/login_1',
@@ -223,5 +261,33 @@ export const Pairing = {
     connected.resolve({ status: 'connected' });
     const paired = await within(canvasElement).findByText('Paired');
     await expect(regions[0]).toContainElement(paired);
+  },
+};
+
+/**
+ * Who cancels the passkey prompt is not asked again by the next poll.
+ *
+ * @type {StoryObj<typeof SignIn>}
+ */
+export const PairingDeclined = {
+  render: () => html`<${PairingPanel} channelId="whatsapp" />`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ status: 'stopped' });
+    const post = spyOn(api, 'post').mockRejectedValue(
+      new ApiError(403, 'E_CONFIRM', 'Not confirmed, so nothing was changed.')
+    );
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText(/nothing was changed/);
+    await new Promise(resolve => setTimeout(resolve, PAIRING_POLL_MS + 200));
+    // The sign-in of an earlier story may still ask for its own state.
+    await expect(api.get).not.toHaveBeenCalledWith(
+      expect.stringContaining('whatsapp'),
+      expect.anything()
+    );
   },
 };

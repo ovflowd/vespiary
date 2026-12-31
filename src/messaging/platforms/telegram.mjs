@@ -4,6 +4,7 @@ import { redactUserinfo } from '#core/url.mjs';
 
 import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
 import { runDetached } from '../task-runners.mjs';
+import { telegramApiRoot } from '../telegram-api.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   decodeId,
@@ -132,11 +133,7 @@ class TelegramPlatform extends PlatformBase {
        */
       bot: () => this.#bot,
       token: secrets.botToken ?? '',
-      // grammY refuses a trailing slash.
-      apiRoot: String(channel.options?.apiRoot ?? TELEGRAM_API_ROOT).replace(
-        /\/+$/,
-        ''
-      ),
+      apiRoot: telegramApiRoot(channel.options),
     };
   }
 
@@ -155,17 +152,16 @@ class TelegramPlatform extends PlatformBase {
       return;
     }
 
-    if (!library) {
-      this.setStatus('connecting');
-      library = await import('grammy');
+    this.setStatus('connecting');
 
-      // Stopped while grammY loaded.
-      if (this.status().status !== 'connecting') {
-        return;
-      }
+    if (!library) {
+      library = await import('grammy');
     }
 
-    this.setStatus('connecting');
+    // Stopped while grammY loaded.
+    if (this.status().status !== 'connecting') {
+      return;
+    }
 
     /** @type {Bot} */
     const bot = new library.Bot(token, {
@@ -411,17 +407,24 @@ class TelegramPlatform extends PlatformBase {
    * @returns {void}
    */
   #poll(bot) {
+    const { apiRoot } = this.#files;
+    const server =
+      apiRoot === TELEGRAM_API_ROOT
+        ? null
+        : `through ${redactUserinfo(apiRoot)}`;
+
     runDetached(
       () =>
         bot.start({
           allowed_updates: ALLOWED_UPDATES,
           drop_pending_updates: false,
           /**
-           * Reports the connection once polling runs.
+           * Reports the connection once polling runs, and a server that is not
+           * Telegram's.
            *
            * @returns {void}
            */
-          onStart: () => this.setStatus('connected'),
+          onStart: () => this.setStatus('connected', server),
         }),
       error => {
         const detail =

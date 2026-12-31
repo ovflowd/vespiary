@@ -280,7 +280,7 @@ export const forgetAccountWindows = async ({ store }, accountId) => {
  * @param {number} now - The daemon's time
  * @returns {ObservedWindow} The window, bounded
  */
-const boundWindow = (window, now) => {
+export const boundWindow = (window, now) => {
   const observedAt = Math.min(window.observedAt, now);
   const windowMinutes =
     window.windowMinutes === null
@@ -376,6 +376,7 @@ const record = async (deps, input) => {
   // Together: the same reading comes again, but would never warn again.
   await deps.tx.run(async () => {
     await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });
+    await deps.tx.changed('account');
     await usageAlert(deps, known, next, now);
   });
   return next;

@@ -1,9 +1,11 @@
+import { isConfirmed } from '#access/sensitive.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
+import { ACTION_TEXT, hasAction, isInNoGroup } from '../rights.mjs';
 import { isProjectLimited } from '../scope/visibility.mjs';
 import {
   CODE_TTL_MS,
-  DEFAULT_OAUTH_ROLE,
   LOOPBACK_HOSTS,
   OAUTH_ROLES,
   REQUEST_TTL_MS,
@@ -14,23 +16,17 @@ import { issuerOf, resourceOf } from './site.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { Auth } from '#api/types.d.ts' */
+/** @import { TokenPermission } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { AuthorizeQuery } from './forms.mjs' */
 /** @import { OAuthStore } from './store.mjs' */
-/** @import { OAuthClient, OAuthRole, PendingRequest } from './types.d.ts' */
+/** @import { OAuthClient, PendingRequest } from './types.d.ts' */
 
 /** @typedef {{ ctx: ModuleContext, store: OAuthStore }} ConsentDeps */
 
 /** What the person is told when a consent answer finds no request. */
 const EXPIRED =
   'This page expired or was answered already: start again from the application.';
-
-/**
- * What a person limited to some projects is told: an MCP client reads every
- * project, so they may not connect one.
- */
-const LIMITED =
-  'Your permissions limit you to some projects, and an MCP client reads all of them: ask an owner to connect it.';
 
 /**
  * What someone signed in with a passkey of no person is told: such a passkey,
@@ -52,51 +48,24 @@ const consentRefusal = auth => {
     return NO_PERSON;
   }
 
-  return isProjectLimited(auth) ? LIMITED : null;
+  return isInNoGroup(auth) ? 'Join a group before connecting a client.' : null;
 };
 
-/** What each role may do, as the consent page says it. */
-const ROLE_TEXT = {
-  observer:
-    'Observer: read the status, queue, jobs, requests, approvals, nodes and usage.',
-  operator:
-    'Operator: also steer the queue, answer requests, drain nodes and stop runners, each ' +
-    'destructive step confirmed. Never approves anything. No settings, accounts or secrets.',
-  admin:
-    "Admin: everything an operator does, and start runners, turn a node's capabilities on and read the audit " +
-    'log. Approving still stays with you, outside the client.',
-};
-
-/**
- * The role the page offers first: `observer` when the scope asks for it and
- * not for `operator`, else `operator`. Never `admin`, whatever the client
- * asks: a client registers anonymously under any name it likes, so only the
- * person picks admin. Other scope values (`openid`, `offline_access`) are
- * ignored.
- *
- * @param {string | undefined} scope - The space-separated scope
- * @returns {OAuthRole} The role the page offers first
+/** Permissions available on both the consent page and its submission.
+ * @param {Auth} auth - Current session
+ * @returns {TokenPermission[]} The available boxes
  */
-const requestedRole = scope => {
-  const asked = new Set((scope ?? '').split(/\s+/));
+const offeredTo = auth =>
+  TOKEN_PERMISSIONS.filter(action =>
+    action === 'owner' ? auth.role === 'admin' : hasAction(auth, action)
+  );
 
-  return asked.has('observer') && !asked.has('operator')
-    ? 'observer'
-    : DEFAULT_OAUTH_ROLE;
+const labels = {
+  ...ACTION_TEXT,
+  approve: 'deny approvals',
+  owner:
+    'use all your owner permissions except approvals and actions requiring a passkey',
 };
-
-/**
- * The roles a dashboard session may give a client: any for an admin (an
- * owner's passkey), only `observer` for anyone else, who reads on the
- * dashboard too. A client's role does not follow its person's permissions:
- * MCP's `operator` reaches more than any of them gives, and a person limited
- * to some projects is refused before this (`LIMITED`).
- *
- * @param {Auth} auth - The signed-in person
- * @returns {readonly OAuthRole[]} The roles the page offers
- */
-const grantableRoles = auth =>
-  auth.role === 'admin' ? OAUTH_ROLES : ['observer'];
 
 /**
  * Whether a redirect URI is one the client registered. A loopback `http:`
@@ -194,21 +163,51 @@ dashboard can allow that.</p>
   });
 
 /**
- * The consent form: who asks, where the answer goes, and which role to give.
+ * What a session whose passkey was used too long ago is told: a client keeps
+ * its access, so connecting one is a sensitive action
+ * (`src/access/sensitive.mjs`), and only the dashboard can ask for the
+ * passkey.
+ *
+ * @param {FastifyReply} reply - The reply
+ * @param {{ name: string, next: string, link?: string }} page - What asks for
+ * access, the step after the passkey, and the page that continues, if any
+ * @returns {FastifyReply} The sent reply
+ */
+const confirmPage = (reply, { name, next, link }) =>
+  sendPage(reply, {
+    status: 200,
+    title: 'Confirm with your passkey',
+    body: `<p>To connect <strong>${escapeHtml(name)}</strong>, use your passkey first. You used it more than ten minutes ago.</p>
+<ol>
+  <li><a href="/#/confirm" target="_blank" rel="noopener">Open the dashboard</a> and confirm there.</li>
+  <li>${escapeHtml(next)}</li>
+</ol>${link ? `\n<p><a class="button primary" href="${escapeHtml(link)}">Continue</a></p>` : ''}`,
+  });
+
+/**
+ * @param {PendingRequest} pending - What was offered
+ * @param {Auth} auth - Current session
+ * @returns {boolean} Whether a role-only form would expose other projects
+ */
+const legacyLimited = (pending, auth) =>
+  !pending.offered && isProjectLimited(auth);
+
+/**
+ * The consent form: who asks, where the answer goes, and which permissions to give.
  *
  * @param {FastifyReply} reply - The reply
  * @param
- * {{ client: OAuthClient, id: string, pending: PendingRequest, grantable: readonly OAuthRole[] }}
- * page - The client, the request id, the request and the roles offered
+ * {{ client: OAuthClient, id: string, pending: PendingRequest }}
+ * page - The client, the request id, the request and its permissions
  * @returns {FastifyReply} The sent reply
  */
-const consentPage = (reply, { client, id, pending, grantable }) => {
+const consentPage = (reply, { client, id, pending }) => {
   const target = URL.parse(pending.redirectUri);
   const destination = target?.host || target?.protocol || pending.redirectUri;
-  const roles = grantable
-    .map(
-      role => `<label><input type="radio" name="role" value="${role}"${role === pending.role ? ' checked' : ''} />
-    ${escapeHtml(ROLE_TEXT[role])}</label>`
+  const boxes = pending.offered
+    ?.map(
+      action =>
+        `<label><input type="checkbox" name="allow_${action}" /> ${escapeHtml(labels[action])}</label>`
     )
     .join('\n');
 
@@ -223,7 +222,9 @@ const consentPage = (reply, { client, id, pending, grantable }) => {
   <input type="hidden" name="request" value="${escapeHtml(id)}" />
   <fieldset>
     <legend>What it may do</legend>
-    ${roles}
+    <p>The client can read what you can read. Tick any extra permissions it needs.
+    Your current roles and projects always apply. No client can approve anything.</p>
+    ${boxes}
   </fieldset>
   <p>Client <code>${escapeHtml(client.id)}</code>. Remove it, and every token it holds, with
   <code>vespiary mcp clients rm ${escapeHtml(client.id)}</code>.</p>
@@ -263,6 +264,50 @@ const targetOf = async (store, query) => {
   }
 
   return { client, redirectUri };
+};
+
+/**
+ * Shows the consent form for a checked request to a session whose passkey was
+ * used lately, or sends its person to use it first.
+ *
+ * @param {ConsentDeps} deps - The module context and the store
+ * @param {FastifyRequest} request - The request, of a dashboard session
+ * @param {FastifyReply} reply - The reply
+ * @param {Pick<PendingRequest, 'redirectUri' | 'state' | 'codeChallenge' | 'resource'> & { client: OAuthClient }} asked
+ * - What the client asked for
+ * @returns {Promise<FastifyReply>} The sent reply
+ */
+const askConsent = async (
+  { ctx, store },
+  request,
+  reply,
+  { client, ...asked }
+) => {
+  const auth = /** @type {Auth & { sessionKey: string }} */ (request.auth);
+
+  if (!isConfirmed(auth, ctx.clock.now())) {
+    return confirmPage(reply, {
+      name: client.name,
+      next: 'Come back to this page and press Continue.',
+      link: request.url,
+    });
+  }
+
+  const id = randomToken(18);
+
+  /** @type {PendingRequest} */
+  const pending = {
+    ...asked,
+    clientId: client.id,
+    role: 'observer',
+    offered: offeredTo(auth),
+    sessionKey: auth.sessionKey,
+    expiresAt: ctx.clock.now() + REQUEST_TTL_MS,
+  };
+
+  await store.putRequest(id, pending);
+
+  return consentPage(reply, { client, id, pending });
 };
 
 /**
@@ -330,7 +375,7 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     );
   }
 
-  if (request.auth?.via !== 'web' || !request.auth.sessionHash) {
+  if (request.auth?.via !== 'web' || !request.auth.sessionKey) {
     return signInPage(reply, { client, again: request.url });
   }
 
@@ -340,47 +385,42 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     return sendError(reply, 403, refused);
   }
 
-  const id = randomToken(18);
-  const grantable = grantableRoles(request.auth);
-  const asked = requestedRole(query.scope);
-  /** @type {PendingRequest} */
-  const pending = {
-    clientId: client.id,
+  return askConsent({ ctx, store }, request, reply, {
+    client,
     redirectUri,
     state,
     codeChallenge,
     resource,
-    role: grantable.includes(asked) ? asked : 'observer',
-    sessionHash: request.auth.sessionHash,
-    expiresAt: ctx.clock.now() + REQUEST_TTL_MS,
-  };
-
-  await store.putRequest(id, pending);
-
-  return consentPage(reply, { client, id, pending, grantable });
+  });
 };
 
 /**
- * Keeps a code for the role the person chose, of those they may give, and
+ * Keeps a code for the permissions the person chose, of those they may give, and
  * audits the approval.
  *
  * @param {ConsentDeps} deps - The module context and the store
  * @param {{ auth: Auth, client: OAuthClient, pending: PendingRequest,
- * chosen: string | undefined }} answer - Who approved, for which client and
- * request, and the role they picked
+ * form: Record<string,unknown> }} answer - Who approved, for which client and
+ * request, and the boxes they ticked
  * @returns {Promise<string>} The code
  */
-const grantCode = async ({ ctx, store }, { auth, client, pending, chosen }) => {
-  const grantable = grantableRoles(auth);
+const grantCode = async ({ ctx, store }, { auth, client, pending, form }) => {
+  // Only an outstanding form from an older node can grant a role.
+  const current = offeredTo(auth);
+  const permissions = pending.offered?.filter(
+    action => form[`allow_${action}`] === 'on' && current.includes(action)
+  );
   const role =
-    grantable.find(item => item === chosen) ??
-    (grantable.includes(pending.role) ? pending.role : 'observer');
+    !permissions && auth.role === 'admin'
+      ? (OAUTH_ROLES.find(item => item === form.role) ?? 'observer')
+      : 'observer';
   const code = randomToken(32);
   const now = ctx.clock.now();
 
   await store.putCode(code, {
     clientId: client.id,
     role,
+    permissions,
     resource: pending.resource,
     approvedBy: auth.actor,
     approvedById: auth.personId ?? null,
@@ -395,7 +435,7 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, chosen }) => {
     via: 'web',
     action: 'oauth.authorize',
     target: client.id,
-    data: { client: client.name, role },
+    data: { client: client.name, role, permissions },
   });
 
   return code;
@@ -433,10 +473,18 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
     return sendError(reply, 403, refused);
   }
 
+  if (form.decision === 'approve' && !isConfirmed(auth, ctx.clock.now())) {
+    // The request is not used up, so its page can be answered again.
+    return confirmPage(reply, {
+      name: 'an application',
+      next: 'Go back to the page before this one and approve again.',
+    });
+  }
+
   const pending = await store.takeRequest(form.request ?? '');
   const client = await store.getClient(pending?.clientId ?? '');
 
-  if (!pending || !client || pending.sessionHash !== auth.sessionHash) {
+  if (!pending || !client || pending.sessionKey !== auth.sessionKey) {
     return sendError(reply, 400, EXPIRED);
   }
 
@@ -459,10 +507,10 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
     });
   }
 
-  const code = await grantCode(
-    { ctx, store },
-    { auth, client, pending, chosen: form.role }
-  );
+  if (legacyLimited(pending, auth)) {
+    return sendError(reply, 403, EXPIRED);
+  }
+  const code = await grantCode({ ctx, store }, { auth, client, pending, form });
 
   return redirectBack(reply, pending.redirectUri, { ...answer, code });
 };

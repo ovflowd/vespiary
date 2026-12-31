@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { displayCommand } from '#security/call-text.mjs';
+
 import { visibleText } from '../visible-text.mjs';
 
 const TAG = String.fromCodePoint(0xe_00_61);
 
 describe('visibleText', () => {
-  it('marks every character that does not show', () => {
+  it('marks every character that does not show, in a file as in a command', () => {
     const hidden = [
       ['reversed text', '\u202e'],
       ['a zero-width space', '\u200b'],
@@ -27,6 +29,7 @@ describe('visibleText', () => {
     ];
     for (const [name, char] of hidden) {
       assert.equal(visibleText(`a${char}b`), 'a\ufffdb', name);
+      assert.equal(displayCommand(`a${char}b`), 'a\ufffdb', name);
     }
     assert.equal(visibleText(TAG.repeat(3)), '\ufffd'.repeat(3));
   });

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { getRemoteQueue } from '#cluster/queue.mjs';
-import { isVespiaryError } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { needsCredential } from '#git/credential-wait.mjs';
@@ -9,14 +9,24 @@ import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { watchLandings } from '#git/queue/publications.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { leavesDrafts } from '#services/job-model.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { errorKind } from './failure-kind.mjs';
+import { recordFinal } from './final-commits.mjs';
 import { commitAccess } from './git-access/commit-token.mjs';
-import { candidateGrant, grantSigningConfig } from './git-access/signing.mjs';
-import { isIntegration } from './integration-job.mjs';
+import {
+  candidateGrant,
+  commitSigner,
+  grantSigningConfig,
+  UNSIGNED,
+} from './git-access/signing.mjs';
+import { isCheckRun, isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
+/** @import {GitGrant} from '#git/types.d.ts' */
+/** @import {Failure, ExecutorSettings, ExecutorRuntime, TrackedJob, Workspace, FinalizeInput, FinalizeResult} from './types.d.ts' */
+/** @typedef {Pick<FinalizeInput,'signing'|'seal'> & {access?:Awaited<ReturnType<typeof commitAccess>>}} CommitSetup */
 
 const PUSH_CREDENTIAL_RETRIES = 4;
 
@@ -25,7 +35,6 @@ export class PendingPush extends Error {}
 
 /** @import { Observer } from '#git/branches/ownership.mjs' */
 /** @typedef {{reason:string,credential:boolean}} Offline */
-/** @import {Failure, ExecutorSettings, ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
 /**
  * Raises an alert about a job on the events log.
  *
@@ -139,6 +148,79 @@ function satelliteObserver(receipt) {
 }
 
 /**
+ * How a job's commits get their name and signature. Vespiary writes the final
+ * ones in this process. Where a job signs its own, Git runs a program that
+ * asks for the signature.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - Its grant
+ * @param {{ legacy: ExecutorSettings['signing'], fetched: boolean }} node - The
+ * node's own signing, and whether it just asked the Git host
+ * @returns {Promise<CommitSetup>} The setup
+ */
+const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
+  if (!leavesDrafts(item.state.job)) {
+    const signing = await grantSigningConfig(runtime, grant, legacy);
+    const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
+    const access = await commitAccess(runtime, item, held);
+    return { signing, access };
+  }
+  const sign = await commitSigner(runtime, item, grant, legacy);
+  if (!sign && !grant.identity) {
+    // Nothing to add, so the drafts are the final commits.
+    return { signing: null };
+  }
+  /** Neither a cancelled job nor a lost lease gets more signatures. */
+  const check = () => {
+    if (item.stopping) {
+      const why = item.stopping === 'lost' ? 'lost its lease' : 'was stopped';
+      throw conflict(`job ${item.id} ${why}`);
+    }
+  };
+  /**
+   * @param {string} commit - The newest final commit
+   * @returns {Promise<void>} Settles once the commit is recorded.
+   */
+  const record = commit => recordFinal(runtime, item, { commit });
+  return {
+    signing: sign ? UNSIGNED : null,
+    seal: { sign, fetched, check, record },
+  };
+};
+
+/**
+ * What Vespiary knows of the repository's branches. Only the primary's store
+ * has it, so a satellite asks the primary for confirmed landings and goes
+ * without the rest.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - Its grant
+ * @param {Pick<FinalizeResult,'replacedCommit'>} receipt - Evidence for the primary
+ * @returns {Pick<FinalizeInput,'owner'|'names'|'landings'|'observe'>} The records
+ */
+const branchRecords = (runtime, item, grant, receipt) => {
+  const { services, config } = runtime.ctx;
+  const { job } = item.state;
+  const satellite = config.cluster.mode === 'satellite';
+  const remote = getRemoteQueue(runtime.ctx);
+  return {
+    owner: jobBranchOwner(services.kv, job.projectId, item.id),
+    names: satellite ? undefined : { services, job, identity: grant.identity },
+    landings: watchLandings(
+      services.kv,
+      job.projectId,
+      grant.pushProject,
+      remote ? () => remote.gitPublications(item.id, item.token) : undefined
+    ),
+    observe: satellite
+      ? satelliteObserver(receipt)
+      : watchPush(services, job.projectId, item.id, grant),
+  };
+};
+
+/**
  * Commits as the job's git profile (else `executor.gitUser`) and pushes with
  * its account. When the host cannot be asked, the commit stays on this node.
  *
@@ -155,29 +237,19 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     return final.saved;
   }
   const { transport, offline } = final;
-  /** @type {Awaited<ReturnType<typeof commitAccess>> | undefined} */
-  let access;
+  /** @type {CommitSetup | undefined} */
+  let setup;
   try {
     const grant = await candidateGrant(item, final.grant, settings.signing);
-    const signing = await grantSigningConfig(runtime, grant, settings.signing);
-    const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
-    access = await commitAccess(runtime, item, held);
-    const remote = getRemoteQueue(runtime.ctx);
+    setup = await commitSetup(runtime, item, grant, {
+      legacy: settings.signing,
+      fetched: !unasked,
+    });
     const receipt = {};
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
-      owner: jobBranchOwner(runtime.ctx.services.kv, job.projectId, item.id),
-      landings: watchLandings(
-        runtime.ctx.services.kv,
-        job.projectId,
-        grant.pushProject,
-        remote ? () => remote.gitPublications(item.id, item.token) : undefined
-      ),
-      observe:
-        runtime.ctx.config.cluster.mode === 'satellite'
-          ? satelliteObserver(receipt)
-          : watchPush(runtime.ctx.services, job.projectId, item.id, grant),
+      ...branchRecords(runtime, item, grant, receipt),
       account: grant.transport,
       job,
       push: push && !offline,
@@ -189,8 +261,9 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       trailers: job.project?.providerOverrides.commitTrailers,
       model: item.state.model,
       gitUser: grant.identity ?? settings.gitUser,
-      signing,
-      commitEnv: access.env,
+      signing: setup.signing,
+      seal: setup.seal,
+      commitEnv: setup.access?.env,
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
@@ -206,7 +279,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     await bestEffort(
       runtime,
       { what: 'revoke the commit token', jobId: item.id },
-      async () => access?.revoke()
+      async () => setup?.access?.revoke()
     );
   }
 };
@@ -294,6 +367,7 @@ const branchMetadata = ({ state }, git) => ({
   commits: git.commits,
   diffStat: git.diffStat,
   testsOnlyFix: git.testsOnlyFix ?? false,
+  testsKept: git.testsKept ?? false,
   replay: git.replay,
   committed: git.committed,
   pushed: git.pushed,
@@ -317,8 +391,10 @@ const branchMetadata = ({ state }, git) => ({
  */
 export const saveBranch = async (runtime, item, metadata, unasked) => {
   const { workspace, job } = item.state;
+  // What checks leave in their checkout is nobody's work.
   if (
     !workspace ||
+    isCheckRun(job) ||
     (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
   ) {
     return;
@@ -330,6 +406,10 @@ export const saveBranch = async (runtime, item, metadata, unasked) => {
     : null;
   if (job.mode === 'rw') {
     if (gitError && !git.commit) {
+      if (item.stopping === 'lost') {
+        // The queue can still answer again, and nobody has to fix anything.
+        return { error: gitError, retryable: true };
+      }
       const error = git.kept
         ? uncommittedNotice(runtime.ctx, gitError, git.kept)
         : gitError;

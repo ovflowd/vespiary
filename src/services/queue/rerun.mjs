@@ -1,3 +1,4 @@
+import { jobCpuSchema } from '#config/sections/capacity.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 
 import {
@@ -10,8 +11,9 @@ import { toJob } from '../job-model.mjs';
 import { manualReviewStatuses } from '../review/state.mjs';
 import { rerunSource } from './continuation.mjs';
 import { releaseHold } from './control.mjs';
-import { rerunLinks, enqueue } from './enqueue.mjs';
+import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
+import { unfinishedWork } from './metadata.mjs';
 import { chosenTarget } from './node-target.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 
@@ -130,6 +132,7 @@ export const rerunInput = async (deps, id, options = {}) => {
   // a new job.
   return {
     [rerunSource]: id,
+    [retryWork]: unfinishedWork(row, deps.clock.now(), options.startFresh),
     project: job.projectId,
     title: job.title,
     [rerunLinks]: job.links,
@@ -148,6 +151,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     priority: job.priority,
     maxAttempts: job.maxAttempts,
     dependsOn: dependencies.map(edge => edge.related_id),
+    cpu: jobCpuSchema.safeParse(job.metadata.cpu).data,
     metadata: {
       rerunOf: id,
       ...(job.metadata.providerLocked === true && { providerLocked: true }),
@@ -191,10 +195,15 @@ async function needsFreshReview(services, source) {
 
 const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
-/** @param {Job} source - Successful job whose base may have moved
- * @returns {boolean} True unless the base is pinned to a commit or tag. */
+/** A branch below finished work may be gone by now, so the queue looks up the
+ * target under it. Continued work names its target, and read-only work reads
+ * what it was asked to read.
+ * @param {Job} source - Job to repeat
+ * @returns {boolean} False also for a base pinned to a commit or tag. */
 const movingBase = source =>
   source.state === 'succeeded' &&
+  source.mode === 'rw' &&
+  !source.parentId &&
   !revision.test(source.baseRef ?? '') &&
   !source.baseRef?.startsWith('refs/tags/');
 

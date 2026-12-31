@@ -39,7 +39,10 @@ const holdsLease = item => !item.settled && item.stopping !== 'lost';
  */
 const enforceFence = (runtime, item, now) => {
   const sinceMs = now - item.renewedAt;
-  if (!holdsLease(item) || sinceMs <= runtime.timings.fenceAfterMs) {
+  if (
+    !holdsLease(item) ||
+    sinceMs <= runtime.timings.fenceAfterMs(item.state.job.leaseTtlMs)
+  ) {
     return;
   }
 
@@ -255,7 +258,8 @@ const isLeaseLost = error =>
 const renew = async (runtime, item) => {
   const sentAt = runtime.ctx.clock.now();
   try {
-    await runtime.queue.heartbeat(item.id, item.token);
+    const beat = await runtime.queue.heartbeat(item.id, item.token);
+    item.state.job.leaseTtlMs = beat.leaseTtlMs;
     item.renewedAt = sentAt;
   } catch (error) {
     if (item.settled) {
@@ -288,7 +292,10 @@ const renew = async (runtime, item) => {
  */
 const renewDeferred = async (runtime, job) => {
   try {
-    await runtime.queue.heartbeat(job.id, job.leaseToken);
+    const sentAt = runtime.ctx.clock.now();
+    const beat = await runtime.queue.heartbeat(job.id, job.leaseToken);
+    job.leaseTtlMs = beat.leaseTtlMs;
+    job.leaseSentAt = sentAt;
   } catch (error) {
     if (isLeaseLost(error)) {
       runtime.deferred.delete(job.id);

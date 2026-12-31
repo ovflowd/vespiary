@@ -95,6 +95,10 @@ describe('the API page generator', () => {
     assert.equal(whoLabel(op({})), 'anyone');
     assert.equal(whoLabel(op({ roles: ['admin'] })), 'admin');
     assert.equal(
+      whoLabel(op({ roles: ['admin'], own: true })),
+      'admin, any session for its own'
+    );
+    assert.equal(
       whoLabel(op({ roles: [...READ_ROLES, 'agent'] })),
       'read, agent'
     );

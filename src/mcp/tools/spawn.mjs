@@ -28,11 +28,28 @@ const part = z.strictObject({
   reason,
   depends_on: dependsOn,
 });
+// Not for a worker: its jobs stay on the branch its own job is for.
 const configurable = part.extend({
+  base_ref: enqueueSchema.shape.baseRef.describe(
+    'branch the work is for (default: the one the source job is for)'
+  ),
   account_id: enqueueSchema.shape.accountId,
   account_failover: enqueueSchema.shape.accountFailover,
 });
 const annotations = { destructiveHint: false, openWorldHint: true };
+
+/** A worker's jobs are its job's, for the person that one is for. The agent's
+ * own token must not take that person's place.
+ * @param {ToolCall} call - Authenticated tool call
+ * @param {Job} job - The job that asks
+ * @returns {{ principal?: string; by: string; tokenId: undefined; personId: string | undefined; }} The actor the spawned job is queued as.
+ */
+const workerActor = (call, job) => ({
+  ...call.actor,
+  by: `job:${job.id}`,
+  tokenId: undefined,
+  personId: job.requesterPersonId,
+});
 
 /** @param {ToolCall} call - Authenticated tool call
  * @param {string} origin - Source
@@ -49,11 +66,11 @@ async function spawn(call, origin, parts, follow) {
   const limits = policy(project, swarm.spawn);
   const worker = auth.role === 'agent';
   await authorizeSpawn(call, job, project.id);
-  const actor = worker
-    ? { ...call.actor, by: `job:${origin}`, personId: job.requesterPersonId }
-    : call.actor;
+  const actor = worker ? workerActor(call, job) : call.actor;
   const created = [];
-  for (const { depends_on, account_id, account_failover, ...fields } of parts) {
+  for (const wanted of parts) {
+    const { depends_on, account_id, account_failover, base_ref, ...fields } =
+      wanted;
     if (worker) {
       checkScope(job, fields);
     }
@@ -63,6 +80,7 @@ async function spawn(call, origin, parts, follow) {
       accountFailover: account_failover,
       project: project.id,
       dependsOn: depends_on,
+      baseRef: base_ref,
       ...(follow ? { followUpOf: origin } : { parent: origin }),
       ...(worker && {
         mode: fields.mode ?? job.mode,
@@ -93,6 +111,7 @@ async function spawn(call, origin, parts, follow) {
     created.push({
       id: entry.job.id,
       state: entry.job.state,
+      baseRef: entry.job.baseRef,
       approvalRef: entry.approvalRef,
     });
   }

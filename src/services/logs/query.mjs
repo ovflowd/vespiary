@@ -1,6 +1,7 @@
 import { fromJson } from '#store/columns.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 
+import { withoutChatIdentities } from '../chat-identities.mjs';
 import {
   CLAIMED_PREFIXES,
   DEFAULT_LEVEL,
@@ -179,5 +180,12 @@ export const readEvents = async ({ store }, query, cursor, limit) => {
     [...params, limit]
   );
 
-  return rows.map(fromEvent);
+  const entries = rows.map(fromEvent);
+
+  return query.hideChats
+    ? entries.map(entry => ({
+        ...entry,
+        data: withoutChatIdentities(entry.data),
+      }))
+    : entries;
 };

@@ -1,27 +1,29 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { scrubRecord, scrubText } from '#core/scrub.mjs';
-import { redactUrl } from '#core/url.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { apiBase } from '#git/hosts.mjs';
-import { knownSecrets } from '#git/known-secrets.mjs';
 import { fromJson, toFlag, toJson } from '#store/columns.mjs';
 
-import { classifyFailure } from './account-failure.mjs';
+import { cleanCheck, readAccount } from './git-account-check.mjs';
 import {
-  currentRef,
-  replaceCredential,
-  storedCredential,
-} from './git-credential.mjs';
+  assertMayConnect,
+  assertNoDefault,
+  refuseTakenLabel,
+} from './git-account-rules.mjs';
+import { currentRef, replaceCredential } from './git-credential.mjs';
 import {
   accountCreate,
   accountUpdate,
-  toAccount,
   changed,
   findAccountRow,
   clearDefaults,
   CHECK_VERSION,
+  OWNED,
+  ownerOf,
+  secretLabel,
+  storedName,
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
 import { refToId } from './secrets.mjs';
@@ -37,54 +39,21 @@ import { refToId } from './secrets.mjs';
  *   GitProfileRecord,
  * } from '#git/types.d.ts'
  */
+/** @import { GitScope } from './git-records.mjs' */
 /** @import { SecretsService, ServiceDeps } from './types.d.ts' */
 
-/** @typedef {ServiceDeps & { secretsService: SecretsService }} AccountDeps */
+/** @typedef {GitScope & { secretsService: SecretsService }} AccountDeps */
 
 /**
- * Keep the fixed status enum intact even for a short test credential.
+ * Lists Vespiary's accounts, or a person's, by label.
  *
- * @param {AccountDeps} deps - Services
- * @param {GitAccountRecord} account - Owner of the check
- * @param {GitCheck} check - Host result
- * @returns {Promise<GitCheck>} The masked check
- */
-const maskCheck = async (deps, account, check) => {
-  const secret = await storedCredential(deps, account);
-  const { status, at, ...fields } = check;
-  fields.detail = redactUrl(fields.detail);
-  return {
-    status,
-    at,
-    ...scrubRecord(fields, ...knownSecrets(account, secret)),
-  };
-};
-
-/**
- * @param {AccountDeps} deps - Services
- * @param {Row} row - Stored account
- * @returns {Promise<GitAccountRecord>} The account with its check masked
- */
-const readAccount = async (deps, row) => {
-  const account = toAccount(row);
-  if (account.lastCheck) {
-    account.lastCheck = await maskCheck(deps, account, account.lastCheck);
-    if (account.lastCheck.status === 'fail') {
-      account.lastErrorClass = classifyFailure(account.lastCheck.detail);
-    }
-  }
-  return account;
-};
-
-/**
- * Lists the accounts, by label.
- *
- * @param {AccountDeps} deps - The store
+ * @param {AccountDeps} deps - The store, and whose accounts
  * @returns {Promise<GitAccountRecord[]>} The accounts
  */
 export const listAccounts = async deps => {
   const rows = await deps.store.all(
-    'SELECT * FROM git_accounts ORDER BY label'
+    `SELECT * FROM git_accounts WHERE ${OWNED} ORDER BY label`,
+    [ownerOf(deps)]
   );
 
   return Promise.all(rows.map(row => readAccount(deps, row)));
@@ -100,7 +69,10 @@ export const listAccounts = async deps => {
  */
 export const getAccount = async (deps, idOrLabel, options) => {
   const row = await (options?.idOnly
-    ? deps.store.get('SELECT * FROM git_accounts WHERE id = ?', [idOrLabel])
+    ? deps.store.get(`SELECT * FROM git_accounts WHERE id = ? AND ${OWNED}`, [
+        idOrLabel,
+        ownerOf(deps),
+      ])
     : findAccountRow(deps, idOrLabel));
   if (!row) {
     throw notFound(`git account ${idOrLabel} not found`);
@@ -117,9 +89,10 @@ export const getAccount = async (deps, idOrLabel, options) => {
  * @returns {Promise<GitAccountRecord | null>} The account
  */
 export const defaultAccount = async (deps, host) => {
+  // 0.3 lists people's accounts too, and can mark one as the default.
   const row = await deps.store.get(
-    'SELECT * FROM git_accounts WHERE host = ? AND is_default = 1',
-    [host]
+    `SELECT * FROM git_accounts WHERE host = ? AND is_default = 1 AND ${OWNED}`,
+    [host, ownerOf(deps)]
   );
 
   return row ? readAccount(deps, row) : null;
@@ -136,37 +109,39 @@ export const defaultAccount = async (deps, host) => {
  */
 export const createAccount = async (deps, input, connection) => {
   const data = parseInput(accountCreate, input, 'git account');
+  assertNoDefault(deps, data);
+  const label = storedName(deps, data.label);
   const isDefault =
     data.isDefault && !Object.keys(connection?.needs ?? {}).length;
   const id = newId(ID_PREFIX.gitAccount);
   const now = deps.clock.now();
   await deps.tx.run(async () => {
+    if (deps.personId) {
+      await assertMayConnect(deps, deps.personId);
+    }
     // SQLite already serializes writers. PostgreSQL needs a lock even for a missing label.
     if (deps.store.driver === 'postgres') {
       await deps.store.get('SELECT pg_advisory_xact_lock(hashtext(?))', [
-        `git.account.${data.label}`,
+        `git.account.${label}`,
       ]);
     }
-    const existing = await findAccountRow(deps, data.label);
-    if (existing) {
-      throw conflict(`git account ${data.label} already exists`);
-    }
+    await refuseTakenLabel(deps, data.label);
 
     const secret = await deps.secretsService.create(
       {
         kind: `git-${data.method}`,
-        label: `git account ${data.label}`,
+        label: secretLabel({ label, personId: deps.personId }),
         value: /** @type {string} */ (data.secret),
       },
       'owned'
     );
     await deps.store.run(
       `INSERT INTO git_accounts (id, label, host, host_type, api_url, method, username, secret_ref, app_id,
-         client_id, public_key, is_default, expires_at, created_at, updated_at, connection)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         client_id, public_key, is_default, expires_at, created_at, updated_at, connection, person_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
-        data.label,
+        label,
         data.host,
         data.hostType,
         data.apiUrl,
@@ -181,6 +156,7 @@ export const createAccount = async (deps, input, connection) => {
         now,
         now,
         connection ? toJson(connection) : null,
+        deps.personId ?? null,
       ]
     );
     if (isDefault) {
@@ -247,7 +223,7 @@ const checkReplacement = (account, data) => {
     throw invalid(
       account.method === 'oauth'
         ? `git account ${account.label}: its sign-in stays with its API URL, sign in to another account for the new one (CLI: vespiary git accounts login)`
-        : `git account ${account.label}: enter its token or key again (API: secret, CLI: --secret -) to use it with a new API URL, or add another account for that URL`
+        : `git account ${account.label}: enter its token or key again to use it with a new API URL, or add another account for that URL`
     );
   }
 };
@@ -310,6 +286,35 @@ const accountSideEffects = async (deps, account, data) => {
 };
 
 /**
+ * The columns a patch writes, with their values.
+ *
+ * @param {AccountDeps} deps - The clock, and whose account
+ * @param {GitAccountRecord} account - Current account
+ * @param {AccountPatch} data - Changes
+ * @param {ConnectionUpdate} [connection] - Verified grant state
+ * @returns {[string, SqlValue][]} Each column once
+ */
+const columnsOf = (deps, account, data, connection) => {
+  const columns = {
+    label: data.label === undefined ? undefined : storedName(deps, data.label),
+    api_url: data.apiUrl,
+    username: data.username,
+    client_id: data.clientId,
+    // A new credential does not expire when the old one did.
+    expires_at: data.secret ? (data.expiresAt ?? null) : data.expiresAt,
+    is_default:
+      data.isDefault === undefined ? undefined : toFlag(data.isDefault),
+    last_check: outdatesCheck(account, data) ? null : undefined,
+    connection: connection?.state ? toJson(connection.state) : undefined,
+    updated_at: deps.clock.now(),
+  };
+
+  return /** @type {[string, SqlValue][]} */ (
+    Object.entries(columns).filter(([, value]) => value !== undefined)
+  );
+};
+
+/**
  * Replace a credential and its grant metadata in the same transaction.
  * @param {AccountDeps} deps - Services
  * @param {string} idOrLabel - Account identifier
@@ -319,6 +324,7 @@ const accountSideEffects = async (deps, account, data) => {
  */
 export const updateAccount = async (deps, idOrLabel, patch, expected) => {
   const data = parseInput(accountUpdate, patch, 'git account change');
+  assertNoDefault(deps, data);
   const account = await getAccount(deps, idOrLabel);
   const expectedDir = typeof expected === 'string' ? expected : undefined;
   const connection = typeof expected === 'object' ? expected : undefined;
@@ -331,26 +337,11 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
     checkReplacement(account, data);
   }
 
-  const columns = {
-    label: data.label,
-    api_url: data.apiUrl,
-    username: data.username,
-    client_id: data.clientId,
-    // A new credential does not expire when the old one did.
-    expires_at: data.secret ? (data.expiresAt ?? null) : data.expiresAt,
-    is_default:
-      data.isDefault === undefined ? undefined : toFlag(data.isDefault),
-    last_check: outdatesCheck(account, data) ? null : undefined,
-    connection: connection?.state ? toJson(connection.state) : undefined,
-    updated_at: deps.clock.now(),
-  };
-  const set = Object.entries(columns).filter(
-    ([, value]) => value !== undefined
-  );
+  const set = columnsOf(deps, account, data, connection);
   // The checks above hold only for the address this read.
   let where = "id = ? AND COALESCE(api_url, '') = ?";
   const params = [
-    ...set.map(([, value]) => /** @type {SqlValue} */ (value)),
+    ...set.map(([, value]) => value),
     account.id,
     account.apiUrl ?? '',
   ];
@@ -361,6 +352,7 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
     where += ' AND connection IS NULL';
   }
   await deps.tx.run(async () => {
+    await refuseTakenLabel(deps, data.label, account.label);
     const assignments = set.map(([key]) => `${key} = ?`).join(', ');
     const result = await deps.store.run(
       `UPDATE git_accounts SET ${assignments}, connection_revision = connection_revision + 1 WHERE ${where}`,
@@ -382,32 +374,48 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
 };
 
 /**
- * Stores the result of an account's test, and the expiry the host reported.
- * The result is dropped when the account changed its API URL or username
- * during the test, as it is about the old ones.
+ * Stores the result of an account's test, and the expiry and the confirmed
+ * addresses the host reported. The result is dropped when the account changed
+ * its API URL or username during the test, as it is about the old ones.
  *
  * @param {AccountDeps} deps - The store and clock
  * @param {string} id - The account
- * @param {{ check: GitCheck, expiresAt?: number | null, tested?: Pick<GitAccountRecord, 'apiUrl' | 'username'> }} result
+ * @param {{ check: GitCheck, expiresAt?: number | null, emails?: string[], tested?: Pick<GitAccountRecord, 'apiUrl' | 'username'> }} result
  * - The check, and the account as it was tested
  * @returns {Promise<GitCheck>} The sanitized check
  */
 export const recordAccountCheck = async (
   deps,
   id,
-  { check, expiresAt, tested }
+  { check, expiresAt, emails, tested }
 ) => {
   const account = await getAccount(deps, id);
-  const clean = await maskCheck(deps, account, check);
+  const clean = await cleanCheck(deps, account, check);
+
+  if (clean.unreadable) {
+    // Not stored: with the right master key the account works again.
+    return clean;
+  }
+
   clean.detail = scrubText(clean.detail);
   const stored = toJson({ ...clean, version: CHECK_VERSION });
   const { apiUrl, username } = tested ?? account;
-  const expiry = expiresAt === undefined ? [] : [expiresAt];
+  const columns = Object.entries({
+    last_check: stored,
+    expires_at: expiresAt,
+    emails: emails && toJson(emails),
+  }).filter(([, value]) => value !== undefined);
+  const assignments = columns.map(([column]) => `${column} = ?`).join(', ');
   await deps.tx.run(async () => {
     const { changes } = await deps.store.run(
-      `UPDATE git_accounts SET last_check = ?${expiry.length ? ', expires_at = ?' : ''}
+      `UPDATE git_accounts SET ${assignments}
        WHERE id = ? AND COALESCE(api_url, '') = ? AND COALESCE(username, '') = ?`,
-      [stored, ...expiry, id, apiUrl ?? '', username ?? '']
+      [
+        ...columns.map(([, value]) => /** @type {SqlValue} */ (value)),
+        id,
+        apiUrl ?? '',
+        username ?? '',
+      ]
     );
     if (changes) {
       await changed(deps, 'account', id);
@@ -418,7 +426,8 @@ export const recordAccountCheck = async (
 
 /**
  * Removes an account, and its secret if nothing else uses it. Refused while a
- * mapping, a profile or a GitHub runner pool uses the account.
+ * mapping, a profile or a GitHub runner pool uses the account. Those cannot use
+ * a person's, so they do not keep it.
  *
  * @param {AccountDeps} deps - The store,
  * transactor and secrets
@@ -428,6 +437,17 @@ export const recordAccountCheck = async (
  */
 export const removeAccount = async (deps, idOrLabel, options) => {
   const account = await getAccount(deps, idOrLabel, options);
+
+  if (account.personId) {
+    // 0.3 lists people's accounts too, and lets owners choose one.
+    for (const table of ['git_mappings', 'git_profiles']) {
+      await deps.store.run(
+        `UPDATE ${table} SET account_id = NULL WHERE account_id = ?`,
+        [account.id]
+      );
+    }
+  }
+
   const used = await deps.store.get(
     `SELECT (SELECT COUNT(*) FROM git_mappings WHERE account_id = ?) AS mappings,
        (SELECT COUNT(*) FROM git_profiles WHERE account_id = ?) AS profiles`,
@@ -445,7 +465,7 @@ export const removeAccount = async (deps, idOrLabel, options) => {
   const pools = github.filter(
     pool => fromJson(pool.options, {}).account === account.id
   );
-  if (pools.length > 0) {
+  if (pools.length > 0 && !account.personId) {
     throw conflict(
       `git account ${account.label} is used by runner pool(s) ${pools.map(row => row.name).join(', ')}`
     );

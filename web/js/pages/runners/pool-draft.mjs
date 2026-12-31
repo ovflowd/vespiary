@@ -1,5 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { sameValue } from '../../lib/draft-store.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { needsForce } from '../../lib/settings.mjs';
 import { kindView } from './kinds/index.mjs';
@@ -66,21 +67,72 @@ const poolDraft = pool => ({
 });
 
 /**
+ * Values with the ones nobody touched moved on.
+ *
+ * @param {Record<string, any>} current - The values now
+ * @param {Record<string, any>} from - What an untouched value still is
+ * @param {Record<string, any>} to - What it becomes
+ * @returns {Record<string, any>} The values
+ */
+const moveOn = (current, from, to) =>
+  Object.fromEntries(
+    Object.keys({ ...current, ...to }).map(key => [
+      key,
+      sameValue(current[key], from[key]) ? to[key] : current[key],
+    ])
+  );
+
+/**
  * A pool form's values with a change-handler factory for the pool's own
  * fields, its options and its credential inputs. Choosing another kind
- * starts from that kind's defaults.
+ * starts from that kind's defaults. A pool's page stays open, so values
+ * nobody touched follow settings saved meanwhile, here or elsewhere: saving
+ * older ones would put them back.
  *
  * @param {any} pool - The pool, or null for a new one
  * @param {string} kind - The kind a new pool starts as
  * @returns {{ draft: PoolDraft, set: (key: keyof PoolDraft) => (value: any)
  * => void, setOption: (key: string) => (value: any) => void,
- * setCredential: (key: string) => (value: string) => void }} The values and
- * their setters
+ * setCredential: (key: string) => (value: string) => void,
+ * saved: (sent: PoolDraft) => void }} The values, their setters, and what
+ * takes the values just saved
  */
 export const usePoolDraft = (pool, kind) => {
   const [draft, setDraft] = useState(() =>
     pool === null ? newDraft(kind) : poolDraft(pool)
   );
+  const untouched = useRef(draft);
+
+  /**
+   * Moves every value nobody touched on.
+   *
+   * @param {PoolDraft} from - What an untouched value still is
+   * @param {PoolDraft} to - What it becomes
+   * @returns {void}
+   */
+  const follow = (from, to) => {
+    untouched.current = to;
+    setDraft(
+      current =>
+        /** @type {PoolDraft} */ ({
+          ...moveOn(current, from, to),
+          options: moveOn(current.options, from.options, to.options),
+          credential: moveOn(
+            current.credential,
+            from.credential,
+            to.credential
+          ),
+        })
+    );
+  };
+
+  const stored = pool === null ? draft : poolDraft(pool);
+
+  useEffect(() => {
+    if (pool !== null && !sameValue(stored, untouched.current)) {
+      follow(untouched.current, stored);
+    }
+  }, [pool]);
 
   /**
    * A change handler for one of the pool's own fields.
@@ -119,7 +171,17 @@ export const usePoolDraft = (pool, kind) => {
       credential: { ...current.credential, [key]: value },
     }));
 
-  return { draft, set, setOption, setCredential };
+  /**
+   * Empties the credential inputs the server now has, and counts what was
+   * sent as untouched. Anything typed since stays.
+   *
+   * @param {PoolDraft} sent - The values sent
+   * @returns {void}
+   */
+  const saved = sent =>
+    follow(sent, { ...sent, credential: kindView(sent.kind).credential(pool) });
+
+  return { draft, set, setOption, setCredential, saved };
 };
 
 /**

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { TextField } from './fields/text-field.mjs';
@@ -39,14 +40,19 @@ export const NudgeDialog = ({ id, open, onClose }) => {
     onClose=${onClose}
     onSubmit=${send}
   >
-    <${TextField}
-      label="Message (optional)"
-      value=${text}
-      onInput=${setText}
-      multiline=${true}
-      rows=${3}
-      hint="Typed into its session as a one-line wake-up. Empty sends the standard “check your inbox” nudge."
-    />
+    ${
+      // Text reaches the session's prompt: an owner's.
+      isAdmin()
+        ? html`<${TextField}
+            label="Message (optional)"
+            value=${text}
+            onInput=${setText}
+            multiline=${true}
+            rows=${3}
+            hint="Typed into its session as a one-line wake-up. Empty sends the standard “check your inbox” nudge."
+          />`
+        : html`<p>It gets the standard “check your inbox” nudge.</p>`
+    }
     <${DialogActions} onCancel=${onClose} label="Nudge" />
   <//>`;
 };

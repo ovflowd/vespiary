@@ -62,6 +62,12 @@
   #main-navigation .nav a {
     padding-block: 0.15rem;
   }
+  #main-navigation .nav {
+    gap: 0;
+  }
+  #main-navigation .nav-group {
+    padding-top: 0.35rem;
+  }
 }
 
 .sidebar-heading {

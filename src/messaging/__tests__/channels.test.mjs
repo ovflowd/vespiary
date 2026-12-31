@@ -6,7 +6,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 /** @import { MemoryPlatform } from '../platforms/memory.mjs' */
 /** @import { Harness } from './fixtures/harness.mjs' */
-/** @import { SettingsEntry } from '../../services/types.d.ts' */
+/** @import { SettingsEntry } from '../../services/settings-types.d.ts' */
 /** @import { Hub } from '../hub.mjs' */
 /** @import { SentItem } from '../platforms/memory.mjs' */
 /** @import { Services } from '../../services/types.d.ts' */

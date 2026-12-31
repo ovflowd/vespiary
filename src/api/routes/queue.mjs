@@ -8,7 +8,7 @@ import {
 import { listView, viewJobs } from '#services/list-view.mjs';
 
 import { authOf } from '../auth/caller.mjs';
-import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
+import { requireAction, requireRead } from '../auth/guard.mjs';
 import {
   listProjectScope,
   withVisibleParents,
@@ -16,7 +16,7 @@ import {
 import { mountRoutes } from '../mount-routes.mjs';
 import { jobSearchQuery } from '../query-schemas.mjs';
 import { validate } from '../validation.mjs';
-import { againJob } from './queue-again.mjs';
+import { againJob, QUEUE_RUNNERS } from './queue-again.mjs';
 import { cancelJob, clearQueue, control, setModel } from './queue-controls.mjs';
 import { enqueue, rerunJob } from './queue-enqueue.mjs';
 import { nodeRoute } from './queue-node.mjs';
@@ -84,19 +84,19 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/queue/clear',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('operate'),
     handler: clearQueue,
   },
   {
     method: 'POST',
     url: '/jobs/:id/cancel',
-    preHandler: requireAction('queue'),
+    preHandler: requireAction([...QUEUE_RUNNERS]),
     handler: cancelJob,
   },
   .../** @type {const} */ (['park', 'resume', 'retry']).map(action => ({
     method: /** @type {const} */ ('POST'),
     url: `/jobs/:id/${action}`,
-    preHandler: requireAction('queue'),
+    preHandler: requireAction([...QUEUE_RUNNERS]),
     handler: control(action),
   })),
   {
@@ -114,7 +114,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/jobs/:id/move',
-    preHandler: requireAction('queue'),
+    preHandler: requireAction([...QUEUE_RUNNERS]),
     handler: moveJob,
   },
   {
@@ -132,7 +132,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/jobs/:id/priority',
-    preHandler: requireAction('queue'),
+    preHandler: requireAction([...QUEUE_RUNNERS]),
     handler: setPriority,
   },
 ];

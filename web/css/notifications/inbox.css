@@ -216,6 +216,10 @@
   margin-left: auto;
   gap: 0.85rem;
 }
+/* Buttons without a switch stand as close as small ones do elsewhere. */
+.preference-row > .row:not(:has(> .preference-switch)) {
+  gap: 0.375rem;
+}
 button.preference-switch {
   width: 2.6rem;
   min-height: 1.5rem;
@@ -241,6 +245,10 @@ button.preference-switch[aria-checked='true'] {
 }
 .preference-card .preference-row > svg.icon {
   width: 1.75rem;
+}
+.own-passkeys ul {
+  margin: 0;
+  padding-left: 1.25rem;
 }
 .delivery-status {
   position: sticky;

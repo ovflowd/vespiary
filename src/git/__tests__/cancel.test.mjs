@@ -195,10 +195,11 @@ it('records only a confirmed update and cancels only its still queued push', asy
 for (const relation of /** @type {const} */ ([
   'verified fix parent',
   'recorded review root',
+  'second managed fix on the first fix round branch',
   'unrelated round',
   'forged rerun metadata',
 ])) {
-  it(`requires publication lineage for ${relation} at enqueue and receipt recording`, async () => {
+  it(`requires publication lineage for ${relation} at enqueue and primary and satellite receipt recording`, async () => {
     await using t = await createTestServices();
     const { project } = await setup(t);
     const { kv, queue } = t.services;
@@ -213,37 +214,62 @@ for (const relation of /** @type {const} */ ([
     const lease = await queue.lease({ nodeId: 'primary' });
     assert.ok(lease);
     const base = `vespiary/${owner.id}`;
-    const round = `${base}-r2`;
     await queue.markRunning(owner.id, lease.leaseToken, { branch: base });
 
+    const managed =
+      relation === 'second managed fix on the first fix round branch';
+    const creator = managed ? { by: 'review-autopilot' } : actor;
+    let parent = owner;
+    let round = `${base}-r2`;
+    if (managed) {
+      await queue.complete(owner.id, lease.leaseToken, {
+        metadata: { pushed: true, commit: 'c'.repeat(40), mergeBranch: base },
+      });
+      parent = await queue.enqueue({ ...input, parentId: owner.id }, creator);
+      // The review manager stores the series root when it queues a fix.
+      await t.store.run('UPDATE jobs SET review_root=? WHERE id=?', [
+        owner.id,
+        parent.id,
+      ]);
+      const first = await queue.lease({ nodeId: 'primary' });
+      assert.equal(first?.id, parent.id);
+      round = `vespiary/${parent.id}-r1`;
+      await queue.markRunning(parent.id, first.leaseToken, { branch: round });
+      await queue.complete(parent.id, first.leaseToken, {
+        metadata: { pushed: true, commit: sha, mergeBranch: round },
+      });
+    }
+
     const related =
-      relation === 'verified fix parent' || relation === 'recorded review root';
+      relation !== 'unrelated round' && relation !== 'forged rerun metadata';
     const enqueue = () =>
       queue.enqueue(
         {
           ...input,
           branch: round,
-          ...(related && { parentId: owner.id }),
+          ...(related && { parentId: parent.id }),
           ...(relation === 'forged rerun metadata' && {
             metadata: { rerunOf: owner.id },
           }),
         },
-        actor
+        creator
       );
     let publisher;
     if (related) {
       publisher = await enqueue();
       assert.equal(publisher.branch, round);
-      if (relation === 'recorded review root') {
+      if (managed || relation === 'recorded review root') {
         // Model a managed continuation with only its saved series links left.
         await t.store.run(
           'UPDATE jobs SET review_root=?, review_series_id=NULL WHERE id=?',
           [owner.id, publisher.id]
         );
-        await t.store.run(
-          "DELETE FROM job_relations WHERE job_id=? AND relation='fixOf'",
-          [publisher.id]
-        );
+        if (!managed) {
+          await t.store.run(
+            "DELETE FROM job_relations WHERE job_id=? AND relation='fixOf'",
+            [publisher.id]
+          );
+        }
       }
     } else {
       await assert.rejects(
@@ -280,6 +306,30 @@ for (const relation of /** @type {const} */ ([
     assert.equal(keys.length, Number(related));
     if (related) {
       const row = await kv.get(pending, keys[0]);
+      assert.equal(row.branch, round);
+      assert.equal(row.sha, sha);
+      await kv.delete(pending, keys[0]);
+    }
+
+    const satellite = await queue.lease({ nodeId: 'satellite' });
+    assert.equal(satellite?.id, publisher.id);
+    await queue.markRunning(publisher.id, satellite.leaseToken, {
+      branch: round,
+    });
+    const result = await queue.complete(publisher.id, satellite.leaseToken, {
+      metadata: {
+        pushed: true,
+        commit: next,
+        mergeSource: repositoryKey(project.source),
+        mergeBranch: round,
+        replacedCommit: sha,
+      },
+    });
+    assert.equal(result.metadata.replacedCommit, undefined);
+    const satelliteKeys = await kv.keys(pending);
+    assert.equal(satelliteKeys.length, Number(related));
+    if (related) {
+      const row = await kv.get(pending, satelliteKeys[0]);
       assert.equal(row.branch, round);
       assert.equal(row.sha, sha);
     }
@@ -804,11 +854,16 @@ it('keeps CI write specific to GitHub Actions', () => {
   assert.deepEqual(permissions('gitlab', 'pat', 'ci', 'write'), []);
 });
 
-it('accepts a satellite update only for the assigned branch and repository', async () => {
-  await using t = await createTestServices();
-  const { project } = await setup(t);
-  const { queue, kv } = t.services;
-  for (const valid of [false, true]) {
+for (const scenario of /** @type {const} */ ([
+  'assigned branch and repository',
+  'different branch',
+  'different repository',
+  'stale lease',
+])) {
+  it(`checks the satellite receipt for ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { project } = await setup(t);
+    const { queue, kv } = t.services;
     const created = await queue.enqueue(
       { project: project.id, title: 'Build', prompt: 'Build', mode: 'rw' },
       { by: 'test' }
@@ -817,16 +872,29 @@ it('accepts a satellite update only for the assigned branch and repository', asy
     assert.ok(lease);
     const assigned = `vespiary/${created.id}`;
     await queue.markRunning(created.id, lease.leaseToken, { branch: assigned });
-    const result = await queue.complete(created.id, lease.leaseToken, {
+    const input = {
       metadata: {
         pushed: true,
         commit: next,
-        mergeSource: repositoryKey(project.source),
-        mergeBranch: valid ? assigned : branch,
+        mergeSource: repositoryKey(
+          scenario === 'different repository'
+            ? 'https://github.com/acme/other'
+            : project.source
+        ),
+        mergeBranch: scenario === 'different branch' ? branch : assigned,
         replacedCommit: sha,
       },
-    });
-    assert.equal(result.metadata.replacedCommit, undefined);
+    };
+    if (scenario === 'stale lease') {
+      await assert.rejects(
+        queue.complete(created.id, 'stale-lease-token', input),
+        /is not leased with this token/
+      );
+    } else {
+      const result = await queue.complete(created.id, lease.leaseToken, input);
+      assert.equal(result.metadata.replacedCommit, undefined);
+    }
+    const valid = scenario === 'assigned branch and repository';
     const keys = await kv.keys(pending);
     assert.equal(keys.length, Number(valid));
     if (valid) {
@@ -834,8 +902,8 @@ it('accepts a satellite update only for the assigned branch and repository', asy
       assert.equal(row.branch, assigned);
       assert.equal(row.sha, sha);
     }
-  }
-});
+  });
+}
 
 it('does not mistake transient failures or leader changes for a denial', async () => {
   await using t = await createTestServices();

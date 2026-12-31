@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { authOf } from '#api/auth/caller.mjs';
 import {
   jobFor,
-  requireAdmin,
+  requireEverywhere,
   requireRead,
   requireRole,
 } from '#api/auth/guard.mjs';
@@ -137,8 +137,10 @@ export const registerSecurityRoutes = async (app, ctx) => {
   app.post('/security/gate/check', { preHandler: requireRead() }, request =>
     checkCall(ctx, request)
   );
-  app.get('/security/gate/audit', { preHandler: requireAdmin() }, request =>
-    readAudit(ctx, request)
+  app.get(
+    '/security/gate/audit',
+    { preHandler: requireEverywhere('manage') },
+    request => readAudit(ctx, request)
   );
   app.post(
     '/security/gate/audit',

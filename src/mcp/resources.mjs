@@ -1,3 +1,8 @@
+import {
+  isProjectLimited,
+  readScope,
+  withVisibleParents,
+} from '#api/auth/scope/visibility.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
 import { clusterView } from '#cluster/health.mjs';
 
@@ -105,24 +110,26 @@ export const registerResources = (server, ctx, auth) => {
     return;
   }
 
-  server.registerResource(
-    'board',
-    RESOURCES.board,
-    {
-      title: 'Status board',
-      description: "The orchestrator's published status board",
-      mimeType: 'text/markdown',
-    },
-    async uri => {
-      const board = await ctx.services.board.get();
+  if (!isProjectLimited(auth)) {
+    server.registerResource(
+      'board',
+      RESOURCES.board,
+      {
+        title: 'Status board',
+        description: "The orchestrator's published status board",
+        mimeType: 'text/markdown',
+      },
+      async uri => {
+        const board = await ctx.services.board.get();
 
-      return resourceText(
-        uri,
-        'text/markdown',
-        board.text || 'No status published yet.'
-      );
-    }
-  );
+        return resourceText(
+          uri,
+          'text/markdown',
+          board.text || 'No status published yet.'
+        );
+      }
+    );
+  }
 
   if (!(/** @type {readonly Role[]} */ (READ_ROLES).includes(auth.role))) {
     return;
@@ -138,7 +145,9 @@ export const registerResources = (server, ctx, auth) => {
       mimeType: 'application/json',
     },
     async uri => {
-      const jobs = await ctx.services.queue.list();
+      const projectIds = await readScope(ctx.services, auth);
+      const listed = await ctx.services.queue.list({ projectIds });
+      const jobs = await withVisibleParents(ctx.services, auth, listed);
 
       return resourceText(
         uri,

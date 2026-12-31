@@ -261,30 +261,17 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
   assert.ok(argv.includes('--unshare-all'));
   assert.ok(!argv.includes('--share-net'));
   assert.ok(run.mock.calls[1].arguments[1].includes('--share-net'));
+  assert.equal(options.cwd, cwd);
   assert.equal(options.env?.SECRET, undefined);
   assert.equal(options.env?.HOME, '/run/home');
   const text = await readFile(file, 'utf8');
+  // Probe the same sandbox profile with a no-op in place of the hook.
+  const commandBoundary = argv.indexOf('--');
+  assert.ok(commandBoundary > 0);
   const probe = await runCommand(
-    '/usr/bin/bwrap',
-    [
-      '--unshare-all',
-      '--proc',
-      '/proc',
-      '--ro-bind',
-      '/usr',
-      '/usr',
-      '--ro-bind-try',
-      '/lib',
-      '/lib',
-      '--ro-bind-try',
-      '/lib64',
-      '/lib64',
-      // A nested sandbox can permit namespaces but refuse the hook's proc mount.
-      '--proc',
-      '/proc',
-      '/usr/bin/true',
-    ],
-    { timeoutMs: 5000, env: {} }
+    binary,
+    [...argv.slice(0, commandBoundary + 1), '/usr/bin/true'],
+    { timeoutMs: 5000, cwd, env: options.env }
   );
   if (probe.code !== 0) {
     assert.doesNotMatch(text, /visible/);
@@ -398,6 +385,8 @@ it('opens one mention-free PR and follows the host merge', async () => {
     });
   }
   await refreshPulls(ctx);
+  const told = t.eventsOf('job.updated').map(({ data }) => data);
+  assert.deepEqual(told, [{ jobIds: [job.id], projectIds: [job.projectId] }]);
   const missing = await t.services.kv.get('git-created', key);
   assert.equal(missing.invalidated, true);
   const saved = await t.services.jobs.get(job.id);

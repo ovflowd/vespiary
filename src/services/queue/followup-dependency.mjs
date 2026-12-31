@@ -141,9 +141,12 @@ async function savePin(deps, row, { work, node, target, commit, kept }) {
 export async function resolveFollowupDependencies(deps) {
   const { store } = deps;
   const ready = await store.all(
-    `SELECT j.id AS job_id,r.id AS root_id FROM jobs j
-     JOIN jobs r ON r.id=j.followup_wait_for AND r.project_id=j.project_id
-     WHERE j.state='queued' AND r.state='succeeded' ORDER BY r.id,j.id`
+    // The earlier fix is found by its id. Joined by project and state as well,
+    // SQLite reads all finished jobs of the project for each waiting one.
+    `SELECT j.id AS job_id,j.followup_wait_for AS root_id FROM jobs j
+     WHERE j.state='queued' AND j.followup_wait_for IS NOT NULL AND 'succeeded'=(
+       SELECT r.state FROM jobs r WHERE r.id=j.followup_wait_for AND r.project_id=j.project_id
+     ) ORDER BY root_id,j.id`
   );
   for (const { job_id, root_id } of ready) {
     const root = await findLockedJob(deps, root_id);

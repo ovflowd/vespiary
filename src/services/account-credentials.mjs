@@ -1,4 +1,4 @@
-import { conflict, invalid, unavailable } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 
 import { toAccount, verify } from './account-health.mjs';
 import { getRow } from './account-read.mjs';
@@ -111,16 +111,8 @@ export const test = async (deps, id, stage) => {
   if (!allowed) {
     throw conflict('Review the account terms in the dashboard');
   }
-  const tester = deps.testers.get(account.provider);
-
-  if (!tester) {
-    throw unavailable(
-      `no account tester registered for provider ${account.provider}`
-    );
-  }
-
   const secretValue = await credential(deps, id);
-  const result = await verify(deps, account, tester, {
+  const result = await verify(deps, account, {
     value: secretValue,
     revision: row.credential_revision,
     stage,

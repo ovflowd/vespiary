@@ -147,8 +147,11 @@ export async function leftoverMessage(context, input, options) {
       },
     });
   }
+  // The job's own branch can hold untyped subjects, which each new commit
+  // would then copy.
+  const target = input.workspace.baseCommit ?? 'HEAD';
   const recent = await context
-    .run(recentSubjects('HEAD'), options)
+    .run(recentSubjects(target), options)
     .catch(() => '');
   return commitMessage({ ...input, typed: typedHistory(recent) });
 }

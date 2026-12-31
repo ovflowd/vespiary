@@ -3,11 +3,11 @@ import { signal } from '@preact/signals';
 import { api } from './api.mjs';
 import { EVENT_TYPES, LIVE_LATE_MS, LIVE_RETRY_MS } from './constants.mjs';
 
-/** @import { ConnectionState, LiveEvent } from '../types.d.ts' */
+/** @import { ConnectionState, LiveEvent, LiveStream } from '../types.d.ts' */
 
 /**
- * `connecting` until the stream opens, `open` while live, `offline` after the
- * browser gave up.
+ * `connecting` until the stream opens or while it comes back, `open` while
+ * live, `offline` after it was refused or did not come back at the first try.
  */
 export const connection = signal(/** @type {ConnectionState} */ ('connecting'));
 /**
@@ -27,7 +27,13 @@ const reopenListeners = new Set();
 let asked = 0;
 /** Whether it was open since then. */
 let opened = false;
-/** @type {EventSource | null} */
+/**
+ * The last event id of the stream before, after which the next one goes on.
+ *
+ * @type {string | undefined}
+ */
+let last;
+/** @type {LiveStream | null} */
 let source = null;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let retryTimer;
@@ -56,7 +62,8 @@ export const matches = (type, pattern) => {
 };
 
 /**
- * Hands one event of the stream to every matching subscriber.
+ * Hands one event of the stream to every matching subscriber. A change signal
+ * goes by its area, so a page follows `changed.account` and no other area.
  *
  * @param {MessageEvent} message - A named event of the stream, its data the
  * JSON event
@@ -71,36 +78,40 @@ const dispatch = message => {
     return;
   }
 
+  const type =
+    event.type === 'data.changed' ? `changed.${event.data.area}` : event.type;
+
   for (const subscriber of subscribers) {
-    if (subscriber.patterns.some(pattern => matches(event.type, pattern))) {
+    if (subscriber.patterns.some(pattern => matches(type, pattern))) {
       subscriber.fn(event);
     }
   }
 };
 
 /**
- * Closes the stream, if one is open.
+ * Closes the stream, if one is open, and keeps where it was.
  *
  * @returns {void}
  */
 const closeSource = () => {
   clearTimeout(retryTimer);
   retryTimer = undefined;
+  last = source?.last ?? last;
   source?.close();
   source = null;
 };
 
 /**
- * Tracks the stream's state; when the browser gives up, reports the drop and
- * retries after a pause.
+ * Tracks the stream's state; when it is refused, reports the drop and retries
+ * after a pause.
  *
- * @param {EventSource} stream - The stream just opened
+ * @param {LiveStream} stream - The stream just opened
  * @returns {void}
  */
 const watchStream = stream => {
   stream.addEventListener('open', () => {
     connection.value = 'open';
-    // A new stream sends no id, so the daemon replays nothing to it.
+    // Without an id the daemon does not replay what came before the opening.
     const missed = opened || Date.now() - asked > LIVE_LATE_MS;
     opened = true;
 
@@ -112,7 +123,8 @@ const watchStream = stream => {
   });
   stream.addEventListener('error', () => {
     if (stream.readyState !== EventSource.CLOSED) {
-      connection.value = 'connecting';
+      connection.value =
+        opened && connection.value !== 'open' ? 'offline' : 'connecting';
 
       return;
     }
@@ -154,12 +166,12 @@ const bindLifecycle = () => {
 };
 
 /**
- * Opens the shared /events stream. The browser reconnects by itself (sending
- * Last-Event-ID so the server replays what was missed); when it gives up,
+ * Opens the shared /events stream. A lost one comes back by itself (sending its
+ * last event id, so the server replays what was missed); when it is refused,
  * `dropped` runs (the session may have expired) and we retry after a pause.
  *
- * @param {{ dropped?: () => void }} [options] - Called each time the browser
- * gives up on the stream
+ * @param {{ dropped?: () => void }} [options] - Called each time the stream is
+ * refused
  * @returns {void}
  */
 export const connectLive = (options = {}) => {
@@ -172,7 +184,7 @@ export const connectLive = (options = {}) => {
 
   clearTimeout(retryTimer);
   asked ||= Date.now();
-  const stream = api.stream('/events');
+  const stream = api.stream('/events', last);
   source = stream;
   connection.value = 'connecting';
   watchStream(stream);
@@ -192,6 +204,7 @@ export const disconnectLive = () => {
   closeSource();
   asked = 0;
   opened = false;
+  last = undefined;
   connection.value = 'connecting';
 };
 

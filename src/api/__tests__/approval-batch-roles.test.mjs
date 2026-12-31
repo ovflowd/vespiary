@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -164,6 +165,102 @@ const tryAll = async headers => {
   return out;
 };
 
+/** @type {(ref: string) => readonly (readonly [string, object])[]} */
+const ways = ref => [
+  [`/api/v1/approvals/${ref}/approve`, { reviewChoice: 'land', confirm: ref }],
+  [DECIDE, { ids: [ref], action: 'review', reviewChoice: 'land' }],
+];
+
+/** @type {(group: string, project: string) => Promise<{ headers: Record<string, string>, again: () => Promise<Record<string, string>> }>} */
+const memberOf = async (group, project) => {
+  const person = await d.services.people.create({
+    name: `person-${++host}`,
+    groups: [{ group, projects: [project] }],
+  });
+  /** @returns {Promise<Record<string, string>>} Headers of a new session */
+  const again = async () => {
+    const { cookie } = await testSession(d.services, {
+      credentialId: `cred-${++host}`,
+      personId: person.id,
+      userLabel: 'A laptop',
+    });
+
+    return { cookie, origin: 'https://hive.example' };
+  };
+  const headers = await again();
+
+  return { headers, again };
+};
+
+describe('accepting the open findings of a review', () => {
+  it('takes a project admin with a passkey newer than the request, and no token, CLI or developer', async t => {
+    const { approvals, projects, queue } = d.services;
+    const project = await projects.create({
+      name: 'accepting',
+      sourceKind: 'git',
+      source: 'https://github.com/example/accepting.git',
+    });
+    const job = await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit' },
+      { by: 'test' }
+    );
+    const admin = await memberOf('admin', project.id);
+    const request = await approvals.create(
+      {
+        kind: 'approval',
+        summary: 'Stuck',
+        requestedBy: 'review-autopilot',
+        jobId: job.id,
+      },
+      { system: true }
+    );
+    await sleep(5);
+    const developer = await memberOf('developer', project.id);
+    const token = await tokenOf('admin');
+
+    const seen = await d.daemon.server.app.inject({
+      url: `/api/v1/approvals/${request.ref}`,
+      headers: developer.headers,
+    });
+    assert.equal(seen.json().may.approve, false);
+
+    const [[one, single], [many, batch]] = ways(request.ref);
+    const refused = await post(developer.headers, one, single);
+    assert.equal(refused.status, 403);
+    assert.match(refused.body.error.message, /^Only owners and admins/);
+    const skipped = await post(developer.headers, many, batch);
+    assert.deepEqual(skipped.body.decided, []);
+    assert.match(skipped.body.skipped[0].reason, /^Only owners and admins/);
+
+    for (const [path, body] of ways(request.ref)) {
+      const stale = await post(admin.headers, path, body);
+      assert.equal(stale.body.error.code, 'E_CONFIRM', path);
+      const program = await post(token, path, body);
+      assert.equal(program.status, 403, path);
+      assert.equal(program.body.error.code, 'E_FORBIDDEN', path);
+      await d.adminFetch(path, { method: 'POST', body });
+    }
+    const pending = await approvals.get(request.id);
+    assert.equal(pending.state, 'pending');
+
+    const decide = t.mock.method(approvals, 'decide', async () => ({
+      ...request,
+      selfDecision: false,
+    }));
+    const fresh = await admin.again();
+    for (const [path, body] of ways(request.ref)) {
+      const accepted = await post(fresh, path, body);
+      assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    }
+    assert.deepEqual(
+      decide.mock.calls.map(
+        ({ arguments: args }) => /** @type {any[]} */ (args)[1].passkeyConfirmed
+      ),
+      [true, true]
+    );
+  });
+});
+
 describe('the approval batch routes: bulk-approve and bulk-decide', () => {
   for (const role of /** @type {const} */ ([
     'operator',
@@ -195,7 +292,7 @@ describe('the approval batch routes: bulk-approve and bulk-decide', () => {
     const headers = await tokenOf('admin');
     const { approve, deny, cancel, review, choose } = await tryAll(headers);
     assert.equal(approve.status, 403);
-    assert.match(approve.body.error.message, /owner session or the local/);
+    assert.match(approve.body.error.message, /needs your passkey/);
     assert.equal(approve.state, 'pending');
     assert.deepEqual([deny.status, deny.state], [200, 'denied']);
     assert.deepEqual([cancel.status, cancel.state], [200, 'cancelled']);

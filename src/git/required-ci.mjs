@@ -80,6 +80,21 @@ export async function requiredChecks(
   return { checks };
 }
 
+/** @param {(path:string)=>Promise<any>} get - Bound repository API
+ * @param {string} base - Target branch
+ * @returns {Promise<boolean>} Whether its protection names any check */
+export async function namesChecks(get, base) {
+  try {
+    const { checks } = await requiredChecks(get, base, true);
+    return checks.length > 0;
+  } catch (error) {
+    if (error instanceof NoRequiredChecks) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 const runs = z.object({
   total_count: z.int().nonnegative().optional(),
   check_runs: z.array(

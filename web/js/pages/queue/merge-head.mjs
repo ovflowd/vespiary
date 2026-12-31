@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { Icon } from '../../components/icons.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
@@ -7,21 +8,24 @@ import { TruncatedText } from '../../components/truncated-text.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { pageAllowed } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
-import { toastError } from '../../lib/toast.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
 import { GrantControls } from './grant-controls.mjs';
-import { iconLink } from './merge-actions.mjs';
+import { iconLink, laneRights } from './merge-actions.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @typedef {(action:string,items?:any[],extra?:object)=>Promise<void>} Run */
 
-/** Whether reviewed work joins by itself.
+/** Whether reviewed work joins this branch's queue by itself: a button beside
+ * the queue's others, pressed while it does.
  * @param {{lane:any,run:Run}} props - Queue and its commands
  * @returns {Markup} The toggle for queueing reviewed work automatically
  */
 function Automatic({ lane, run }) {
   const [busy, setBusy] = useState(false);
+  const on = Boolean(lane.automatic);
   /** Changes it once, however often someone clicks meanwhile. */
   const toggle = async () => {
     if (busy) {
@@ -29,32 +33,37 @@ function Automatic({ lane, run }) {
     }
     setBusy(true);
     try {
-      await run(lane.automatic ? 'manual' : 'automatic');
+      await run(on ? 'manual' : 'automatic');
+      // An icon alone does not say what just changed.
+      toast(
+        on
+          ? 'Reviewed work no longer joins this queue by itself'
+          : 'Reviewed work now joins this queue by itself',
+        'ok'
+      );
     } catch (error) {
       toastError(error);
     } finally {
       setBusy(false);
     }
   };
-  return html`<label class="merge-automatic small">
-    <span>Queue reviewed work</span>
-    <${Tooltip}
-      content="Work joins this queue once its review approves it"
-      toggleOnClick=${false}
-      ><button
-        type="button"
-        role="switch"
-        class="preference-switch"
-        aria-label="Queue reviewed work"
-        aria-checked=${String(Boolean(lane.automatic))}
-        aria-busy=${busy ? 'true' : undefined}
-        onClick=${toggle}
-      ></button
-    ><//>
-    <span class="muted" aria-hidden="true"
-      >${lane.automatic ? 'On' : 'Off'}</span
+  return html`<${Tooltip}
+    content=${
+      on
+        ? 'Queue reviewed work is on: work joins once its review approves it'
+        : 'Queue reviewed work is off: add work yourself'
+    }
+    toggleOnClick=${false}
+    ><button
+      type="button"
+      class="small icon ghost merge-automatic"
+      aria-label="Queue reviewed work"
+      aria-pressed=${String(on)}
+      aria-busy=${busy ? 'true' : undefined}
+      onClick=${toggle}
     >
-  </label>`;
+      <${Icon} name="bolt" /></button
+  ><//>`;
 }
 
 /**
@@ -63,12 +72,17 @@ function Automatic({ lane, run }) {
  */
 const Controls = ({ lane, run, paused, blocked }) => {
   const pause = paused ? 'Resume' : 'Pause';
-  return html`${!blocked && html`<${RowAction} label=${pause} title=${pause} icon=${paused ? 'play' : 'pause'} onClick=${() => run(paused ? 'resume' : 'pause')} />`}
-  ${iconLink(href(`/settings/mergeQueue?project=${encodeURIComponent(lane.project)}`), 'settings', 'Merge queue settings')}`;
+  return html`${!blocked && laneRights(lane).runs && html`<${RowAction} label=${pause} title=${pause} icon=${paused ? 'play' : 'pause'} onClick=${() => run(paused ? 'resume' : 'pause')} />`}
+  ${pageAllowed('/settings') && iconLink(href(`/settings/mergeQueue?project=${encodeURIComponent(lane.project)}`), 'settings', 'Merge queue settings')}`;
 };
 
+/** @param {any} lane - Queue
+ * @returns {boolean} Whether a grant approves its landings */
+export const hasGrant = lane =>
+  ['standing', 'automatic'].includes(lane.approvalMode);
+
 /**
- * @param {{lane:any,project:any,paused:boolean,landing:boolean,blocked:boolean,approvals:boolean,reload:()=>Promise<void>,run:Run}} props - Branch, its state and commands
+ * @param {{more?:Markup,lane:any,project:any,paused:boolean,landing:boolean,blocked:boolean,approvals:boolean,reload:()=>Promise<void>,run:Run,show:(tab:string)=>void}} props - Branch, its state and commands
  * @returns {Markup} The lane heading with its target, policies, and controls
  */
 export function MergeHead(props) {
@@ -77,8 +91,9 @@ export function MergeHead(props) {
   const updating = owner ? `Landing · ${owner}` : 'Landing';
   const status = landing ? updating : 'Active';
   const tone = landing ? 'info' : 'ok';
-  const grant = ['standing', 'automatic'].includes(lane.approvalMode);
-  const policies = rules(lane, grant);
+  const grant = hasGrant(lane);
+  const enrolls =
+    !approvals && lane.automatic !== undefined && laneRights(lane).manages;
   return html`<div class="merge-toolbar merge-head">
     <div class="merge-heading">
       <div class="row merge-name">
@@ -86,42 +101,63 @@ export function MergeHead(props) {
           <${ProjectLink} project=${project} fallback=${lane.name} /> →
           <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
         </h2>
-        <${Badge}
-          tone=${paused ? 'warn' : tone}
-          detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
-          >${paused ? 'Paused' : status}<//
-        >
       </div>
-      ${!approvals && html`<div class="row control-row merge-heading-actions" data-size="small"><${Controls} ...${{ lane, run, paused, blocked }} /></div>`}
+      ${
+        !approvals &&
+        html`<div
+          class="row control-row merge-heading-actions"
+          data-size="small"
+        >
+          ${enrolls && html`<${Automatic} ...${{ lane, run }} />`}
+          <${Controls} ...${{ lane, run, paused, blocked }} />
+        </div>`
+      }
+      ${rules(lane, grant, html`<${Badge} tone=${paused ? 'warn' : tone} detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}>${paused ? 'Paused' : status}<//>`)}
     </div>
-    ${grant ? html`<${GrantControls} lane=${lane} reload=${props.reload} rules=${policies} blocked=${blocked} />` : policies}
-    ${
-      !approvals &&
-      lane.automatic !== undefined &&
-      html`<div class="row control-row merge-controls" data-size="small">
-        <${Automatic} ...${{ lane, run }} />
-      </div>`
-    }
+    ${grant && html`<${GrantControls} lane=${lane} reload=${props.reload} more=${props.more} blocked=${blocked} onShow=${approvals ? undefined : props.show} />`}
   </div>`;
 }
 
-/**
+/** @param {any} lane - Branch
+ * @returns {string} How many checks its landings have to pass */
+function checkCount(lane) {
+  const local = lane.checks.length;
+  const required = lane.requiredChecks?.length ?? 0;
+  if (!required) {
+    return local ? plural(local, 'local check') : 'No local checks run';
+  }
+  const github = plural(required, 'GitHub check');
+  return local ? `${local} local, ${github}` : github;
+}
+
+/** @param {any} lane - Branch
+ * @returns {string} Which checks those are */
+function checkList(lane) {
+  const local = lane.checks
+    .map((/** @type {string[]} */ c) => c.join(' '))
+    .join(', ');
+  const required = (lane.requiredChecks ?? []).join(', ');
+  return [local, required && `Required on GitHub: ${required}`]
+    .filter(Boolean)
+    .join('. ');
+}
+
+/** What holds for every landing of this branch, as one quiet line.
  * @param {any} lane - Current grant and required checks
  * @param {boolean} grant - Whether the lane uses grant-based approval
+ * @param {Markup} status - What the queue is doing
  * @returns {Markup} The lane's approval and branch protection badges
  */
-function rules(lane, grant) {
+function rules(lane, grant, status) {
   return html`<div class="row merge-rules">
+    ${status}
     ${!grant && html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
     <${Badge}
       plain
       detail=${lane.requireSignature ? 'Unsigned candidates cannot land.' : undefined}
       >${lane.requireSignature ? 'Signature required' : 'Signature optional'}<//
     >
-    <${Badge}
-      plain
-      detail=${lane.checks.map((/** @type {string[]} */ c) => c.join(' ')).join(', ')}
-      >${lane.checks.length ? plural(lane.checks.length, 'local check') : 'No local checks run'}<//
-    >
+    <${Badge} plain focusable detail=${checkList(lane)}>${checkCount(lane)}<//>
+    ${lane.automatic === false && html`<${Badge} plain detail="Reviewed work does not join this queue by itself.">Work added by hand<//>`}
   </div>`;
 }

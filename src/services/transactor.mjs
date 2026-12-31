@@ -5,6 +5,7 @@ import { deliveryData } from '#services/logs/redaction.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { isNotice, structuredAlert } from './alerts.mjs';
+import { CHANGE_AREAS, emitChange, markChange } from './changes.mjs';
 import { PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
 
@@ -16,6 +17,7 @@ import { levelOf } from './log-levels.mjs';
  * @typedef {object} PendingCommit
  * @property {VespiaryEvent[]} events Events to write and emit on commit
  * @property {(() => void)[]} commits Callbacks to run on commit
+ * @property {Set<string>} areas Areas to signal as changed on commit
  */
 
 /**
@@ -85,11 +87,18 @@ const run = async (state, fn, options) => {
   }
 
   /** @type {PendingCommit} */
-  let pending = { events: [], commits: [] };
+  let pending = { events: [], commits: [], areas: new Set() };
   const result = await state.store.tx(async () => {
-    pending = { events: [], commits: [] };
+    pending = { events: [], commits: [], areas: new Set() };
 
     const value = await state.pending.run(pending, fn);
+
+    if (state.store.driver === 'postgres') {
+      // In one order, so two transactions never wait for each other.
+      for (const area of CHANGE_AREAS.filter(name => pending.areas.has(name))) {
+        await markChange(state, area);
+      }
+    }
 
     // The last statements before COMMIT, so the events lock is held only for
     // the commit itself.
@@ -106,6 +115,10 @@ const run = async (state, fn, options) => {
 
   for (const event of pending.events) {
     state.events.emit(event.type, event);
+  }
+
+  for (const area of pending.areas) {
+    emitChange(state, { area, nodeId: state.nodeId });
   }
 
   return result;
@@ -174,6 +187,19 @@ const onCommit = (state, fn) => {
 };
 
 /**
+ * Signals that something in an area changed, once the surrounding transaction
+ * commits (at once outside a transaction).
+ *
+ * @param {TransactorState} state - The store, the bus and the pending areas
+ * @param {string} area - One of `CHANGE_AREAS`
+ * @returns {Promise<void>}
+ */
+const changed = (state, area) =>
+  run(state, async () => {
+    /** @type {PendingCommit} */ (state.pending.getStore()).areas.add(area);
+  });
+
+/**
  * Creates the transactor services write through: it ties event rows to the
  * transaction that caused them and emits them only after commit.
  *
@@ -185,6 +211,6 @@ export const createTransactor = deps =>
   /** @type {Transactor} */ (
     bindOperations(
       { ...deps, pending: new AsyncLocalStorage() },
-      { run, append, onCommit }
+      { run, append, onCommit, changed }
     )
   );

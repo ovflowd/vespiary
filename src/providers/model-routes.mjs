@@ -1,7 +1,4 @@
-import { z } from 'zod';
-
 import { authOf } from '#api/auth/caller.mjs';
-import { queryFlag } from '#api/query-schemas.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { effortLevels } from '#config/effort.mjs';
 import { invalid } from '#core/errors.mjs';
@@ -13,6 +10,7 @@ import {
   modelDefaults,
   preferredAndSavedModels,
 } from './catalogue.mjs';
+import { providerModelsQuery } from './list-query.mjs';
 import { installedContexts } from './local/catalogue.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
@@ -23,12 +21,6 @@ import { getProvider } from './registry.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { DetectResult, Detector, ProviderAdapter } from './types.d.ts' */
-
-export const detectQuery = z.strictObject({ refresh: queryFlag });
-
-export const providerModelsQuery = detectQuery.extend({
-  account: z.string().max(64).optional(),
-});
 
 /**
  * The models a local runtime on this node has, marking the configured one.

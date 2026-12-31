@@ -17,6 +17,7 @@ import {
   GIT_ERROR_MAX,
   GIT_TIMEOUTS,
   HARDENED_GIT,
+  REAL_OBJECTS,
 } from './constants.mjs';
 import { jailed, JailError } from './git-jail/index.mjs';
 import { NoRepositoryError } from './git-jail/places.mjs';
@@ -50,9 +51,10 @@ export const gitEnv = env => {
 
 /**
  * @param {string} [root] - Trusted workspace root
+ * @param {boolean} [writes] - Whether the job changes the repository
  * @returns {GitConfigPair[]} Scoped ownership and settings for child processes
  */
-export const workspaceConfig = root => {
+export const workspaceConfig = (root, writes = false) => {
   /** @type {GitConfigPair[]} */
   const owner = root
     ? [
@@ -65,6 +67,11 @@ export const workspaceConfig = root => {
     ['core.hooksPath', '/dev/null'],
     // Git turns it on by itself once a repository has recorded resolutions.
     ['rerere.enabled', 'false'],
+    // A writing job's gc and repack must keep the multi-pack-index true to the
+    // packs. A forged one misleads only what that job makes, which reviews and
+    // checks read from the objects, and whoever can forge it can delete the
+    // objects too.
+    ...REAL_OBJECTS.filter(([key]) => !writes || key !== 'core.multiPackIndex'),
   ];
 };
 
@@ -93,6 +100,17 @@ export const gitConfigEnv = (pairs, offset = 0) => {
     ...Object.fromEntries(entries),
   };
 };
+
+/**
+ * For a git that runs without the jail, whose own defaults do this inside it.
+ *
+ * @param {Record<string, string>} env - Its environment
+ * @returns {Record<string, string>} The same with `REAL_OBJECTS`
+ */
+const realObjects = env => ({
+  ...env,
+  ...gitConfigEnv([...REAL_OBJECTS], Number(env.GIT_CONFIG_COUNT ?? 0)),
+});
 
 /** Nothing was sent: Git does not trust who answered, or cannot read the
  * certificates it was told to trust. Curl says so with OpenSSL, GnuTLS and
@@ -231,8 +249,8 @@ const enter = async (args, options) => {
 
 /**
  * Starts git: in the jail where jobs have a user of their own and can write to
- * what it works on, else as it is. Every git of the daemon starts here or in
- * `readGit`.
+ * what it works on, else as it is. Every git of the daemon on a repository
+ * that jobs can write starts here or in `readGit`, and gets `REAL_OBJECTS`.
  *
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Working directory, environment and timeout
@@ -240,7 +258,8 @@ const enter = async (args, options) => {
  * @throws {JailError} When the jail does not work. Git never runs without it
  */
 export const runGit = async (args, options) => {
-  const { cwd, input, env, timeoutMs = GIT_TIMEOUTS.default } = options;
+  const { cwd, input, env, encoding } = options;
+  const { timeoutMs = GIT_TIMEOUTS.default } = options;
   let jail;
   try {
     jail = await enter(args, options);
@@ -252,7 +271,13 @@ export const runGit = async (args, options) => {
     throw error;
   }
   if (!jail) {
-    return runCommand('git', args, { cwd, input, env, timeoutMs });
+    return runCommand('git', args, {
+      cwd,
+      input,
+      env: realObjects(env),
+      encoding,
+      timeoutMs,
+    });
   }
   try {
     const result = await runCommand(jail.command, jail.args, {
@@ -260,6 +285,7 @@ export const runGit = async (args, options) => {
       env: jail.env,
       timeoutMs: jail.timeoutMs,
       input,
+      encoding,
     });
     const answer = jail.read(result);
     if (!jail.finish) {
@@ -282,7 +308,12 @@ export const runGit = async (args, options) => {
  */
 export const readGit = async (args, options) => {
   const jail = await enter(args, options);
-  const at = jail ?? { ...options, command: 'git', args };
+  const at = jail ?? {
+    ...options,
+    command: 'git',
+    args,
+    env: realObjects(options.env),
+  };
   try {
     const { stdout } = await execFileAsync(at.command, at.args, {
       cwd: at.cwd,

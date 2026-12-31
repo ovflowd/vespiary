@@ -59,6 +59,47 @@ for (const driver of DRIVERS) {
       assert.equal(cleared.description, bo.description);
     });
 
+    it('ends open link codes when an owner is demoted or removed', async () => {
+      const { people } = t.services;
+      await people.create({ name: 'Olga', roles: ['owner'] });
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      const bo = await people.create({ name: 'Bo', roles: ['owner'] });
+      const mo = await people.create({ name: 'Mo' });
+      const kept = await people.createLinkCode('Olga');
+
+      await people.remove(mo.id);
+      await people.update(bo.id, { description: 'still an owner' });
+      const linked = await people.redeemLinkCode(kept.code, 'telegram', '1');
+      assert.equal(linked?.name, 'Olga');
+
+      const demoted = await people.createLinkCode('Olga');
+      await people.update(ana.id, { roles: ['member'] });
+      const late = await people.redeemLinkCode(demoted.code, 'telegram', '2');
+      assert.equal(late, null);
+
+      const removed = await people.createLinkCode('Olga');
+      await people.remove(bo.id);
+      const gone = await people.redeemLinkCode(removed.code, 'telegram', '3');
+      assert.equal(gone, null);
+    });
+
+    it('redeems codes while an owner is demoted', async () => {
+      const { people } = t.services;
+      await people.create({ name: 'Olga', roles: ['owner'] });
+
+      for (let round = 0; round < 10; round++) {
+        const name = `Ana ${round}`;
+        await people.create({ name, roles: ['owner'] });
+        const { code } = await people.createLinkCode('Olga');
+
+        // Either order will do; neither may wait for the other for good.
+        await Promise.all([
+          people.redeemLinkCode(code, 'telegram', String(100 + round)),
+          people.update(name, { roles: ['member'] }),
+        ]);
+      }
+    });
+
     it('ends the API tokens of whoever stops being an owner, for good', async () => {
       const { people, tokens } = t.services;
       /** @type {string[]} */

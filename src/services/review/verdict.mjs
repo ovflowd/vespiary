@@ -19,6 +19,9 @@ const source =
   /(?:(?:actual|entire|full|source|changed) )?(?:code|source|checkout|diff|patch|changes|commit|files?(?! (?:picker|chooser|dialog)\b)|repo(?:sitory)?)\b(?! coverage\b)/;
 const work = /(?:(?:code|release|full) )?(?:review|triage|inspection)\b/;
 const unfinishedActions = [
+  // Without "help", "did not find vulnerabilities" is the result of a review.
+  /(?:(?:(?:assist|help)(?: with)? )?(?:(?:perform|conduct|do) )?(?:a |the |this )?(?:vulnerability (?:search|scan|assessment)|security review|(?:search|look)(?:ing)? for (?:security )?vulnerabilities)|(?:assist|help)(?: with)? (?:find|identify)(?:ing)? (?:security )?vulnerabilities)\b/
+    .source,
   /(?:inspect(?:ed|ing)?|read(?:ing)?|review(?:ed|ing)?|check(?:ed|ing)?|examin(?:e|ed|ing)|verify|access(?:ed|ing)?|have access to|look at|open) /
     .source +
     article.source +
@@ -29,7 +32,7 @@ const unfinishedActions = [
     work.source,
   /(?:review(?:ed|ing)?|triag(?:e|ed|ing))(?: this)?(?=[.!?]|$)/.source,
   /triag(?:e|ed|ing) (?:the |these |any )?(?:findings|blockers)\b/.source,
-  /(?:assist|help|comply) with this(?: request)?(?=[.!?]|$)/.source,
+  /(?:assist|help|comply) with (?:this|that)(?: request)?(?=[.!?]|$)/.source,
 ];
 const unfinishedAction = new RegExp(`^(?:${unfinishedActions.join('|')})`, 'i');
 const unfinishedReport =

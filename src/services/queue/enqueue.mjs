@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { MAX_JOB_ATTEMPTS, PROVIDER_IDS } from '#config/constants.mjs';
 import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
+import { jobCpuSchema, projectCpuSchema } from '#config/sections/capacity.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { isCheckRun } from '#executor/integration-job.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
@@ -31,7 +33,7 @@ import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
-import { prepareSpawn, recordRelations } from './relations.mjs';
+import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
 
 /** @import { refusedTargets } from './refusal-targets.mjs' */
@@ -40,9 +42,10 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 /** @import { Actor, Job, JobState, Project, QueueDeps } from '../types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 
+export const retryWork = Symbol('retryWork');
 export const rerunLinks = Symbol('rerunLinks');
 
-/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks, [reviewRefusalTargets]?: ReturnType<typeof refusedTargets>}} EnqueueInput */
+/** @typedef {z.input<typeof enqueueSchema> & {[retryWork]?: Record<string,unknown>, [rerunSource]?: string, [rerunLinks]?: JobLinks, [reviewRefusalTargets]?: ReturnType<typeof refusedTargets>}} EnqueueInput */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -70,6 +73,7 @@ export const enqueueSchema = z.strictObject({
     .nullable()
     .optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).default([]),
+  cpu: jobCpuSchema.optional(),
   // Shorthand for the GPU label: the job runs on a node labelled gpu, one
   // GPU job at a time by default, and its agent learns how to give its
   // containers the GPU.
@@ -89,22 +93,23 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string,publicationSources:string[]}} options - Publication owner and routing
+ * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string,linked:Awaited<ReturnType<typeof linkWork>>}} options - Publication owner and routing
  * @returns {ReturnType<typeof resolveTarget>} Model choices
  */
 async function jobTarget(
   deps,
   data,
   actor,
-  { project, provider, mode, id, publicationSources }
+  { project, provider, mode, id, linked }
 ) {
+  const owner = linked.loopRoot ?? id;
   if (mode === 'rw' && data.branch && isRoundBranch(data.branch)) {
     const sourceIds = await publicationLineage(
       deps,
       project.id,
-      publicationSources
+      linked.publicationSources
     );
-    if (!inSeries([id, ...sourceIds], data.branch)) {
+    if (!inSeries([owner, ...sourceIds], data.branch)) {
       throw invalid(
         'Cannot publish a reserved round branch outside this job’s lineage'
       );
@@ -114,7 +119,7 @@ async function jobTarget(
   if (
     mode === 'rw' &&
     data.branch &&
-    !publishableBranch(id, data.branch, data.branch) &&
+    !publishableBranch(owner, data.branch, data.branch) &&
     !(
       project.defaultBranch &&
       allowsJobBranch(data.branch, projectJobBranches(project))
@@ -149,21 +154,20 @@ async function jobTarget(
  */
 export const enqueue = async (deps, input, actor) => {
   const data = parseInput(enqueueSchema, input, 'job');
-  const { project, swarm, provider, mode } = await prepare(deps, data);
+  const route = await prepare(deps, data);
+  const { project, swarm, provider, mode } = route;
+  applyCpu(data, project, actor.by, mode);
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
-  const origin = { managed, rerunId: input[rerunSource], by: actor.by };
+  const rerunId = input[rerunSource];
+  const { defaultBranch } = project;
+  const origin = { managed, rerunId, defaultBranch, by: actor.by };
   await deps.tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
     await keepLineage(deps, data);
-    const target = await jobTarget(deps, data, actor, {
-      project,
-      provider,
-      mode,
-      id: linked.loopRoot ?? id,
-      publicationSources: linked.publicationSources,
-    });
+    const target = await jobTarget(deps, data, actor, { ...route, id, linked });
+    await keepTarget(deps, project, data, origin);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
     await deps.store.run(INSERT_JOB, [
@@ -190,8 +194,8 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, linked.kept, input[reviewRefusalTargets]),
-      actor.personId ?? null,
+      jobMetadata(data, actor, linked.kept, input),
+      requesterOf(actor),
       linked.reviewSeries,
       links,
     ]);
@@ -208,6 +212,14 @@ export const enqueue = async (deps, input, actor) => {
 
   return reload(deps, id);
 };
+
+/**
+ * Whose private notes a job gets. Nobody's when a token queued it: the token
+ * could read them in the result.
+ * @param {Actor} actor - Who queued it
+ * @returns {string | null} The person's id
+ */
+const requesterOf = ({ personId, tokenId }) => (!tokenId && personId) || null;
 
 /**
  * Remember the chat request an issue-driven job came from.
@@ -258,8 +270,12 @@ const enqueueIssueLinks = async (deps, input, data, { actor, project }) => {
     { ...saved, issues: allowed },
     scope
   );
+  const discovered = new Set(
+    allowed.filter(item => item.discovered).map(item => item.url)
+  );
   const issues = (visible?.issues ?? []).map(item => ({
     ...item,
+    ...(discovered.has(item.url) && { discovered: true }),
     title: '',
     state: null,
     authorized:
@@ -347,15 +363,41 @@ async function keepLineage({ store }, data) {
 }
 
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
+ * @param {Actor} actor - Creator
  * @param {boolean} kept - Temporarily pinned for the source commit
- * @param {EnqueueInput[typeof reviewRefusalTargets]} refused - Internal review exclusions
+ * @param {Pick<EnqueueInput, typeof retryWork | typeof reviewRefusalTargets>} internal - Queue-owned recovery details and review exclusions
  * @returns {string} Stored job metadata
  */
-function jobMetadata(data, kept, refused) {
+function jobMetadata(data, actor, kept, internal) {
+  const refused = internal[reviewRefusalTargets];
   return toJson({
     ...initialMetadata(data.metadata),
+    ...internal[retryWork],
     ...(refused && { refusalTargets: refused }),
+    cpu: data.cpu,
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),
+    // The program that asked. Its work counts as its person's own when it
+    // lands (`contributors` in the merge queue).
+    ...(actor.tokenId && { tokenId: actor.tokenId }),
+    ...(actor.askedFor && { askedFor: actor.askedFor }),
   });
+}
+
+/** Snapshot CPU defaults alongside the routing choices.
+ * @param {z.output<typeof enqueueSchema>} data - Validated job
+ * @param {Project} project - Project defaults
+ * @param {string} createdBy - Queue principal
+ * @param {Job['mode']} mode - Effective job mode */
+function applyCpu(data, project, createdBy, mode) {
+  const check = isCheckRun({ createdBy, mode, metadata: data.metadata });
+  const defaultsCpu = projectCpuSchema.safeParse(
+    project.providerOverrides.cpu
+  ).data;
+  const cores =
+    data.cpu?.cores ??
+    (check ? defaultsCpu?.checkCores : undefined) ??
+    defaultsCpu?.cores;
+  const affinity = data.cpu?.affinity ?? defaultsCpu?.affinity;
+  data.cpu = cores || affinity ? { cores, affinity } : undefined;
 }

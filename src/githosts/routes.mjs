@@ -4,6 +4,11 @@ import { audit } from '#api/audit.mjs';
 import { authOf } from '#api/auth/caller.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { accountView } from '#git/job-tools.mjs';
+import {
+  addsAccount,
+  replacesCredential,
+  waysIn,
+} from '#git/sensitive-actions.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
 
 import {
@@ -48,7 +53,7 @@ export const updatePermissionsBody = z.union([
 const browserOwner = request => {
   const auth = authOf(request);
   return {
-    key: JSON.stringify([auth.via, auth.sessionHash, auth.tokenId, auth.actor]),
+    key: JSON.stringify([auth.via, auth.sessionKey, auth.tokenId, auth.actor]),
     actor: auth.actor,
     web: auth.via === 'web',
   };
@@ -64,6 +69,7 @@ const browserRoutes = admin => [
     method: 'POST',
     url: '/git/hosts/oauth',
     preHandler: admin,
+    sensitive: waysIn(addsAccount(browserStart)),
     /**
      * Begin a browser sign-in.
      * @param {GitRouteContext} ctx - Host services
@@ -173,6 +179,7 @@ export const gitHostRoutes = admin => [
     method: 'PATCH',
     url: '/git/accounts/:id/permissions',
     preHandler: admin,
+    sensitive: waysIn(replacesCredential(updatePermissionsBody, 'token')),
     /**
      * Verify a replacement credential or change CI write for the existing App.
      * @param {GitRouteContext} ctx - Integration services

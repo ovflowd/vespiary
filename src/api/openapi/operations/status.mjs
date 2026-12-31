@@ -6,6 +6,8 @@ import { boardBody } from '#api/routes/board.mjs';
 import { dismissBody, recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
+import { idParams } from '#api/validation.mjs';
+import { checkBody, enrollBody } from '#messaging/push/sender.mjs';
 import { memoryInput } from '#services/memories.mjs';
 import {
   notificationChange,
@@ -31,6 +33,58 @@ const DOCS_CLOCK = {
 export const STATUS_OPERATIONS = [
   {
     method: 'GET',
+    path: `${V1}/notifications/push`,
+    id: 'listPushDevices',
+    tag: 'Status',
+    summary: 'List your browsers and the public Web Push key',
+    roles: READ,
+    sessionOnly: true,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications/push`,
+    id: 'enrollPushDevice',
+    tag: 'Status',
+    summary:
+      'Turn on notifications for this browser with a recent passkey confirmation',
+    roles: READ,
+    sessionOnly: true,
+    body: enrollBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications/push/check`,
+    id: 'checkPushDevice',
+    tag: 'Status',
+    summary:
+      'Check whether this subscription is yours and link it to this session',
+    roles: READ,
+    sessionOnly: true,
+    body: checkBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications/push/:id/test`,
+    id: 'testPushDevice',
+    tag: 'Status',
+    summary: 'Send a test notification to your browser',
+    roles: READ,
+    sessionOnly: true,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/notifications/push/:id`,
+    id: 'removePushDevice',
+    tag: 'Status',
+    summary: 'Stop notifications for your browser',
+    roles: READ,
+    sessionOnly: true,
+    params: idParams,
+  },
+  {
+    method: 'GET',
     path: `${V1}/capacity`,
     id: 'getCapacity',
     tag: 'Status',
@@ -48,6 +102,7 @@ export const STATUS_OPERATIONS = [
     summary: 'Reset learned peak memory estimates',
     body: 'none',
     roles: ADMIN,
+    person: 'may `operate` in every project',
   },
   {
     method: 'POST',
@@ -126,7 +181,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Report tokens and cost',
     description:
-      'Grouped by provider, account, model or day, with totals. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
+      'Grouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
     roles: READ,
     projects: 'scoped',
     query: usageQuery(DOCS_CLOCK),
@@ -148,8 +203,9 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.',
+      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
+    person: 'may `manage` in every project',
     query: auditQuery,
   },
   {
@@ -161,6 +217,7 @@ export const STATUS_OPERATIONS = [
     description:
       'Sends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates.',
     roles: ADMIN,
+    person: 'may `manage` in every project',
     query: auditStreamQuery,
     produces: 'sse',
     headers: [
@@ -178,7 +235,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the log',
     description:
-      'Events and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.',
+      'Events and, for an admin or a person who manages every project, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.',
     roles: READ,
     projects: 'scoped',
     query: logsQuery(DOCS_CLOCK),
@@ -201,7 +258,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'Follow the events',
     description:
-      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.',
+      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. A dashboard session also gets `data.changed`, which is not stored and has no id: something in the area it names changed, so an open page reads that again. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.',
     roles: READ,
     projects: 'scoped',
     query: streamQuery,
@@ -221,9 +278,23 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'Dismiss alerts for everyone',
     description:
-      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert.',
+      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Only alerts the caller may read are dismissed.',
     roles: ADMIN,
+    person:
+      'may `operate` in the project of each alert, and in every project for one of none',
     body: dismissBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/live`,
+    id: 'openLiveSocket',
+    tag: 'Events',
+    summary: "Open the dashboard's live socket",
+    description:
+      "The dashboard's own, and it changes without notice: scripts follow `GET /events` and the other streams instead. A WebSocket upgrade of this path carries the live streams of one browser tab. It needs an `Origin` from `dashboard.origins`, though it is a GET. A plain request only answers whether the page may open it.",
+    roles: READ,
+    sessionOnly: true,
+    status: 204,
   },
   {
     method: 'GET',

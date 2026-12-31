@@ -60,13 +60,14 @@ export const opened = (state, tunnel, resumed) => {
   const family = peer.ip.replace(/^::ffff:/u, '').includes(':')
     ? 'IPv6'
     : 'IPv4';
+  const kind = peer.ip.startsWith('ssh://') ? 'SSH' : family;
   const reconnect = resumed ? 'resumed' : 'reconnected';
   enqueue(state, async () => {
     const first = await state.ctx.services.tunnelSessions.open({
       id: tunnel.historyId,
       nodeId,
       since: tunnel.since,
-      remote: isLoopbackAddress(peer.ip) ? 'loopback' : family,
+      remote: isLoopbackAddress(peer.ip) ? 'loopback' : kind,
       version,
     });
     if (!first) {

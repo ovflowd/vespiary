@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { landPolicy } from '#config/sections/merge-queue.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { jobChecksFor } from '#git/job-checks.mjs';
+import { jobChecksFor, passedChecksFor } from '#git/job-checks.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
@@ -32,6 +32,33 @@ import { retireParked, save } from './state.mjs';
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
 
+/** @param {Context['data']} data - Attempts of this work
+ * @returns {Set<string|undefined>} Providers that declined this checkout */
+export function declinedProviders(data) {
+  return new Set(
+    data.history
+      .filter(item => item.workId === data.workId)
+      .flatMap(item =>
+        // Earlier versions recorded any report they refused, without a decline.
+        item.refused && item.declined
+          ? [item.provider]
+          : (item.declinedTriage ?? [])
+      )
+  );
+}
+
+/** @param {Context['deps']} deps - Services
+ * @returns {Parameters<typeof jobChecksFor>[0]} What tells the checks of a job */
+const checkLookup = deps => ({
+  settings: deps.settings,
+  kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+  jobs: {
+    get: getJob.bind(null, deps),
+    hasPull: hasPull.bind(null, deps),
+    workBases: workBases.bind(null, deps),
+  },
+});
+
 /** @param {Context} ctx - Locked series
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
  * @returns {Promise<Awaited<ReturnType<typeof enqueueChild>> | undefined>} The
@@ -57,45 +84,35 @@ async function queueChild(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked work
+ * @returns {Promise<{ target: any, prompt: string }>} Prompt and target of a fix */
+async function fixSpec({ deps, work, policy, project, data }) {
+  const defaults = await deps.settings.get('mergeQueue');
+  const { checks } = resolveQueue(defaults, project.providerOverrides);
+  const shorter = await jobChecksFor(checkLookup(deps), project, {
+    ...work,
+    baseRef: fixBase(work) ?? null,
+  });
+  return {
+    prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
+    target: policy.fix,
+  };
+}
+
+/** @param {Context} ctx - Locked work
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
  * @param {string|null} node - Child job affinity
  * @returns {Promise<{ target: any, prompt: string, excluded?: ReturnType<typeof refusedTargets> } | null | undefined>} Prompt and
  * target of the child, if one is available. */
 async function childSpec(ctx, kind, node) {
-  const { deps, work, policy, project, data } = ctx;
   if (kind === 'refresh') {
     return {
       prompt:
         'Integrate the current target base into the existing work branch, resolve any conflicts, and run the project checks.',
-      target: policy.fix,
+      target: ctx.policy.fix,
     };
   }
   if (kind === 'fix') {
-    const defaults = await deps.settings.get('mergeQueue');
-    const { mergeQueue, land } = project.providerOverrides;
-    const { checks } = landPolicy.parse({
-      ...defaults,
-      .../** @type {object} */ (land),
-      .../** @type {object} */ (mergeQueue),
-    });
-    const jobs = {
-      get: getJob.bind(null, deps),
-      hasPull: hasPull.bind(null, deps),
-      workBases: workBases.bind(null, deps),
-    };
-    const shorter = await jobChecksFor(
-      {
-        settings: deps.settings,
-        kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
-        jobs,
-      },
-      project,
-      { ...work, baseRef: fixBase(work) ?? null }
-    );
-    return {
-      prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
-      target: policy.fix,
-    };
+    return fixSpec(ctx);
   }
   return reviewSpec(ctx, kind === 'triage', node);
 }
@@ -103,23 +120,33 @@ async function childSpec(ctx, kind, node) {
 /** @param {Context} ctx - Locked work
  * @param {boolean} triage - Ask for an independent release ruling
  * @param {string|null} node - Child job affinity
- * @returns {Promise<{target:any,prompt:string,excluded?:ReturnType<typeof refusedTargets>}|null>}
- * Review prompt and target, if available.
+ * @returns {Promise<{target:any,prompt:string,excluded?:ReturnType<typeof refusedTargets>}|null|undefined>}
+ * Review prompt and target, null if none is available, or undefined after
+ * marking the series stuck.
  */
 async function reviewSpec(ctx, triage, node) {
-  const { work, policy, data, root, refused } = ctx;
+  const { deps, project, work, policy, data, root, refused } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
   const { refusal, files } = await repairEvidence(ctx);
-  const independent =
-    triage || prior?.responses?.some(item => item.status === 'disputed');
+  const independent = triage || reviewStage(data) === 'tie-break';
+  const declined = declinedProviders(data);
   const target = await reviewChoice(ctx, node, {
     triage,
-    independent: Boolean(independent),
+    independent,
     prior,
     refusal,
+    declined,
   });
   if (target === null) {
-    return null;
+    if (!declined.size) {
+      return null;
+    }
+    await save(
+      ctx,
+      'stuck',
+      'Review declined. Configure another provider for a fresh review.'
+    );
+    return;
   }
   const excluded =
     refused && refusedTargets(refused, independent ? prior : undefined);
@@ -130,10 +157,15 @@ async function reviewSpec(ctx, triage, node) {
       prompt: triagePrompt(data.history, reviewBase(work, root)),
     };
   }
+  let passed;
+  if (policy.autoQueue) {
+    passed = await passedChecksFor(checkLookup(deps), project, work);
+  }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
     refusal: refusal?.reviewFailure,
     files,
+    passed,
     root,
   });
   if (policy.convergence === 'strict') {
@@ -145,14 +177,14 @@ async function reviewSpec(ctx, triage, node) {
 
 /** @param {Context} ctx - Locked series
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
- * @returns {Promise<Job | null>} The queued job, or null when no target is
+ * @returns {Promise<Job | null | undefined>} The queued job, or null when no target is
  * available. */
 async function enqueueChild(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
   const node = await nextNode(deps, ctx.root, work);
   const spec = await childSpec(ctx, kind, node);
   if (!spec) {
-    return null;
+    return spec;
   }
   const { target, prompt, excluded } = spec;
   const fix = kind === 'fix' || kind === 'refresh';

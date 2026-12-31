@@ -3,6 +3,7 @@ import type { NotificationVisibility } from '#services/types.d.ts';
 export type DispatchDm = <T>(send: () => Promise<T>) => Promise<T>;
 
 export interface DirectMessage extends NotificationVisibility {
+  sourceMessageId?: string;
   dispatch?: DispatchDm;
   to: string;
   text: string;

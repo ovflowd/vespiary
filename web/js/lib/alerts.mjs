@@ -26,8 +26,8 @@ export const plain = value =>
 /** What only some people may do about an alert, by the right it takes.
  * @type {Map<string,Right>} */
 const restricted = new Map([
-  ['Wake', 'admin'],
-  ['Land', 'admin'],
+  ['Wake', 'operate'],
+  ['Land', 'land'],
   ['Decide', 'approve'],
 ]);
 

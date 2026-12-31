@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
+import { isPersonToken } from '#api/auth/rights.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -13,6 +14,7 @@ import { registerPrompts } from './prompts.mjs';
 import { registerResources } from './resources.mjs';
 import { canUse } from './tools/access.mjs';
 import { approvalTools } from './tools/approvals.mjs';
+import { checkTools } from './tools/checks.mjs';
 import { claimTools } from './tools/claims.mjs';
 import { confirmsDestructive } from './tools/confirm.mjs';
 import { decisionTools } from './tools/decisions.mjs';
@@ -27,6 +29,7 @@ import { modelTools } from './tools/models.mjs';
 import { nodeFileTools } from './tools/node-files.mjs';
 import { nodeTools } from './tools/nodes.mjs';
 import { peopleTools } from './tools/people.mjs';
+import { mayUse } from './tools/personal.mjs';
 import { queueTools } from './tools/queue.mjs';
 import { requestTools } from './tools/requests.mjs';
 import { runnerPoolTools } from './tools/runner-pools.mjs';
@@ -60,7 +63,10 @@ export const TOOL_GROUPS = Object.freeze([
   { title: 'Requests', tools: requestTools },
   { title: 'Memory', tools: memoryTools },
   { title: 'Issues', tools: issueTools },
-  { title: 'Approvals', tools: [...approvalTools, ...decisionTools] },
+  {
+    title: 'Approvals',
+    tools: [...approvalTools, ...decisionTools, ...checkTools],
+  },
   { title: 'People and projects', tools: peopleTools },
   { title: 'Integrations', tools: [...integrationTools, ...modelTools] },
   { title: 'Orchestrators, accounts and the fleet', tools: fleetTools },
@@ -83,8 +89,8 @@ export const TOOLS = Object.freeze(TOOL_GROUPS.flatMap(group => group.tools));
 export const toolsFor = role => TOOLS.filter(tool => canUse(tool.access, role));
 
 /**
- * How a tool presents itself to a caller: people's own clients (operator
- * and admin) see how it is confirmed; Vespiary's agents see its agent view
+ * How a tool presents itself to a caller: people's own clients
+ * see how it is confirmed; Vespiary's agents see its agent view
  * when it has one, without fields that mean nothing to them.
  *
  * @param {ToolDefinition} tool - The tool
@@ -108,7 +114,7 @@ export const toolView = (tool, auth) =>
  */
 const runTool = async (tool, call, args) => {
   try {
-    if (!canUse(tool.access, call.auth.role)) {
+    if (!mayUse(tool, call.auth)) {
       throw forbidden(`role ${call.auth.role} cannot use ${tool.name}`);
     }
 
@@ -209,11 +215,15 @@ export const buildMcpServer = (ctx, auth, client = null) => {
   const role = /** @type {Exclude<Role, 'node'>} */ (auth.role);
   const server = new McpServer(
     { name: 'vespiary', title: 'Vespiary', version: VERSION },
-    { instructions: INSTRUCTIONS[role] }
+    {
+      instructions: auth.personRoles
+        ? 'Use only the tools and projects your permissions allow. Confirm destructive calls. Only people can approve.'
+        : INSTRUCTIONS[role],
+    }
   );
   const log = ctx.log.child({ component: 'mcp' });
 
-  for (const tool of toolsFor(role)) {
+  for (const tool of TOOLS.filter(item => mayUse(item, auth))) {
     const view = toolView(tool, auth);
 
     server.registerTool(
@@ -232,8 +242,10 @@ export const buildMcpServer = (ctx, auth, client = null) => {
             services: ctx.services,
             auth,
             actor: {
-              by: auth.actor,
-              principal: principalOf(auth),
+              // As over the API, a job's creator is the person.
+              by: isPersonToken(auth) ? `person:${auth.personId}` : auth.actor,
+              principal: askerOf(auth),
+              tokenId: auth.tokenId,
             },
             log,
             client: clientOf(server.server.getClientVersion()) ?? client,

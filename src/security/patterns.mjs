@@ -176,7 +176,7 @@ const VESPIARY_ADMIN = [
   String.raw`backup(?=\s+[^\s|;&])`,
   'config (?:add|edit|import|remove|reset|set|unset)',
   'git accounts (?:add|login|remove|rm|set)',
-  'git hosts (?:connect|enable-ci-write|oauth-finish|replace)',
+  'git hosts (?:connect|disable-ci-write|enable-ci-write|oauth-finish|replace)',
   'git map (?:remove|rm|set)',
   'git profiles (?:add|remove|rm|set)',
   'init',
@@ -195,6 +195,8 @@ const VESPIARY_ADMIN = [
   'projects (?:add|import|remove|rm|set)',
   String.raw`projects policy\b[^|;&]*\s--(?:confirm|set)`,
   'projects sources (?:add|pin|remove|rm|update)',
+  // Spends an account's tokens.
+  'providers conform',
   'queue clear',
   'runners (?:add|login|pair|remove|rm|set)',
   'secrets',

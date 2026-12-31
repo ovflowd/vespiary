@@ -43,6 +43,7 @@ it('posts one approval reference without private details and keeps approval righ
   const [notice] = groups(h);
   assert.ok(notice);
   assert.ok(notice.text.includes(approval.ref));
+  assert.match(notice.text, /Request\*?\n/);
   assert.doesNotMatch(notice.text, /123456|private/i);
   const text = `yes ${approval.ref}`;
   await h.receive({ from: PHONES.carol, text });
@@ -51,6 +52,11 @@ it('posts one approval reference without private details and keeps approval righ
   await h.receive({ from: PHONES.bob, text });
   const approved = await h.services.approvals.get(approval.id);
   assert.equal(approved.state, 'approved');
+  const [entry] = await h.services.audit.list({ action: 'approval.approve' });
+  assert.match(
+    String(entry?.data?.shown),
+    /^\*\*Request\*\*\nTo do: review approval/
+  );
 });
 
 it('keeps addressed and orchestrator-written alerts and progress private', async t => {

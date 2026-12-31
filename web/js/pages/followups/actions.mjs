@@ -13,13 +13,21 @@ import { api } from '../../lib/api.mjs';
 import { runBatch } from '../../lib/bulk.mjs';
 import { useDraftValue } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
+import { deniedReason, may } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { BulkAction } from '../../components/bulk-action-bar.mjs' */
 /** @import { BulkItem } from '../../components/bulk-confirmation.d.ts' */
+
+/**
+ * @param {{projectId?:string}} item - A finding
+ * @returns {boolean} Whether the viewer may fix or dismiss it
+ */
+export const maySteer = item => may('steer', { id: item.projectId });
 
 /** Match the open group partition in followup-groups.mjs across member changes.
  * @param {any} item - Full representative, including for compact groups
@@ -42,6 +50,12 @@ function groupDraftKey(item) {
 /** @param {any[]} items - Findings to publish
  * @returns {string|null} Why they cannot become issues */
 const exportDenied = items => {
+  const unmanaged = items
+    .map(item => deniedReason('manage', { id: item.projectId }))
+    .find(Boolean);
+  if (unmanaged) {
+    return unmanaged;
+  }
   if (
     bulkScope(
       items,
@@ -100,6 +114,7 @@ export function FindingActions({
     ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
     ${
       group &&
+      may('manage', { id: group.projectId }) &&
       html`<${RowAction}
         icon="upload"
         title="Export as issue"
@@ -186,6 +201,7 @@ export const MoreActions = ({ item, refresh }) =>
       />
       ${
         refresh &&
+        may('manage', { id: item.projectId }) &&
         html`<${ActionButton}
           class="small ghost"
           opensDialog
@@ -328,6 +344,22 @@ async function perform(action, items, reason, refresh) {
   }
 }
 
+/** @param {any[]} items - Selected findings
+ * @param {()=>void} refresh - Reloads them
+ * @returns {BulkAction[]} The
+ * export, for who manages a project */
+const exporting = (items, refresh) =>
+  may('manage')
+    ? [
+        {
+          label: 'Export as issue',
+          icon: 'upload',
+          reason: exportDenied(items),
+          run: perform.bind(null, 'export', items, '', refresh),
+        },
+      ]
+    : [];
+
 /** @param {{items:any[],refresh:()=>void,bulk:NonNullable<Parameters<typeof FindingActions>[0]['bulk']>,dismiss:()=>Promise<void>,reason:string,setReason:(text:string)=>void,queueable:boolean}} props - Open findings
  * @returns {Markup} Counted operations and their dialogs */
 function SelectionToolbar({
@@ -358,12 +390,7 @@ function SelectionToolbar({
             : 'Select up to 100 findings from one project.',
           run: setRequest.bind(null, items),
         },
-        {
-          label: 'Export as issue',
-          icon: 'upload',
-          reason: exportDenied(items),
-          run: perform.bind(null, 'export', items, '', refresh),
-        },
+        ...exporting(items, refresh),
         { label: 'Dismiss', icon: 'archive', run: ask.bind(null, true) },
       ]}
     />

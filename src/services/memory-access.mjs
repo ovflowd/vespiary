@@ -7,7 +7,7 @@ import { decode, openText, requiresReview } from './memory-content.mjs';
 import { indexed, remember } from './memory-index.mjs';
 /** @import {Entry} from './memory-index.mjs' */
 /** @import {ServiceDeps,SettingsService} from './types.d.ts' */
-/** @typedef {{actor:string,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
+/** @typedef {{actor:string,actorPersonId?:string|null,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
 /** @import { Input, Memory } from './memory-content.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @typedef {ServiceDeps & {settings:SettingsService}} Deps */

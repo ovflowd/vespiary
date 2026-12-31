@@ -247,9 +247,12 @@ export const nodeTools = [
       ].filter(Boolean);
 
       return confirmThen(call, {
+        // Turning work on for a server is a setting of the installation.
+        owner: change.enable.length > 0,
         tool: 'node_set_capabilities',
         target: found.id,
         summary: `On node ${nodeLabel(found)}, ${parts.join(' and ')}`,
+        whole: true,
         args: {
           node: found.id,
           enable: change.enable.toSorted(),

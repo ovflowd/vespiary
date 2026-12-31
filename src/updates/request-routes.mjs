@@ -258,7 +258,7 @@ export const cancelUpdate = async (ctx, request, reply) => {
 
   assertNotSatellite(ctx);
 
-  const by = actorOf(request).by;
+  const { by, personId, tokenId } = actorOf(request);
   const local = id === ctx.nodeId;
 
   const pending = await withNodeLock(id, async () => {
@@ -276,7 +276,11 @@ export const cancelUpdate = async (ctx, request, reply) => {
 
     // No node holds a request that waits for its approval yet.
     if (local || current.state === 'approval') {
-      closed = await closeRequest(ctx.services, current, null, by);
+      closed = await closeRequest(ctx.services, current, null, {
+        actor: by,
+        actorPersonId: personId,
+        tokenId,
+      });
     }
 
     if (!closed) {

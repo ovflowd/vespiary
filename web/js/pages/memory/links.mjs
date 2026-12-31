@@ -17,7 +17,8 @@ export const MemoryLinks = ({ job }) => {
         { action: 'list', jobId: job.id, limit: 100 },
         { signal }
       ),
-    [job.id, job.state]
+    [job.id, job.state],
+    { events: ['changed.memory'], intervalMs: 60_000 }
   );
   return list.data?.items.length
     ? html`<div class="actions control-row">

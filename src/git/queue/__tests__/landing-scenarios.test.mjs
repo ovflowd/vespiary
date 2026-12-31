@@ -23,8 +23,9 @@ import { recordPublication, watchLandings } from '../publications.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
-/** @import { TestServices } from '#test/types.d.ts' */
+
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
 
 /** Start the reviewed job and run both sides of its baseline check.
  * @param {TestServices} t - Scenario services

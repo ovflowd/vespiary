@@ -135,7 +135,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['24', '26']
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       VESPIARY_TEST_PG_URL: postgres://postgres:vespiary@127.0.0.1:5432/vespiary
     steps:
@@ -169,41 +169,43 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       # The image comes from the Compose file, which Dependabot bumps; it never touches a job's `services:`. pg_isready
-      # goes over TCP because the image's first-start server listens on the unix socket only.
+      # goes over TCP because the image's first-start server listens on the unix socket only. The database is thrown
+      # away with the runner, so it never waits for the disk.
       - name: Start PostgreSQL
         run: |
           image="$(docker compose --file deploy/compose/compose.yaml config --images postgres)"
           docker run --detach --name postgres --publish 127.0.0.1:5432:5432 \
             --env POSTGRES_PASSWORD=vespiary --env POSTGRES_DB=vespiary \
-            --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 2s --health-retries 60 \
-            "$image"
-          timeout 120 sh -c 'until [ "$(docker inspect --format "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 2; done'
+            --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 1s --health-retries 120 \
+            "$image" -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          timeout 120 sh -c 'until [ "$(docker inspect --format "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 1; done'
       - name: Install
         run: npm ci --ignore-scripts
+      # Both versions run the same code, so one of them collects the coverage.
       - name: Test
         env:
           VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
           SHARD: ${{ matrix.shard }}
-          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/tmp
+          NODE_V8_COVERAGE: ${{ matrix.node == '24' && format('{0}/coverage/tmp', github.workspace) || '' }}
         run: node --run test:ci:shard
       - name: Pack raw coverage
-        run: tar -czf coverage.tgz -C coverage/tmp .
+        if: matrix.node == '24'
+        run: |
+          node scripts/trim-coverage.mjs coverage/tmp
+          tar -czf coverage.tgz -C coverage/tmp .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.node == '24'
         with:
-          name: raw-${{ matrix.node }}-${{ matrix.shard }}
+          name: raw-${{ matrix.shard }}
           path: coverage.tgz
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
 
   coverage:
-    name: Node ${{ matrix.node }}
+    name: Node 24
     needs: test
     if: always()
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['24', '26']
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -232,21 +234,19 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '24'
           cache: npm
       - name: Install
         run: npm ci --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: raw-${{ matrix.node }}-*
+          pattern: raw-*
           path: reports
       - name: Check merged coverage
-        env:
-          NODE: ${{ matrix.node }}
         run: |
           mkdir -p coverage/tmp
-          for shard in 1 2 3 4; do
-            tar -xzf "reports/raw-$NODE-$shard/coverage.tgz" -C coverage/tmp \
+          for shard in 1 2 3 4 5 6; do
+            tar -xzf "reports/raw-$shard/coverage.tgz" -C coverage/tmp \
               --transform="s|^./coverage-|$shard-coverage-|" --wildcards './coverage-*.json'
           done
           node --run test:ci:report
@@ -254,19 +254,43 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-node-${{ matrix.node }}
+          name: coverage-node-24
           path: coverage/lcov.info
           retention-days: 5
+
+  # Branch protection names this check.
+  latest-node:
+    name: Node 26
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: api.github.com:443
+      - name: Require all shards
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: test "$RESULT" = success
 
   # The runner has the newest Git, which behaves differently from older ones. This runs what starts Git on Ubuntu
   # 24.04's own, the oldest supported one, MIN_GIT_VERSION. It runs on the runner itself: in a container there,
   # Bubblewrap cannot make its sandbox.
   oldest-git:
-    name: Git on Ubuntu 24.04
+    name: Git on Ubuntu 24.04 shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -324,10 +348,31 @@ jobs:
       - name: Test
         env:
           VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
+          SHARD: ${{ matrix.shard }}
         run: |
-          node --test --experimental-test-module-mocks --test-timeout=180000 \
+          node --test --test-shard="$SHARD/3" --experimental-test-module-mocks --test-timeout=180000 \
             "src/git/**/*.test.mjs" "src/executor/**/*.test.mjs" "src/janitor/**/*.test.mjs" \
             "src/sources/**/*.test.mjs" "src/services/__tests__/review-*.test.mjs"
+
+  # Branch protection names this check.
+  oldest-git-all:
+    name: Git on Ubuntu 24.04
+    needs: oldest-git
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: api.github.com:443
+      - name: Require all shards
+        env:
+          RESULT: ${{ needs.oldest-git.result }}
+        run: test "$RESULT" = success
 
   # Nodes that only share files run on macOS and Windows too: their path guard and file share must hold on each
   # platform's own filesystem (case folding, junctions, Mark of the Web), not only on Linux.
@@ -408,10 +453,11 @@ jobs:
           done
           helm template vespiary deploy/helm/vespiary -f deploy/helm/vespiary/review-values.yaml > /dev/null
       - name: Check the Terraform formatting
-        run: terraform fmt -check -recursive deploy/coder
-      - name: Validate the Coder templates
+        run: terraform fmt -check -recursive deploy
+      - name: Test the Terraform templates
         run: |
-          for dir in deploy/coder/docker deploy/coder/vm-azure; do
+          for dir in deploy/coder/* deploy/terraform/*; do
             terraform -chdir="$dir" init -backend=false -input=false
-            terraform -chdir="$dir" validate
+            terraform -chdir="$dir" validate # test skips the provider block
+            terraform -chdir="$dir" test
           done

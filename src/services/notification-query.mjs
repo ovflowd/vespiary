@@ -1,4 +1,6 @@
 import { inProjects, whereClause } from '#store/sql.mjs';
+
+import { WRITTEN_BY_OTHERS, readableChats } from './request-query.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 
 /** How a job is tied to the job it runs again. */
@@ -109,19 +111,20 @@ export const jobNotices = async (
  * What the viewer wrote is owed to them, never by them. A person's message the
  * orchestrator is late with needs another human although it still owes it.
  * @param {ServiceDeps} deps - Store
- * @param {{personId?:string,viewerId?:string,before?:string}} options - Poster, reader and cursor
+ * @param {{personId?:string,viewerId?:string,dmReader?:string|null,before?:string}} options - Poster, reader, whose private chats and cursor
  * @returns {Promise<{ id: string; title: string; createdAt: number; revision: number; late: boolean; personId: string | undefined; personName: string | undefined; }[]>} The pending requests
  */
 export const requestNotices = async (
   { store },
-  { personId, viewerId, before }
+  { personId, viewerId, dmReader, before }
 ) => {
   const { where, params } = whereClause([
     [
       "(waiting_on = 'human' OR (waiting_on = 'agent' AND stale_at IS NOT NULL)) AND kind NOT IN ('approval', 'info')",
     ],
     personId && ['person_id = ?', personId],
-    viewerId && ['(person_id IS NULL OR person_id <> ?)', viewerId],
+    viewerId && [WRITTEN_BY_OTHERS, viewerId],
+    dmReader !== undefined && readableChats(dmReader),
     before && ['id < ?', before],
   ]);
   const rows = await store.all(

@@ -46,7 +46,8 @@
 }
 .card > :last-child,
 .card > :last-child > p:last-child,
-.empty > p:last-child {
+.empty > p:last-child,
+fieldset > p:last-child {
   margin-bottom: 0;
 }
 .card.flush {
