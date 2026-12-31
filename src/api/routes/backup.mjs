@@ -5,6 +5,7 @@ import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 /**
@@ -19,6 +20,16 @@ const fileName = ctx => {
 
   return `vespiary-${node}-${day}.db`;
 };
+
+/**
+ * A backup holds every secret, though encrypted, and everybody's data.
+ *
+ * @returns {SensitiveAction} The action
+ */
+const downloads = () => ({
+  line: 'backups',
+  sentence: 'Download a backup with all data',
+});
 
 /**
  * Sends a checked copy of this node's SQLite store, made through the daemon's
@@ -70,6 +81,7 @@ const ROUTES = [
     method: 'GET',
     url: '/backup',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['backups'], action: downloads },
     handler: sendBackup,
   },
 ];

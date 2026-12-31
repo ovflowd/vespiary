@@ -21,7 +21,6 @@ import {
 import { MIN, postRequest, addAccount, idle } from './helpers.mjs';
 
 /** @import { DetectResult } from '#providers/types.d.ts' */
-
 /** @import { Harness } from './helpers.mjs' */
 
 /**

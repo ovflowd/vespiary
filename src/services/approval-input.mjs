@@ -1,9 +1,18 @@
 import { z } from 'zod';
 
 import { scrubRecord, scrubText } from '#core/scrub.mjs';
+import { editChangeSchema } from '#security/edit-change.mjs';
 import { REASONS } from '#security/patterns.mjs';
+import { isGateEdit } from '#web/lib/file-edits.mjs';
 
 import { GATE_OWNER_KIND } from './constants.mjs';
+
+/** @import { Approval } from './types.d.ts' */
+
+/** Why nobody can say yes to a request that `lacksChange`, as a sentence
+ * without its period. */
+export const LACKS_CHANGE =
+  'This request does not show what the edit would change, so it can only be denied. An older Vespiary asked it: make sure that the node it came from is up to date, then let the agent try again';
 
 export const createApprovalSchema = z.strictObject({
   kind: z.string().trim().min(1).max(64),
@@ -63,3 +72,14 @@ export const gateKind = ({ scope, why }) => {
     ? GATE_OWNER_KIND
     : 'gate';
 };
+
+/**
+ * Whether a request asks to edit a file without showing the change, as the
+ * gate hook of an older release does. Nobody may approve such a one.
+ *
+ * @param {Pick<Approval, 'kind' | 'detail'>} approval - The request
+ * @returns {boolean} True when it can only be denied
+ */
+export const lacksChange = approval =>
+  isGateEdit(approval) &&
+  !editChangeSchema.safeParse(approval.detail.change).success;

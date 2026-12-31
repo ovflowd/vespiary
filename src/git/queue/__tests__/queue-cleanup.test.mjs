@@ -7,7 +7,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control } from '../control.mjs';
+import { control, inspectFailed } from '../control.mjs';
 import { finishedWork, forgetFinished } from '../finished-work.mjs';
 import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
@@ -464,7 +464,7 @@ it('changes every failed entry in one request, for owners only', async () => {
   const [first, second, waiting] = ids;
   /** @param {'retry-failed'|'remove-failed'} action - Bulk command
    * @param {boolean} [owner] - Privileged caller
-   * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>}
+   * @returns {ReturnType<typeof control>}
    */
   const all = (action, owner = true) =>
     control(ctx, { action, id: p.id }, 'owner', owner);
@@ -499,6 +499,63 @@ it('changes every failed entry in one request, for owners only', async () => {
     [first, second].toSorted()
   );
 });
+
+for (const action of /** @type {const} */ (['retry-failed', 'remove-failed'])) {
+  it(`verifies eligible entries and records bounded audit data for ${action}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, add, fail } = await lab(t);
+    const first = await add('first', { first: 'x\n' });
+    const second = await add('second', { second: 'x\n' });
+    const later = await add('later', { later: 'x\n' });
+    await fail(first);
+    await fail(second);
+    const review = await t.services.jobs.latestReview(second);
+    assert.ok(review);
+    await t.services.jobs.removeOne(review.id, { by: 'owner' });
+
+    const command = { action, id: p.id };
+    const before = await readLane(ctx, p);
+    await assert.rejects(inspectFailed(ctx, command, false), /Owner approval/);
+    const shown = await inspectFailed(ctx, command, true);
+    const ids = shown.entries.map(entry => entry.id);
+    assert.deepEqual(
+      shown.entries.map(entry => entry.title).toSorted(),
+      action === 'retry-failed' ? ['first'] : ['first', 'second']
+    );
+    const afterPreview = await readLane(ctx, p);
+    assert.deepEqual(afterPreview, before);
+
+    await fail(later);
+    const changed = await readLane(ctx, p);
+    await assert.rejects(
+      control(ctx, { ...command, failedIds: ids }, 'owner', true),
+      /Eligible failed entries changed/
+    );
+    const afterConflict = await readLane(ctx, p);
+    assert.deepEqual(afterConflict, changed);
+
+    const refreshed = await inspectFailed(ctx, command, true);
+    const failedIds = refreshed.entries.map(entry => entry.id);
+    await control(ctx, { ...command, failedIds }, 'owner', true);
+    const after = await readLane(ctx, p);
+    assert.deepEqual(
+      Object.fromEntries(after.entries.map(e => [e.id, e.state])),
+      action === 'retry-failed'
+        ? { [first]: 'waiting', [second]: 'failed', [later]: 'waiting' }
+        : { [first]: 'removed', [second]: 'removed', [later]: 'removed' }
+    );
+    const audit = await t.services.audit.list({
+      action: action === 'retry-failed' ? 'merge.retry' : 'merge.remove',
+    });
+    assert.deepEqual(
+      audit.map(row => row.target).toSorted(),
+      failedIds.toSorted()
+    );
+    for (const row of audit) {
+      assert.deepEqual(row.data, { action, id: row.target, base: after.base });
+    }
+  });
+}
 
 it('keeps the approved work behind a live repair on record', async () => {
   await using t = await createTestServices();
@@ -556,4 +613,46 @@ it('never lets an expired approval wait for its comparison', async () => {
   const seen = await step();
   const states = [...seen.values()].map(e => e.state);
   assert.deepEqual(new Set(states), new Set(['retired']));
+});
+
+it('leaves a failed entry out of Failed while its repair is queued or running', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, add, fail, patch } = await lab(t);
+  const id = await add('one', { one: 'x\n' });
+  await fail(id);
+  const repair = await t.services.queue.enqueue(
+    { project: p.id, title: 'Fix one', prompt: 'Fix it.' },
+    { by: 'person:owner' }
+  );
+  await patch(entries => {
+    Object.assign(entries[0], { fix: repair.id, needsPerson: true });
+  });
+  const shown = async () => {
+    const [lane] = await lanes(ctx);
+    return lane.entries[0];
+  };
+  for (const state of ['queued', 'running']) {
+    await t.store.run('UPDATE jobs SET state=? WHERE id=?', [state, repair.id]);
+    const row = await shown();
+    assert.equal(row.state, 'repairing', state);
+    assert.equal(row.category, 'Landing', state);
+    assert.equal(row.needsPerson, undefined, state);
+    for (const action of /** @type {const} */ ([
+      'retry-failed',
+      'remove-failed',
+    ])) {
+      await assert.rejects(
+        control(ctx, { action, id: p.id }, 'owner', true),
+        /No failed entries/
+      );
+    }
+  }
+  await t.store.run("UPDATE jobs SET state='failed' WHERE id=?", [repair.id]);
+  const again = await shown();
+  assert.equal(again.state, 'failed');
+  assert.equal(again.category, 'Failed');
+  assert.equal(again.needsPerson, true);
+  await control(ctx, { action: 'remove-failed', id: p.id }, 'owner', true);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.entries[0].state, 'removed');
 });

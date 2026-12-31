@@ -4,6 +4,7 @@ import type {
   ApprovalsService,
   AuditService,
   PeopleService,
+  WebChatService,
 } from './types.d.ts';
 
 export interface Reply {
@@ -71,4 +72,5 @@ export interface RequestDeps extends JobsDeps {
   approvals: ApprovalsService;
   audit: AuditService;
   people: PeopleService;
+  webChat: WebChatService;
 }

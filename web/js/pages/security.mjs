@@ -5,6 +5,7 @@ import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { AuditPanel } from './security/audit-panel.mjs';
 import { GatePanel } from './security/gate-panel.mjs';
@@ -14,7 +15,7 @@ import { TokensPanel } from './security/tokens-panel.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 const TABS = [
-  { id: 'sessions', label: 'Sessions' },
+  { id: 'sessions', label: 'Sessions', ownersOnly: true },
   { id: 'tokens', label: 'API tokens' },
   { id: 'gate', label: 'Command gate' },
   { id: 'audit', label: 'Audit log' },
@@ -55,10 +56,14 @@ export const movedTab = tab => (Object.hasOwn(MOVED, tab) ? MOVED[tab] : null);
  * @returns {Markup} The page
  */
 export const SecurityPage = () => {
-  const requested = location.value.query.get('tab') ?? 'sessions';
+  const admin = isAdmin();
+  // Everybody's sessions are an owner's to see; anyone else starts at the log.
+  const tabs = TABS.filter(item => admin || !item.ownersOnly);
+  const first = admin ? 'sessions' : 'audit';
+  const requested = location.value.query.get('tab') ?? first;
   const moved = movedTab(requested);
-  const tab = Object.hasOwn(PANELS, requested) ? requested : 'sessions';
-  const Panel = PANELS[tab] ?? SessionsPanel;
+  const tab = tabs.some(item => item.id === requested) ? requested : first;
+  const Panel = PANELS[tab] ?? AuditPanel;
 
   useEffect(() => {
     if (moved) {
@@ -71,15 +76,18 @@ export const SecurityPage = () => {
   }
 
   return html`<${PageHeader} title="Security">
-      <a class="button" href=${href('/people')}
-        ><${Icon} name="key" />Passkeys and invites</a
-      >
+      ${
+        admin &&
+        html`<a class="button" href=${href('/people')}
+          ><${Icon} name="key" />Passkeys and invites</a
+        >`
+      }
     <//>
     <${Tabs}
       label="Security"
       value=${tab}
-      tabs=${TABS}
-      onChange=${(/** @type {string} */ next) => setQuery({ page: null, rows: null, size: null, tab: next === 'sessions' ? null : next })}
+      tabs=${tabs}
+      onChange=${(/** @type {string} */ next) => setQuery({ page: null, rows: null, size: null, tab: next === first ? null : next })}
     />
     <${TabPanel} id=${tab}><${Panel} /><//>`;
 };

@@ -1,3 +1,4 @@
+import { queueAddress } from '../branches/work-target.mjs';
 import { control } from './control.mjs';
 import { fixLimit, fixesOf } from './entry-work.mjs';
 import { unreviewedParents } from './failure-cause.mjs';
@@ -81,6 +82,11 @@ function fixPolicy(entry, policy) {
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
   if (wantsFix(entry, policy) && fixesOf(lane, entry) < fixLimit(policy)) {
+    const bases = await ctx.services.jobs.workBases(p, [entry.id]);
+    const base = bases.get(entry.id);
+    if (!base || !queueAddress([lane.base], base)) {
+      return;
+    }
     await control(
       ctx,
       { action: 'fix', id: entry.id, base: lane.base },

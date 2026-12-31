@@ -1,21 +1,19 @@
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { hasErrorCode } from '#core/errors.mjs';
 import { openConflicts } from '#executor/conflict-hunks.mjs';
 import { git, gitEnvironmentFrom, gitTry } from '#executor/git.mjs';
 import { hostBranches } from '#executor/host-branches.mjs';
 
 import { onTarget } from './branches/on-target.mjs';
 import { SIGHTINGS } from './branches/plan.mjs';
-import { branchName, targetStep } from './branches/work-target.mjs';
+import { qualifiedBranchName } from './branches/work-target.mjs';
 import { digest } from './queue/policy.mjs';
 import { gitSiteGroups } from './site-groups.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Sightings } from './branches/types.d.ts' */
-/** @import { Project } from '#services/types.d.ts' */
 /** @import { Site } from '#services/review/loop-upkeep.mjs' */
 
 /** Comparing takes several Git processes per commit. The rest follows on the
@@ -56,7 +54,6 @@ const borrow = async (ctx, repo, work) => {
     cwd,
     env: {
       ...gitEnvironmentFrom(ctx.env ?? process.env),
-      GIT_DIR: cwd,
       GIT_NO_LAZY_FETCH: '1',
     },
     timeoutMs: 30000,
@@ -120,42 +117,6 @@ const inspectClone = async (ctx, repo, sites, budget) => {
   return landed;
 };
 
-/** A commit is always on the branch its own loop pushed it to, which says
- * nothing about where the work should go.
- * @param {ModuleContext} ctx - Daemon
- * @param {Site} site - Commit of a review loop
- * @param {string|null} fallback - Default branch of the project
- * @returns {Promise<string|undefined>} Branch the work is for, if any is known */
-const targetOf = async ({ services }, site, fallback) => {
-  const own = new Set(site.branches.map(branchName));
-  const seen = new Set();
-  let next = site.id;
-  while (next && !seen.has(next)) {
-    seen.add(next);
-    try {
-      const job = await services.jobs.get(next);
-      if (job.projectId !== site.projectId) {
-        break;
-      }
-      const { target, from = '', implicit } = targetStep(job, own);
-      if (target) {
-        return target;
-      }
-      if (implicit) {
-        const base = fallback ?? 'HEAD';
-        return own.has(base) ? undefined : base;
-      }
-      next = from;
-    } catch (error) {
-      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
-        throw error;
-      }
-      break;
-    }
-  }
-  return undefined;
-};
-
 /** Branch cleanup can see the host even when only satellites have clones.
  * Match the repository, branch, target and exact commit, and keep reviews
  * that came after the sighting.
@@ -168,7 +129,7 @@ const targetOf = async ({ services }, site, fallback) => {
  */
 const seenAfterReview = async (ctx, site, base, seen) => {
   const match = site.branches
-    .map(name => seen[branchName(name)])
+    .map(name => seen[qualifiedBranchName(name)])
     .find(item => item?.target === base && item.sha === site.head);
   if (!match) {
     return false;
@@ -188,19 +149,21 @@ export async function inspectLanded(ctx, sites, stale = new Set()) {
   /** @type {Set<string>} */
   const landed = new Set();
   const budget = { left: BATCH, retries: RETRIES, stale };
-  /** Record verified sightings before spending the comparison budget.
-   * @param {Site[]} group - Sites for one project
-   * @param {Project['defaultBranch']} defaultBranch - Fallback target
-   * @param {Sightings | null} seen - Branch cleanup evidence
-   * @returns {Promise<(Site & { base: string; })[]>}
-   * Targets that still require a landing comparison.
-   */
-  const remaining = async (group, defaultBranch, seen) => {
-    /** @type {(Site & {base:string})[]} */
+  for await (const { project, group, repo } of gitSiteGroups(ctx, sites)) {
+    const clone = await stat(join(repo, '.git')).catch(() => null);
+    const key = digest(JSON.stringify([project.id, project.source]));
+    const seen = await ctx.services.kv.get(SIGHTINGS, key);
+    const bases = await ctx.services.jobs.workBases(
+      project,
+      group.map(site => site.workId ?? site.id)
+    );
     const targets = [];
     for (const site of group) {
-      const base = await targetOf(ctx, site, defaultBranch);
-      if (!base) {
+      const base = bases.get(site.workId ?? site.id);
+      if (
+        !base ||
+        site.branches.some(name => qualifiedBranchName(name) === base)
+      ) {
         continue;
       }
       if (seen) {
@@ -212,13 +175,6 @@ export async function inspectLanded(ctx, sites, stale = new Set()) {
       }
       targets.push({ ...site, base });
     }
-    return targets;
-  };
-  for await (const { project, group, repo } of gitSiteGroups(ctx, sites)) {
-    const clone = await stat(join(repo, '.git')).catch(() => null);
-    const key = digest(JSON.stringify([project.id, project.source]));
-    const seen = await ctx.services.kv.get(SIGHTINGS, key);
-    const targets = await remaining(group, project.defaultBranch, seen);
     if (!clone || !targets.length) {
       continue;
     }

@@ -1,33 +1,34 @@
-/** @import { Job as ImportedJob } from '#services/types.d.ts' */
+import { qualifiedBranchName } from '#web/lib/queue-address.mjs';
 
-/** @typedef {ImportedJob} Job */
+export { qualifiedBranchName, queueAddress } from '#web/lib/queue-address.mjs';
 
-const revision = /^(?:[a-f\d]{40}|[a-f\d]{64})$/i;
+const revision = /^[a-f\d]{40,64}$/i;
 /** Also the branch of a later round. */
-export const jobBranch = /^vespiary\/(j_[a-z\d]{22})/;
+export const jobBranch = /^vespiary\/(j_[a-z\d]{22})(?:-r[1-9]\d*)?$/;
+
+/** @param {string} ref - Checkout request
+ * @returns {string|undefined} Branch when the spelling identifies only one
+ * possible branch. Unqualified origin/ can be a literal branch or a fallback.
+ */
+export function requestedBranch(ref) {
+  const name = qualifiedBranchName(ref);
+  if (
+    !ref.startsWith('origin/') &&
+    name &&
+    name !== 'HEAD' &&
+    !name.startsWith('refs/') &&
+    !revision.test(name)
+  ) {
+    return name;
+  }
+}
+
+/** @param {string} ref - Branch name
+ * @returns {string|undefined} Job named by a generated branch */
+export const branchJob = ref =>
+  jobBranch.exec(ref)?.[1] ?? /^vespiary-(j_[a-z\d]{22})$/.exec(ref)?.[1];
 
 /** @param {string} ref - Branch, however it is written
  * @returns {string} Its name */
 export const branchName = ref =>
   ref.replace(/^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/, '');
-
-/** A continuation can inherit a target through a job branch or an implicit base.
- * A revision pin alone gives no evidence that the work belongs on that target.
- * @param {Pick<Job,'baseRef'|'parentId'|'metadata'>} job - Any job
- * @param {Set<string>} [own] - Branches the work itself is on
- * @returns {{target?:string,from?:string,implicit?:boolean}} Its target, or the job that may name it */
-export function targetStep({ baseRef, parentId, metadata }, own) {
-  const { targetBranch, rerunOf } = metadata;
-  const value = targetBranch ?? baseRef;
-  const ref = typeof value === 'string' ? branchName(value) : '';
-  const below = jobBranch.exec(ref)?.[1];
-  const from =
-    below ?? parentId ?? (typeof rerunOf === 'string' ? rerunOf : undefined);
-  if (!ref) {
-    return from || value ? { from } : { implicit: true };
-  }
-  if (ref.startsWith('refs/') || revision.test(ref)) {
-    return {};
-  }
-  return below || own?.has(ref) ? { from } : { target: ref };
-}

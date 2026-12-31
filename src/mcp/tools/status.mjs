@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { inboxOwner } from '#access/principal.mjs';
+import { readerOf } from '#api/auth/rights.mjs';
 import { readScope, requestPosterOf } from '#api/auth/scope/visibility.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
@@ -35,9 +36,14 @@ export const statusTools = [
     async run(args, call) {
       const { services, auth, ctx } = call;
       const projectIds = await readScope(services, auth);
+      // Which alerts somebody reads goes by what they hold.
+      const person = await (auth.personId
+        ? readerOf(services, auth)
+        : Promise.resolve(undefined));
       const data = await notifications(
         services,
         {
+          person,
           projectIds,
           personId: requestPosterOf(auth),
           owner: inboxOwner(auth),
@@ -146,7 +152,7 @@ export const statusTools = [
     name: 'usage_summary',
     title: 'Token usage',
     description:
-      'Token usage and cost grouped by provider, account, model, effort, job, day, node or role (orchestrator vs swarm) since ' +
+      'Token usage and cost grouped by provider, account, model, effort, job, day, fix (project and first model), node or role (orchestrator vs swarm) since ' +
       'a point in time (a duration like 24h or 7d, an ISO date, or ms since epoch).',
     access: 'read',
     input: z.strictObject({
@@ -157,7 +163,7 @@ export const statusTools = [
     /**
      * Runs `usage_summary`.
      *
-     * @param {{ by: "account" | "day" | "effort" | "job" | "model" | "node" | "provider" | "role"; since: string }} args - The validated input
+     * @param {{ by: "account" | "day" | "fix" | "effort" | "job" | "model" | "node" | "provider" | "role"; since: string }} args - The validated input
      * @param {ToolCall} call - The caller, its context and the services
      * @returns {Promise<ToolResult>} The text and structured result
      */
@@ -167,7 +173,12 @@ export const statusTools = [
         throw invalid('since must be a duration like 24h, an ISO date or ms');
       }
 
-      const rows = await call.services.usage.summary({ by: args.by, since });
+      const projectIds = await readScope(call.services, call.auth);
+      const rows = await call.services.usage.summary({
+        projectIds,
+        by: args.by,
+        since,
+      });
       const lines = rows.map(
         row =>
           `- ${row.key ?? '(none)'}: ${usageLine(row)} (${row.records} records)`

@@ -3,6 +3,11 @@ import { useState } from 'preact/hooks';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  DAILY_NOTIFICATION_TIME,
+  REMINDER_BACKOFF_CAP_MINUTES,
+} from '../../lib/notification-defaults.mjs';
+import { pageAllowed } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 
 /** @import { DraftForm } from '../../components/draft-status.mjs' */
@@ -22,6 +27,15 @@ const categories = {
   messages: 'Messages and mentions',
 };
 
+const CHANNELS = '/integrations/chat';
+
+/** @returns {Markup} Where a channel's summaries are chosen, linked for who may
+ * open it */
+const channelSettings = () =>
+  pageAllowed(CHANNELS)
+    ? html`<a href=${href(CHANNELS)}>channel settings</a>`
+    : 'channel settings';
+
 /** @param {{label:string,value:string,set:(next:string)=>void,inherit:string}} props - Category and its delivery rule
  * @returns {Markup} Frequency and optional interval
  */
@@ -35,7 +49,7 @@ const Rule = ({ label, value, set, inherit }) => {
         { value: 'inherit', label: inherit },
         { value: 'immediate', label: 'Immediately' },
         { value: 'digest', label: 'Digest every…' },
-        { value: 'daily', label: 'Daily brief only' },
+        { value: 'daily', label: 'Once a day' },
         { value: 'never', label: 'Never' },
       ]}
       onChange=${(/** @type {string} */ next) => set(next === 'digest' ? '30m' : next)}
@@ -84,8 +98,15 @@ export const NotificationFields = ({ draft }) => {
       />
     </div>
     <p class="muted">
-      ${route === 'group' ? html`Only summaries enabled in <a href=${href('/people')}>channel settings</a> can go to the group. Everyone there can see them.` : 'Channel rules override the base schedule. Delayed approvals may expire before you see them.'}
+      ${route === 'group' ? html`Only summaries enabled in ${channelSettings()} can go to the group. Everyone there can see them.` : 'Channel rules override the base schedule. Delayed approvals may expire before you see them.'}
     </p>
+    ${
+      progress.level === 'attention' &&
+      html`<p class="muted">
+        Chat sends only approvals, questions, direct messages and mentions until
+        you turn on more. That includes the daily brief.
+      </p>`
+    }
     <div class="form-grid">
       ${Object.entries(categories).map(([key, label]) => html`<${Rule} key=${key} label=${label} value=${rules?.[key] ?? 'inherit'} inherit=${inherited(key, id, notifications, progress.level)} set=${(/** @type {string} */ next) => change(key, next)} />`)}
     </div>
@@ -119,6 +140,8 @@ const destinations = channels => {
  */
 const Timing = ({ draft }) => {
   const { notifications = {}, progress } = draft.values;
+  const attention = progress.level === 'attention';
+  const gap = notifications.reminderMinutes ?? 0;
   return html`<div class="form">
     <h3>Timing for all channels</h3>
     <p class="muted">
@@ -144,16 +167,25 @@ const Timing = ({ draft }) => {
         type="time"
         label="Daily brief at"
         value=${progress.dailyBrief ?? ''}
-        hint="Clear to disable daily delivery."
+        hint=${
+          attention
+            ? `Set the Daily brief rule above to receive it. Clear to turn it off. Once-a-day rules then use ${DAILY_NOTIFICATION_TIME}.`
+            : `Clear to turn off the overview. Once-a-day rules then use ${DAILY_NOTIFICATION_TIME}.`
+        }
         onInput=${(/** @type {string} */ next) => draft.set('progress.dailyBrief')(next || null)}
       />
       <${TextField}
         type="number"
-        label="Minutes between reminders"
-        min="1"
+        label="Decision reminders (minutes)"
+        min="0"
         max="43200"
         required
-        value=${notifications.reminderMinutes ?? 60}
+        value=${gap}
+        hint=${
+          attention && gap > 0
+            ? `Set to 0 to turn repeat reminders off. The gap doubles after each reminder, up to ${Math.max(gap, REMINDER_BACKOFF_CAP_MINUTES)} minutes.`
+            : 'Set to 0 to turn repeat reminders off.'
+        }
         onInput=${(/** @type {string} */ next) => draft.set('notifications.reminderMinutes')(Number(next))}
       />
     </div>
@@ -177,9 +209,7 @@ const inherited = (key, id, notifications, level) => {
   if (level !== 'attention') {
     return `Use ${level} preset`;
   }
-  return ['approvals', 'questions', 'errors', 'failed', 'messages'].includes(
-    key
-  )
+  return ['approvals', 'questions', 'messages'].includes(key)
     ? 'Default · Immediately'
     : 'Default · Never';
 };

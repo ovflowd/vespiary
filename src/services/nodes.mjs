@@ -457,7 +457,8 @@ const setCapabilities = async (deps, id, change, actor) => {
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
  * @param {string} id - The node id
  * @param {Actor} actor - Who asked
- * @returns {Promise<void>}
+ * @returns {Promise<number>} How many tokens were revoked: none for a node
+ * that shares this store
  */
 const remove = (deps, id, actor) =>
   deps.tx.run(async () => {
@@ -481,7 +482,8 @@ const remove = (deps, id, actor) =>
       { kind: 'node', id },
       { nodeId: id, name: node.name, by: actor.by }
     );
-    await revokeNodeTokens(deps, id);
+
+    return revokeNodeTokens(deps, id);
   });
 
 /**

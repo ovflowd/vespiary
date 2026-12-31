@@ -1,10 +1,13 @@
+import { DAY_MS } from '#core/constants.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 
+import { turnedDownBy } from './approvals.mjs';
 import { stamp } from './digest.mjs';
 import { rebuildFailure } from './failure-cause.mjs';
 import { saveFinished } from './finished-work.mjs';
 import { live, retire } from './hygiene.mjs';
 import { replacementHistory } from './range-approval.mjs';
+import { reviewExpired } from './review-approval.mjs';
 import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -12,7 +15,6 @@ import { group } from './summary.mjs';
 /** @import {Lane,Entry} from './merge.mjs' */
 
 const HOUR = 3600000;
-const DAY = 24 * HOUR;
 
 /** @template T
  * @param {Promise<T>} read - Lookup of a record that may be deleted
@@ -104,10 +106,17 @@ export async function tidy(ctx, p, lane, { historyDays, staleDays }) {
    */
   const old = e =>
     group(e) === 'Retired' &&
-    now - (e.leftAt ?? now) > historyDays * DAY &&
-    now - e.reviewedAt > staleDays * DAY;
+    now - (e.leftAt ?? now) > historyDays * DAY_MS &&
+    reviewExpired(now, e.reviewedAt, staleDays);
   const needed = new Set(lane.entries.filter(live).flatMap(e => e.depends));
   const roots = lane.entries.filter(e => !old(e) || needed.has(e.id));
+  // A rejection must not run out: a later round of the work reads it here.
+  for (const e of lane.entries.filter(old)) {
+    const { vetoes } = await turnedDownBy(ctx, lane, e);
+    if (vetoes.length) {
+      roots.push(e);
+    }
+  }
   const kept = replacementHistory(lane, roots, true);
   for (const e of lane.entries.filter(row => !kept.has(row.id))) {
     await saveFinished(ctx.services, p, lane, e);

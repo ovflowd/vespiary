@@ -170,6 +170,19 @@ const passedOn = info =>
     : null;
 
 /**
+ * In the group a member's message can copy the id of one of the bot's, so only
+ * the quoted author counts there.
+ *
+ * @param {InboundContext} context - Bot and sent messages
+ * @param {proto.IContextInfo} info - Context of a message that quotes one
+ * @param {string} remote - The chat
+ * @returns {boolean} Whether it quotes the bot
+ */
+const quotesBot = (context, info, remote) =>
+  (isDmJid(remote) && context.isSent(String(info.stanzaId))) ||
+  isSelf(context.self(), info.participant ?? '');
+
+/**
  * Normalizes a message's content.
  *
  * @param {InboundContext} context - Bot and media download
@@ -207,8 +220,7 @@ const messageOf = (context, msg, sender) => {
         ? {
             messageId: quotedId,
             text: textOf(unwrap(info.quotedMessage)),
-            fromBot:
-              context.isSent(quotedId) || isSelf(self, info.participant ?? ''),
+            fromBot: quotesBot(context, info, remote),
           }
         : null,
     at: Number(msg.messageTimestamp ?? 0) * 1000 || Date.now(),
@@ -216,22 +228,41 @@ const messageOf = (context, msg, sender) => {
 };
 
 /**
+ * The sender's app chooses a message's id, so a group member's message can copy
+ * one of the bot's: in the group its author must be the bot too.
+ *
+ * @param {proto.IMessageKey} key - The message reacted to
+ * @param {'dm' | 'group'} chatKind - Where
+ * @param {{ user: string, lid: string }} self - The bot
+ * @returns {boolean} Whether a reaction to it can answer anything
+ */
+const isAnswerable = (key, chatKind, self) =>
+  chatKind === 'dm' || isSelf(self, key.participant ?? '');
+
+/**
  * Normalizes a reaction message.
  *
  * @param {WAMessage} msg - The message
  * @param {proto.Message.IReactionMessage} reaction - Its reaction
  * @param {Sender} sender - Who reacted
+ * @param {{ user: string, lid: string }} self - The bot
  * @returns {PlatformReaction | null} The reaction, or null for a removed one
+ * and for one in the group to somebody else's message
  */
-const reactionOf = (msg, reaction, sender) => {
-  if (!reaction.text || !reaction.key?.id) {
+const reactionOf = (msg, reaction, sender, self) => {
+  const remote = String(msg.key?.remoteJid);
+  const chatKind = isDmJid(remote) ? 'dm' : 'group';
+
+  if (
+    !reaction.text ||
+    !reaction.key?.id ||
+    !isAnswerable(reaction.key, chatKind, self)
+  ) {
     return null;
   }
 
-  const remote = String(msg.key?.remoteJid);
-
   return {
-    chatKind: isDmJid(remote) ? 'dm' : 'group',
+    chatKind,
     chatId: remote,
     messageId: String(reaction.key.id),
     sender,
@@ -306,7 +337,7 @@ export const normalizeInbound = async (msg, context) => {
   const reaction = msg.message?.reactionMessage;
 
   if (reaction) {
-    const payload = reactionOf(msg, reaction, sender);
+    const payload = reactionOf(msg, reaction, sender, context.self());
 
     return payload && { event: 'reaction', payload };
   }

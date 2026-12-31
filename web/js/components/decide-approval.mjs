@@ -5,7 +5,6 @@ import {
   vespiaryWorded,
 } from '../lib/approvals.mjs';
 import { html } from '../lib/html.mjs';
-import { authState, signIn } from '../lib/session.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ApprovalKind } from './approval-card.mjs';
 import { confirmAction } from './dialog.mjs';
@@ -104,8 +103,8 @@ const confirmed = (approval, decision, facts) => {
   if (decision === 'land') {
     return confirmAction({
       title: `Accept the findings on ${approval.detail.head}?`,
-      body: 'Accept the outstanding findings on this exact commit and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of it.',
-      confirmLabel: 'Accept findings',
+      body: 'File follow-ups and queue this exact commit. Required checks and landing approvals still apply.',
+      confirmLabel: 'Confirm with passkey',
       danger: true,
     });
   }
@@ -141,14 +140,6 @@ export const decideApproval = async (approval, decision, facts = {}) => {
       reviewChoice: decision,
     });
   } else if (decision === 'approve') {
-    // An owner's own upgrade needs a sign-in newer than the request.
-    if (
-      approval.kind === 'updates.system' &&
-      approval.requesterPersonId &&
-      approval.requesterPersonId === authState.value?.user?.person?.id
-    ) {
-      await signIn();
-    }
     await api.post(`/approvals/${ref}/approve`, { confirm: approval.ref });
   } else if (decision === 'deny') {
     await api.post(`/approvals/${ref}/deny`, { confirm: approval.ref });

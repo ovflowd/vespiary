@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { storedLanding } from '#config/sections/landing.mjs';
+import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
+import { SECTION_SCHEMAS } from '#config/settings.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 
 /** @import { SettingsSection } from '#config/types.d.ts' */
@@ -10,6 +13,32 @@ import { conflict, invalid } from '#core/errors.mjs';
  *   SettingsWriteOptions,
  * } from './types.d.ts'
  */
+
+/** What reads a stored row, which may differ from what a write accepts. */
+export const STORED_SCHEMAS = {
+  ...SECTION_SCHEMAS,
+  mergeQueue: storedMergeQueue,
+  landing: storedLanding,
+};
+
+/** Sections whose defaults would let more happen than what is stored. */
+const NEEDED = /** @type {Partial<Record<SettingsSection, string>>} */ ({
+  gitPolicy: 'Cannot determine Git policy',
+  landing: 'Cannot determine the landing approval rule',
+});
+
+/**
+ * Refuses to go on with defaults, or to overwrite what cannot be read.
+ *
+ * @param {SettingsSection} section - A section that does not validate
+ * @returns {void}
+ * @throws {VespiaryError} E_INVALID for such a section
+ */
+export const assertNotNeeded = section => {
+  if (NEEDED[section]) {
+    throw invalid(NEEDED[section]);
+  }
+};
 
 /**
  * Marks a stored section that no longer validates, and says so in the log

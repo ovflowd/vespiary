@@ -106,28 +106,16 @@ const createLineSplitter = take => {
  * @returns {OutputCollector} The collector to feed stdout chunks to
  */
 export const createOutputCollector = parseOutputLine => {
-  const usage = createUsageAccumulator();
+  let usage = createUsageAccumulator();
   const collected = newTurn();
   /** @type {ObservedWindow[]} */
   let windows = [];
   /** @type {MaskedLog | undefined} */
   let output;
 
-  /**
-   * @param {string} line - One line of output
-   * @returns {ProviderEvent | null} Null also for a line the parser rejects
-   */
-  const parse = line => {
-    try {
-      return parseOutputLine(line);
-    } catch {
-      return null;
-    }
-  };
-
   const lines = createLineSplitter(line => {
     const length = line.at(-1) === LINE_BREAK ? line.length - 1 : line.length;
-    const event = parse(line.toString('utf8', 0, length));
+    const event = parseEvent(parseOutputLine, line.toString('utf8', 0, length));
     if (event?.type === 'text' || event?.type === 'thought') {
       output?.addPiece(line, event.text ?? '', event.type);
     } else {
@@ -176,8 +164,16 @@ export const createOutputCollector = parseOutputLine => {
       collected.lastError ??= message;
     },
 
-    /** Clear turn output while retaining session and usage. */
-    resetTurn() {
+    /** Keep the original prose with a corrected terminal block.
+     * @param {string} text - Combined report */
+    setReport(text) {
+      collected.resultText = text;
+    },
+
+    /** Clear turn output while retaining the session.
+     * @param {boolean} [separate] - Count fallback usage separately */
+    resetTurn(separate = false) {
+      usage = separate ? createUsageAccumulator() : usage;
       Object.assign(collected, newTurn(), { sessionId: collected.sessionId });
     },
 
@@ -199,3 +195,16 @@ export const createOutputCollector = parseOutputLine => {
     },
   };
 };
+
+/** Ignore lines the provider parser rejects.
+ * @param {(line: string) => ProviderEvent | null} parse - Provider parser
+ * @param {string} line - One line of output
+ * @returns {ProviderEvent|null} Parsed event
+ */
+function parseEvent(parse, line) {
+  try {
+    return parse(line);
+  } catch {
+    return null;
+  }
+}

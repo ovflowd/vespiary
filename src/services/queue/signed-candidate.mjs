@@ -3,6 +3,7 @@ import { KV_NAMESPACE } from '#updates/constants.mjs';
 
 import { ACTIVE_STATES_SQL, LEASE_TOKEN_BYTES } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
+import { coresOf } from './claim-fitting.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { claim } from './rows.mjs';
 
@@ -59,7 +60,7 @@ const updates = async (deps, nodeId) => {
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The node
  * @param {{ now: number, hooked: string[] }} at - The current time, and the
- * projects whose candidates the node cannot run, since they have Git hooks
+ * projects whose writing jobs this node cannot run the Git hooks of
  * @returns {Promise<Row | undefined>} The claimed job
  */
 export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
@@ -74,7 +75,7 @@ export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
   const row = queued.find(
     job => signsHere(job) && !hooked.includes(String(job.project_id))
   );
-  if (!row) {
+  if (!row || coresOf(row, request.cpu) > (request.cpu?.free ?? Infinity)) {
     return undefined;
   }
 

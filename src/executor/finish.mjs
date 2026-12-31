@@ -9,7 +9,7 @@ import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
-import { fail, wasSignedOut } from './finish-failure.mjs';
+import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
   generatorFailure,
   integrationBase,
@@ -149,7 +149,9 @@ const releaseGit = async (runtime, item) => {
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
-  const reported = mainModel(status.usage);
+  const reported = mainModel(
+    status.usage.filter(entry => !entry.fix?.provider)
+  );
   // Usage names the selected model when the agent reports none.
   metadata.reportedModel = status.reportedModel ?? undefined;
   metadata.reportedModels = status.reportedModels;
@@ -164,12 +166,14 @@ const recordMetadata = (item, status, metadata) => {
   }
 
   const job = item.state.job;
-  metadata.baseCommit =
-    integrationBase(job) || item.state.workspace?.baseCommit;
-  metadata.mergeBranch = item.state.workspace?.branch;
+  const { baseCommit, checkedOutBase, branch } = item.state.workspace ?? {};
+  metadata.baseCommit = integrationBase(job) || baseCommit;
+  metadata.checkedOutBase = checkedOutBase;
+  metadata.mergeBranch = branch;
   metadata.mergeSource = createHash('sha256')
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
+  metadata.checkRuns = status.checkRuns;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;
@@ -195,15 +199,16 @@ const completedMemory = (item, status) => ({
  * @returns {Promise<TargetResult | 'resumed' | false>} Publication decision
  */
 const refresh = async (runtime, item, status) => {
-  if (
-    status.rechecked &&
-    status.gatePassed &&
-    item.state.previousReport !== undefined
-  ) {
+  // A recheck that passed had no agent turn, so it wrote no report of its own.
+  if (status.rechecked && item.state.previousReport !== undefined) {
     status.resultText = item.state.previousReport;
   }
   const target = await checkTarget(runtime, item, status.sessionId);
   if (target.resume) {
+    const firstFix = item.continuation?.spec.gate?.firstFix;
+    if (firstFix && status.usage.some(entry => entry.fix)) {
+      firstFix.spent = true;
+    }
     try {
       await resumeWork(
         runtime,
@@ -273,6 +278,8 @@ const succeed = async (runtime, item, { status, metadata }) => {
       'branch.conflict'
     );
   }
+  metadata.gateCommit =
+    metadata.gatePassed === true ? metadata.commit : undefined;
   await deliverBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
@@ -479,6 +486,7 @@ export const finish = async (runtime, item) => {
     // Keep the wrapper status and lease if even the retry store fails.
     recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);
+    await keepStopped(runtime, item, status);
     recorded = true;
 
     if (item.stopping === 'cancelled' || item.stopping === 'lost') {

@@ -32,6 +32,7 @@ const summaries = new Map([
   ['hooks', 'Security hooks need repair'],
   ['integration.host_key_changed', 'Host key of a file remote changed'],
   ['master_key', 'The master key does not open every stored secret'],
+  ['merge.older_member', 'A cluster member lands on one approval'],
   [
     'orchestrator.account_waiting',
     'Unsent text keeps the orchestrator on its old account',

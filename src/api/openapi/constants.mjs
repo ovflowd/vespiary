@@ -75,12 +75,13 @@ export const TAGS = [
   },
   {
     name: 'People',
-    description: 'Who Vespiary knows: roles, permissions and chat identities.',
+    description:
+      'Who Vespiary knows: groups, roles, permissions and chat identities.',
   },
   {
     name: 'Tokens',
     description:
-      'API tokens. A token has one role and, for jobs and runners, a scope.',
+      'API tokens. One acts as its person, with what its list allows; older ones and those of machines have a role instead.',
   },
   {
     name: 'Orchestrators',

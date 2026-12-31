@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -14,12 +15,18 @@ import {
   STOP_FILE,
   WRAPPER_LOG_FILE,
 } from './constants.mjs';
-import { configured, installed, supportedProperties } from './controls.mjs';
+import { configured, supportedProperties } from './controls.mjs';
 import { recordWrapper, beginFinishing } from './job-end.mjs';
 import { newTrackedJob, readPid, resetAttempt } from './job-files.mjs';
 import { askToLaunch } from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
-import { POOL_SLICE, startIsolatedLimits } from './pool/cgroup.mjs';
+import { jobCpu } from './limits.mjs';
+import {
+  POOL_SLICE,
+  startIsolatedLimits,
+  userLimits,
+  recordIsolatedLimits,
+} from './pool/cgroup.mjs';
 import { prepare } from './prepare.mjs';
 import { assertServer } from './provider-server.mjs';
 import { watchResources } from './resource-events.mjs';
@@ -109,9 +116,10 @@ const waitForPid = async (runtime, item, pid) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {Record<string, string>} env - The wrapper's environment
+ * @param {ReturnType<typeof jobCpu>} cpu - Capped CPU settings
  * @returns {Promise<PidInfo>} The wrapper's pid
  */
-const startIsolated = async (runtime, item, env) => {
+const startIsolated = async (runtime, item, env, cpu) => {
   const { flags } = runtime;
   const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
   const { memoryCeiling, memoryEstimate } = item.state.job;
@@ -134,6 +142,7 @@ const startIsolated = async (runtime, item, env) => {
         "cannot tell which processes would be the job's: the launcher did not start its wrapper in a vespiary-agent@.service unit of its own"
       );
     }
+    await recordIsolatedLimits(runtime, item, cpu);
     if (!limited) {
       return item.state.statusKey;
     }
@@ -188,20 +197,22 @@ const startWrapper = async (
   item,
   { launcher, limits: settings, env }
 ) => {
+  const cpu = jobCpu(
+    settings,
+    item.state.job.metadata.cpu,
+    availableParallelism(),
+    item.state.job.reservedCores
+  );
   if (launcher === 'isolated') {
-    const actual = await installed();
-    item.limits = {
-      ...(actual ?? { memoryMax: null, tasksMax: null, cpuQuota: null }),
-      state: actual ? 'enforced' : 'unknown',
-      detached: false,
-    };
-    return startIsolated(runtime, item, env);
+    return startIsolated(runtime, item, env, cpu);
   }
 
   const { memoryCeiling, memoryEstimate } = item.state.job;
-  const limits = memoryCeiling
-    ? { ...settings, memoryMax: String(memoryCeiling) }
-    : settings;
+  const limits = {
+    ...settings,
+    ...cpu,
+    memoryMax: memoryCeiling ? String(memoryCeiling) : settings.memoryMax,
+  };
   const files = runtime.paths.job(item.id);
   /** @type {string[]} */
   let properties = [];
@@ -209,25 +220,6 @@ const startWrapper = async (
     properties = await supportedProperties(env, limits);
   }
 
-  const requested = configured(limits);
-  const detached = launcher === 'detached';
-  if (detached || !properties.some(p => !p.startsWith('OOMPolicy='))) {
-    item.limits = { ...requested, state: 'configured', detached };
-  } else {
-    item.limits = {
-      memoryMax: properties.includes(`MemoryMax=${limits.memoryMax}`)
-        ? requested.memoryMax
-        : null,
-      tasksMax: properties.includes(`TasksMax=${limits.tasksMax}`)
-        ? requested.tasksMax
-        : null,
-      cpuQuota: properties.includes(`CPUQuota=${limits.cpuQuota}`)
-        ? requested.cpuQuota
-        : null,
-      state: 'enforced',
-      detached: false,
-    };
-  }
   const started = await launchWrapper({
     properties,
     slice: runtime.poolGroup?.path ? POOL_SLICE : undefined,
@@ -242,7 +234,9 @@ const startWrapper = async (
     launcher,
   });
 
-  return waitForPid(runtime, item, started.pid);
+  const pid = await waitForPid(runtime, item, started.pid);
+  item.limits = await userLimits(item, pid, cpu, configured(limits));
+  return pid;
 };
 
 /**
@@ -279,6 +273,11 @@ const startPrepared = async (runtime, item, prepared) => {
       branch: prepared.workspace.branch,
     });
   }
+  // Check for a stop after the last await in preparation. The pool releases
+  // a stopped preparation's CPU reservation before cleanup finishes.
+  if (!item.stopping) {
+    await assertServer(runtime, job.provider);
+  }
   if (item.stopping) {
     runtime.log.info(
       { jobId: item.id, reason: item.stopping },
@@ -289,8 +288,6 @@ const startPrepared = async (runtime, item, prepared) => {
     return null;
   }
 
-  // Preparing takes long enough for the server to change.
-  await assertServer(runtime, job.provider);
   item.state.launcher = launcher;
   item.state.phase = 'launched';
   item.state.launchedAt = runtime.ctx.clock.now();
@@ -427,6 +424,10 @@ export async function resumeWork(runtime, item, args, prior) {
       ...spec,
       gate: spec.gate && {
         ...spec.gate,
+        firstFix: spec.gate.firstFix && {
+          ...spec.gate.firstFix,
+          base: workspace.baseCommit ?? undefined,
+        },
         recheck: prior?.sessionId ?? undefined,
       },
       attempt: state.attempt,

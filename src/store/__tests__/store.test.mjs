@@ -59,6 +59,21 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '078_followup_triage',
   '079_approvals_in_dm_notice',
   '080_perplexity_opt_in',
+  '081_enqueue_default',
+  '082_checked_out_base',
+  '083_followup_identity',
+  '084_followup_alias_sources',
+  '085_access_groups',
+  '086_person_tokens',
+  '087_person_git',
+  '088_landing_rules',
+  '089_confirming_passkey',
+  '090_approval_project',
+  '091_chat_conversations',
+  '092_push_devices',
+  '093_first_fix',
+  '094_approval_job_index',
+  '095_recovery_origin',
 ]);
 
 const TABLES = [
@@ -87,6 +102,7 @@ const TABLES = [
   'approval_messages',
   'webauthn_credentials',
   'web_sessions',
+  'push_devices',
   'setup_state',
   'registration_invites',
   'api_tokens',
@@ -277,7 +293,8 @@ for (const driver of DRIVERS) {
       assert.deepEqual(second, []);
       for (const table of TABLES) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
-        assert.equal(row?.n, 0, table);
+        // Only the landing approval rule a new installation starts with.
+        assert.equal(row?.n, table === 'settings' ? 1 : 0, table);
       }
     });
 
@@ -333,6 +350,75 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('keeps existing chat and its read position in the original conversation', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const index = MIGRATIONS.findIndex(
+        m => m.id === '091_chat_conversations'
+      );
+      await migrate(store, { migrations: MIGRATIONS.slice(0, index) });
+      await store.run(
+        "INSERT INTO people (id,name,roles,identities,created_at) VALUES ('p','Pat','[]','{}',1)"
+      );
+      await store.run(
+        `INSERT INTO web_chat_messages (person_id,direction,kind,text,parts,created_at)
+         VALUES ('p','in','text','Before upgrade','[]',1)`
+      );
+      await store.run(
+        "INSERT INTO web_chat_reads (person_id,read_id,updated_at) VALUES ('p',1,1)"
+      );
+      await migrate(store);
+      const row = await store.get(
+        `SELECT conversation_id, text, read_id FROM web_chat_messages
+         JOIN web_chat_reads USING (person_id) WHERE cleared = 0`
+      );
+      assert.equal(row?.conversation_id, 'main');
+      assert.equal(row?.text, 'Before upgrade');
+      assert.equal(Number(row?.read_id), 1);
+    });
+
+    it('finds the approvals of one job by index', async () => {
+      await using fresh = await createTestStore(driver);
+      const { store } = fresh;
+      const sqlite = driver === 'sqlite';
+      const find = sqlite
+        ? `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`
+        : `SELECT 1 FROM pg_indexes WHERE schemaname = current_schema()
+           AND indexname = ?`;
+      const index = await store.get(find, ['approvals_job']);
+      assert.ok(index);
+      if (sqlite) {
+        const [step] = await store.all(
+          `EXPLAIN QUERY PLAN SELECT * FROM approvals
+           WHERE state <> 'pending' AND job_id = ? ORDER BY id DESC LIMIT 200`,
+          ['j_one']
+        );
+        assert.match(String(step.detail), /USING INDEX approvals_job/);
+      }
+    });
+
+    it('keeps recovery provenance empty for existing jobs on upgrade', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: MIGRATIONS.filter(({ id }) => id < '095_recovery_origin'),
+      });
+      const metadata = JSON.stringify({ recoveryOrigin: 'merge-queue' });
+      await store.run(
+        `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode,
+          state, rank, max_attempts, created_by, created_at, updated_at, metadata)
+         VALUES ('job','p','work','edit','agent','codex','rw','failed',1,1,'user',1,1,?)`,
+        [metadata]
+      );
+      const applied = await migrate(store);
+      assert.deepEqual(applied, ['095_recovery_origin']);
+      const row = await store.get(
+        "SELECT recovery_origin, metadata ->> 'recoveryOrigin' AS old_origin FROM jobs WHERE id='job'"
+      );
+      assert.equal(row?.recovery_origin, null);
+      assert.equal(row.old_origin, 'merge-queue');
+    });
+
     it('adds CI to a database already on main', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
@@ -348,7 +434,11 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '080_perplexity_opt_in');
+      assert.deepEqual(applied.slice(-2), [
+        '094_approval_job_index',
+        '095_recovery_origin',
+      ]);
+      await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -435,7 +525,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '080_perplexity_opt_in']
+        ['030_audit_publication', '095_recovery_origin']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -526,7 +616,10 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '080_perplexity_opt_in');
+          assert.deepEqual(applied.slice(-2), [
+            '094_approval_job_index',
+            '095_recovery_origin',
+          ]);
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -539,6 +632,33 @@ for (const driver of DRIVERS) {
         assert.deepEqual(repeated, []);
       });
     }
+
+    it('adds the fixes of 0.1.3 to a database of a 0.2.0 build', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const release = MIGRATIONS.findIndex(m => m.id === '081_enqueue_default');
+      const ours = MIGRATIONS.slice(release + 4);
+      await migrate(store, {
+        migrations: [
+          ...MIGRATIONS.slice(0, release),
+          // What came after that build has no number of its own there.
+          ...ours
+            .filter(m => m.developmentId)
+            .map(m => ({ ...m, id: String(m.developmentId) })),
+        ],
+      });
+      const applied = await migrate(store);
+      assert.deepEqual(applied, [
+        '081_enqueue_default',
+        '082_checked_out_base',
+        '083_followup_identity',
+        '084_followup_alias_sources',
+        '094_approval_job_index',
+        '095_recovery_origin',
+      ]);
+      const repeated = await migrate(store);
+      assert.deepEqual(repeated, []);
+    });
 
     it('resumes migrations after 032_git_host_grants', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });

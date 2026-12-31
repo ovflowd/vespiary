@@ -179,6 +179,22 @@ describe('MCP for people: the operator role and its tools', () => {
     );
     const still = await d.services.jobs.get(job.id);
     assert.equal(still.state, 'queued');
+    const held = await d.services.approvals.get(asked.data.ref);
+    assert.equal(held.detail.whole, true, 'the summary says all a yes does');
+    const reasoned = await ok(operator, 'queue_cancel', {
+      id: job.id,
+      reason: 'stale',
+    });
+    const partial = await d.services.approvals.get(reasoned.data.ref);
+    assert.equal(partial.detail.whole, undefined, 'the reason is not in it');
+    const linked = await d.services.queue.enqueue(
+      { project: 'demo', title: 'see https://example.test/a?b=1', prompt: 'p' },
+      { by: 'test' }
+    );
+    const masked = await ok(operator, 'queue_cancel', { id: linked.id });
+    const cut = await d.services.approvals.get(masked.data.ref);
+    assert.equal(cut.detail.whole, undefined, 'masking cut its summary');
+    await d.services.queue.cancel(linked.id, { by: 'test' });
 
     await d.services.approvals.decide(asked.data.ref, {
       approve: false,
@@ -252,6 +268,59 @@ describe('MCP for people: the operator role and its tools', () => {
       ref: own.data.ref,
     });
     assert.equal(withdrawn.data.approval.state, 'cancelled');
+  });
+
+  it('lets an operator propose a change to a chat channel, with the old and the new values', async () => {
+    const { approvals, settings } = d.services;
+    const channel = {
+      id: 'team',
+      platform: 'discord',
+      secrets: { botToken: 'MTA-plain' },
+    };
+    await settings.update('messaging', {
+      channels: [channel, { id: 'ops', platform: 'whatsapp' }],
+    });
+    const saved = await settings.get('messaging');
+    const input = { channel: 'team', dm: true, reason: 'Too noisy.' };
+    const unchanged = await call(operator, 'propose_channel', input);
+    assert.match(unchanged.text, /already/);
+    const filed = await ok(operator, 'propose_channel', {
+      ...input,
+      label: 'Team',
+      progress: false,
+    });
+    const { approval } = filed.data;
+    assert.equal(approval.requestedBy, 'token:operator');
+    assert.equal(approval.summary, 'Change channel team');
+    assert.deepEqual(approval.detail.options[0].action, {
+      type: 'connect_channel',
+      platform: 'discord',
+      channel: 'team',
+      values: { label: 'Team', progress: false },
+      current: { label: '', progress: true },
+      reason: 'Too noisy.',
+    });
+    const kept = await settings.get('messaging');
+    assert.deepEqual(kept.channels, saved.channels);
+    const read = await ok(operator, 'approvals_pending', { ref: approval.ref });
+    assert.match(read.text, /pending/);
+
+    const off = { enabled: false, reason: 'Nobody reads it.' };
+    const second = await call(operator, 'propose_channel', {
+      ...off,
+      channel: 'team',
+    });
+    assert.match(second.text, new RegExp(`E_CONFLICT.*${approval.ref}`));
+    const other = await ok(operator, 'propose_channel', {
+      ...off,
+      channel: 'ops',
+    });
+    const { action } = other.data.approval.detail.options[0];
+    assert.deepEqual(action.values, { enabled: false });
+    assert.deepEqual(action.current, { enabled: true });
+    await approvals.cancel(other.data.approval.ref, { by: 'test' });
+    await approvals.cancel(approval.ref, { by: 'test' });
+    await settings.update('messaging', { channels: [] });
   });
 
   it('posts, answers and closes requests', async () => {

@@ -54,7 +54,34 @@ const read = path => readFileSync(path, 'utf8').trim();
  * @returns {JsonFile<Path>} The decoded JSON value.
  */
 const json = path => JSON.parse(read(path));
-const policy = json('scripts/licenses.json');
+
+/** Reject duplicate screenshot paths before using the decoded license records.
+ * @param {string} manifest - Raw license manifest
+ * @returns {JsonFile<'scripts/licenses.json'>} License policy
+ */
+export function readLicensePolicy(manifest) {
+  const parsed = JSON.parse(manifest);
+  const seen = new Set();
+  // Match whole JSON strings so descriptions cannot be mistaken for keys.
+  for (const [, key, colon] of manifest.matchAll(
+    /("(?:[^"\\]|\\.)*")(?:\s*(:))?/g
+  )) {
+    if (!colon) {
+      continue;
+    }
+    const path = JSON.parse(key);
+    if (!path.startsWith('docs/assets/screenshots/')) {
+      continue;
+    }
+    if (seen.has(path)) {
+      throw new Error(`Duplicate screenshot asset: ${path}`);
+    }
+    seen.add(path);
+  }
+  return parsed;
+}
+
+const policy = readLicensePolicy(read('scripts/licenses.json'));
 
 /** Reject unreviewed SPDX expressions.
  * @param {string} name - Component

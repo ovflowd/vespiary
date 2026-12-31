@@ -1,10 +1,10 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { policyFor as reviewPolicy } from '#services/review/policy.mjs';
 
-import { fix } from './control.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
 import { fixLimit, fixesOf } from './entry-work.mjs';
 import { rebuildFailure } from './failure-cause.mjs';
+import { fix } from './integration-fix.mjs';
 import { wantsFix } from './notify.mjs';
 import { reviewed, saveLane } from './state.mjs';
 import { failureText } from './summary.mjs';

@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
+import { grantsOf } from '#access/groups.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
-import { fromFlag, fromJson, toFlag, toJson } from '#store/columns.mjs';
+import { fromJson, toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import {
@@ -14,28 +15,31 @@ import {
   PERSON_DESCRIPTION_MAX,
   PERSON_ROLES,
 } from './constants.mjs';
-import { learnIdentityName, namesOf, normalizeId } from './identity-names.mjs';
+import { forgetGitOf } from './git-personal.mjs';
+import { learnIdentityName, normalizeId } from './identity-names.mjs';
 import { endAuthority } from './landing-revisions.mjs';
+import { accessValues, membershipList, nextAccess } from './memberships.mjs';
 import {
   assertAliasesFree,
   assertOwnerLeft,
-  assertProjectsKnown,
   keepingOwnerAccess,
   lockPeople,
   nameKey,
   projectRef,
 } from './people-checks.mjs';
+import { toPeople, withAccess } from './people-read.mjs';
+import { describeRights, may, permissionsSchema } from './permissions.mjs';
 import {
-  describePermissions,
-  effectivePermissions,
-  may,
-  permissionsSchema,
-} from './permissions.mjs';
-import { linkCodes, forgetRemoved, verifiedDm } from './private-chats.mjs';
+  endLinkCodes,
+  forgetRemoved,
+  linkCodes,
+  verifiedDm,
+} from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
+/** @import { GitGone } from './git-personal.mjs' */
+/** @import { AccessColumns } from './memberships.mjs' */
 /**
  * @import {
  *   Identities,
@@ -48,6 +52,24 @@ import { removeAccessOf } from './web-credentials.mjs';
  * } from './types.d.ts'
  */
 /** @import { BoundOperations } from './types.d.ts' */
+
+/**
+ * What must hold of a change: told the person before and after it, and the
+ * fields it sets, it throws to refuse.
+ *
+ * @typedef {(before: Person, after: Person, changes: Record<string, unknown>) => Promise<void> | void} PersonCheck
+ */
+/**
+ * The same of adding somebody: told the person and the fields they are added
+ * with.
+ *
+ * @typedef {(person: Person, fields: Record<string, unknown>) => Promise<void> | void} NewcomerCheck
+ */
+/**
+ * The same of removing somebody: told the person as they are.
+ *
+ * @typedef {(person: Person) => Promise<void> | void} RemovalCheck
+ */
 
 const platformId = z.string().trim().min(1).max(200);
 const identityList = z.array(platformId).max(16);
@@ -67,7 +89,8 @@ const description = z.string().trim().max(PERSON_DESCRIPTION_MAX);
 
 export const createSchema = z.strictObject({
   name: personName,
-  roles: roleList.default(['member']),
+  roles: roleList.optional(),
+  groups: membershipList.optional(),
   aliases: aliasList.default([]),
   description: description.default(''),
   permissions: permissionsSchema.nullable().default(null),
@@ -78,39 +101,12 @@ export const createSchema = z.strictObject({
 export const updateSchema = z.strictObject({
   name: personName.optional(),
   roles: roleList.optional(),
+  groups: membershipList.optional(),
   aliases: aliasList.optional(),
   description: description.optional(),
   permissions: permissionsSchema.nullable().optional(),
   identities: z.partialRecord(z.enum(PLATFORMS), identityList).optional(),
   preferDm: z.boolean().optional(),
-});
-
-/**
- * One line of what a person may do.
- *
- * @param {Person} person - The person
- * @returns {string} Their permissions in words
- */
-const describePermissionsOf = person =>
-  describePermissions(effectivePermissions(person));
-
-/**
- * Maps a `people` row.
- *
- * @param {Row} row - The row
- * @returns {Person} The person
- */
-const toPerson = row => ({
-  id: row.id,
-  name: row.name,
-  roles: fromJson(row.roles, []),
-  aliases: fromJson(row.aliases, []),
-  description: row.description ?? '',
-  permissions: fromJson(row.permissions, null),
-  identities: fromJson(row.identities, {}),
-  identityNames: namesOf(row),
-  preferDm: fromFlag(row.prefer_dm),
-  createdAt: Number(row.created_at),
 });
 
 /**
@@ -178,11 +174,13 @@ const get = async (deps, idOrName, options = {}) => {
     }
   }
 
-  if (!row) {
+  const [person] = await toPeople(store, row ? [row] : []);
+
+  if (!person) {
     throw notFound(`person ${idOrName} not found`);
   }
 
-  return toPerson(row);
+  return person;
 };
 
 /**
@@ -194,7 +192,7 @@ const get = async (deps, idOrName, options = {}) => {
 const list = async ({ store }) => {
   const rows = await store.all('SELECT * FROM people ORDER BY name');
 
-  return rows.map(toPerson);
+  return toPeople(store, rows);
 };
 
 /**
@@ -229,9 +227,9 @@ const uniqueAliases = aliases => [...new Set(aliases)];
  * @param {string | null} selfId - The person claiming them, if they exist
  * @returns {Promise<void>}
  */
-const assertIdentitiesFree = async ({ store }, identities, selfId) => {
-  const rows = await store.all('SELECT * FROM people');
-  const others = rows.map(toPerson).filter(person => person.id !== selfId);
+const assertIdentitiesFree = async (deps, identities, selfId) => {
+  const everyone = await list(deps);
+  const others = everyone.filter(person => person.id !== selfId);
 
   for (const [platform, ids] of Object.entries(identities)) {
     for (const id of ids ?? []) {
@@ -268,15 +266,25 @@ const writeIdentities = async ({ store }, id, identities) => {
   ]);
 };
 
+/** Whom a new person starts as: a member, unless something else is given. */
+const NEWCOMER = /** @type {Person} */ ({
+  roles: ['member'],
+  permissions: null,
+  groups: [...grantsOf({ roles: ['member'] })],
+});
+
 /**
  * Adds a person with unique name and identities, inside one transaction.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {z.input<typeof createSchema>} input - Name, roles, aliases,
- * description, permissions, identities and chat preference
+ * @param {z.input<typeof createSchema>} input - Name, roles or groups (a
+ * member unless given), aliases, description, permissions, identities and
+ * chat preference
+ * @param {{ check?: NewcomerCheck }} [options] - What must hold of the person,
+ * checked before anything is written
  * @returns {Promise<Person>} The person
  */
-const create = async (deps, input) => {
+const create = async (deps, input, options = {}) => {
   const data = parseInput(createSchema, input, 'person');
   const id = newId(ID_PREFIX.person);
 
@@ -288,18 +296,22 @@ const create = async (deps, input) => {
     const aliases = uniqueAliases(data.aliases);
 
     await assertAliasesFree(deps, [data.name, ...aliases], null);
-    await assertProjectsKnown(deps, data.permissions);
+    const access = await nextAccess(deps, NEWCOMER, data);
     await assertIdentitiesFree(deps, identities, null);
+
+    const added = { ...NEWCOMER, id, name: data.name, identities };
+    const person = await withAccess(deps.store, added, access);
+
+    await options.check?.(person, data);
     await deps.store.run(
-      `INSERT INTO people (id, name, roles, aliases, description, permissions, identities, prefer_dm, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO people (id, name, roles, permissions, member_of, aliases, description, identities, prefer_dm, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.name,
-        toJson([...new Set(data.roles)]),
+        ...accessValues(access),
         toJson(aliases),
         data.description,
-        data.permissions ? toJson(data.permissions) : null,
         toJson(identities),
         toFlag(data.preferDm),
         deps.clock.now(),
@@ -316,9 +328,10 @@ const create = async (deps, input) => {
  * @param {ServiceDeps} deps - The store
  * @param {Person} person - The person as they are
  * @param {z.output<typeof updateSchema>} data - The fields to change
+ * @param {AccessColumns} access - What they may do from now on
  * @returns {Promise<void>}
  */
-const writeUpdate = async (deps, person, data) => {
+const writeUpdate = async (deps, person, data, access) => {
   if (data.name !== undefined && data.name !== person.name) {
     await assertNameFree(deps, data.name);
   }
@@ -330,27 +343,20 @@ const writeUpdate = async (deps, person, data) => {
 
   const name = data.name ?? person.name;
   const aliases = uniqueAliases(data.aliases ?? person.aliases);
-  const permissions =
-    data.permissions === undefined ? person.permissions : data.permissions;
 
   await assertAliasesFree(deps, [name, ...aliases], person.id, [
     person.name,
     ...person.aliases,
   ]);
 
-  if (data.permissions !== undefined) {
-    await assertProjectsKnown(deps, permissions, person.permissions);
-  }
-
   await deps.store.run(
-    `UPDATE people SET name = ?, roles = ?, aliases = ?, description = ?, permissions = ?, identities = ?,
+    `UPDATE people SET name = ?, roles = ?, permissions = ?, member_of = ?, aliases = ?, description = ?, identities = ?,
          prefer_dm = ? WHERE id = ?`,
     [
       name,
-      toJson(data.roles ? [...new Set(data.roles)] : person.roles),
+      ...accessValues(access),
       toJson(aliases),
       data.description ?? person.description,
-      permissions ? toJson(permissions) : null,
       toJson(data.identities ? dedupe(data.identities) : person.identities),
       toFlag(data.preferDm ?? person.preferDm),
       person.id,
@@ -359,17 +365,19 @@ const writeUpdate = async (deps, person, data) => {
 };
 
 /**
- * Changes a person. `identities` and `aliases` replace the whole list; `link`
- * and `unlink` change single identities. `permissions: null` gives the person
- * back what their roles give. Whoever stops being an owner loses the API
- * tokens they made. The last owner keeps the role; with `keepLastPasskey`, so
- * does the last owner holding a passkey.
+ * Changes a person. `identities`, `aliases` and `groups` replace the whole
+ * list; `link` and `unlink` change single identities. `permissions: null`
+ * gives the person back what their roles or groups give. Whoever stops being
+ * an owner loses their tokens with everything an owner can do, and the ones
+ * with a role that they made; every open link code ends. The last owner keeps the role; with
+ * `keepLastPasskey`, so does the last owner holding a passkey.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to leave no owner
- * who can sign in to the dashboard
+ * @param {{ keepLastPasskey?: boolean, check?: PersonCheck }} [options] - Refuse
+ * to leave no owner who can sign in to the dashboard, and what must hold of
+ * the change, checked before anything is written
  * @returns {Promise<Person>} The updated person
  */
 const update = async (deps, idOrName, patch, options = {}) => {
@@ -377,21 +385,32 @@ const update = async (deps, idOrName, patch, options = {}) => {
   const id = await deps.tx.run(async () => {
     await lockPeople(deps);
     const person = await get(deps, idOrName, { lock: true });
-    const roles = data.roles ?? person.roles;
+    const access = await nextAccess(deps, person, data);
 
-    await assertOwnerLeft(deps, person, roles);
+    const identities = data.identities
+      ? dedupe(data.identities)
+      : person.identities;
+    const after = await withAccess(
+      deps.store,
+      { ...person, identities },
+      access
+    );
+
+    await options.check?.(person, after, data);
+    await assertOwnerLeft(deps, person, access.roles);
 
     const guarded =
-      options.keepLastPasskey && data.roles
+      options.keepLastPasskey && (data.roles || data.groups)
         ? `changing ${person.name}'s roles`
         : null;
 
     await keepingOwnerAccess(deps, guarded, () =>
-      writeUpdate(deps, person, data)
+      writeUpdate(deps, person, data, access)
     );
 
-    if (person.roles.includes('owner') && !roles.includes('owner')) {
+    if (person.roles.includes('owner') && !access.roles.includes('owner')) {
       await endAuthority(deps, person.id);
+      await endLinkCodes(deps);
       await revokeOwnedBy(deps, person.id);
     }
 
@@ -403,17 +422,19 @@ const update = async (deps, idOrName, patch, options = {}) => {
 
 /**
  * Removes a person, looked up by id or name, with their passkeys, the
- * sessions those started, their open invites and the API tokens they made:
- * whoever is gone from People can no longer sign in. The last owner stays;
- * with `keepLastPasskey`, so does whoever holds every passkey left, or the
- * owners' last ones.
+ * sessions those started, their open invites, their own Git accounts and their
+ * API tokens; removing an owner ends every open link code too: whoever is gone from People can no longer sign in. The last owner
+ * stays; with `keepLastPasskey`, so does whoever holds every passkey left, or
+ * the owners' last ones.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} personId - The person's id
- * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to remove the
- * last passkeys
- * @returns {Promise<{ person: Person, passkeys: number, tokens: number }>} Who
- * was removed, and how many passkeys and API tokens went with them
+ * @param {{ keepLastPasskey?: boolean, check?: RemovalCheck }} [options] - To
+ * refuse removing the last passkeys, and what must hold of the person, checked
+ * before anything is written
+ * @returns {Promise<{ person: Person, passkeys: number, tokens: number, git: GitGone }>}
+ * Who was removed, how many passkeys and API tokens went with them, and what
+ * went of their Git accounts
  */
 const remove = (deps, personId, options = {}) =>
   deps.tx.run(async () => {
@@ -421,6 +442,7 @@ const remove = (deps, personId, options = {}) =>
 
     const person = await get(deps, personId, { lock: true, idOnly: true });
 
+    await options.check?.(person);
     await assertOwnerLeft(deps, person, []);
 
     const guarded = options.keepLastPasskey ? `removing ${person.name}` : null;
@@ -429,12 +451,18 @@ const remove = (deps, personId, options = {}) =>
     );
 
     await forgetRemoved(deps, person, {});
+    const git = await forgetGitOf(deps, person.id);
     await endAuthority(deps, person.id);
+
+    if (person.roles.includes('owner')) {
+      await endLinkCodes(deps);
+    }
+
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
-    const tokens = await revokeOwnedBy(deps, person.id);
+    const tokens = await revokeOwnedBy(deps, person.id, { gone: true });
 
-    return { person, passkeys, tokens };
+    return { person, passkeys, tokens, git };
   });
 
 /**
@@ -481,6 +509,7 @@ const link = async (deps, idOrName, platform, platformUserId) => {
  */
 const unlink = (deps, personId, platform, platformUserId) =>
   deps.tx.run(async () => {
+    await lockPeople(deps);
     const person = await get(deps, personId, { lock: true, idOnly: true });
     const unwanted = normalizeId(platform, platformUserId);
 
@@ -555,7 +584,7 @@ const authorize = async (deps, idOrName, action, scope = {}) => {
     const where = project ? ` in ${project.name}` : '';
 
     throw forbidden(
-      `${person.name} may not ${action}${where} (allowed: ${describePermissionsOf(person)})`
+      `${person.name} may not ${action}${where} (allowed: ${describeRights(person)})`
     );
   }
 

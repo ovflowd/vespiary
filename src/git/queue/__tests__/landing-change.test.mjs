@@ -57,6 +57,7 @@ for (const [source, host, url] of [
   ['https://github.com/acme/web', 'GitHub', GITHUB],
   ['https://github.com/acme/web.git', 'GitHub', GITHUB],
   ['https://GitHub.com/acme/web.git/', 'GitHub', GITHUB],
+  ['https://www.github.com/acme/web.git', 'GitHub', GITHUB],
   ['git@github.com:acme/web.git', 'GitHub', GITHUB],
   ['ssh://git@github.com/acme/web.git', 'GitHub', GITHUB],
   ['ssh://git@github.com:22/acme/web.git', 'GitHub', GITHUB],
@@ -573,3 +574,53 @@ it('asks again for a landing that waits since before it had a link', async () =>
   await landingDecision(ctx, lane, entry);
   assert.equal(entry.decisionRef, decisionRef);
 });
+
+it('finds the request of a pass that could not save its queue', async () => {
+  await using t = await createTestServices();
+  const { approvals } = t.services;
+  const {
+    ctx,
+    lane,
+    entries: [entry],
+  } = await queueOf(t, 'https://github.com/acme/web');
+  await landingDecision(ctx, lane, entry);
+  await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
+  const lost = structuredClone(entry);
+  await landingDecision(ctx, lane, lost);
+  const stale = await approvals.get(String(entry.decisionRef));
+  assert.equal(stale.state, 'cancelled');
+  await landingDecision(ctx, lane, entry);
+  assert.equal(entry.decisionRef, lost.decisionRef);
+  const asked = await approvals.get(String(entry.decisionRef));
+  assert.equal(asked.state, 'pending');
+});
+
+for (const target of ['release/basic', 'release/stable']) {
+  it(`retains a pending branch warning across queue passes (${target})`, async () => {
+    await using t = await createTestServices();
+    const {
+      ctx,
+      lane,
+      entries: [entry],
+    } = await queueOf(t, 'git@github.com:acme/web.git');
+    lane.base = target;
+    await landingDecision(ctx, lane, entry);
+    const initial = entry.decisionRef;
+    assert.ok(initial);
+    const approval = await t.services.approvals.get(initial);
+    if (target === 'release/basic') {
+      assert.match(JSON.stringify(approval.detail.context), /\[redacted\]/);
+    }
+    for (let i = 0; i < 2; i++) {
+      await landingDecision(ctx, lane, entry);
+      assert.equal(entry.decisionRef, initial);
+      const waiting = await t.services.approvals.get(initial);
+      assert.equal(waiting.state, 'pending');
+    }
+    await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
+    await landingDecision(ctx, lane, entry);
+    assert.notEqual(entry.decisionRef, initial);
+    const stale = await t.services.approvals.get(initial);
+    assert.equal(stale.state, 'cancelled');
+  });
+}

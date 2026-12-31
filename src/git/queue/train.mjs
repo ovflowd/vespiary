@@ -1,7 +1,8 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
 import { settleBatches } from './batch.mjs';
-import { resetEntry } from './edit-entry.mjs';
+import { isAside, resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
-import { waitingForPerson } from './landing-decision.mjs';
 import { nextEntry } from './merge.mjs';
 import { transient } from './retry.mjs';
 
@@ -9,6 +10,22 @@ import { transient } from './retry.mjs';
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
 /** @import { Entry, Lane } from './merge.mjs' */
+
+/** Nothing is built on work that waits for a person or for a check that never
+ * reported.
+ * @param {Entry} previous - Work below
+ * @param {Entry} e - Follower
+ * @param {Set<string>} waiting - Work passed over this time
+ * @returns {boolean} Whether the follower still stands on it */
+const holds = (previous, e, waiting) =>
+  !isAside(previous) &&
+  // A conflict repair and its review belong to this exact predecessor.
+  // Keep that evidence until the predecessor lands or changes.
+  (!waiting.has(previous.id) || Boolean(e.repair)) &&
+  previous.candidate === e.base &&
+  ['checking', 'needs decision', 'approved', 'landing'].includes(
+    previous.state
+  );
 
 /** Promote a follower only on the exact commit it prepared against.
  * @param {Lane} lane - Current queue
@@ -21,24 +38,18 @@ export function restack(lane, waiting = new Set()) {
       continue;
     }
     const previous = byId.get(e.stackedOn);
-    if (
-      !['waiting', 'rebasing', 'checking'].includes(e.state) ||
-      (previous?.state === 'landed' && previous.candidate === e.base)
-    ) {
+    const landedBelow =
+      previous?.state === 'landed' && previous.candidate === e.base;
+    if (landedBelow) {
+      // What it is built on is the target now, so approvals need that commit.
+      e.under = e.base;
+    }
+    if (!['waiting', 'rebasing', 'checking'].includes(e.state) || landedBelow) {
       delete e.stackedOn;
       delete e.deferred;
       continue;
     }
-    if (
-      previous &&
-      // A conflict repair and its review belong to this exact predecessor.
-      // Keep that evidence until the predecessor lands or changes.
-      (!waiting.has(previous.id) || e.repair) &&
-      previous.candidate === e.base &&
-      ['checking', 'needs decision', 'approved', 'landing'].includes(
-        previous.state
-      )
-    ) {
+    if (previous && holds(previous, e, waiting)) {
       continue;
     }
     const reset = resetEntry(e);
@@ -47,24 +58,35 @@ export function restack(lane, waiting = new Set()) {
   }
 }
 
-/** Let independent work pass a request without ever building on an
- * unapproved commit. Keep inspecting the remote when everyone waits.
+/** @param {Entry} entry - Work waiting for a missing report
+ * @returns {number|undefined} When its most recent poll finished */
+const lastCheckPoll = ({ checksWait }) =>
+  checksWait?.polledAt ?? checksWait?.missingAt;
+
+/** Let independent work pass an entry whose required check never reported,
+ * without building on it. Work that waits for a person has stepped aside before
+ * this. A repair counts only on its target, so repaired work holds the branch.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Leased queue
- * @param {{approvalMode:string}} policy - Approval rules
- * @returns {Promise<{entry:Entry|undefined,waiting:Set<string>}>} Selected work and skipped leaders */
-export async function selectWork(ctx, lane, policy) {
+ * @param {Entry|undefined} first - Next in line
+ * @returns {{entry:Entry|undefined,waiting:Set<string>}} Selected work and what it passes */
+export function selectWork(ctx, lane, first) {
+  /** @type {Set<string>} */
   const waiting = new Set();
-  const first = nextEntry(lane);
   let entry = first;
   while (
-    policy.approvalMode === 'per-entry' &&
     entry &&
     !entry.inFlight &&
-    ['needs decision', 'approved'].includes(entry.state)
+    !entry.repair &&
+    ['needs decision', 'approved', 'checking'].includes(entry.state)
   ) {
-    const blocked = await waitingForPerson(ctx, lane, entry);
-    if (!blocked) {
+    const polled = lastCheckPoll(entry);
+    // A long worker interval can consume the whole cooldown. Still give
+    // independent work a turn between polls when there is any.
+    if (
+      polled === undefined ||
+      !(lane.yieldCheckPoll || ctx.clock.now() - polled < MINUTE_MS)
+    ) {
       break;
     }
     waiting.add(entry.id);
@@ -75,9 +97,19 @@ export async function selectWork(ctx, lane, policy) {
     entry = nextEntry(lane, waiting);
   }
   if (!entry && first) {
-    // Continue any speculative conflict repair while the lane is idle.
-    waiting.delete(first.id);
-    entry = first;
+    // Poll the oldest missing report when everyone is waiting.
+    entry =
+      lane.entries
+        .filter(item => waiting.has(item.id))
+        .toSorted(
+          (a, b) => Number(lastCheckPoll(a)) - Number(lastCheckPoll(b))
+        )[0] ?? first;
+    waiting.delete(entry.id);
+  }
+  if (entry?.checksWait?.missingAt !== undefined) {
+    lane.yieldCheckPoll = true;
+  } else {
+    delete lane.yieldCheckPoll;
   }
   return { entry, waiting };
 }
@@ -147,6 +179,7 @@ export async function prepare(
     ...structuredClone(e),
     stackedOn: parent.id,
     base: parent.candidate,
+    under: parent.under ?? parent.base,
     leader,
   };
   const work = { lane, entry: prepared, cleanup };
@@ -160,6 +193,12 @@ export async function prepare(
     if (leader && prepared.state === 'waiting') {
       // An earlier integration still runs, so there is nothing to wait for.
       return false;
+    }
+    // What the pass deleted, such as an approval, must not stay behind.
+    for (const key of Object.keys(e)) {
+      if (!(key in prepared)) {
+        Reflect.deleteProperty(e, key);
+      }
     }
     Object.assign(e, prepared);
     delete e.deferred;

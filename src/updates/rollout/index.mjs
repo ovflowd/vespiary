@@ -11,7 +11,7 @@ import { preview } from './plan.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {NodeInfo} from '#services/types.d.ts' */
 /** @import {ReleaseReport} from './node.mjs' */
-/** @import {Plan,Step,Control} from './plan.mjs' */
+/** @import {Behind,Plan,Step,Control} from './plan.mjs' */
 const KEY = 'rollout';
 const DRAIN_MS = 15 * 60000;
 const INSTALL_MS = 37 * 60000;
@@ -97,6 +97,7 @@ const save = async (ctx, plan, action, row) => {
   await ctx.services.kv.set(KV_NAMESPACE, KEY, plan);
   await ctx.services.audit.record({
     actor: plan.actor,
+    ...plan.behind,
     via: 'updates',
     action: `updates.cluster.${action}`,
     target: row?.id ?? plan.primary,
@@ -112,11 +113,11 @@ const save = async (ctx, plan, action, row) => {
 /**
  * Starts a plan, unless it could not update what was asked for.
  * @param {ModuleContext} ctx - Primary
- * @param {Control} input - Selection
+ * @param {Control & {behind?:Behind}} command - Selection, with who is behind it
  * @param {string} actor - Operator
  * @returns {Promise<Plan>} The saved rollout plan after its initial transition.
  */
-const start = async (ctx, input, actor) => {
+const start = async (ctx, { behind, ...input }, actor) => {
   if (!ctx.isLeader()) {
     throw conflict('Start a cluster update on the primary leader');
   }
@@ -128,6 +129,7 @@ const start = async (ctx, input, actor) => {
     throw conflict('This satellite is offline. Update it once it is back');
   }
   plan.status = 'running';
+  plan.behind = behind;
   await save(ctx, plan, 'start');
   return plan;
 };
@@ -135,12 +137,12 @@ const start = async (ctx, input, actor) => {
 /**
  * Serializes controls with work transitions. Cancellation finishes any install.
  * @param {ModuleContext} ctx - Primary
- * @param {Control} input - Action
+ * @param {Control & {behind?:Behind}} command - Action, with the person and token behind it for the audit log
  * @param {string} actor - Operator
  * @returns {Promise<Plan>}
  * The plan or preview produced by the requested control action.
  */
-export const control = async (ctx, input, actor) =>
+export const control = async (ctx, { behind, ...input }, actor) =>
   withNodeLock(KEY, async () => {
     const plan = await read(ctx);
     if (input.action === 'status') {
@@ -158,7 +160,7 @@ export const control = async (ctx, input, actor) =>
       if (busy) {
         throw conflict('Cluster update already active');
       }
-      return start(ctx, input, actor);
+      return start(ctx, { behind, ...input }, actor);
     }
     if (!busy || plan.status === 'cancelling') {
       throw conflict('No controllable update');
@@ -167,6 +169,7 @@ export const control = async (ctx, input, actor) =>
       input.action
     ];
     plan.actor = actor;
+    plan.behind = behind;
     await save(ctx, plan, input.action);
     return plan;
   });
@@ -188,6 +191,7 @@ export const exchange = async (ctx, id, report) => {
   const old = await kv.get(KV_NAMESPACE, key);
   if (old !== report.channel) {
     await kv.set(KV_NAMESPACE, key, report.channel);
+    await ctx.services.eventsLog.changed('updates');
   }
   const plan = await read(ctx);
   const row = active(plan);

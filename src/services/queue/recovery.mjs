@@ -23,14 +23,14 @@ export async function recoverySource({ store }, project, id) {
     return;
   }
   const copy = toJob(row);
-  const { recoveryCopy, recoveryOrigin } = copy.metadata;
+  const { recoveryCopy } = copy.metadata;
   if (daemonRecovery(copy.createdBy, copy.metadata)) {
     return copy;
   }
   if (typeof recoveryCopy !== 'string') {
     return;
   }
-  if (daemonRecovery(recoveryOrigin, copy.metadata)) {
+  if (daemonRecovery(row.recovery_origin, copy.metadata)) {
     return copy;
   }
   // Copies made before provenance was recorded still need the original row.
@@ -78,23 +78,13 @@ export function recordRebuild(data, recovery, by) {
     return;
   }
   const parent = data.parentId;
-  if (!parent || parent !== mergeFix) {
+  if (!parent || parent !== mergeFix || (saved && parent !== saved.parentId)) {
     throw invalid('A rebuild requires its original reviewed job');
   }
   const pins = rebuildRange(rebuildBase, rebuildHead, Boolean(saved));
   data.branch = null;
   if (saved) {
-    // Run again from the same commit supplies the source's recorded SHA.
-    const checkout = saved.metadata.baseCommit;
-    if (
-      typeof checkout !== 'string' ||
-      data.baseRef !== checkout ||
-      !sha.safeParse(checkout).success
-    ) {
-      data.baseRef = saved.baseRef;
-    }
-    data.metadata.recoveryCopy = saved.metadata.recoveryCopy ?? saved.id;
-    data.metadata.recoveryOrigin = 'merge-queue';
+    copyCheckout(data, saved);
   }
   delete data.metadata.fixBranch;
   delete data.metadata.fixCommit;
@@ -128,8 +118,9 @@ function rebuildRange(base, head, legacy) {
 
 /** @param {z.output<typeof enqueueSchema>} data - Rerun input
  * @param {Job|undefined} recovery - Trusted rerun source
- * @param {Job|null|undefined} work - Resolved continuation */
-export function pinRepairCheckout(data, recovery, work) {
+ * @param {Job|null|undefined} work - Resolved continuation
+ * @param {string|null|undefined} requestedBase - Checkout before linking the parent */
+export function pinRepairCheckout(data, recovery, work, requestedBase) {
   if (!recovery || recovery.metadata.repairLockfile !== true) {
     return;
   }
@@ -141,11 +132,21 @@ export function pinRepairCheckout(data, recovery, work) {
     throw invalid('A lockfile repair requires its original work commit');
   }
   data.branch = null;
-  data.baseRef = recovery.baseRef;
+  data.baseRef = requestedBase;
+  copyCheckout(data, recovery);
   Object.assign(data.metadata, {
     repairLockfile: true,
-    recoveryCopy: recovery.metadata.recoveryCopy ?? recovery.id,
-    recoveryOrigin: 'review-autopilot',
     fixCommit: recovery.metadata.fixCommit,
   });
+}
+
+/** @param {z.output<typeof enqueueSchema>} data - Rerun input
+ * @param {Job} source - Validated source */
+function copyCheckout(data, source) {
+  // Run again from the same commit supplies the source's recorded SHA.
+  const checkout = source.metadata.baseCommit;
+  if (data.baseRef !== checkout || !sha.safeParse(checkout).success) {
+    data.baseRef = source.baseRef;
+  }
+  data.metadata.recoveryCopy = source.metadata.recoveryCopy ?? source.id;
 }

@@ -1,9 +1,6 @@
-import { isDeepStrictEqual } from 'node:util';
-
 import { z } from 'zod';
 
 import { isPlainObject } from '#config/plain-object.mjs';
-import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
   mergeSection,
@@ -21,9 +18,16 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { assertGitUser } from './git-addresses.mjs';
 import { recordRuleChanges, ruleRevisions } from './landing-revisions.mjs';
-import { validateTargets } from './queue/model.mjs';
-import { assertWritable, markUnreadable } from './settings-guard.mjs';
+import { assertRuleChange, loosensDefaults } from './landing-rules.mjs';
+import {
+  assertNotNeeded,
+  assertWritable,
+  markUnreadable,
+  STORED_SCHEMAS,
+} from './settings-guard.mjs';
+import { affectsTargets, validateRouting } from './settings-routing.mjs';
 import { storeSecrets } from './settings-secrets.mjs';
 
 /** @import { Settings, SettingsSection } from '#config/types.d.ts' */
@@ -31,6 +35,7 @@ import { storeSecrets } from './settings-secrets.mjs';
  * @import {
  *   SecretsService,
  *   ServiceDeps,
+ *   SettingsChange,
  *   SettingsDeps,
  *   SettingsEntry,
  *   SettingsService,
@@ -48,45 +53,49 @@ import { storeSecrets } from './settings-secrets.mjs';
  * @param {SettingsDeps} deps - The store and log
  * @param {SettingsSection} section - The section
  * @param {boolean} [replace] - Ignore corrupt queue data on a full replacement
- * @returns {Promise<SettingsEntry>} The section's entry
+ * @returns {Promise<{ entry: SettingsEntry, old: unknown }>} The section's
+ * entry, and the value a change is compared with: as it is stored when it
+ * cannot be read, since the defaults shown for it hide what a write replaces
  */
 const read = async (deps, section, replace = false) => {
-  const schema =
-    section === 'mergeQueue' ? storedMergeQueue : SECTION_SCHEMAS[section];
+  const schema = STORED_SCHEMAS[section];
   const row = await deps.store.get('SELECT * FROM settings WHERE key = ?', [
     section,
   ]);
 
   if (!row) {
+    const value = schema.parse(undefined);
+
     return {
-      section,
-      value: schema.parse(undefined),
-      version: 0,
-      updatedAt: null,
-      updatedBy: null,
+      entry: { section, value, version: 0, updatedAt: null, updatedBy: null },
+      old: value,
     };
   }
 
-  // Falling back to an empty list would silently unprotect stored bases.
+  // Falling back to defaults would silently unprotect stored bases and land
+  // on fewer approvals.
   const stored = fromJson(
     row.value,
-    ['gitPolicy', 'mergeQueue'].includes(section) ? null : {}
+    ['gitPolicy', 'landing', 'mergeQueue'].includes(section) ? null : {}
   );
   const parsed = schema.safeParse(stored);
-  if (section === 'gitPolicy' && !parsed.success) {
-    throw invalid('Cannot determine Git policy');
+  if (!parsed.success) {
+    assertNotNeeded(section);
   }
   if (section === 'mergeQueue' && !parsed.success && !replace) {
     throw invalid('Cannot determine protected merge queue bases');
   }
 
   return {
-    section,
-    value: parsed.success ? parsed.data : schema.parse(undefined),
-    version: Number(row.version),
-    updatedAt: Number(row.updated_at),
-    updatedBy: row.updated_by ?? null,
-    ...(parsed.success ? {} : markUnreadable(deps, section)),
+    entry: {
+      section,
+      value: parsed.success ? parsed.data : schema.parse(undefined),
+      version: Number(row.version),
+      updatedAt: Number(row.updated_at),
+      updatedBy: row.updated_by ?? null,
+      ...(parsed.success ? {} : markUnreadable(deps, section)),
+    },
+    old: parsed.success ? parsed.data : stored,
   };
 };
 
@@ -106,7 +115,7 @@ const load = async (deps, section) => {
     return cached;
   }
 
-  const entry = await read(deps, section);
+  const { entry } = await read(deps, section);
 
   if (!inTx) {
     deps.cache.set(section, entry);
@@ -164,56 +173,6 @@ const parseSection = (section, value) => {
 };
 
 /**
- * Sections whose writes must serialize with project model changes.
- * @param {SettingsSection} section - The section being written
- * @returns {boolean} Whether the section affects job targets
- */
-const affectsTargets = section =>
-  section === 'swarm' || section === 'providers';
-
-/**
- * Validates inherited targets against the complete settings write.
- *
- * @param {SettingsDeps} deps - The store
- * @param {Settings} original - Stored settings
- * @param {Settings} proposed - Proposed settings
- */
-const validateRouting = async (deps, original, proposed) => {
-  // Resume must check legacy fallback choices before scheduling new jobs.
-  const previous =
-    !original.swarm.maxConcurrentJobs && proposed.swarm.maxConcurrentJobs
-      ? { ...original, swarm: { ...original.swarm, fallbacks: [] } }
-      : original;
-  const keys = /** @type {const} */ ([
-    'provider',
-    'model',
-    'effort',
-    'nodeModels',
-    'fallbacks',
-    'fallbackEfforts',
-  ]);
-  if (
-    keys.every(key =>
-      isDeepStrictEqual(previous.swarm[key], proposed.swarm[key])
-    ) &&
-    isDeepStrictEqual(previous.providers, proposed.providers)
-  ) {
-    return;
-  }
-  validateTargets(proposed, {}, previous);
-  const projects = await deps.store.all(
-    'SELECT provider_overrides FROM projects WHERE provider_overrides IS NOT NULL'
-  );
-  for (const project of projects) {
-    validateTargets(
-      proposed,
-      fromJson(project.provider_overrides, {}) ?? {},
-      previous
-    );
-  }
-};
-
-/**
  * Runs registered validators against the same snapshot for every section.
  *
  * @param {SettingsDeps} deps - The validators
@@ -254,11 +213,14 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
   const { section } = current;
   const now = clock.now();
   const version = current.version + 1;
+  // A row of version 0 holds the default of a new installation.
   const [sql, params] =
     current.version === 0
       ? [
           `INSERT INTO settings (key, value, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (key) DO NOTHING`,
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, version = excluded.version,
+               updated_at = excluded.updated_at, updated_by = excluded.updated_by
+             WHERE settings.version = 0`,
           [section, toJson(value), version, now, by],
         ]
       : [
@@ -291,14 +253,14 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
  * @param {SettingsSection} section - The section
  * @param {unknown} patch - The patch
  * @param {SettingsWriteOptions} options - How to apply the patch
- * @returns {Promise<{current: SettingsEntry, value: any}>} The proposed change
+ * @returns {Promise<{current: SettingsEntry, old: unknown, value: any}>} The proposed change
  */
 const prepare = async (deps, section, patch, options) => {
   if (!options.replace && !isPlainObject(patch)) {
     throw invalid(`settings patch for ${section} must be an object`);
   }
 
-  const current = await read(deps, section, options.replace);
+  const { entry: current, old } = await read(deps, section, options.replace);
 
   assertWritable(current, patch, options);
 
@@ -311,7 +273,7 @@ const prepare = async (deps, section, patch, options) => {
     next: merged,
   });
 
-  return { current, value: parseSection(section, merged) };
+  return { current, old, value: parseSection(section, merged) };
 };
 
 /**
@@ -349,6 +311,25 @@ const write = async (deps, names, patches, options) => {
   }
   for (const change of changes) {
     await runValidators(deps, change, proposed, previous);
+    await assertGitUser(deps, change, options.person);
+  }
+  await options.check?.(
+    changes.map(({ current, old, value }) => ({
+      section: current.section,
+      before: old,
+      after: value,
+    }))
+  );
+  for (const { current, value } of changes) {
+    if (current.section === 'landing') {
+      const before = /** @type {Settings['landing']} */ (current.value);
+      await assertRuleChange(deps, {
+        before,
+        after: value,
+        loosens: loosensDefaults(before, value),
+        confirm: options.confirmLoosening,
+      });
+    }
   }
 
   const entries = [];
@@ -363,6 +344,32 @@ const write = async (deps, names, patches, options) => {
     entries.push(entry);
   }
   return entries;
+};
+
+/**
+ * What a write would change, without writing it, to ask for a passkey before
+ * anything has happened. The write checks again for itself.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @param {string} section - The section
+ * @param {unknown} patch - The merge patch, or the whole value with
+ * `replace`
+ * @param {{ replace?: boolean }} [options] - Whether it replaces the section
+ * @returns {Promise<SettingsChange>} The section as it is and as it would be
+ */
+const preview = async (deps, section, patch, { replace = false } = {}) => {
+  const name = assertSection(section);
+  const { entry: current, old } = await read(deps, name, replace);
+
+  assertWritable(current, patch, { replace });
+
+  const next = replace ? patch : mergeSection(name, current.value, patch);
+
+  return {
+    section: name,
+    before: old,
+    after: parseSection(name, structuredClone(next)),
+  };
 };
 
 /**
@@ -473,9 +480,10 @@ const updateMany = async (deps, patches, options = {}) => {
  * @returns {Promise<boolean>} True once written
  */
 const isWritten = async ({ store }, section) => {
-  const row = await store.get('SELECT version FROM settings WHERE key = ?', [
-    assertSection(section),
-  ]);
+  const row = await store.get(
+    'SELECT version FROM settings WHERE key = ? AND version > 0',
+    [assertSection(section)]
+  );
 
   return Boolean(row);
 };
@@ -544,6 +552,7 @@ export const createSettingsService = (deps, { secrets }) => {
       entries,
       update,
       updateMany,
+      preview,
       isWritten,
       ruleRevisions,
       registerValidator,

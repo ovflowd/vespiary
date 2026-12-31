@@ -6,6 +6,8 @@ export interface ApprovalNoticeOptions {
   inDm: boolean;
   /** Whether reactions can answer the notice. */
   reactions: boolean;
+  /** Where to approve one that needs a passkey. */
+  passkeyAt?: string;
 }
 
 /** Options for starting a platform pairing. */

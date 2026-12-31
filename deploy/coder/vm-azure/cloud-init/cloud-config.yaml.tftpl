@@ -219,7 +219,7 @@ write_files:
 
       [Service]
       Type=exec
-      ExecStart=/bin/bash -c "set -eu\nread -r -t 4 -n 512 op unit first second extra\n[[ -z $$extra ]]\npool=/sys/fs/cgroup/vespiary.slice/vespiary-agents.slice\nbytes='^[1-9][0-9]{0,15}$$'\nif [[ $$op == pool ]]; then\n  [[ $$unit == - && $$first =~ $$bytes && $$second == - ]]\n  read -r used < \"$$pool/memory.current\"\n  if [[ $$first -ge $$used ]]; then\n    printf '%%s\\n' \"$$first\" > \"$$pool/memory.max\"\n  fi\nelse\n  [[ $$unit =~ ^vespiary-agent@[a-zA-Z0-9_.@:-]+[.]service$$ ]]\n  dir=\"$$pool/$$unit\"\n  [[ -d $$dir ]]\n  case \"$$op\" in\n    limits)\n      [[ $$first =~ $$bytes && $$second =~ $$bytes && $$second -le $$first ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/memory.max\"\n      printf '%%s\\n' \"$$second\" > \"$$dir/memory.high\"\n      ;;\n    high)\n      [[ $$first =~ $$bytes && $$second == - ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/memory.high\"\n      ;;\n    freeze|thaw)\n      [[ $$first == - && $$second == - ]]\n      value=0\n      if [[ $$op == freeze ]]; then value=1; fi\n      printf '%%s\\n' \"$$value\" > \"$$dir/cgroup.freeze\"\n      ;;\n    *) exit 1 ;;\n  esac\nfi\nprintf 'ok\\n'"
+      ExecStart=/bin/bash -c "set -eu\nread -r -t 4 -n 512 op unit first second extra\n[[ -z $$extra ]]\npool=/sys/fs/cgroup/vespiary.slice/vespiary-agents.slice\nbytes='^[1-9][0-9]{0,15}$$'\nif [[ $$op == pool ]]; then\n  [[ $$unit == - && $$first =~ $$bytes && $$second == - ]]\n  read -r used < \"$$pool/memory.current\"\n  if [[ $$first -ge $$used ]]; then\n    printf '%%s\\n' \"$$first\" > \"$$pool/memory.max\"\n  fi\nelse\n  [[ $$unit =~ ^vespiary-agent@[a-zA-Z0-9_.@:-]+[.]service$$ ]]\n  dir=\"$$pool/$$unit\"\n  [[ -d $$dir ]]\n  case \"$$op\" in\n    limits)\n      [[ $$first =~ $$bytes && $$second =~ $$bytes && $$second -le $$first ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/memory.max\"\n      printf '%%s\\n' \"$$second\" > \"$$dir/memory.high\"\n      ;;\n    cpu)\n      [[ $$first =~ ^[1-9][0-9]{0,5}$$ && $$second == - ]]\n      if [[ ! -e $$dir/cpu.max ]]; then printf 'unavailable\\n'; exit; fi\n      read -r quota period < \"$$dir/cpu.max\"\n      target=$$((first * 1000))\n      if [[ $$quota == max || $$((first * period)) -lt $$((quota * 100)) ]]; then\n        printf '%%s 100000\\n' \"$$target\" > \"$$dir/cpu.max\"\n      fi\n      ;;\n    affinity)\n      [[ $$first =~ ^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$$ && $$second == - ]]\n      if [[ ! -e $$dir/cpuset.cpus ]]; then printf 'unavailable\\n'; exit; fi\n      read -r previous < \"$$dir/cpuset.cpus\"\n      [[ -z $$previous ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/cpuset.cpus\"\n      ;;\n    high)\n      [[ $$first =~ $$bytes && $$second == - ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/memory.high\"\n      ;;\n    freeze|thaw)\n      [[ $$first == - && $$second == - ]]\n      value=0\n      if [[ $$op == freeze ]]; then value=1; fi\n      printf '%%s\\n' \"$$value\" > \"$$dir/cgroup.freeze\"\n      ;;\n    *) exit 1 ;;\n  esac\nfi\nprintf 'ok\\n'"
       StandardInput=socket
       StandardOutput=socket
       StandardError=journal
@@ -353,8 +353,13 @@ runcmd:
       npm install --global --prefix /usr/local --no-fund --no-audit "$work"/vespiary-*.tgz
     )
     rm -rf "$work"
-  # The owner, the dashboard URL and the projects go in on the first boot only.
+  # The owner, the dashboard URL and the projects go in on the first boot only. A workspace that joins a primary waits
+  # there: main.tf's coder_script.join has the join code, does the first init and removes the file.
   - |
+    if [ "${joins}" = true ] && [ ! -e /home/vespiary/config.yaml ]; then
+      touch /run/vespiary-join
+      while [ -e /run/vespiary-join ]; do sleep 2; done
+    fi
     set --
     [ -e /home/vespiary/config.yaml ] || set -- ${first_start_args}
     sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary init ${accept_terms} --config /etc/vespiary/bootstrap.yaml --non-interactive "$@" ${init_args}

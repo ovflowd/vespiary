@@ -10,13 +10,14 @@ import {
   prepareCandidate,
 } from './candidate-placement.mjs';
 import { assertSigned } from './candidate-signature.mjs';
-import { startChecks } from './check-jobs.mjs';
+import { carriedApprovals, checkedAgain } from './carried-approvals.mjs';
+import { expire, startChecks } from './check-jobs.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
 import { heldRepairs } from './hygiene.mjs';
-import { assertHooksRun } from './integration-guards.mjs';
+import { assertHooksRun, pinCheckout } from './integration-guards.mjs';
 import {
   access,
   readBase,
@@ -26,6 +27,7 @@ import {
 } from './land.mjs';
 import { trainKey } from './lease.mjs';
 import { policyFor } from './policy.mjs';
+import { resolved } from './recall.mjs';
 import { inspectReplay, response } from './repair.mjs';
 import { requeue } from './retry.mjs';
 import {
@@ -34,12 +36,12 @@ import {
   includesCommit,
   landingMethod,
 } from './reviewed-range.mjs';
+import { sourceMessage, subjectsFor } from './subjects.mjs';
 import { unconfirmed } from './summary.mjs';
 import { assertJudged } from './unjudged.mjs';
 
 /** @import { Entry, RepairRequest, Place } from './types.d.ts' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
-/** @import { Hunk } from '#executor/conflict-hunks.mjs' */
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { QueueWork } from './land.mjs' */
@@ -57,6 +59,7 @@ export async function integrate(ctx, p, work, source) {
   const { options, grant } = await access(ctx, p, cleanup, e);
   if (!e.stackedOn) {
     e.base = await readBase(p.source, lane.base, options);
+    e.under = e.base;
   }
   const base = e.base;
   if (!base) {
@@ -67,9 +70,13 @@ export async function integrate(ctx, p, work, source) {
   }
   await git(['init', '--bare', '--quiet'], options);
   await git(['fetch', '--no-tags', '--', p.source, base, e.head], options);
+  const checked = checkedAgain.bind(null, ctx, p, lane.base, policy);
+  e.approvals = await carriedApprovals(options, base, e, checked);
   e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
   // A fast-forward lands every commit above the target, so the reviewed diff
   // must start at or below it.
+  const messages = await subjectsFor(ctx, options, source, e);
+  e.subjects = messages.subjects;
   let direct = await coversRange(options, e, base);
   if (direct && policy.requireSignature) {
     const publicKey = await signer(ctx, grant);
@@ -77,11 +84,7 @@ export async function integrate(ctx, p, work, source) {
     direct = await passes(() => verifyRange(options, range, publicKey));
   }
   if (direct) {
-    const { head, reviewedBase } = e;
-    const target = { expected: base, head, reviewed: head, reviewedBase };
-    direct = await passes(() =>
-      assertCandidate(options, { ...target, method: 'direct' })
-    );
+    direct = await landsAsReviewed(options, e, base);
   }
   if (direct) {
     const { branch, tip } = await reviewedTip(p.source, source, options);
@@ -103,7 +106,7 @@ export async function integrate(ctx, p, work, source) {
       ...range,
       replays: Boolean(policy.conflicts),
       leader: Boolean(e.leader),
-      title: source.metadata.subjectBody ?? source.title,
+      ...messages,
     },
     target: lane.base,
   });
@@ -111,7 +114,7 @@ export async function integrate(ctx, p, work, source) {
   if (overlap && policy.conflicts && !place.plan) {
     await checkReplayModes(options, range);
   }
-  await enqueueIntegration(ctx, work, policy, { source, place });
+  await enqueueIntegration(ctx, work, policy, { source, place, messages });
 }
 
 /** @param {GitOptions} options - Private repo
@@ -141,6 +144,17 @@ async function noteOverlap(options, e, base) {
   return true;
 }
 
+/** @param {GitOptions} options - Private repo
+ * @param {Entry} e - Reviewed work
+ * @param {string} base - Target tip
+ * @returns {Promise<boolean>} Whether landing would accept the reviewed commits */
+const landsAsReviewed = (options, { head, reviewedBase }, base) => {
+  const target = { expected: base, head, reviewed: head, reviewedBase };
+  return passes(() =>
+    assertCandidate(options, { ...target, method: 'direct' })
+  );
+};
+
 /** Landing would refuse these commits, while a fresh integration can still
  * sign them, ask for another review or explain the problem.
  * @param {()=>Promise<void>} assertion - Check that landing repeats
@@ -163,9 +177,13 @@ async function passes(assertion) {
  * @returns {Promise<boolean>}
  * True only when the reviewed base is proven to be covered.
  */
-async function coversRange(options, { head, reviewedBase, reworked }, base) {
+async function coversRange(
+  options,
+  { head, reviewedBase, reworked, subjects },
+  base
+) {
   // The history of a fix can hold a rejected commit.
-  if (!reviewedBase || reworked) {
+  if (!reviewedBase || reworked || Object.keys(subjects ?? {}).length) {
     return false;
   }
   const descends = await includesCommit(options, head, base);
@@ -198,7 +216,7 @@ const stillRuns = async (ctx, key) => {
 /** @param {ModuleContext} ctx - Leader
  * @param {QueueWork} work - Active entry
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - History policy
- * @param {{source:Job,answers?:string[],place?:Place}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
+ * @param {{source:Job,answers?:string[],place?:Place,messages?:Awaited<ReturnType<typeof subjectsFor>>}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
 async function enqueueIntegration(ctx, work, policy, input) {
   const { source, answers } = input;
   const { entry: e, lane } = work;
@@ -213,6 +231,11 @@ async function enqueueIntegration(ctx, work, policy, input) {
   // A candidate whose content nobody can know beforehand, such as one with a
   // repaired conflict, gets its signature only on this node.
   const { plan, nodeAffinity } = await placeEntry(ctx, policy, work, input);
+  /** @type {Job|undefined} */
+  let previous;
+  if (!input.messages && e.integration) {
+    previous = await ctx.services.jobs.get(e.integration);
+  }
   const queued = { entry: e.id, target: lane.base, train: key };
   const integration = await kv.transaction(async () => {
     const job = await enqueueCandidate();
@@ -249,7 +272,11 @@ async function enqueueIntegration(ctx, work, policy, input) {
           mergeMethod,
           mergeHead: e.head,
           reviewedBase: e.reviewedBase,
-          mergeMessage: source.metadata.subjectBody ?? source.title,
+          mergeMessage:
+            input.messages?.title ??
+            previous?.metadata.mergeMessage ??
+            sourceMessage(source),
+          subjects: e.subjects,
         },
       },
       MERGE_QUEUE_ACTOR
@@ -275,6 +302,23 @@ const buildHere = async (ctx, work, { policy, source, job }) => {
   return true;
 };
 
+/** The entry's repair or review, and whether it still runs.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Entry} e - Active entry
+ * @returns {Promise<{ waiting: boolean; active: undefined; } | { waiting: boolean; active: Job; }>} Whether it waits, and the job that works on the entry.
+ */
+async function activeRepair(ctx, e) {
+  if (!e.repair?.active) {
+    return { waiting: false, active: undefined };
+  }
+  const active = await ctx.services.jobs.get(e.repair.active);
+  const waiting = ['queued', 'leased', 'running'].includes(active.state);
+  if (waiting) {
+    await expire(ctx, active, e.repair.review === active.id);
+  }
+  return { waiting, active };
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Job} source - Reviewed job
@@ -290,19 +334,22 @@ export async function check(ctx, p, source, work) {
   if (['queued', 'leased', 'running'].includes(job.state)) {
     return;
   }
+  // A pass can lose its save after it queued the next worker. Wait for that one
+  // instead of deciding again on the old result.
+  const key = trainKey(source.metadata.mergeSource, work.lane.base, e.id);
+  const orphaned = await stillRuns(ctx, key);
+  if (orphaned) {
+    return;
+  }
   const here = await buildHere(ctx, work, { policy, source, job });
   if (here) {
     return;
   }
   await assertJudged(ctx, job, 'integration');
   const request = { ctx, e, policy, source };
-  let active;
-  if (e.repair?.active) {
-    active = await jobs.get(e.repair.active);
-    if (['queued', 'leased', 'running'].includes(active.state)) {
-      await expire(ctx, active, e.repair.review === active.id);
-      return;
-    }
+  const { waiting, active } = await activeRepair(ctx, e);
+  if (waiting) {
+    return;
   }
   const remote = await access(ctx, p, work.cleanup, e);
   const { options } = remote;
@@ -327,24 +374,6 @@ export async function check(ctx, p, source, work) {
   return schedule(request, job, work, { ...remote, p });
 }
 
-/** @param {Entry} e - Active entry
- * @param {Job} job - Integration
- * @param {string} current - Base the worker had to check out */
-function pinCheckout(e, job, current) {
-  const { baseCommit } = job.metadata;
-  if (
-    /checkout is at [a-f0-9]+, not the requested (?:base )?[a-f0-9]+/i.test(
-      [job.resultSummary, job.error].join(' ')
-    ) ||
-    (baseCommit && current !== baseCommit)
-  ) {
-    throw conflict(`Integration checkout mismatch. Expected ${current}`);
-  }
-  if (baseCommit === current) {
-    e.base = current;
-  }
-}
-
 /** @param {RepairRequest} request - Active entry
  * @param {Job} job - Replay
  * @param {QueueWork} work - Lease
@@ -356,9 +385,7 @@ async function schedule(request, job, work, { options, grant, p }) {
   if (
     !e.stackedOn &&
     cleanIntegration(job, current, source.metadata.mergeSource) &&
-    !job.metadata.replay?.hunks?.some(
-      (/** @type {Hunk} */ h) => h.resolution === undefined
-    )
+    resolved(job)
   ) {
     await git(['init', '--bare', '--quiet'], options);
     await fetchHistory(options, p.source, work.lane.base, current);
@@ -382,6 +409,9 @@ async function schedule(request, job, work, { options, grant, p }) {
     throw conflict('Reviewed changes conflict with the batch');
   }
   const pending = await inspectReplay(request, job);
+  if (Array.isArray(pending)) {
+    await enqueueIntegration(ctx, work, policy, { source, answers: pending });
+  }
   if (pending) {
     return;
   }
@@ -410,15 +440,5 @@ export async function enqueueChecks(ctx, p, work, policy) {
   }
   if (checks.length) {
     await startChecks(ctx, p, e, { ref: e.candidate, policy });
-  }
-}
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Job} job - Waiting worker
- * @param {boolean} review - Give the sole reviewer time for a busy slot */
-async function expire(ctx, job, review) {
-  const wait = (review ? 15 : 3) * 60000;
-  if (job.state === 'queued' && ctx.clock.now() - job.createdAt > wait) {
-    await ctx.services.queue.cancel(job.id, MERGE_QUEUE_ACTOR);
   }
 }

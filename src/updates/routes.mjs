@@ -14,6 +14,7 @@ import {
 import { assertMayUndrain, control, exchange } from './rollout/index.mjs';
 import { rolloutBody } from './rollout/plan.mjs';
 import { checkBody, syncBody } from './schemas.mjs';
+import { appliesUpdate, startsRollout } from './sensitive-actions.mjs';
 import {
   askCheck,
   auditLateResult,
@@ -139,7 +140,7 @@ const followRequest = async (ctx, pending, held) => {
   const by = await cancelledBy(ctx.services, pending);
 
   if (by && !holds) {
-    await closeRequest(ctx.services, pending, null, by);
+    await closeRequest(ctx.services, pending, null, { actor: by });
 
     return null;
   }
@@ -265,6 +266,7 @@ export const registerUpdatesRoutes = (app, ctx, runner) => {
       method: 'POST',
       url: '/updates/cluster',
       preHandler: requireAdmin(),
+      sensitive: { lines: ['updates'], action: startsRollout },
       /**
        * Controls the primary's rollout.
        * @param {ModuleContext} context - Primary
@@ -275,7 +277,9 @@ export const registerUpdatesRoutes = (app, ctx, runner) => {
       handler: async (context, request) => {
         assertNotSatellite(context);
         const input = validate(rolloutBody, request.body, 'body');
-        return control(context, input, actorOf(request).by);
+        const { by, personId, tokenId } = actorOf(request);
+        const behind = { actorPersonId: personId, tokenId };
+        return control(context, { ...input, behind }, by);
       },
     },
     {
@@ -300,6 +304,7 @@ export const registerUpdatesRoutes = (app, ctx, runner) => {
       method: 'POST',
       url: '/updates/apply',
       preHandler: requireAdmin(),
+      sensitive: { lines: ['updates'], action: appliesUpdate },
       handler: applyUpdate(runner),
     },
     {

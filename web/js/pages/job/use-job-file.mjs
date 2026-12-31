@@ -5,6 +5,7 @@ import { api } from '../../lib/api.mjs';
 /** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 
 /** @import { FollowOptions, JobFile, JobFileOptions } from './file-types.d.ts' */
+/** @import { LiveStream } from '../../types.d.ts' */
 
 /**
  * Reads one contiguous chunk ending at the given byte cursor.
@@ -35,7 +36,7 @@ export const requestTail = (kind, jobId, signal, before) => {
  *
  * @param {JobFile} kind - Which file
  * @param {string} id - The job's encoded id
- * @returns {EventSource} The stream
+ * @returns {LiveStream} The stream
  */
 const openStream = (kind, id) => {
   switch (kind) {
@@ -49,7 +50,7 @@ const openStream = (kind, id) => {
 };
 
 /**
- * Follows a job file over SSE. A page in the back/forward cache must not hold a
+ * Follows a job file. A page in the back/forward cache must not hold a
  * connection, so it closes on `pagehide` and asks to be reopened on `pageshow`.
  *
  * @param {FollowOptions} options - The file and the callbacks

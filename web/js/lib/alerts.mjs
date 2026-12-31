@@ -26,8 +26,8 @@ export const plain = value =>
 /** What only some people may do about an alert, by the right it takes.
  * @type {Map<string,Right>} */
 const restricted = new Map([
-  ['Wake', 'admin'],
-  ['Land', 'admin'],
+  ['Wake', 'operate'],
+  ['Land', 'land'],
   ['Decide', 'approve'],
 ]);
 
@@ -82,14 +82,13 @@ export function groupAlerts(events, names, query = '', may = () => true) {
   );
 }
 
-/** Reviewed work that waits to land. With accepted findings it still needs an
- * approved review.
+/** The review loop distinguishes owner acceptance from automatic triage.
  * @param {Record<string,any>} d - Alert fields
  * @returns {boolean} Whether an approved review can be landed.
  */
 const isReady = d =>
   d.status === 'approved' &&
-  (d.verdict ?? 'APPROVED') === 'APPROVED' &&
+  (d.cta === 'Land' || (d.verdict ?? 'APPROVED') === 'APPROVED') &&
   d.kind === 'review.autopilot' &&
   !d.resolved;
 

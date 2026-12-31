@@ -38,6 +38,9 @@ export type StatusReason =
   | 'spawn-error'
   | 'setup-error';
 
+export type GateUsage = UsageEntry & {
+  fix?: z.output<typeof import('#services/fix-usage.mjs').fixUsage>;
+};
 export interface JobStatus {
   /** Model the agent's usage names, before the selected one fills in. */
   reportedModel?: string | null;
@@ -46,6 +49,7 @@ export interface JobStatus {
   gatePassed?: boolean;
   rechecked?: boolean;
   gateFailureSummary?: string;
+  checkRuns?: import('./check-report.mjs').CheckRun[];
   mergeReport?: string[];
   /** Why a check could not run, or an empty text, in the same order. */
   checkProblems?: string[];
@@ -61,7 +65,7 @@ export interface JobStatus {
   isError: boolean;
   sessionId: string | null;
   resultText: string;
-  usage: UsageEntry[];
+  usage: GateUsage[];
   /** The account's usage windows the run reported, if any. */
   windows?: ObservedWindow[];
   startedAt: number;
@@ -96,7 +100,9 @@ export interface ProcStat {
   rssPages: number;
 }
 
-export type JobLimits = Settings['executor']['limits'];
+export type JobLimits = Settings['executor']['limits'] & {
+  cpuAffinity?: string;
+};
 
 export interface LaunchRequest {
   slice?: string;
@@ -159,6 +165,8 @@ export interface CollectedOutput {
   lastError: string | null;
   isError: boolean;
   usage: UsageEntry[];
+  /** The usage is the whole session's, from the CLI's own log. */
+  sessionTotal?: boolean;
   windows: ObservedWindow[];
 }
 
@@ -169,7 +177,8 @@ export interface OutputCollector {
   flush(log?: MaskedLog): void;
   /** Notes an error the wrapper ran into, unless the agent reported one. */
   noteError(message: string): void;
-  resetTurn(): void;
+  resetTurn(separate?: boolean): void;
+  setReport(text: string): void;
   result(): CollectedOutput;
 }
 
@@ -192,6 +201,12 @@ export type JobFiles = ReturnType<Paths['job']>;
 
 /** One exec wrapper run, from the launch the daemon wrote. */
 export interface WrapperRun {
+  fixEnv?: Record<string, string>;
+  fixUsage?: GateUsage[];
+  liveFix?: () => GateUsage[];
+  beforeFallback?: UsageEntry[];
+  fallbackMs?: number;
+  checkRuns?: import('./check-report.mjs').CheckRun[];
   mergeReport?: string[];
   checkProblems?: string[];
   checkDirs?: Record<string, string>;

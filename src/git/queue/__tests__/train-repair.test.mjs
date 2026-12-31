@@ -5,10 +5,10 @@ import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
+import { grantCovers } from '../grant-cover.mjs';
 import { trainKey } from '../lease.mjs';
 import { digest } from '../policy.mjs';
 import { reviewTarget, vetted } from '../repair-policy.mjs';
-import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
 
@@ -438,11 +438,11 @@ for (const approvalMode of /** @type {const} */ (['standing', 'automatic'])) {
       state: 'needs decision',
       candidate: 'new',
     };
-    const policy = /** @type {const} */ ({
+    const policy = {
       approvalMode,
       autoLandAfterRepair: true,
       checks: [['npm', 'test']],
-    });
+    };
     const strict = { ...policy, autoLandAfterRepair: false };
     const lane = {
       name: 'demo',
@@ -459,12 +459,12 @@ for (const approvalMode of /** @type {const} */ (['standing', 'automatic'])) {
         until: 20,
       },
     };
-    /** @param {Parameters<typeof approver>[3]} rules - Queue settings
+    /** @param {Parameters<typeof grantCovers>[3]} rules - Queue settings
      * @param {Entry} work - Tested work
      * @returns {boolean}
      */
     const granted = (rules, work) =>
-      approver(lane, work, 15, rules) === 'owner';
+      grantCovers(lane, work, 15, rules) === 'owner';
     /** @param {boolean} equivalent - Patch comparison
      * @param {string} [approved] - Commit seen by the reviewer
      * @returns {Entry}
@@ -615,7 +615,12 @@ it('defers a rejected speculative repair until its predecessor changes', async (
     checks: [['npm', 'test']],
     repairModels: ['claude', 'codex'],
     maxRepairAttempts: 1,
+    approvalMode: 'standing',
   });
+  // A standing approval that waits for required checks keeps the first entry
+  // at the head of its branch, so that the other one is built on it.
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+  ctx.requiredChecks = async () => async () => false;
   await run('branch', 'other', moved);
   const first = await add();
   const id = await add(moved, 'other');

@@ -65,10 +65,12 @@ export default {
 export const CreateAndEdit = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/presses Start once/)).toBeVisible();
+    await expect(canvas.getByLabelText('Enabled')).toBeChecked();
     await userEvent.type(canvas.getByLabelText('Bot token'), 'new-bot-token');
     await userEvent.click(
       canvas.getByRole('button', { name: 'Edit existing bot' })
     );
+    await expect(canvas.queryByLabelText('Enabled')).toBeNull();
     await expect(canvas.getByText(/Everyone in the group/)).toBeVisible();
     await expect(canvas.getByLabelText('Approval requests')).not.toBeChecked();
     await userEvent.click(canvas.getByLabelText('Alerts'));

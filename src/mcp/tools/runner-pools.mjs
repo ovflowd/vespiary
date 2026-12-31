@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { isPerson } from '#api/auth/rights.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { RUNNER_ACTIONS } from '#runners/constants.mjs';
 import {
@@ -179,7 +180,11 @@ export const runnerPoolTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      if (STARTS.has(args.action) && call.auth.role !== 'admin') {
+      if (
+        STARTS.has(args.action) &&
+        !isPerson(call.auth) &&
+        call.auth.role !== 'admin'
+      ) {
         throw forbidden(
           `only an admin starts or restarts runners: an ${call.auth.role} client may stop or drain them`
         );
@@ -237,6 +242,7 @@ export const runnerPoolTools = [
         tool: 'runner_control',
         target: pool.id,
         summary: `${args.action[0]?.toUpperCase()}${args.action.slice(1)} ${target} (${pool.kind}): sessions or jobs running there end`,
+        whole: true,
         args: { pool: pool.id, action: args.action, slot: args.slot ?? null },
         ref: args.approval_ref,
         waitSec: args.wait_sec,

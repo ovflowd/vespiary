@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { addOwner, createTestServices } from '#test/services.mjs';
+import {
+  addOwner,
+  addPasskey,
+  createTestServices,
+  createUpgradedServices,
+} from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 
 import { control } from '../control.mjs';
+import { grantReviews } from '../grant-reviews.mjs';
 import { checkLandingChoice } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
 import { digest, laneFor } from '../policy.mjs';
 import { processProject, tick } from '../processor.mjs';
-import { readLane, saveLane } from '../state.mjs';
-import { entriesOf, lab, settle, subjects, submitAll } from './queue-lab.mjs';
+import { laneWithPolicy, readLane, saveLane } from '../state.mjs';
+import {
+  activateGrant,
+  entriesOf,
+  lab,
+  settle,
+  subjects,
+  submitAll,
+} from './queue-lab.mjs';
 
 /** @import {Lab} from './queue-lab.mjs' */
 /** @import {Entry,Lane} from '../merge.mjs' */
@@ -356,14 +370,21 @@ it('keeps what somebody decided before the queue of an earlier release was back'
   // Without a new decision, the earlier ones count.
   await decide('pause');
   await decide('grant');
-  await downgrade(repo);
+  const former = await downgrade(repo);
+  // 0.3 kept the choice in the queue. Now it is a setting of the project,
+  // and a stored one would win over it.
+  const { kv } = t.services;
+  const left = await kv.get('merge.queue', former);
+  await kv.set('merge.queue', former, { ...left, automatic: false });
   await decide('automatic');
   await tick(ctx);
   const back = await readLane(ctx, p);
   assert.equal(back.paused, true);
-  assert.equal(back.automatic, true);
+  assert.equal(back.automatic, undefined);
   // The grant of that release ends: it did not count the review that is off here.
   assert.equal(back.grant, undefined);
+  const [shown] = await lanes(ctx);
+  assert.equal(shown.automatic, true);
 });
 
 for (const batch of [false, true]) {
@@ -468,7 +489,7 @@ it('keeps an open decision when only the update moved the queue', async () => {
     'Land tested commit',
     'person:owner'
   );
-  assert.deepEqual(valid, { lands: true, alone: false });
+  assert.deepEqual(valid, { lands: true, own: false, allowed: true });
 });
 
 it('withdraws a landing request that no queue knows', async () => {
@@ -533,7 +554,9 @@ for (const approvalMode of ['standing', 'automatic']) {
     const { one } = await submitAll(repo, ['one']);
     t.clock.advance(1000);
     const owner = 'person:operator';
-    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    const passkey = await addPasskey(t.services, 'operator');
+    const command = /** @type {const} */ ({ action: 'grant', id: p.id });
+    const grant = { ...command, passkey };
     await assert.rejects(control(ctx, grant, owner, true), /Refresh/);
     await assert.rejects(
       control(
@@ -548,12 +571,16 @@ for (const approvalMode of ['standing', 'automatic']) {
     await reach(repo, one, 'needs decision');
     const [lane] = await lanes(ctx);
     assert.match(String(lane.entries[0].grantReason), /Reviewed before/);
+    assert.equal(lane.entries[0].grantReview, 'waiting');
     await control(
       ctx,
       { ...grant, includeWaiting: true, scope: lane.waitingScope },
       owner,
       true
     );
+    const [included] = await lanes(ctx);
+    assert.equal(included.entries[0].grantReview, 'covered');
+    assert.equal(included.entries[0].grantReason, undefined);
     if (approvalMode === 'automatic') {
       t.clock.advance(169 * 3600000);
     }
@@ -579,10 +606,12 @@ for (const includeWaiting of [true, false]) {
     await addOwner(t, 'second');
     await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
     const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    const passkey = await addPasskey(t.services, 'operator');
+    const second = await addPasskey(t.services, 'second');
     const [initial] = await lanes(ctx);
     await control(
       ctx,
-      { ...grant, scope: initial.scope },
+      { ...grant, scope: initial.scope, passkey },
       'person:operator',
       true
     );
@@ -593,12 +622,14 @@ for (const includeWaiting of [true, false]) {
 
     t.clock.advance(1000);
     const [visible] = await lanes(ctx);
+    assert.equal(visible.entries[0].grantReview, 'covered');
     await control(
       ctx,
       {
         ...grant,
         includeWaiting,
         scope: includeWaiting ? visible.waitingScope : visible.scope,
+        passkey: second,
       },
       'person:second',
       true
@@ -627,10 +658,11 @@ it('checks the selected names again before a push and stops on revocation', asyn
     approvalMode: 'automatic',
     requiredChecks: ['test'],
   });
+  const passkey = await addPasskey(t.services, 'operator');
   const [initial] = await lanes(ctx);
   await control(
     ctx,
-    { action: 'grant', id: p.id, scope: initial.scope },
+    { action: 'grant', id: p.id, scope: initial.scope, passkey },
     'person:operator',
     true
   );
@@ -661,10 +693,11 @@ it('stops a selected automatic landing when revoked during final verification', 
   const repo = await lab(t, perEntry);
   const { ctx, p } = repo;
   await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+  const passkey = await addPasskey(t.services, 'operator');
   const [visible] = await lanes(ctx);
   await control(
     ctx,
-    { action: 'grant', id: p.id, scope: visible.scope },
+    { action: 'grant', id: p.id, scope: visible.scope, passkey },
     'person:operator',
     true
   );
@@ -687,10 +720,11 @@ it('stops a selected automatic landing when revoked during final verification', 
  * @param {boolean} final - Make the change during push verification */
 async function checkRestoration(repo, restore, final) {
   const { ctx, p } = repo;
+  const passkey = await addPasskey(ctx.services, 'operator');
   const [visible] = await lanes(ctx);
   await control(
     ctx,
-    { action: 'grant', id: p.id, scope: visible.scope },
+    { action: 'grant', id: p.id, scope: visible.scope, passkey },
     'person:operator',
     true
   );
@@ -721,6 +755,7 @@ async function checkRestoration(repo, restore, final) {
       id: p.id,
       includeWaiting: true,
       scope: waiting.waitingScope,
+      passkey,
     },
     'person:operator',
     true
@@ -779,6 +814,93 @@ it('restoring inherited rules cannot revive automatic landing', async test => {
   }
 });
 
+it('restoring the approval rule of the instance cannot revive automatic landing', async test => {
+  for (const final of [false, true]) {
+    await test.test(final ? 'before push' : 'between passes', async () => {
+      await using t = await createTestServices();
+      const repo = await lab(t, perEntry);
+      await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+      await checkRestoration(
+        repo,
+        async () => {
+          const { settings } = t.services;
+          await settings.update('landing', { countOwnApprovals: false });
+          await settings.update(
+            'landing',
+            { countOwnApprovals: true },
+            { confirmLoosening: async () => {} }
+          );
+        },
+        final
+      );
+    });
+  }
+});
+
+/** Automatic landing as release 0.1.2 stored it.
+ * @param {Lab} repo - Queue fixture
+ * @returns {Promise<Lane>} The queue under that grant */
+async function earlierGrant(repo) {
+  const { ctx, p } = repo;
+  await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+  await activateGrant(repo);
+  const stored = await readLane(ctx, p);
+  const { grant } = stored;
+  assert.ok(grant);
+  const { passkey, rules, ...earlier } = grant;
+  assert.ok(passkey && rules);
+  const lane = { ...stored, grant: earlier };
+  await saveLane(ctx, stored, lane);
+  return lane;
+}
+
+for (const work of [true, false]) {
+  it(`ends automatic landing from 0.1.2, which names no passkey, and tells the owner (${work ? 'with' : 'without'} waiting work)`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    const stored = await earlierGrant(repo);
+    assert.equal(stored.grant?.automatic, true);
+    const names = work ? ['one'] : [];
+    const { one = '' } = await submitAll(repo, names);
+    const told = () =>
+      t
+        .eventsOf('alert')
+        .filter(({ data }) => data.kind === 'merge.grant-ended');
+
+    if (work) {
+      await reach(repo, one, 'needs decision');
+    }
+    await processProject(ctx, p);
+    await processProject(ctx, p);
+
+    const ended = await readLane(ctx, p);
+    assert.equal(ended.grant, undefined);
+    const [alert, ...again] = told();
+    assert.match(String(alert?.data.text), /has to turn it on again/);
+    assert.deepEqual(again, []);
+    const tips = await subjects(repo);
+    assert.deepEqual(tips, ['base', 'target']);
+    const query = { kind: 'merge.grant-ended', projectId: p.id };
+    const asks = await t.services.eventsLog.hasFreshAlert(query);
+    assert.equal(asks, true);
+
+    const passkey = await addPasskey(t.services, 'operator');
+    const [lane] = await lanes(ctx);
+    const scope = lane.waitingScope;
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    const command = { ...grant, includeWaiting: true, scope, passkey };
+    await control(ctx, command, 'person:operator', true);
+    const answered = await t.services.eventsLog.hasFreshAlert(query);
+    assert.equal(answered, false);
+    if (work) {
+      await settle(repo);
+      const landed = await entryOf(repo, one);
+      assert.equal(landed.state, 'landed', landed.reason);
+    }
+  });
+}
+
 it('restoring ownership cannot revive a landing grant', async test => {
   for (const approvalMode of ['standing', 'automatic']) {
     for (const final of [false, true]) {
@@ -802,3 +924,297 @@ it('restoring ownership cannot revive a landing grant', async test => {
     }
   }
 });
+
+for (const driver of DRIVERS) {
+  for (const approvalMode of ['standing', 'automatic']) {
+    it(`excludes a continuation with an unselectable earlier review for ${approvalMode} landing on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, perEntry);
+      const { ctx, p, work, commit, submit, review } = repo;
+      await configure(repo, { approvalMode });
+      const { first } = await submitAll(repo, ['first']);
+      await work('switch', '-q', 'first');
+      const head = await work('rev-parse', 'HEAD');
+      await commit('more', { more: 'more\n' });
+      const next = await submit(head, first);
+      await review(next);
+
+      const actor = 'person:operator';
+      const [snapshot] = await lanes(ctx);
+      const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+      assert.equal(
+        lane.entries.find(entry => entry.id === first)?.supersededBy,
+        next.id
+      );
+      const choices = await grantReviews(ctx, lane, actor, policy);
+      assert.deepEqual(
+        choices.map(entry => entry.id),
+        [next.id]
+      );
+      const [choice] = choices;
+      assert.match(
+        String(choice.reason),
+        /carries an earlier review that cannot be included/
+      );
+      const passkey = await addPasskey(t.services, 'operator');
+      const input = {
+        action: /** @type {const} */ ('grant'),
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        passkey,
+      };
+      await assert.rejects(
+        control(ctx, { ...input, reviewKeys: [choice.key] }, actor, true),
+        /Waiting reviews changed/
+      );
+      await control(ctx, input, actor, true);
+      const saved = await readLane(ctx, p);
+      assert.deepEqual(saved.grant?.covered, []);
+      assert.deepEqual(saved.grant?.excluded, [choice.key]);
+    });
+  }
+
+  it(`rejects a stale waiting selection after a later review asks for changes on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    const [snapshot] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+    const actor = 'person:operator';
+    const [choice] = await grantReviews(ctx, lane, actor, policy);
+    assert.equal(choice.reason, undefined);
+    const head = lane.entries[0].head;
+    await repo.review(
+      { id: one, head },
+      'CHANGES REQUESTED\nBLOCKER: Broken save'
+    );
+
+    const [rejected] = await grantReviews(ctx, lane, actor, policy);
+    assert.equal(rejected.reason, 'A later review asked for changes.');
+    const passkey = await addPasskey(t.services, 'operator');
+    const input = {
+      action: /** @type {const} */ ('grant'),
+      id: p.id,
+      includeWaiting: true,
+      scope: snapshot.waitingScope,
+      passkey,
+    };
+    await assert.rejects(
+      control(ctx, { ...input, reviewKeys: [choice.key] }, actor, true),
+      /Waiting reviews changed/
+    );
+    await control(ctx, input, actor, true);
+    const granted = await readLane(ctx, p);
+    assert.deepEqual(granted.grant?.covered, []);
+    await settle(repo);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+
+  it(`keeps an unticked review out of a grant even at the grant timestamp on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    await patch(repo, entries => {
+      for (const entry of entries) {
+        entry.reviewedAt = t.clock.now();
+      }
+    });
+    const [snapshot] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+    const actor = 'person:operator';
+    const reviews = await grantReviews(ctx, lane, actor, policy);
+    const [unchecked] = reviews;
+    assert.equal(unchecked.reason, undefined);
+    const passkey = await addPasskey(t.services, 'operator');
+    await control(
+      ctx,
+      {
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        reviewKeys: [],
+        passkey,
+      },
+      actor,
+      true
+    );
+    const granted = await readLane(ctx, p);
+    assert.deepEqual(granted.grant?.covered, []);
+    assert.deepEqual(granted.grant?.excluded, [unchecked.key]);
+    await reach(repo, one, 'needs decision');
+    const [visible] = await lanes(ctx);
+    assert.match(
+      String(visible.entries[0].grantReason),
+      /excluded from the grant/
+    );
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+
+  it(`stops covered waiting work when a later review rejects it before the push on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    const [snapshot] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+    const actor = 'person:operator';
+    const [choice] = await grantReviews(ctx, lane, actor, policy);
+    const passkey = await addPasskey(t.services, 'operator');
+    await control(
+      ctx,
+      {
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        reviewKeys: [choice.key],
+        passkey,
+      },
+      actor,
+      true
+    );
+    await reach(repo, one, 'landing');
+    repo.hooks.authorize = async () => {
+      delete repo.hooks.authorize;
+      await repo.review(
+        { id: one, head: lane.entries[0].head },
+        'CHANGES REQUESTED\nBLOCKER: Broken save'
+      );
+    };
+    await processProject(ctx, p);
+    assert.equal(repo.hooks.authorize, undefined);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+
+  it(`keeps an unticked commit out of a grant after another review of it on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    const [snapshot] = await lanes(ctx);
+    const passkey = await addPasskey(t.services, 'operator');
+    const input = {
+      action: /** @type {const} */ ('grant'),
+      id: p.id,
+      includeWaiting: true,
+      scope: snapshot.waitingScope,
+      reviewKeys: [],
+      passkey,
+    };
+    await control(ctx, input, 'person:operator', true);
+    const [{ head }] = snapshot.entries;
+    t.clock.advance(60_000);
+    await repo.review({ id: one, head });
+    await reach(repo, one, 'needs decision');
+    const [visible] = await lanes(ctx);
+    assert.match(
+      String(visible.entries[0].grantReason),
+      /excluded from the grant/
+    );
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+
+  it(`covers work nobody could tick once a later review approves it on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const [{ entries }] = await lanes(ctx);
+    const [{ head }] = entries;
+    await repo.review({ id: one, head }, 'CHANGES REQUESTED');
+    const [asked] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, asked.base);
+    const [choice] = await grantReviews(ctx, lane, 'person:operator', policy);
+    assert.equal(choice.reason, 'A newer review superseded this approval.');
+    const [snapshot] = await lanes(ctx);
+    const passkey = await addPasskey(t.services, 'operator');
+    await control(
+      ctx,
+      {
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        passkey,
+      },
+      'person:operator',
+      true
+    );
+    t.clock.advance(60_000);
+    await repo.review({ id: one, head });
+    await reach(repo, one, 'landed');
+  });
+
+  for (const ticked of [false, true]) {
+    it(`${ticked ? 'covers a commit ticked' : 'keeps a commit left unticked out'} when a grant is renewed on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, perEntry);
+      const { ctx, p } = repo;
+      await configure(repo, { approvalMode: 'standing', checks: [] });
+      const { one } = await submitAll(repo, ['one']);
+      const passkey = await addPasskey(t.services, 'operator');
+      /**
+       * @param {boolean} includeWaiting - Cover the waiting work too
+       * @param {string[]} [reviewKeys] - The reviews left ticked
+       */
+      const grant = async (includeWaiting, reviewKeys) => {
+        const [snapshot] = await lanes(ctx);
+        await control(
+          ctx,
+          {
+            action: 'grant',
+            id: p.id,
+            includeWaiting,
+            scope: includeWaiting ? snapshot.waitingScope : snapshot.scope,
+            reviewKeys,
+            passkey,
+          },
+          'person:operator',
+          true
+        );
+      };
+      await grant(true, []);
+      t.clock.advance(60_000);
+      // Twice: the list outlasts more than one renewal.
+      await grant(false);
+      await grant(ticked);
+      const [{ entries }] = await lanes(ctx);
+      const [{ head }] = entries;
+      if (ticked) {
+        await reach(repo, one, 'landed');
+        return;
+      }
+      t.clock.advance(60_000);
+      await repo.review({ id: one, head });
+      const reviewed = t.clock.now();
+      await settle(repo, async () => {
+        const entry = await entryOf(repo, one);
+        return (
+          entry.reviewedAt === reviewed && entry.state === 'needs decision'
+        );
+      });
+      const [visible] = await lanes(ctx);
+      assert.match(
+        String(visible.entries[0].grantReason),
+        /excluded from the grant/
+      );
+    });
+  }
+}

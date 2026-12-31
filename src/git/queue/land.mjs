@@ -11,9 +11,12 @@ import {
 } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
+import { replaced } from '../ci/replaced.mjs';
 import { buildGrant, releaseGrants } from '../grant.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { prepareTransport } from '../transport.mjs';
+import { countedApprovals } from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
@@ -25,11 +28,7 @@ import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
 import { checkRevocation } from './revocation.mjs';
-import {
-  approver,
-  holdGranted,
-  needsReviewDecision,
-} from './standing-grant.mjs';
+import { holdGranted, needsReviewDecision } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
 
@@ -60,8 +59,7 @@ async function authorizeEntry(authority, entry) {
     active.reviewedBase !== entry.reviewedBase ||
     active.actor !== entry.actor ||
     review.id !== entry.review ||
-    job.metadata.commit !== entry.head ||
-    approver(state, active, ctx.clock.now(), policy) !== entry.actor
+    job.metadata.commit !== entry.head
   ) {
     throw conflict('Landing authorization changed');
   }
@@ -122,31 +120,36 @@ async function authorize(ctx, project, lane, { entry, options }) {
       throw error;
     }
   }
-  await confirmGrant(ctx, fresh, lane, entry);
+  await confirmGrant(authority, lane, entry);
 }
 
 /** Reading the remote takes a while. Check review history, rights and
- * revocation again after checking all branches.
- * @param {ModuleContext} ctx - Leader
- * @param {Project} fresh - Project at authorization
+ * revocation again after checking all branches. An approval that stopped
+ * counting meanwhile leaves its work to the grant.
+ * @param {Authority} authority - Current settings and project
  * @param {Lane} lane - Queue at selection
  * @param {Entry} entry - Single entry or batch leader */
-async function confirmGrant(ctx, fresh, lane, entry) {
+async function confirmGrant({ ctx, project, policy }, lane, entry) {
   const changed = await settingsChanged(ctx, lane);
   if (changed) {
     throw new SettingsChanged();
   }
+  let granted = false;
   for (const item of landingUnits(lane, entry)) {
-    const required = await needsReviewDecision(ctx, lane, item);
-    if (required) {
-      takeBack(lane, entry);
-      throw new ApprovalEnded();
+    const { kept } = await countedApprovals(ctx, lane, item);
+    if (!kept.some(({ by }) => by === item.actor)) {
+      granted = true;
+      const required = await needsReviewDecision(ctx, lane, item);
+      if (required) {
+        takeBack(lane, entry);
+        throw new ApprovalEnded();
+      }
     }
-    await assertStands(ctx, lane, item);
+    await assertStands(ctx, lane, item, policy);
   }
-  if (lane.grant) {
-    const latest = await readLane(ctx, fresh, lane.base);
-    checkRevocation({ lane, entry }, latest, ctx.clock.now());
+  if (granted) {
+    const latest = await readLane(ctx, project, lane.base);
+    checkRevocation({ lane, entry }, latest, ctx.clock.now(), granted);
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.
@@ -158,7 +161,7 @@ async function confirmGrant(ctx, fresh, lane, entry) {
  */
 export async function reviewedTip(source, job, options) {
   if (job.branch) {
-    const tip = await readBase(source, job.branch, options);
+    const tip = await readRemoteBranch(source, job.branch, options);
     return { branch: job.branch, tip };
   }
   const names = [
@@ -167,7 +170,9 @@ export async function reviewedTip(source, job, options) {
   ];
   const found = [];
   for (const branch of names) {
-    const tip = await readBase(source, branch, options).catch(() => null);
+    const tip = await readRemoteBranch(source, branch, options).catch(
+      () => null
+    );
     if (tip) {
       found.push({ branch, tip });
     }
@@ -244,17 +249,18 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   }
   const units = landingUnits(lane, entry);
   const { candidate: head, branch } = landingTip(lane, entry);
-  const expected = entry.base;
   if (!head || !branch || !entry.actor) {
     throw conflict('Missing candidate');
   }
   const policy = await policyFor(ctx, project);
-  const target = { source, base: lane.base, head, expected };
+  const base = qualifiedBranchName(lane.base);
+  const target = { source, base, head, expected: entry.base };
   const publicKey = await signer(ctx, grant);
   const result = await fastForward(
     options,
     {
       ...target,
+      names: { services: ctx.services, source, identity: grant.identity },
       transport: grant.transport,
       branch,
       // Only a single commit can use a host API that cannot pin the old tip.
@@ -322,7 +328,10 @@ async function cleanupBranch(
   lane,
   { source, branch, head, id }
 ) {
-  if (isIntegrationBranch(branch, id) && branch !== lane.base) {
+  if (
+    isIntegrationBranch(branch, id) &&
+    branch !== qualifiedBranchName(lane.base)
+  ) {
     try {
       assertJobBranch(branch, grant.branchRules);
       const topic = `refs/heads/${branch}`;
@@ -337,6 +346,12 @@ async function cleanupBranch(
         ],
         options
       );
+      await replaced(
+        ctx.services.kv,
+        { id: lane.project, source },
+        branch,
+        head
+      );
     } catch {
       ctx.log.warn(
         { job: id },
@@ -350,8 +365,16 @@ async function cleanupBranch(
  * @param {GitOptions} options - Private repo
  * @returns {Promise<string>} The validated object ID advertised for the base.
  */
-export async function readBase(source, base, options) {
-  const ref = `refs/heads/${base}`;
+export function readBase(source, base, options) {
+  return readRemoteBranch(source, qualifiedBranchName(base), options);
+}
+
+/** @param {string} source - Project remote
+ * @param {string} branch - Literal branch name
+ * @param {GitOptions} options - Private repo
+ * @returns {Promise<string>} Exact advertised tip */
+async function readRemoteBranch(source, branch, options) {
+  const ref = `refs/heads/${branch}`;
 
   const out = await git(['ls-remote', '--symref', source, ref], options);
   const sha = out.trim().split('\t')[0];
@@ -395,7 +418,13 @@ function isIntegrationBranch(branch, id) {
  * @param {string} tip - Advertised commit */
 export async function fetchHistory(options, source, base, tip) {
   await git(
-    ['fetch', '--no-tags', '--', source, `refs/heads/${base}`],
+    [
+      'fetch',
+      '--no-tags',
+      '--',
+      source,
+      `refs/heads/${qualifiedBranchName(base)}`,
+    ],
     options
   );
   const shallow = await git(['rev-parse', '--is-shallow-repository'], options);

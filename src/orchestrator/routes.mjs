@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
-import { actorOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
+import { actorOf, authOf } from '#api/auth/caller.mjs';
+import {
+  requireAdmin,
+  requireEverywhere,
+  requireWholeRead,
+} from '#api/auth/guard.mjs';
 import { expectedVersion } from '#api/revision.mjs';
 import { validate } from '#api/validation.mjs';
 import { effort } from '#config/effort.mjs';
@@ -13,7 +17,12 @@ import {
   orchestratorId,
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
-import { hasErrorCode, notFound, unavailable } from '#core/errors.mjs';
+import {
+  forbidden,
+  hasErrorCode,
+  notFound,
+  unavailable,
+} from '#core/errors.mjs';
 
 import { NOT_HERE, PANE_VIEW_LINES } from './constants.mjs';
 import {
@@ -22,6 +31,7 @@ import {
   removeInstancePatch,
   updateInstancePatch,
 } from './instances.mjs';
+import { listMessages, dropMessage } from './message-queue.mjs';
 import { streamPane } from './pane-stream.mjs';
 
 /** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
@@ -45,6 +55,9 @@ import { streamPane } from './pane-stream.mjs';
 
 const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
 
+export const dropBody = z.strictObject({
+  messageId: z.string().regex(/^wake_[0-9a-hjkmnp-tv-z]{22}$/u),
+});
 export const nudgeBody = z.strictObject({
   text: z.string().trim().min(1).max(4000).optional(),
 });
@@ -248,6 +261,9 @@ const registerStatus = (app, ctx, fleet, { prefix, idOf }) => {
   );
 };
 
+/** Starting, stopping and waking an orchestrator is operations work. */
+const operates = requireEverywhere('operate');
+
 /**
  * Mount the session controls next to the read-only status routes.
  * @param {FastifyInstance} app - API server
@@ -297,31 +313,78 @@ const registerControls = (app, ctx, fleet, mount) => {
   );
 
   for (const action of SESSION_ACTIONS) {
-    app.post(
-      `${prefix}/${action}`,
-      { preHandler: requireAdmin() },
-      async request => {
-        const id = idOf(request);
-        const orchestrator = runningOf(fleet, id);
-        const status = await runSessionAction(
-          orchestrator,
-          action,
-          actorOf(request)
-        );
-        await audit(ctx.services, request, {
-          action: `orchestrator.${action}`,
-          target: ctx.nodeId,
-          data: { orchestrator: id },
-        });
+    app.post(`${prefix}/${action}`, { preHandler: operates }, async request => {
+      const id = idOf(request);
+      const orchestrator = runningOf(fleet, id);
+      const status = await runSessionAction(
+        orchestrator,
+        action,
+        actorOf(request)
+      );
+      await audit(ctx.services, request, {
+        action: `orchestrator.${action}`,
+        target: ctx.nodeId,
+        data: { orchestrator: id },
+      });
 
-        return status;
-      }
-    );
+      return status;
+    });
   }
 
-  app.post(`${prefix}/nudge`, { preHandler: requireAdmin() }, async request => {
+  registerMessages(app, ctx, fleet, mount);
+};
+
+/**
+ * @param {FastifyInstance} app - API server
+ * @param {RouteContext} ctx - Module context
+ * @param {Fleet} fleet - Local controllers
+ * @param {Parameters<typeof registerStatus>[3]} mount - Session selector
+ */
+const registerMessages = (app, ctx, fleet, { prefix, idOf }) => {
+  app.get(
+    `${prefix}/messages`,
+    { preHandler: requireAdmin() },
+    async request => {
+      const { runtime } = runningOf(fleet, idOf(request));
+      const messages = await runtime.serial(() => listMessages(runtime));
+      return { messages };
+    }
+  );
+
+  app.post(
+    `${prefix}/messages/drop`,
+    { preHandler: requireAdmin() },
+    async request => {
+      const id = idOf(request);
+      const { messageId } = validate(dropBody, request.body, 'body');
+      const { runtime } = runningOf(fleet, id);
+      await runtime.serial(async () => {
+        const leading = await runtime.stillLeader('dropping a queued message');
+        if (!leading) {
+          throw unavailable(NOT_HERE);
+        }
+        await dropMessage(runtime, messageId);
+      });
+      await audit(ctx.services, request, {
+        action: 'orchestrator.message.drop',
+        target: messageId,
+        data: { orchestrator: id },
+      });
+      return { ok: true };
+    }
+  );
+
+  app.post(`${prefix}/nudge`, { preHandler: operates }, async request => {
     const id = idOf(request);
     const { text } = validate(nudgeBody, request.body, 'body');
+
+    // The orchestrator takes a message as coming from an admin of Vespiary.
+    if (text && authOf(request).role !== 'admin') {
+      throw forbidden(
+        'only an owner may send a message: nudge without one to wake it'
+      );
+    }
+
     const result = await runningOf(fleet, id).nudge({
       by: actorOf(request).by,
       text,
@@ -329,7 +392,7 @@ const registerControls = (app, ctx, fleet, mount) => {
     await audit(ctx.services, request, {
       action: 'orchestrator.nudge',
       target: ctx.nodeId,
-      data: { message: Boolean(text), orchestrator: id },
+      data: { message: Boolean(text), orchestrator: id, text },
     });
 
     return result;

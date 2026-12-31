@@ -306,7 +306,15 @@ export const HistoryQueue = {
   render: () =>
     html`<${JobsTable}
       active=${false}
-      list=${[{ ...job, state: 'succeeded', metadata: { model: 'gpt-5.5' } }]}
+      list=${[
+        {
+          ...job,
+          state: 'succeeded',
+          metadata: { model: 'gpt-5.5' },
+          merge: { id: job.id, target: 'main', state: 'failed' },
+          ci: { state: 'none' },
+        },
+      ]}
       projects=${[]}
       footer=${html`<${Pagination} page=${2} size=${50} total=${340} change=${() => {}} />`}
     />`,
@@ -550,6 +558,23 @@ export const Parked = {
 };
 
 export const Finished = header('succeeded');
+
+/** @type {StoryObj<typeof JobActions>} */
+export const StartFresh = {
+  render: () =>
+    html`<${JobActions}
+      labelled
+      job=${{ ...job, mode: 'rw', state: 'cancelled' }}
+      reload=${fn()}
+      onRerun=${fn()}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Run options' }));
+    await expect(
+      canvas.getByRole('button', { name: 'Start fresh' })
+    ).toBeVisible();
+  },
+};
 
 /** @type {StoryObj<typeof JobActions>} */
 export const RerunBaseOptions = {

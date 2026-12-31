@@ -314,11 +314,14 @@ export const LandingCadence = {
   },
 };
 
-/** @type {StoryObj<typeof SettingsCard>} */
-export const GrantOff = {
+/** @param {'automatic'|'standing'} approvalMode - Saved grant mode
+ * @param {string} action - Owner action shown for that mode
+ * @returns {StoryObj<typeof SettingsCard>} Saved grant is off and can be activated */
+const grantOff = (approvalMode, action) => ({
   render: () => {
     const initial = {
-      approvalMode: 'automatic',
+      approvalMode,
+      approvalHours: 8,
       requiredChecks: ['build', 'test'],
     };
     const lane = {
@@ -342,11 +345,42 @@ export const GrantOff = {
     /><//>`;
   },
   play: async ({ canvas }) => {
+    await expect(canvas.getByText('Landing grant is off')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: action })).toBeVisible();
+  },
+});
+export const GrantOff = grantOff('automatic', 'Enable automatic landing');
+export const StandingGrantOff = grantOff('standing', 'Approve for 8 h');
+
+/** Who manages the project reads the state here, and revokes on the queue.
+ * @type {StoryObj<typeof SettingsCard>} */
+export const GrantForManager = {
+  ...GrantOff,
+  parameters: {
+    rights: { admin: false, actions: ['operate', 'manage'], projects: null },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Automatic landing · Off')).toBeVisible();
     await expect(
-      canvas.getByText('An owner must activate this grant')
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole('button', { name: 'Enable automatic landing' })
-    ).toBeVisible();
+      canvas.queryByRole('button', { name: 'Enable automatic landing' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SettingsCard>} */
+export const FirstFixModel = {
+  render: () => html`<${Queue} onPatch=${saved} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Job model')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Change First fix model' })
+    );
+    const input = canvas.getByRole('textbox', { name: 'First fix model' });
+    await userEvent.type(input, 'claude:other');
+    await expect(saved).toHaveBeenLastCalledWith({
+      firstFixModel: 'claude:other',
+    });
+    await userEvent.clear(input);
+    await expect(saved).toHaveBeenLastCalledWith({ firstFixModel: '' });
   },
 };

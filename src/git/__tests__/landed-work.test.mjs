@@ -297,6 +297,7 @@ for (const target of [
   'own branch',
   'pinned commit',
   'pinned commit with a parent targeting main',
+  'pinned commit matching the parent tip on main',
   'pinned commit with a verified release target',
   'pinned tag',
   'missing branch',
@@ -312,31 +313,30 @@ for (const target of [
       'own branch': 'topic',
       'pinned commit': base,
       'pinned commit with a parent targeting main': base,
+      'pinned commit matching the parent tip on main': base,
       'pinned commit with a verified release target': base,
       'pinned tag': 'refs/tags/release',
       'missing branch': 'missing',
       'explicit branch': 'main',
     }[target];
     assert.ok(ref);
+    let parent;
+    if (target.includes('parent') || target.includes('verified')) {
+      parent = await waiting(
+        { baseRef: 'main', branch: 'parent' },
+        { commit: target.includes('matching') ? base : tip, baseCommit: base }
+      );
+    }
     const id = await waiting(
       { baseRef: ref, branch: 'topic' },
       { commit: head, baseCommit: base }
     );
     const { projectId } = await t.services.jobs.get(id);
-    if (target.includes('with a')) {
-      const parent = await waiting(
-        { baseRef: 'main', branch: 'parent' },
-        { commit: base, baseCommit: base }
+    if (parent) {
+      await t.store.run(
+        'UPDATE jobs SET parent_id=?,checked_out_base=? WHERE id=?',
+        [parent, target.includes('verified') ? 'release' : null, id]
       );
-      await t.store.run('UPDATE jobs SET parent_id=?,metadata=? WHERE id=?', [
-        parent,
-        JSON.stringify({
-          commit: head,
-          baseCommit: base,
-          ...(target.includes('verified') && { targetBranch: 'release' }),
-        }),
-        id,
-      ]);
       await fetched(base, 'release');
     }
     const site = { id, projectId, branches: ['topic'], head };
@@ -372,16 +372,47 @@ it('looks for stacked work on the target of the work below it', async () => {
     { commit: lower, baseCommit: base }
   );
   const branch = `vespiary/${below}`;
+  await t.store.run(
+    "UPDATE jobs SET branch=?, checked_out_base='next' WHERE id=?",
+    [branch, below]
+  );
   await fetched(upper, branch);
   const id = await waiting(
     { baseRef: branch, branch: 'above' },
     { commit: upper, baseCommit: lower }
   );
+  await t.store.run('UPDATE jobs SET checked_out_base=? WHERE id=?', [
+    branch,
+    id,
+  ]);
   const open = await pass(id);
   assert.equal(open, 'needs owner');
   await fetched(upper, 'next');
   const landed = await pass(id);
   assert.equal(landed, 'stopped');
+});
+
+it('keeps literal origin/ branches distinct and leaves ambiguous checkouts open', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, waiting, pass } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const work = await commit(base, { a: '2\n' });
+  const id = await waiting(
+    { baseRef: 'origin/next', branch: 'topic' },
+    { commit: work, baseCommit: base }
+  );
+  await fetched(work, 'next');
+  const ambiguous = await pass(id);
+  assert.equal(ambiguous, 'needs owner');
+  await t.store.run(
+    "UPDATE jobs SET checked_out_base='origin/next' WHERE id=?",
+    [id]
+  );
+  const literalOpen = await pass(id);
+  assert.equal(literalOpen, 'needs owner');
+  await fetched(work, 'origin/next');
+  const literalLanded = await pass(id);
+  assert.equal(literalLanded, 'stopped');
 });
 
 it('uses an exact host sighting on a primary with no clone, only after the review', async () => {

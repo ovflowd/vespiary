@@ -1,3 +1,4 @@
+import { PUBLIC_BODY_LIMIT } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { ADMIN_ROUTES } from './admin.mjs';
 import { createAuthContext } from './context.mjs';
@@ -17,9 +18,10 @@ import { REGISTER_ROUTES } from './register.mjs';
  * @returns {Promise<void>}
  */
 export const registerAuthRoutes = async (app, ctx) => {
-  mountRoutes(app, createAuthContext(ctx), [
-    ...LOGIN_ROUTES,
-    ...REGISTER_ROUTES,
-    ...ADMIN_ROUTES,
-  ]);
+  const open = [...LOGIN_ROUTES, ...REGISTER_ROUTES].map(route => ({
+    bodyLimit: PUBLIC_BODY_LIMIT,
+    ...route,
+  }));
+
+  mountRoutes(app, createAuthContext(ctx), [...open, ...ADMIN_ROUTES]);
 };

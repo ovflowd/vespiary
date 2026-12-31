@@ -1,10 +1,12 @@
 import { missingLockEntry } from '#core/lockfile.mjs';
 import { VERSION } from '#core/version.mjs';
+import { reportProblem } from '#src/review/contract.mjs';
 import { reviewSetup } from '#src/review/setup-identity.mjs';
 
 import { endAlerts } from '../alert-lifecycle.mjs';
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
 import { latestRound } from '../merge-policy.mjs';
+import { noRefusalTarget } from '../queue/refusal-targets.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
 import { latestPinnedReview, queueFix, reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
@@ -14,38 +16,64 @@ import { retireParked, save } from './state.mjs';
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
-/** Retry infrastructure failures independently of the review round budget.
+// Match standalone provider diagnostics, including legacy jobs that stored
+// the diagnostic as the entire reply. Review findings are free-form prose.
+const policyRefusal =
+  /^(?:error: )?(?:content_policy_violation|(?:your prompt|prompt or output) (?:was )?flagged as a possible security risk|the provider (?:flagged this output as a possible security risk|refused this output due to a policy violation))\.?$/i;
+
+// The executor prepends these fields to a structured error and may append
+// stderr after a colon. Only test the diagnostic immediately after the prefix.
+const runnerDiagnostic =
+  /^(?:the agent reported an error: (?:exit code \d+: )?|exit code \d+: )((?:error: )?[^:\r\n]+)(?:: |$)/i;
+
+/** @param {Job} job - Failed or invalid review
+ * @param {string|undefined} report - Complete reply, if stored
+ * @returns {boolean} Whether the provider supplied a policy diagnostic
+ */
+function declinedByProvider(job, report) {
+  const error = job.error?.trim() ?? '';
+  const diagnostic = runnerDiagnostic.exec(error)?.[1] ?? '';
+  return [error, diagnostic, (report ?? job.resultSummary ?? '').trim()].some(
+    text => policyRefusal.test(text)
+  );
+}
+
+/** @param {Job} job - Unleaseable review retry
+ * @returns {boolean} Whether lease routing exhausted the independent targets
+ */
+const noIndependentModel = job =>
+  job.state === 'parked' &&
+  Boolean(job.metadata.refusalRetryOf) &&
+  job.error === noRefusalTarget;
+
+/** Retry failed jobs and refused reports independently of the review round budget.
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
  * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage
+ * @param {string} [report] - Full reply when available
  * @returns {Promise<void>} Settles once the retry or the stuck state is stored.
  */
-export async function failedReview(ctx, job, round) {
+export async function failedReview(ctx, job, round, report = round?.report) {
   const { data, deps } = ctx;
+  if (noIndependentModel(job)) {
+    await retireParked(ctx, job);
+    delete data.triageId;
+    return escalate(ctx, noRefusalTarget);
+  }
+  const refused = declinedByProvider(job, report);
   if (data.retryAt) {
     delete data.retryAt;
     await retireParked(ctx, job);
-    return round ? requestReview(ctx, true) : requestTriage(ctx);
+    const retry = refused ? { ...ctx, refused: job } : ctx;
+    return round ? requestReview(retry, true) : requestTriage(retry);
   }
-  const key = round ? 'failures' : 'triageFailures';
-  const failures = (data[key] ?? 0) + 1;
-  data[key] = failures;
-  if (round) {
-    data.history.push({
-      reviewId: job.id,
-      workId: round.workId,
-      head: round.head,
-      finishedAt: round.finishedAt,
-      verdict: 'review failed',
-      reviewedSha: null,
-      reviewFailure:
-        job.state === 'succeeded' ? round.reviewFailure : failureReason(job),
-      blockers: [],
-      minors: [],
-    });
-    if (job.state === 'succeeded') {
-      data.contractFailures = (data.contractFailures ?? 0) + 1;
-    }
+  const problem = inspectionProblem(ctx, job, { refused, round, report });
+  const declined = problem === 'declined';
+  const failures = recordFailure(data, job, { refused, declined, round });
+  const final = finalFailure(job, round, problem);
+  if (final) {
+    delete data.triageId;
+    return save(ctx, 'stuck', final);
   }
   const spent = spentRetries(job, failures);
   if (spent) {
@@ -57,10 +85,56 @@ export async function failedReview(ctx, job, round) {
         return;
       }
     }
-    return exhausted(ctx, job, spent, round);
+    return exhausted(
+      ctx,
+      job,
+      stuckReason(job, spent, {
+        refused,
+        round,
+        recovered: round && data.recoveryTried,
+      }),
+      round
+    );
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
+}
+
+/** @param {Job} job - Failed attempt
+ * @param {Round|undefined} round - Absent for triage
+ * @param {ReturnType<typeof reportProblem>} problem - What is wrong with the report
+ * @returns {string|undefined} Why no other attempt may follow */
+function finalFailure(job, round, problem) {
+  if (problem === 'incomplete') {
+    return round ? refusedReason(round) : failureReason(job);
+  }
+  return job.error?.startsWith('Review format correction changed')
+    ? job.error
+    : undefined;
+}
+
+/** @param {Round} round - Attempt with a refused report
+ * @param {string} [after] - What the retries used up
+ * @returns {string} Why the series stopped, in words that offer a fresh review */
+const refusedReason = (round, after = '') =>
+  `Review report refused${after}. ${round.reviewFailure} Request a fresh review, preferably with another model.`;
+
+/** @param {Job} job - Last failed attempt
+ * @param {string} spent - What the retries used up
+ * @param {{refused:boolean,round?:Round,recovered?:boolean}} attempt - Policy refusal, round, and whether setup recovery ran
+ * @returns {string} Why the series stopped */
+function stuckReason(job, spent, { refused, round, recovered }) {
+  if (round && job.state === 'succeeded' && !refused) {
+    return refusedReason(round, ` after ${spent}`);
+  }
+  const stage = round ? 'Review infrastructure' : 'Independent triage';
+  const reason = refused
+    ? 'Provider declined the review under its policy.'
+    : failureReason(job);
+  const tried = recovered ? ' and one recovery attempt' : '';
+  const action =
+    round && !refused ? ' Request a new review once the problem is fixed.' : '';
+  return `${stage} failed after ${spent}${tried}. ${reason}${action}`;
 }
 
 /** A job that lost its nodes ran often enough: a new one would get free retries
@@ -72,6 +146,9 @@ function spentRetries(job, failures) {
   const losses = job.metadata.lostOn?.length;
   if (losses >= MAX_CONNECTION_REQUEUES) {
     return `${losses} lost connections`;
+  }
+  if (job.metadata.refusalRetryOf) {
+    return 'one retry with another model';
   }
   return failures >= 3 ? 'two retries' : undefined;
 }
@@ -100,16 +177,77 @@ async function standingEscalation(ctx) {
 }
 
 /** @param {Job} job - Failed attempt
- * @param {Round} [round] - Reviewer evidence
  * @returns {string} Why the attempt did not count.
  */
-function failureReason(job, round) {
+function failureReason(job) {
   if (job.state !== 'succeeded') {
     return job.error ?? `Reviewer job state is ${job.state}.`;
   }
-  return round?.reviewFailure
-    ? `Invalid review output. ${round.reviewFailure}`
-    : (job.error ?? 'Invalid review output.');
+  return job.error ?? 'Invalid review output.';
+}
+
+/** A reviewer that declined, or left the inspection incomplete, is not asked
+ * again. A provider policy refusal has its own retry.
+ * @param {Context} ctx - Locked series
+ * @param {Job} job - Failed attempt
+ * @param {{refused:boolean,round?:Round,report?:string}} attempt - Provider policy refusal, the round (absent for triage) and the full reply
+ * @returns {ReturnType<typeof reportProblem>} Why the same reviewer cannot retry
+ */
+function inspectionProblem({ work }, job, { refused, round, report = '' }) {
+  if (job.state === 'succeeded' && !refused) {
+    const { commit } = work.metadata;
+    return reportProblem(report, commit, job.metadata.reviewFiles, !round);
+  }
+}
+
+/** @param {Job} job - Failed attempt
+ * @param {Round} round - Its round
+ * @param {boolean} refused - Provider policy refusal
+ * @returns {string|undefined} What the history says about it */
+function attemptFailure(job, round, refused) {
+  if (refused) {
+    return 'Provider declined the review under its policy.';
+  }
+  return job.state === 'succeeded' ? round.reviewFailure : failureReason(job);
+}
+
+/** Count a failed attempt without spending a review round.
+ * @param {Context['data']} data - Review series
+ * @param {Job} job - Failed job
+ * @param {{refused:boolean,declined:boolean,round?:Round}} attempt - Provider policy refusal, whether the reviewer declined, and the round, absent for triage
+ * @returns {number} Consecutive failures
+ */
+function recordFailure(data, job, { refused, declined, round }) {
+  const key = round ? 'failures' : 'triageFailures';
+  const failures = (data[key] ?? 0) + 1;
+  data[key] = failures;
+  if (!round) {
+    const previous = data.history.at(-1);
+    if (declined && previous) {
+      (previous.declinedTriage ??= []).push(job.provider);
+    }
+    return failures;
+  }
+  const finished = job.state === 'succeeded';
+  data.history.push({
+    reviewId: job.id,
+    refused: finished && !refused,
+    ...(finished && { declined: declined || refused }),
+    provider: round.provider,
+    model: round.model ?? job.model,
+    workId: round.workId,
+    head: round.head,
+    finishedAt: round.finishedAt,
+    verdict: 'review failed',
+    reviewedSha: null,
+    reviewFailure: attemptFailure(job, round, refused),
+    blockers: [],
+    minors: [],
+  });
+  if (!refused && finished) {
+    data.contractFailures = (data.contractFailures ?? 0) + 1;
+  }
+  return failures;
 }
 
 /** @param {Context} ctx - Locked series
@@ -126,7 +264,7 @@ async function repairLock(ctx) {
   const id = ctx.work.id;
   data.lockfileFix = id;
   delete data.reason;
-  await queueFix(ctx);
+  await queueFix(ctx, 'lockfile');
   if (data.workId !== id) {
     return true;
   }
@@ -217,10 +355,10 @@ function eligible({ work, data }, last) {
 
 /** @param {Context} ctx - Locked series
  * @param {Job} job - Last attempt
- * @param {string} spent - Exhausted budget
+ * @param {string} reason - Exhausted outcome
  * @param {Round} [round] - Absent for triage
  * @returns {Promise<void>} Terminal outcome or repair */
-async function exhausted(ctx, job, spent, round) {
+async function exhausted(ctx, job, reason, round) {
   const { data, deps } = ctx;
   if (round) {
     data.failureAt = job.finishedAt ?? deps.clock.now();
@@ -233,21 +371,12 @@ async function exhausted(ctx, job, spent, round) {
       }
     }
   }
-  const stage = round ? 'Review infrastructure' : 'Independent triage';
-  const tried = round && data.recoveryTried ? ' and one recovery attempt' : '';
-  const action = round
-    ? ' Request a new review once the problem is fixed.'
-    : '';
-  return save(
-    ctx,
-    'stuck',
-    `${stage} failed after ${spent}${tried}. ${failureReason(job, round)}${action}`
-  );
+  return save(ctx, 'stuck', reason);
 }
 
 /** @param {Context} ctx - Failed lockfile repair
  * @returns {Promise<void>} A single alert after the writer failed */
-export async function lockRepairFailed(ctx) {
+async function lockRepairFailed(ctx) {
   await retireParked(ctx, ctx.work);
   const last = ctx.data.history.at(-1);
   if (last && last.workId === ctx.data.lockfileFix) {
@@ -259,4 +388,64 @@ export async function lockRepairFailed(ctx) {
     'stuck',
     `Review setup failed after two retries. The lockfile fix also failed. ${ctx.work.error ?? ''} Repair the branch lockfile before requesting a review.`
   );
+}
+
+/**
+ * @param {Context} ctx - Locked work
+ * @returns {Promise<void>} Settles once the failure is recorded or retried.
+ */
+export function recoverFix(ctx) {
+  if (ctx.work.state === 'cancelled') {
+    return save(ctx, 'review cancelled');
+  }
+  if (ctx.work.metadata.repairLockfile && ctx.data.lockfileFix) {
+    return lockRepairFailed(ctx);
+  }
+  if (ctx.work.error?.startsWith('blocked: gate failing')) {
+    return save(ctx, 'blocked', ctx.work.error);
+  }
+  // Another run cannot repair what stopped the commit, such as a locked key.
+  const finished = ctx.work.error?.startsWith('The work is finished but');
+  if (
+    !finished &&
+    ctx.policy.convergence === 'converge' &&
+    ctx.work.id !== ctx.root.id
+  ) {
+    return retryFix(ctx);
+  }
+  return save(
+    ctx,
+    'fix failed',
+    'Fix did not complete. Retry or resume the fix to continue.'
+  );
+}
+
+/**
+ * @param {Context} ctx - Locked failed continuation
+ * @returns {Promise<void>} Settles once a retry is queued or the series is
+ * stuck.
+ */
+async function retryFix(ctx) {
+  const { deps, data, work } = ctx;
+  const failures = data.fixFailures ?? 0;
+  if (failures >= 2 && !data.retryAt) {
+    await retireParked(ctx, work);
+    return save(
+      ctx,
+      'stuck',
+      `Fix failed after two retries. ${work.error ?? work.id}`
+    );
+  }
+  if (!data.retryAt) {
+    data.fixFailures = failures + 1;
+    data.retryAt = deps.clock.now() + 15000 * 2 ** failures;
+    return save(
+      ctx,
+      'fixing',
+      `Fix failed. Scheduled retry ${data.fixFailures} of 2.`
+    );
+  }
+  delete data.retryAt;
+  await deps.queue.retry(work.id, { by: 'review-autopilot' });
+  await save(ctx, 'fixing');
 }

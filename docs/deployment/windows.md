@@ -3,7 +3,7 @@
 Use a normal login on Windows 10 or later, Node.js 24.12 or newer and Windows PowerShell.
 Copy the Windows command from **Nodes → Add node** on the primary. Alternatively download and
 inspect the installer, then run it with the primary URL and node token. Treat the copied command
-and shell history as secrets.
+and shell history as secrets until the machine has joined.
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.ps1 -OutFile install.ps1
@@ -70,8 +70,9 @@ Start-ScheduledTask -TaskName $task
 ```
 
 Restart after config changes. Update manually with `.\install.ps1 -Update` to keep enrollment
-and replace the task. To uninstall, revoke the token on the primary and run the following.
-The home and shared folders remain for you to review.
+and replace the task. To uninstall, remove the node on the primary (`vespiary nodes rm <node-id>`),
+which also ends its token, and run the following. The home and shared folders remain for you to
+review.
 
 ```powershell
 Stop-ScheduledTask -TaskName $task

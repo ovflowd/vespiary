@@ -1,5 +1,6 @@
 import { Disclosure } from '../../components/disclosure.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
@@ -16,18 +17,17 @@ import { afterRow } from '../../lib/list-focus.mjs';
 import { mergeEntries } from '../../lib/merge-queue.mjs';
 import { beingFixed, dropReason } from '../../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../../lib/queue-resource.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
-import { signIn } from '../../lib/session.mjs';
-import { useResource } from '../../lib/use-resource.mjs';
-import { ApproveWaiting } from './grant-controls.mjs';
-import { needsReconciliation } from './merge-actions.mjs';
+import { ApproveWaiting, waitingDecisions } from './grant-controls.mjs';
+import { laneRights, needsReconciliation } from './merge-actions.mjs';
 import {
   confirmFailed,
   confirmLanding,
   confirmOutcome,
   confirmRemoval,
 } from './merge-confirm.mjs';
-import { MergeHead } from './merge-head.mjs';
+import { hasGrant, MergeHead } from './merge-head.mjs';
 import { MergeTable, RetiredTable } from './merge-table.mjs';
 import { LANE_TABS, lanePrefix, laneView, tabChange } from './merge-view.mjs';
 
@@ -39,7 +39,7 @@ import { LANE_TABS, lanePrefix, laneView, tabChange } from './merge-view.mjs';
  */
 export function MergeQueue({ approvals = false }) {
   const resource = useMergeQueue();
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   return html`<${MergeList}
     resource=${resource}
     projects=${projects.data?.projects}
@@ -52,15 +52,27 @@ export function MergeQueue({ approvals = false }) {
  * state
  */
 export function MergeList({ resource, projects = [], approvals = false }) {
+  const lanes = resource.data ?? [];
+  // One queue with a grant keeps the joint approval in its header.
+  // The Approvals page is for deciding: its joint approval stays in view.
+  const inHeader = !approvals && lanes.length === 1 && hasGrant(lanes[0]);
+  const more =
+    inHeader && waitingDecisions(lanes).length > 0
+      ? html`<${ApproveWaiting}
+          inline
+          lanes=${lanes}
+          reload=${resource.reload}
+        />`
+      : undefined;
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
-    ${resource.data?.length > 0 && html`<${ApproveWaiting} lanes=${resource.data} reload=${resource.reload} />`}
+    ${!inHeader && html`<${ApproveWaiting} lanes=${lanes} reload=${resource.reload} />`}
     <${Loaded}
       loading=${resource.loading}
       skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}
     >
       ${!resource.data?.length && html`<p>Turn on the merge queue in <a href=${href('/settings/mergeQueue')}>Merge queue settings</a>, then enable branch pushes and set a default branch on a Git project.</p>`}
-      ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} prefix=${lanePrefix(lane, resource.data.length)} approvals=${approvals} reload=${resource.reload} />`)}
+      ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} prefix=${lanePrefix(lane, resource.data.length)} approvals=${approvals} reload=${resource.reload} more=${more} />`)}
     <//>
   </div>`;
 }
@@ -99,24 +111,27 @@ function laneRows(lane, tab, approvals) {
 /** The actions for all failed work of the Failed tab, whose chip counts it.
  * Each sends one request for the whole group. Work that waits for someone to
  * reconcile it is in that tab too, but is not part of the group.
- * @param {{entries:any[],run:ReturnType<typeof commands>}} props - Rows of the tab
+ * @param {{entries:any[],lane:any,run:ReturnType<typeof commands>}} props - Rows of the tab
  * @returns {Markup} The bulk retry and fix controls, or null when unavailable
  */
-function FailedActions({ entries, run }) {
+function FailedActions({ entries, lane, run }) {
   const failed = entries.filter(e => e.state === 'failed');
-  if (!failed.length) {
+  if (!failed.length || !laneRights(lane).runs) {
     return null;
   }
-  const retry = failed.filter(e => !beingFixed(e));
-  return html`<div class="row merge-failed-actions">
+
+  return html`<div
+    class="row control-row merge-failed-actions"
+    data-size="small"
+  >
     ${
-      retry.length > 0 &&
+      failed.some(e => !beingFixed(e)) &&
       html`<${RowAction}
         labelled
         icon="rerun"
         label="Retry all"
         title="Retry all"
-        onClick=${() => run('retry-failed', retry)}
+        onClick=${() => run('retry-failed')}
       />`
     }
     <${RowAction}
@@ -125,16 +140,16 @@ function FailedActions({ entries, run }) {
       icon="trash"
       label="Remove all failed"
       title="Remove all failed"
-      onClick=${() => run('remove-failed', failed)}
+      onClick=${() => run('remove-failed')}
     />
   </div>`;
 }
 
 /**
- * @param {{lane:any, project:any, prefix:string, approvals:boolean,reload:()=>Promise<void>}} props - One target branch
+ * @param {{lane:any, project:any, prefix:string, approvals:boolean,reload:()=>Promise<void>,more?:Markup}} props - One target branch
  * @returns {Markup} One lane's header, view tabs, and entries
  */
-function MergeLane({ lane, project, prefix, approvals, reload }) {
+function MergeLane({ lane, project, prefix, approvals, reload, more }) {
   const { tab, target } = laneView(location.value.query, lane, prefix);
   const { entries, live } = laneRows(lane, tab, approvals);
   const blocked = live.some(needsReconciliation);
@@ -147,13 +162,16 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
   const run = commands(lane, reload);
   const history = tab === 'History' && !approvals;
   const Table = history ? RetiredTable : MergeTable;
+  /** @param {string} next - Tab to open
+   * @returns {void} Moves the card to it */
+  const show = next => setQuery(tabChange(next, prefix, target));
   return html`<${Card}
     flush
     class="merge-lane"
     label=${`${lane.name} → ${lane.base}`}
   >
     <${MergeHead}
-      ...${{ lane, project, paused, landing, blocked, approvals, run, reload }}
+      ...${{ lane, project, paused, landing, blocked, approvals, run, reload, show, more }}
     />
     ${
       !approvals &&
@@ -162,13 +180,13 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
             label="Queue status"
             chips=${chips}
             value=${tab}
-            onChange=${(/** @type {string} */ next) => setQuery(tabChange(next, prefix, target))}
+            onChange=${show}
           />
-          ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, run }} />`}
+          ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, lane, run }} />`}
         </div>
         ${tab === 'Active' && html`<${Refused} refused=${lane.refused ?? []} />`}`
     }
-    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && html`<p>Turn on “Queue reviewed work” to add work as soon as its review approves it.</p>`}<//>`}
+    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && laneRights(lane).manages && html`<p>Turn on “Queue reviewed work”, the ${html`<${Icon} name="bolt" />`} button above, to add work as soon as its review approves it.</p>`}<//>`}
   <//>`;
 }
 /** Approved work the queue did not take. A manual queue can have many.
@@ -221,9 +239,6 @@ async function applyCommand(action, id, extra, options) {
       return false;
     }
   }
-  if (['approve', 'reconcile'].includes(action)) {
-    await signIn();
-  }
   await api.post('/merge-queue', { action, id, ...extra, outcome }, options);
   return true;
 }
@@ -241,15 +256,29 @@ function confirmCommand(action, lane, items) {
 
 /** @param {any} lane - Branch
  * @param {string} action - Command for the whole group
- * @param {number} count - Failed entries it changes
  * @param {()=>Promise<void>} reload - Refresh after the edit */
-async function changeFailed(lane, action, count, reload) {
-  const ok = await confirmFailed(lane, action, count);
+async function changeFailed(lane, action, reload) {
+  const target = { action, id: lane.project, base: lane.base };
+  const { entries } = await api.post('/merge-queue', {
+    ...target,
+    previewFailed: true,
+  });
+  if (!entries.length) {
+    throw new Error(
+      action === 'retry-failed'
+        ? 'No failed entries that can be retried.'
+        : 'No failed entries to remove.'
+    );
+  }
+  const ok = await confirmFailed(lane, action, entries);
   if (!ok) {
     return;
   }
   try {
-    await applyCommand(action, lane.project, { base: lane.base });
+    await api.post('/merge-queue', {
+      ...target,
+      failedIds: entries.map((/** @type {{id:string}} */ entry) => entry.id),
+    });
   } finally {
     await reload();
   }
@@ -266,7 +295,7 @@ function commands(lane, reload) {
    * @param {object} [extra] - Command arguments */
   async function run(action, items = [{ id: lane.project }], extra = {}) {
     if (action.endsWith('-failed')) {
-      await changeFailed(lane, action, items.length, reload);
+      await changeFailed(lane, action, reload);
       return;
     }
     const ok = await confirmCommand(action, lane, items);

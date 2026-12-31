@@ -1,11 +1,17 @@
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
+import {
+  DAILY_NOTIFICATION_TIME,
+  REMINDER_BACKOFF_CAP_MINUTES,
+} from '#web/lib/notification-defaults.mjs';
 
 import { localTime } from './brief.mjs';
+import { OUTBOX_RETRY_MS } from './constants.mjs';
+import { retryAt } from './notification-budget.mjs';
 
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
-/** @import { Person } from '#services/types.d.ts' */
+/** @import { Approval, Person } from '#services/types.d.ts' */
 
-/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
+/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, decision?:Approval, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
 
 /** @typedef {{items:Pending[],createdAt:number,held?:boolean}} Batch */
 
@@ -34,7 +40,7 @@ const routine = ({ presets }, level) =>
 
 /** Resolve the most specific rule without granting a new route.
  * @param {MessagingSettings} settings - Live settings
- * @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
+ * @param {Pick<OutboundMessage,'category'|'presets'> & { fallback?: string }} message - Notice and optional default
  * @param {string} channel - Channel id
  * @param {boolean} group - Public summary
  * @returns {string} Delivery frequency
@@ -54,12 +60,26 @@ export const frequencyFor = (
     route?.[category],
     notifications?.defaults?.[category],
   ].find(value => value && value !== 'inherit');
-  const preset = progress.level === 'attention';
-  const brief = preset ? 'never' : 'daily';
-  const fallback =
-    category === 'brief' ? brief : routine(message, progress.level);
-  const frequency = override ?? fallback;
-  return frequency === 'daily' && !progress.dailyBrief ? 'never' : frequency;
+  if (category === 'brief' && !progress.dailyBrief) {
+    return 'never';
+  }
+  return (
+    override ?? message.fallback ?? presetFrequency(message, progress.level)
+  );
+};
+
+/** What asks a person to act or is addressed to them. */
+const ASKED = new Set(['approvals', 'questions', 'messages']);
+
+/** @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
+ * @param {MessagingSettings['progress']['level']} level - Base schedule
+ * @returns {string} The frequency before overrides
+ */
+const presetFrequency = (message, level) => {
+  if (level === 'attention') {
+    return ASKED.has(message.category ?? '') ? 'immediate' : 'never';
+  }
+  return message.category === 'brief' ? 'daily' : routine(message, level);
 };
 
 /** @param {HubDeps} deps - Current time and instance zone
@@ -88,10 +108,8 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
     if (message.category === 'brief') {
       return true;
     }
-    const at = hub.messagingSettings().progress.dailyBrief;
-    if (!at) {
-      return false;
-    }
+    const at =
+      hub.messagingSettings().progress.dailyBrief ?? DAILY_NOTIFICATION_TIME;
     const then = localTime(createdAt, hub.timezone());
     const today = localTime(now, hub.timezone());
     const target = minutes(at);
@@ -109,6 +127,16 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
 };
 
 export const REMINDERS = 'messaging-reminders';
+const REMINDER_BACKOFF = 'messaging-reminder-backoff';
+
+/** Forgets when old requests were last reminded about.
+ * @param {HubDeps['services']['kv']} kv - Store of the reminders
+ * @param {number} before - Older than this
+ * @returns {Promise<void>} */
+export const pruneReminders = async (kv, before) => {
+  await kv.prune(REMINDERS, before);
+  await kv.prune(REMINDER_BACKOFF, before);
+};
 
 /** @param {OutboundMessage} message - Notice
  * @param {string} target - Private recipient or group
@@ -117,23 +145,48 @@ export const REMINDERS = 'messaging-reminders';
 export const reminderKey = (message, target) =>
   message.approvalId ? `${target}:${message.approvalId}` : null;
 
-/** Suppress duplicate reminders even across leader changes.
+/** @typedef {{at:number, count:number}} ReminderRecord */
+
+/** Use backoff only for the matching timestamp. An older leader can update
+ * the timestamp on its own. Also accept objects from the earlier format.
+ * @param {HubDeps['services']['kv']} kv - Shared store
+ * @param {string} key - Reminder identity
+ * @returns {Promise<ReminderRecord|undefined>} Last delivery and backoff count
+ */
+const reminderRecord = async (kv, key) => {
+  const saved = await kv.get(REMINDERS, key);
+  if (typeof saved !== 'number') {
+    return saved;
+  }
+  const backoff = await kv.get(REMINDER_BACKOFF, key);
+  return { at: saved, count: backoff?.at === saved ? backoff.count : 0 };
+};
+
+/** Suppress duplicate approval notices even across leader changes.
  * @param {HubDeps} deps - Leader
  * @param {OutboundMessage} message - Notice
  * @param {string} target - Audience
- * @returns {Promise<boolean>} True if a recent notice covers this reminder
+ * @returns {Promise<boolean>} True if a recent delivery covers this notice
  */
-export const repeated = async ({ hub, clock, services }, message, target) => {
+const repeated = async ({ hub, clock, services }, message, target) => {
   const key = reminderKey(message, target);
-  if (!message.reminder || !key) {
+  if (!key) {
     return false;
   }
-  const at = await services.kv.get(REMINDERS, key);
-  return (
-    typeof at === 'number' &&
-    clock.now() - at <
-      (hub.messagingSettings().notifications?.reminderMinutes ?? 60) * MINUTE_MS
-  );
+  const record = await reminderRecord(services.kv, key);
+  if (!record) {
+    return false;
+  }
+  const { notifications, progress } = hub.messagingSettings();
+  const attention = progress.level === 'attention';
+  const base = notifications?.reminderMinutes ?? 0;
+  const gap = attention
+    ? Math.min(
+        base * 2 ** record.count,
+        Math.max(base, REMINDER_BACKOFF_CAP_MINUTES)
+      )
+    : base;
+  return !message.reminder || clock.now() - record.at < gap * MINUTE_MS;
 };
 
 /**
@@ -157,7 +210,7 @@ export const deliveredOffset = ({ target, done }) => {
  * @returns {Promise<'send'|'skip'|'queued'>} Whether to try another route
  */
 export const schedule = async (deps, batch, item) => {
-  const { message, runtime, person, target, done } = item;
+  const { message, runtime, person, target, done, result } = item;
   if (!batch || !message.category) {
     return 'send';
   }
@@ -170,9 +223,21 @@ export const schedule = async (deps, batch, item) => {
   if (frequency === 'never') {
     return 'skip';
   }
+  if (
+    message.reminder &&
+    !deps.hub.messagingSettings().notifications?.reminderMinutes
+  ) {
+    done.add(target);
+    return 'queued';
+  }
   const duplicate = await repeated(deps, message, target);
   if (duplicate) {
-    done.add(target);
+    if (message.reminder) {
+      // Recheck the live decision, schedule and destination on the next pass.
+      retryAt(result, deps.clock.now() + OUTBOX_RETRY_MS);
+    } else {
+      done.add(target);
+    }
     return 'queued';
   }
   if (frequency === 'immediate') {
@@ -199,7 +264,23 @@ export const remember = async (deps, message, target) => {
   }
   // The notice is out. Failing here would send it again on the next pass.
   try {
-    await deps.services.kv.set(REMINDERS, key, deps.clock.now());
+    const { kv } = deps.services;
+    const at = deps.clock.now();
+    const settings = deps.hub.messagingSettings();
+    if (settings.progress.level !== 'attention') {
+      await kv.set(REMINDERS, key, at);
+      return;
+    }
+    await kv.transaction(async () => {
+      let count = 0;
+      if (message.reminder) {
+        const previous = await reminderRecord(kv, key);
+        count = (previous?.count ?? 0) + 1;
+      }
+      // Older versions still enforce their reminder gap from this timestamp.
+      await kv.set(REMINDERS, key, at);
+      await kv.set(REMINDER_BACKOFF, key, { at, count });
+    });
   } catch (error) {
     deps.log.warn({ err: error }, 'reminder time not recorded');
   }

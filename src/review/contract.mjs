@@ -49,8 +49,9 @@ const inspectionPath = z
       !path.includes('\\') &&
       !path.split('/').some(part => ['', '.', '..'].includes(part))
   );
-export const finding = z.strictObject({
-  id: z.string().regex(/^[a-f0-9]{64}$/),
+const reportedFinding = z.strictObject({
+  // Older prompts requested an id. It never identifies a finding for us.
+  id: z.unknown().optional(),
   class: z.enum(classes),
   severity,
   origin: z.enum([
@@ -133,11 +134,16 @@ export const inspectionInstructions = triage =>
  * @param {z.infer<typeof inspection>} inspected - Reported inspection
  * @param {unknown} head - Pinned commit
  * @param {unknown} paths - Changed paths from the executor or leader
- * @param {boolean} [triage] - Independent triage permits sampling
+ * @param {{triage?:boolean,ignored?:string[]}} [options] - Sampling or extra paths to record
  * @returns {string | undefined}
  * A rejection reason, or undefined when the inspection agrees.
  */
-export function inspectionFailure(inspected, head, paths, triage = false) {
+export function inspectionFailure(
+  inspected,
+  head,
+  paths,
+  { triage = false, ignored = [] } = {}
+) {
   if (inspected.sha !== head) {
     return 'inspected.sha differs from the pinned head.';
   }
@@ -157,20 +163,41 @@ export function inspectionFailure(inspected, head, paths, triage = false) {
   if (changed.size !== paths.length) {
     return 'Executor reviewFiles contains duplicates.';
   }
-  /** @type {(string|number)[]} */
-  const files = inspected.files;
+  return coverageFailure(inspected.files, changed, triage, ignored);
+}
+
+/** @param {(string|number)[]} files - Distinct reported paths or indices
+ * @param {Set<string>} changed - Verified diff
+ * @param {boolean} triage - Require a sample of changed paths
+ * @param {string[]} ignored - Extra paths recorded for a full review
+ * @returns {string|undefined} Why the evidence is insufficient */
+function coverageFailure(files, changed, triage, ignored) {
   if (new Set(files).size !== files.length) {
     return 'inspected.files contains duplicates.';
   }
+  let covered = 0;
   for (const [i, file] of files.entries()) {
-    if (typeof file === 'number' ? file >= changed.size : !changed.has(file)) {
-      return `inspected.files[${i}] is ${typeof file === 'number' ? 'an out-of-range index' : 'outside the changed paths'}.`;
+    if (typeof file === 'number' && file >= changed.size) {
+      return `inspected.files[${i}] is an out-of-range index.`;
     }
+    if (typeof file === 'string' && !changed.has(file)) {
+      if (triage) {
+        return `inspected.files[${i}] is outside the changed paths.`;
+      }
+      ignored.push(file);
+      continue;
+    }
+    covered++;
   }
-  if (files.length < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
-    return `inspected.files covers ${files.length} of ${changed.size} changed files.`;
+  if (covered < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
+    return `inspected.files covers ${covered} of ${changed.size} changed files.`;
   }
 }
+
+export const finding = reportedFinding.transform(item => ({
+  ...item,
+  id: fingerprint(item),
+}));
 
 export const contract = z.strictObject({
   version: z.literal(1),
@@ -183,7 +210,7 @@ export const contract = z.strictObject({
 /** @typedef {z.infer<typeof finding>} Finding */
 
 /** Identify the same site even after the surrounding lines move.
- * @param {Pick<Finding,'location'|'class'>} item - Finding site
+ * @param {Pick<z.infer<typeof reportedFinding>,'location'|'class'>} item - Finding site
  * @returns {string} The stable identifier used to match findings across rounds.
  */
 export function fingerprint(item) {
@@ -206,6 +233,8 @@ export function boundResultText(text) {
   }
   return cutText(text, RESULT_TEXT_MAX);
 }
+
+export const malformedJson = 'Malformed JSON in terminal block.';
 
 /** Parse one terminal tagged block and ignore any quoted examples in the report.
  * @param {string} report - Reviewer output
@@ -238,7 +267,7 @@ export function readBlock(report, tag) {
   try {
     return { value: /** @type {unknown} */ (JSON.parse(json)) };
   } catch {
-    return { reason: 'Malformed JSON in terminal block.' };
+    return { reason: malformedJson };
   }
 }
 
@@ -246,8 +275,8 @@ export function readBlock(report, tag) {
  * @param {unknown} head - Expected commit
  * @param {unknown} paths - Changed paths from the executor or leader
  * @param {unknown} actual - Executor checkout
- * @returns {{reason: string, findings?: undefined} | {reason?: undefined,
- * findings: Finding[]}}
+ * @returns {{reason: string, findings?: undefined, ignoredReviewFiles?: undefined} | {reason?: undefined,
+ * findings: Finding[], ignoredReviewFiles?: string[]}}
  * Validated findings or a reason the report cannot be accepted.
  */
 export function validateFindings(report, head, paths, actual) {
@@ -283,18 +312,21 @@ export function validateFindings(report, head, paths, actual) {
   if (parsed.data.head !== head) {
     return { reason: 'Reported head differs from the pinned head.' };
   }
-  const reason = inspectionFailure(inspected, head, paths);
+  /** @type {string[]} */
+  const ignoredReviewFiles = [];
+  const reason = inspectionFailure(inspected, head, paths, {
+    ignored: ignoredReviewFiles,
+  });
   if (reason) {
     return { reason };
   }
-  const ids = findings.map(fingerprint);
+  const ids = findings.map(item => item.id);
   if (new Set(ids).size !== ids.length) {
     return { reason: 'Duplicate finding fingerprints.' };
   }
-  if (findings.some((item, i) => item.id !== ids[i])) {
-    return { reason: 'Finding id does not match its fingerprint.' };
-  }
-  return { findings };
+  return ignoredReviewFiles.length
+    ? { findings, ignoredReviewFiles }
+    : { findings };
 }
 
 /** @param {string} report - Reviewer output
@@ -324,9 +356,9 @@ export const findingsFormat = head =>
     inspectionInstructions(false),
     reportBudget,
     'Set status to "incomplete" if you could not inspect the code or finish the review.',
-    'Each finding has id, class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
+    'Each finding has class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
     'location has single-line file (repo-relative) and symbol, component (stable subsystem), and line (positive integer).',
-    'id is lowercase hex SHA-256 of compact JSON.stringify([location.file, location.symbol, class]), UTF-8. Reuse the same symbol and component across rounds.',
+    'Omit the id. Vespiary assigns it. Reuse the same symbol and component across rounds.',
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,
     'origin: previous-unfixed | introduced-by-fix | pre-existing-in-branch | out-of-scope.',
@@ -336,3 +368,72 @@ export const findingsFormat = head =>
     'blocking is a JSON boolean. reproduction is exact steps or a test path (null if unavailable). suggestion is text.',
     'Use findings: [] only after a complete review with no findings.',
   ].join('\n');
+
+/** @param {string} report - Original text
+ * @param {string} tag - Expected fence language
+ * @returns {string} Candidate for validation only */
+const normalizeFence = (report, tag) =>
+  report.replace(/^```json\r?$/m, `\`\`\`${tag}`).replace(/\}$/, '}\n```');
+
+/** Allow a single fence correction only when the original evidence already
+ * proves a complete review. No content inside or before the block may change.
+ * @param {string} report - First response
+ * @param {string} head - Pinned checkout
+ * @param {string[]|undefined} paths - Executor diff
+ * @returns {string|undefined} The only acceptable correction */
+export function correctedFence(report, head, paths) {
+  if (Buffer.byteLength(report) > RESULT_TEXT_MAX) {
+    return;
+  }
+  const fixed = normalizeFence(report, 'vespiary-review');
+  if (
+    fixed !== report &&
+    fixed.split(/^```vespiary-review\r?$/m).length === 2 &&
+    parseFindings(fixed, head, paths)
+  ) {
+    return fixed;
+  }
+}
+
+const listed = z.object({
+  files: z.array(z.unknown()).min(1),
+  checks: z.array(z.unknown()).min(1),
+});
+
+/** Distinguish a refusal from an incomplete inspection even when another
+ * schema error was reported first. Neither gets a format repair.
+ * @param {string} text - Failed report
+ * @param {unknown} head - Work commit
+ * @param {unknown} paths - Executor diff
+ * @param {boolean} triage - Whether sampling is allowed
+ * @returns {'declined'|'incomplete'|undefined} Why the same reviewer cannot
+ * retry, undefined when in doubt */
+export function reportProblem(text, head, paths, triage) {
+  const tag = triage ? 'vespiary-triage' : 'vespiary-review';
+  const fixed = normalizeFence(text, tag);
+  const prose = fixed.split(/^```vespiary-(?:review|triage)\r?$/m)[0];
+  if (incompleteInspection(prose)) {
+    return 'declined';
+  }
+  const data = z
+    .object({
+      head: z.unknown().optional(),
+      status: z.unknown().optional(),
+      inspected: z.unknown().optional(),
+    })
+    .safeParse(readBlock(fixed, tag).value).data;
+  if (data?.status === 'incomplete') {
+    return 'incomplete';
+  }
+  if (data?.status !== 'complete' || data.head !== head) {
+    return;
+  }
+  const evidence = listed.safeParse(data.inspected).data;
+  if (!evidence) {
+    return 'declined';
+  }
+  const changed = Array.isArray(paths) ? paths.length : 0;
+  if (evidence.files.length < (triage ? Math.ceil(changed / 2) : changed)) {
+    return 'incomplete';
+  }
+}

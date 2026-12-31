@@ -64,6 +64,9 @@ const optionalFields = opts => ({
   ...(opts.priority === undefined ? {} : { priority: opts.priority }),
   ...(opts.mode ? { mode: opts.mode } : {}),
   ...(opts.label ? { labels: opts.label } : {}),
+  ...((opts.cpuCores !== undefined || opts.cpuAffinity !== undefined) && {
+    cpu: { cores: opts.cpuCores, affinity: opts.cpuAffinity },
+  }),
   ...(opts.gpu ? { gpu: true } : {}),
   ...(opts.baseRef ? { baseRef: opts.baseRef } : {}),
   ...(opts.branch ? { branch: opts.branch } : {}),
@@ -95,7 +98,10 @@ const addJob = async (ctx, promptArg) => {
     ...optionalFields(ctx.opts),
   });
 
-  ctx.out.result(job, () => ctx.out.success(`queued ${job.id}: ${job.title}`));
+  const base = job.baseRef ? ` (from ${job.baseRef})` : '';
+  ctx.out.result(job, () =>
+    ctx.out.success(`queued ${job.id}: ${job.title}${base}`)
+  );
 };
 
 /**
@@ -147,7 +153,6 @@ const registerAdd = (io, queue) => {
       '--branch <name>',
       'branch to create (default: vespiary/<job-id>, custom pushes require project jobBranchPatterns)'
     )
-    .option('--node <id>', 'run only on this node')
     .option(
       '--max-attempts <n>',
       'retries before parking',
@@ -159,6 +164,7 @@ const registerAdd = (io, queue) => {
     )
     .description('enqueue a job');
 
+  placementOptions(add);
   examples(add, [
     'vespiary queue add -p web "Fix the flaky login test"',
     "vespiary queue add -p web --mode ro --title 'Audit deps' @task.md",
@@ -224,3 +230,15 @@ export const registerQueueCommands = (io, program) => {
   bind(io, clientOptions(show), (ctx, id) => showJob(ctx, `/jobs/${enc(id)}`));
   registerQueueChanges(io, queue);
 };
+
+/** @param {Command} add - Enqueue command */
+function placementOptions(add) {
+  add.option('--node <id>', 'run only on this node');
+  add
+    .option(
+      '--cpu-cores <cores>',
+      'CPU cores for this job, capped by the node',
+      Number
+    )
+    .option('--cpu-affinity <list>', 'allowed CPUs, such as 0-3,6');
+}

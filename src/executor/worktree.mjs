@@ -4,6 +4,13 @@ import { pathExists } from '#core/file-entry.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
 import {
+  checkedOutBranch,
+  rebuildCommits,
+  recordedCommit,
+  retainedCheckoutBase,
+  saveCheckoutBase,
+} from './checkout-base.mjs';
+import {
   addCheckout,
   dropDeletedCheckouts,
   dropUnfinished,
@@ -13,7 +20,7 @@ import {
 import { loadFiles, mkdirShared } from './clone.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { commitById } from './git.mjs';
-import { isIntegration, legacyRebuildRange } from './integration-job.mjs';
+import { isIntegration } from './integration-job.mjs';
 import { retainedBranch } from './own-branch.mjs';
 import { hasChanges } from './stage-files.mjs';
 
@@ -27,50 +34,6 @@ export { syncClone, loadFiles, locateFolder, commonDirOf } from './clone.mjs';
  *   WorktreeRequest,
  * } from './types.d.ts'
  */
-
-/**
- * The branch an existing worktree has checked out.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {WorktreeRequest} request - The worktree
- * @param {string} gitDir - The worktree's own git dir
- * @returns {Promise<string | null>} The branch, or null when it is detached
- */
-const checkedOutBranch = async (context, request, gitDir) => {
-  const { worktree, commonDir } = request;
-  const branch = await context.probe(
-    ['symbolic-ref', '--quiet', '--short', 'HEAD'],
-    {
-      cwd: worktree,
-      env: context.worktreeEnv({ root: worktree, commonDir, gitDir }),
-    }
-  );
-
-  return branch?.trim() || null;
-};
-
-/**
- * Reject missing objects and symbolic names before using a recorded commit.
- *
- * @param {WorkspaceContext} context - Git runner
- * @param {string} repoDir - Repository
- * @param {unknown} value - Recorded object ID
- * @returns {Promise<string>} Verified commit
- */
-const recordedCommit = async (context, repoDir, value) => {
-  if (
-    typeof value === 'string' &&
-    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)
-  ) {
-    const resolved = await resolveCommit(context, repoDir, value);
-    if (resolved === value) {
-      return value;
-    }
-  }
-  throw new PermanentJobError(
-    `recorded commit ${String(value)} unavailable on this node`
-  );
-};
 
 /**
  * @param {Job} job - Job being prepared
@@ -241,26 +204,6 @@ async function newBranchStart(context, request, base) {
   return continuationStart(context, request, base);
 }
 
-/** @param {WorkspaceContext} context - Git runner
- * @param {WorktreeRequest} request - Job and repository
- * @returns {Promise<string[]>} Pinned commits to load with the existing grant */
-async function rebuildCommits(context, { job, repoDir }) {
-  const { rebuild, rebuildBase, rebuildHead } = job.metadata ?? {};
-  if (rebuild !== true) {
-    return [];
-  }
-  const range =
-    rebuildBase === undefined && rebuildHead === undefined
-      ? legacyRebuildRange(job)
-      : [rebuildBase, rebuildHead];
-  const commits = [];
-  for (const id of range) {
-    const commit = await recordedCommit(context, repoDir, id);
-    commits.push(commit);
-  }
-  return commits;
-}
-
 /**
  * @param {WorkspaceContext} context - Git runner
  * @param {WorktreeRequest} request - Job workspace
@@ -343,7 +286,7 @@ const verifyFixRetry = async (
  * @returns {Promise<AddedWorktree>} The branch, base commit and git dir
  */
 export const addWorktree = async (context, request) => {
-  const { job, repoDir, worktree, remote, commonDir } = request;
+  const { job, worktree, commonDir } = request;
   const gitDir = join(commonDir, 'worktrees', basename(worktree));
   await dropUnfinished(request);
   const existing = await pathExists(join(worktree, '.git'));
@@ -354,58 +297,114 @@ export const addWorktree = async (context, request) => {
   if (pinned) {
     return pinnedReview(context, request, gitDir, existing);
   }
-  const baseCommit = await resolveBase(context, repoDir, {
-    baseRef: job.baseRef,
-    remote,
-  });
-  if (
-    job.autopilot &&
-    job.createdBy === 'review-autopilot' &&
-    job.mode === 'rw' &&
-    job.branch &&
-    job.branch === job.metadata.fixBranch
-  ) {
-    // The original worktree can still own the local ref. Keep this checkout
-    // private and publish its commit to the series branch by object ID.
-    const tip = await recordedCommit(context, repoDir, job.metadata.fixCommit);
-    if (!existing) {
-      await addDetached(context, request, tip, [baseCommit]);
-    } else {
-      const actual = await checkedOutBranch(context, request, gitDir);
-      if (actual) {
-        throw new PermanentJobError('Expected detached continuation');
-      }
-      await verifyFixRetry(context, request, {
-        branch: job.branch,
-        baseCommit: tip,
-        created: false,
-        gitDir,
-      });
-    }
-    return { branch: job.branch, baseCommit, created: !existing, gitDir };
+  let saved;
+  if (existing) {
+    saved = await retainedCheckoutBase(context, request, gitDir);
+  }
+  const base = await worktreeBase(context, request, saved);
+  const { baseCommit, checkedOutBase } = base;
+  if (isSeriesContinuation(job)) {
+    return seriesCheckout(context, request, base, { gitDir, existing });
   }
   if (existing) {
-    const named = await checkedOutBranch(context, request, gitDir);
-    const branch = await takeBack(context, request, gitDir, named);
-    const retained = { branch, baseCommit, created: false, gitDir };
-    if (freshDestination(job)) {
-      await verifyFixRetry(context, request, retained);
-    }
-    return context.isolated
-      ? { ...retained, branch: retainedBranch(job, branch) }
-      : retained;
+    return reuseCheckout(context, request, gitDir, base);
   }
 
+  let branch = null;
   if (job.mode === 'ro') {
     await addDetached(context, request, baseCommit);
-    return { branch: null, baseCommit, created: true, gitDir };
+  } else {
+    await prepareDirectory(context, request);
+    branch = await addBranchWorktree(context, request, baseCommit);
   }
-
-  await prepareDirectory(context, request);
-  const branch = await addBranchWorktree(context, request, baseCommit);
-
-  return { branch, baseCommit, created: true, gitDir };
+  return saveCheckoutBase(context, request, {
+    branch,
+    baseCommit,
+    checkedOutBase,
+    created: true,
+    gitDir,
+  });
 };
+
+/** @typedef {Pick<AddedWorktree,'baseCommit'|'checkedOutBase'> & {branch?:string|null}} WorktreeBase */
+
+/** @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Job checkout
+ * @param {WorktreeBase} [saved] - Base recorded for this worktree
+ * @returns {Promise<WorktreeBase>} Recorded base or the best available checkout source */
+async function worktreeBase(context, request, saved) {
+  if (saved) {
+    return saved;
+  }
+  return resolveBase(context, request.repoDir, {
+    baseRef: request.job.baseRef,
+    remote: request.remote,
+  });
+}
+
+/** @param {Job} job - Job being prepared
+ * @returns {boolean} Whether to use a private checkout of a review series */
+const isSeriesContinuation = job =>
+  Boolean(job.autopilot) &&
+  job.createdBy === 'review-autopilot' &&
+  job.mode === 'rw' &&
+  Boolean(job.branch && job.branch === job.metadata.fixBranch);
+
+/** @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Review-series checkout
+ * @param {WorktreeBase} base - Recorded or freshly resolved base
+ * @param {{gitDir:string,existing:boolean}} checkout - The Git registration and whether it is retained
+ * @returns {Promise<AddedWorktree>} Detached checkout that publishes to the series branch */
+async function seriesCheckout(context, request, base, { gitDir, existing }) {
+  const { job, repoDir } = request;
+  // The original worktree can still own the local ref.
+  const tip = await recordedCommit(context, repoDir, job.metadata.fixCommit);
+  const added = {
+    branch: job.branch,
+    baseCommit: base.baseCommit,
+    checkedOutBase: base.checkedOutBase,
+    created: !existing,
+    gitDir,
+  };
+  if (!existing) {
+    await addDetached(context, request, tip, [base.baseCommit]);
+    return saveCheckoutBase(context, request, added);
+  }
+  const actual = await checkedOutBranch(context, request, gitDir);
+  if (actual) {
+    throw new PermanentJobError('Expected detached continuation');
+  }
+  await verifyFixRetry(context, request, { ...added, baseCommit: tip });
+  return {
+    ...added,
+    checkedOutBase:
+      base.branch === job.branch ? base.checkedOutBase : undefined,
+  };
+}
+
+/** @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Retained job checkout
+ * @param {string} gitDir - Its Git registration
+ * @param {WorktreeBase} base - Checkout base evidence
+ * @returns {Promise<AddedWorktree>} The verified retained checkout */
+async function reuseCheckout(context, request, gitDir, base) {
+  const { job } = request;
+  const named = await checkedOutBranch(context, request, gitDir);
+  const branch = await takeBack(context, request, gitDir, named);
+  const retained = {
+    branch,
+    baseCommit: base.baseCommit,
+    checkedOutBase: base.branch === branch ? base.checkedOutBase : undefined,
+    created: false,
+    gitDir,
+  };
+  if (isFix(job)) {
+    await verifyFixRetry(context, request, retained);
+  }
+  return context.isolated
+    ? { ...retained, branch: retainedBranch(job, branch) }
+    : retained;
+}
 
 /** @param {WorkspaceContext} context - Git runner
  * @param {WorktreeRequest} request - Job checkout

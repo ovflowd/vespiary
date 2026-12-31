@@ -1,12 +1,18 @@
-import { can, projectResource } from '#access/index.mjs';
-import { actorName } from '#core/actors.mjs';
-import { conflict, forbidden } from '#core/errors.mjs';
+import { can } from '#access/index.mjs';
+import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { toJson } from '#store/columns.mjs';
 
+import { probeReviewed } from './approval-acceptance.mjs';
 import { create } from './approval-create.mjs';
-import { checkSelfDecision, isForOwners } from './approval-decision.mjs';
+import {
+  assertAnswersSome,
+  assertNotOwnProgram,
+  checkSelfDecision,
+  scopeOf,
+} from './approval-decision.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
+import { LACKS_CHANGE, lacksChange } from './approval-input.mjs';
 import { projectOf } from './approval-query.mjs';
 import {
   toApproval,
@@ -19,10 +25,11 @@ import {
   countPending,
   askedBy,
 } from './approval-read.mjs';
+import { assertMayDecide, withCurrentRights } from './approval-rights.mjs';
 import { personPrincipal, record } from './audit.mjs';
 import { APPROVAL_POLL_MS, MCP_CONFIRM_KIND } from './constants.mjs';
 import { createDecision } from './decision-create.mjs';
-import { isDecision, mayChoose } from './decision-input.mjs';
+import { isDecision } from './decision-input.mjs';
 import { applyChoice, choiceOf } from './decision-result.mjs';
 import { decisionAnswers, recordDecisionWake } from './decision-wake.mjs';
 import {
@@ -30,8 +37,8 @@ import {
   reviewAllowance,
   staleDecisions,
 } from './decisions.mjs';
-import { assertLandDecision } from './land-decision.mjs';
 import { settleRequest } from './request-thread.mjs';
+import { reviewOffer } from './review/owner-choices.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
 import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 
@@ -47,7 +54,9 @@ import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
  *   SettingsService,
  * } from './types.d.ts'
  */
+/** @import {TargetDeps} from '#git/review-target.mjs' */
 /** @import { BoundOperations } from './types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 
 /**
  * @param {Approval} approval - Stored request
@@ -60,6 +69,23 @@ const isRemoval = (approval, decision) =>
     approval.detail.tool === 'merge_queue_add' &&
     approval.detail.removal
   );
+
+/**
+ * @param {Approval} approval - The pending approval
+ * @param {ApprovalDecision} decision - The decision
+ * @returns {Approval['detail']} What the decided approval keeps
+ */
+const decidedDetail = ({ kind, detail }, decision) =>
+  kind === 'approval'
+    ? {
+        ...detail,
+        choice: decision.approve
+          ? (decision.reviewChoice ?? 'another')
+          : 'cancel',
+        ...(decision.via === 'web' &&
+          decision.passkeyConfirmed && { passkeyConfirmed: true }),
+      }
+    : detail;
 
 /**
  * Records a decision on a pending approval, inside the caller's transaction.
@@ -84,18 +110,9 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
       state,
       decision.by,
       decision.via,
-      personPrincipal(decision.principal),
+      decision.personId ?? null,
       clock.now(),
-      toJson(
-        approval.kind === 'approval'
-          ? {
-              ...approval.detail,
-              choice: decision.approve
-                ? (decision.reviewChoice ?? 'another')
-                : 'cancel',
-            }
-          : approval.detail
-      ),
+      toJson(decidedDetail(approval, decision)),
       approval.id,
     ]
   );
@@ -134,49 +151,24 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
 };
 
 /**
- * Refuses a decider whose projects leave this approval out (an approval tied
- * to no job needs every project).
- *
- * @param {ServiceDeps} deps - The store
- * @param {Approval} approval - The approval
- * @param {ApprovalDecision} decision - Who decides, with roles and
- * permissions
- * @returns {Promise<void>}
- */
-const assertMayDecide = async (deps, approval, decision) => {
-  assertLandDecision(approval, decision);
-  if (isDecision(approval) && !mayChoose(decision)) {
-    throw forbidden('Only owners and admins can answer decisions');
-  }
-  if (isForOwners(approval) && !can(decision, 'instance.owner')) {
-    throw forbidden('Only owners can decide this approval');
-  }
-  const project = await projectOf(deps, approval);
-
-  if (!can(decision, 'job.approve', projectResource(project))) {
-    throw forbidden(
-      `${actorName(decision.by)} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
-    );
-  }
-};
-
-/**
  * Approves or denies an approval. Only a pending, unexpired approval can be
- * decided, and only by someone allowed to approve for its project (owners,
- * approvers, or whoever their own permissions allow); one found expired is
- * marked so and refused.
+ * decided, and only by someone its kind and project allow (`mayDecide`); one
+ * found expired is marked so and refused. An edit whose change nobody was shown
+ * can only be denied, wherever the answer comes from.
  *
  * @param {ApprovalsDeps} deps - The approvals and queue dependencies
  * @param {string} ref - The ref (any case) or id
- * @param {ApprovalDecision} decision - The decision and who took it
+ * @param {ApprovalDecision} given - The decision and who took it
  * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
  */
-const decide = async (deps, ref, decision) => {
-  if (!can(decision, 'job.approve')) {
-    throw forbidden('only owners and approvers can decide approvals');
-  }
+const decide = async (deps, ref, given) => {
+  const source = await probeReviewed(deps, ref, given);
 
   const decided = await deps.tx.run(async () => {
+    const decision = await withCurrentRights(deps, given);
+
+    assertAnswersSome(decision, 'decide');
+
     const row = await getRow(deps, ref);
     const approval = toApproval(row);
 
@@ -192,9 +184,14 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
-    const selfDecision = checkSelfDecision(approval, row, decision);
+    if (decision.approve && lacksChange(approval)) {
+      throw forbidden(`${approval.ref}: ${LACKS_CHANGE}`);
+    }
 
-    await assertOwnerChoice(deps, approval, decision);
+    const selfDecision = checkSelfDecision(approval, row, decision);
+    await assertNotOwnProgram(deps, row, decision);
+
+    await assertOwnerChoice(deps, approval, decision, source);
     await recordDecision(deps, approval, decision, row.review_series_id);
 
     return { id: approval.id, selfDecision };
@@ -259,27 +256,67 @@ const approveSelected = (deps, id, batch, actor) =>
   });
 
 /**
+ * Refuses whoever may not close this approval unanswered: whoever may not
+ * answer it, and a program of whoever asked.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Row} row - The approval, with who asked
+ * @param {ApprovalDecision} actor - Who dismisses it, with the rights of now
+ * @returns {Promise<void>}
+ */
+const assertMayDismiss = async (deps, row, actor) => {
+  await assertMayDecide(deps, toApproval(row), actor);
+  await assertNotOwnProgram(deps, row, actor);
+};
+
+/**
+ * Whether `dismiss` would let them, so that only they are offered it.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} idOrRef - The id or ref
+ * @param {Omit<ApprovalDecision, 'approve'>} given - Who would dismiss it
+ * @returns {Promise<boolean>} Whether they may
+ */
+const mayDismiss = async (deps, idOrRef, given) => {
+  try {
+    const actor = await withCurrentRights(deps, { ...given, approve: false });
+    assertAnswersSome(actor, 'dismiss');
+    const row = await getRow(deps, idOrRef);
+    await assertMayDismiss(deps, row, actor);
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_FORBIDDEN')) {
+      throw error;
+    }
+
+    return false;
+  }
+
+  return true;
+};
+
+/**
  * Closes a pending approval without choosing any answer, because it no longer
  * matters. It ends as cancelled, so whatever waits on it takes it as no.
- * Whoever may answer it may dismiss it. Its decision key stays taken, so what
- * filed it under that key finds this one again instead of asking anew.
+ * Whoever may answer it may dismiss it, and nobody else: one's own program may
+ * not either. Its decision key stays taken, so what filed it under that key
+ * finds this one again instead of asking anew.
  *
  * @param {ApprovalsDeps} deps - The store, transactor and clock
  * @param {string} idOrRef - The id or ref
- * @param {Omit<ApprovalDecision, 'approve'>} actor - Who dismisses it
+ * @param {Omit<ApprovalDecision, 'approve'>} given - Who dismisses it
  * @returns {Promise<Approval>} The dismissed approval
  */
-const dismiss = async (deps, idOrRef, actor) => {
+const dismiss = async (deps, idOrRef, given) => {
   const { store, tx, clock } = deps;
-  if (!can(actor, 'job.approve')) {
-    throw forbidden('only owners and approvers can dismiss approvals');
-  }
 
   const dismissed = await tx.run(async () => {
+    const actor = await withCurrentRights(deps, { ...given, approve: false });
+    assertAnswersSome(actor, 'dismiss');
+
     const row = await getRow(deps, idOrRef);
     const approval = toApproval(row);
 
-    await assertMayDecide(deps, approval, { ...actor, approve: false });
+    await assertMayDismiss(deps, row, actor);
 
     if (approval.state !== 'pending') {
       throw conflict(`approval ${approval.ref} is already ${approval.state}`);
@@ -295,7 +332,7 @@ const dismiss = async (deps, idOrRef, actor) => {
       [
         actor.by,
         actor.via,
-        personPrincipal(actor.principal),
+        actor.personId ?? null,
         clock.now(),
         toJson({ ...approval.detail, dismissed: true }),
         approval.id,
@@ -381,17 +418,17 @@ export const cancel = async (deps, idOrRef, actor) => {
  * Approvals: actions an agent or Vespiary may only take once a trusted human
  * agrees, over chat or the dashboard.
  *
- * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {ServiceDeps & TargetDeps} deps - The store and review transport
  * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'], removeEntry: ApprovalsDeps['removeEntry'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
- * @returns {BoundOperations<{ get: typeof get, askedBy: typeof askedBy, create:
+ * @returns {BoundOperations<{ get: typeof get, reviewOffer: typeof reviewOffer, askedBy: typeof askedBy, create:
  * typeof create, createDecision: typeof createDecision, reviewAllowance: typeof
  * reviewAllowance, staleDecisions: typeof staleDecisions, decisionAnswers:
  * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
- * typeof list, pending: typeof pending, decide: typeof decide, approveSelected:
+ * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, decide: typeof decide, approveSelected:
  * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
- * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, dismiss: typeof dismiss, expireDue:
+ * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, dismiss: typeof dismiss, mayDismiss: typeof mayDismiss, expireDue:
  * typeof expireDue, waitFor: typeof waitFor, addMessage: typeof addMessage,
  * findByMessage: typeof findByMessage, countPending: typeof countPending,
  * projectOf: typeof projectOf }>} The approval operations with their services
@@ -415,6 +452,7 @@ export const createApprovalsService = (
     },
     {
       get,
+      reviewOffer,
       askedBy,
       create,
       createDecision,
@@ -424,6 +462,7 @@ export const createApprovalsService = (
       recordDecisionWake,
       list,
       pending,
+      scopeOf,
       decide,
       approveSelected,
       listRules,
@@ -431,6 +470,7 @@ export const createApprovalsService = (
       revokeRule,
       cancel,
       dismiss,
+      mayDismiss,
       expireDue,
       waitFor,
       addMessage,

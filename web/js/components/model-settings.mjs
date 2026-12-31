@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
@@ -19,7 +20,7 @@ import { ModelPicker, PreferenceList } from './model-picker.mjs';
  */
 const SuggestionModels = ({ models = {}, onChange }) => {
   const [id, setProject] = useState('');
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {Project[]} */
   const rows = projects.data?.projects ?? [];
   /**

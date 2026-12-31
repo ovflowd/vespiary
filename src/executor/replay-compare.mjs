@@ -3,6 +3,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { differences, newReview, unlikeCommit } from './landing-rule.mjs';
+import { verifiedListReferences } from './markdown-list-edits.mjs';
 import { changedPaths } from './shared-version.mjs';
 
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
@@ -74,11 +75,14 @@ const patch = async (run, from, to, files) => {
 
 /** @param {Run} run - Protected Git
  * @param {ReplayReport} report - Hunk evidence
- * @param {Range} range - Original and new range
+ * @param {Range & {reset:(to:string)=>Promise<void>}} range - Original and new
+ * range, and what takes the checkout back
+ * @param {boolean} listsOnly - Only ordinary Markdown conflicts without model answers or generation
  * @returns {Promise<ReplayReport>}
  * The replay report with the result of the equivalence check.
  */
-export async function compare(run, report, { base, head, fork }) {
+export async function compare(run, report, range, listsOnly) {
+  const { base, head, fork, reset } = range;
   if (report.generate) {
     // The generator still has to replace a part of this commit.
     return report;
@@ -94,7 +98,7 @@ export async function compare(run, report, { base, head, fork }) {
   report.files = [...new Set([...report.files, ...different, ...files])];
   const landed = await changedPaths(run, base, 'HEAD');
   if (!landed.size) {
-    await run(['reset', '--hard', base]);
+    await reset(base);
     return report;
   }
   if (!report.files.length) {
@@ -104,6 +108,13 @@ export async function compare(run, report, { base, head, fork }) {
   const actual = await patch(run, base, 'HEAD', report.files);
   if (/^\+(?:<<<<<<<|>>>>>>>)(?: |$)/m.test(actual)) {
     throw conflict('New conflict markers');
+  }
+  if (listsOnly) {
+    const listsVerified = await verifiedLists(run, report, { base, head });
+    if (listsVerified) {
+      report.files = [];
+      return report;
+    }
   }
   // A lone commit that carries the whole approved change adds no evidence.
   const shown = commits.filter(
@@ -163,3 +174,38 @@ const compareCommits = async (run, { applied = [] }, base) => {
   }
   return { commits, files };
 };
+
+/** Only the list rule can resolve Markdown without answers. Keep all
+ * evidence for mixed repairs. Equivalence includes each rebased commit.
+ * @param {Run} run - Protected Git
+ * @param {ReplayReport} report - Compared replay
+ * @param {{base:string,head:string}} range - Original target and reviewed head
+ * @returns {Promise<boolean>} Whether all conflicts are independent list additions */
+async function verifiedLists(run, report, { base, head }) {
+  const independent =
+    report.equivalent === true &&
+    report.hunks.length > 0 &&
+    report.hunks.every(
+      h =>
+        h.base === '' &&
+        h.main.trim() &&
+        h.incoming.trim() &&
+        h.verifiedList === true
+    ) &&
+    report.files.every(path => report.hunks.some(h => h.path === path));
+  if (!independent || (report.applied?.length ?? 0) <= 1) {
+    return independent;
+  }
+  // A later clean commit can change a definition used by an earlier list item.
+  for (const path of report.files) {
+    const preserved = await verifiedListReferences(run, path, [
+      base,
+      head,
+      'HEAD',
+    ]);
+    if (!preserved) {
+      return false;
+    }
+  }
+  return true;
+}

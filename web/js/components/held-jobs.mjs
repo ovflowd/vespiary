@@ -1,7 +1,7 @@
 import { api } from '../lib/api.mjs';
 import { dateTime, providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { patchSection } from '../lib/settings.mjs';
 import { refreshStatus, status } from '../lib/status.mjs';
@@ -41,18 +41,25 @@ const signInCommands = provider => [
 ];
 
 /** The step that ends the wait of one job.
- * @param {{item:WaitingJob}} props - Job and its node
+ * @param {{item:WaitingJob,admin:boolean,operates:boolean}} props - Job, its node
+ * and whether the viewer may sign accounts in or move jobs
  * @returns {Markup} A button, a link or a command */
-const Step = ({ item: { id, title, provider, node, ...item } }) => {
+const Step = ({
+  item: { id, title, provider, node, ...item },
+  admin,
+  operates,
+}) => {
   if (item.movable) {
-    return html`<${ActionButton}
-      class="small"
-      label=${`Run on another node: ${title}`}
-      onClick=${() => release(id)}
-      >Run on another node<//
-    >`;
+    return operates
+      ? html`<${ActionButton}
+          class="small"
+          label=${`Run on another node: ${title}`}
+          onClick=${() => release(id)}
+          >Run on another node<//
+        >`
+      : null;
   }
-  if (!item.signedOut) {
+  if (!item.signedOut || !admin) {
     return null;
   }
   const label = `Sign in to ${providerLabel(provider)}`;
@@ -68,13 +75,14 @@ const Step = ({ item: { id, title, provider, node, ...item } }) => {
 };
 
 /** A job that waits for one node.
- * @param {{item:WaitingJob,admin:boolean}} props - Job, its node and whether the viewer may act
+ * @param {{item:WaitingJob,admin:boolean,operates:boolean}} props - Job, its node
+ * and what the viewer may do
  * @returns {Markup} List item */
-const Waiting = ({ item, admin }) =>
+const Waiting = ({ item, admin, operates }) =>
   html`<li class="row control-row" data-size="small">
     <a class="break-anywhere" href=${href(jobPath(item.id))}>${item.title}</a>
     ${item.bound ? html`<span class="muted small">Its work is saved only on ${item.node.name}.</span>` : null}
-    ${admin ? html`<${Step} item=${item} />` : null}
+    <${Step} item=${item} admin=${admin} operates=${operates} />
   </li>`;
 
 /** Jobs that no single node holds up have no step of their own.
@@ -87,12 +95,14 @@ const SignIn = ({ held: { waiting, reasons } }) =>
     : null;
 
 /**
- * @param {{held?: Status['held'], admin?:boolean}} props - Visible holds and setting access
+ * @param {{held?: Status['held'], admin?:boolean, operates?:boolean}} props - Visible
+ * holds, whether the viewer is an owner and whether they move jobs
  * @returns {Markup} Markup for the notice, or no content when hidden.
  */
 export const HeldJobs = ({
   held = status.value?.held,
   admin = isAdmin(),
+  operates = admin || mayEverywhere('operate'),
 } = {}) => {
   if (!held?.total) {
     return null;
@@ -114,7 +124,7 @@ export const HeldJobs = ({
     ${
       held.waiting?.length
         ? html`<ul class="held-jobs">
-            ${held.waiting.map(item => html`<${Waiting} key=${item.id} item=${item} admin=${admin} />`)}
+            ${held.waiting.map(item => html`<${Waiting} key=${item.id} item=${item} admin=${admin} operates=${operates} />`)}
           </ul>`
         : null
     }

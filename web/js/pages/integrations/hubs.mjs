@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
 import {
@@ -10,8 +10,10 @@ import { Card } from '../../components/ui/card.mjs';
 import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
+import { ChangedNotice, useReview } from './catalog-review.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { RefObject } from 'preact' */
 /**
  * @param {{rows:any[]}} props - Verified chain
  * @returns {Markup} Installation records with expandable details
@@ -52,8 +54,10 @@ const REMOVED = /** @type {Record<string, string>} */ ({
 /**
  * Runs owner actions, asking first before one that removes something.
  *
- * @param {(input: any) => Promise<void>} apply - Runs an action
- * @returns {(input: any) => Promise<void>} Runs it unless the owner backs out
+ * @template T
+ * @param {(input: any) => Promise<T>} apply - Runs an action
+ * @returns {(input: any) => Promise<T | false>} Runs it, or answers false when
+ * the owner backs out
  */
 export const confirmRemovals = apply => async input => {
   if (input.action === 'remove') {
@@ -64,17 +68,16 @@ export const confirmRemovals = apply => async input => {
       danger: true,
     });
     if (!ok) {
-      return;
+      return false;
     }
   }
-  await apply(input);
+  return apply(input);
 };
 
-/**
- * @param {{initial:any,entityId?:string,apply:(input:any)=>void}} props - Owner action
+/** @param {{initial:any,entityId?:string,locked?:boolean,apply:(input:any)=>void}} props - Owner action
  * @returns {Markup} The JSON editor with its conflict notice and apply control
  */
-export const Editor = ({ initial, apply, entityId }) => {
+export const Editor = ({ initial, apply, entityId, locked }) => {
   const { text, action, editText, edit, conflict, buffers, pending } =
     useCatalogDraft(initial, entityId);
   const [error, fail] = useState('');
@@ -124,7 +127,10 @@ export const Editor = ({ initial, apply, entityId }) => {
         onInput=${(/** @type {any} */ e) => editText(e.target.value)}
       ></textarea>
     </label>
-    ${error}${conflict}<button disabled=${!!conflict || busy} onClick=${submit}>
+    ${error}${conflict}<button
+      disabled=${locked || !!conflict || busy}
+      onClick=${submit}
+    >
       Apply action
     </button>`;
 };
@@ -148,10 +154,63 @@ export function sourceLink(url, label) {
 }
 
 /**
- * @param {{hub:any,apply:(input:any)=>void}} props - Owner-selected source
+ * Holds the owner to the source he sees while somebody else saves another one.
+ *
+ * @param {any} saved - The hub as saved now
+ * @param {boolean} visible - Whether he can see it
+ * @param {(input:any)=>Promise<boolean>|void} apply - Resolves to whether it worked
+ * @returns {{ hub: any; changed: boolean; save: (input: any) => Promise<void>; settings: RefObject<HTMLDetailsElement | null>; show: () => void; }} The hub under review, with its save and show controls.
+ */
+function useSourceReview(saved, visible, apply) {
+  const { source } = saved;
+  const { shown, changed, accept, restart } = useReview(
+    saved,
+    JSON.stringify(source),
+    visible
+  );
+  const [saving, setSaving] = useState(false);
+  /** @param {any} input - What he saves himself needs no second review */
+  const save = async input => {
+    setSaving(true);
+    const done = await apply(input);
+    if (done) {
+      restart();
+    }
+    setSaving(false);
+  };
+  const settings = useRef(/** @type {HTMLDetailsElement | null} */ (null));
+  /** Goes on with the new source, which the settings show in full. */
+  const show = () => {
+    accept();
+    settings.current?.setAttribute('open', '');
+    settings.current?.querySelector('summary')?.focus();
+  };
+  return { hub: shown, changed: changed && !saving, save, settings, show };
+}
+
+/**
+ * @param {{source:any,locked:boolean,save:(input:any)=>void}} props - Hub without a key, and whether another one is saved than he sees
+ * @returns {any} Markup for the warning and its button.
+ */
+const UnsignedTrust = ({ source, locked, save }) =>
+  html`<strong>${unsignedWarning}</strong>
+    <button
+      disabled=${locked}
+      onClick=${() => save({ action: 'hub', hub: { ...source, trustUnsigned: !source.trustUnsigned } })}
+    >
+      ${source.trustUnsigned ? 'Stop trusting unsigned content' : 'Trust unsigned content'}
+      for ${source.name}
+    </button>`;
+
+/** @param {{hub:any,visible?:boolean,apply:(input:any)=>Promise<boolean>|void}} props - Owner-selected source, and whether its dialog is open
  * @returns {Markup} Mirror details and management controls
  */
-export const Mirror = ({ hub, apply }) => {
+export const Mirror = ({ hub: saved, visible = true, apply }) => {
+  const { hub, changed, save, settings, show } = useSourceReview(
+    saved,
+    visible,
+    apply
+  );
   const { name, url } = hub.source;
   const [error, set] = useState('');
   /** @param {Event} event - Local archive selection */
@@ -178,19 +237,10 @@ export const Mirror = ({ hub, apply }) => {
   };
   return html`<section class="stack hub-source">
     <h3>${name}</h3>
+    ${changed ? html`<${ChangedNotice} what="source" onShow=${show} />` : null}
     ${sourceLink(url, `Open ${name} source`)}
     ${hub.signer && hub.signer !== 'unsigned' ? html`<pre>Verified ${hub.signer}</pre>` : html`<strong>${hub.source.keys || hub.source.key ? 'Awaiting signed index' : 'Unsigned hub — publisher identity is unverified.'}</strong>`}
-    ${
-      !hub.source.keys && !hub.source.key
-        ? html`<strong>${unsignedWarning}</strong>
-            <button
-              onClick=${() => apply({ action: 'hub', hub: { ...hub.source, trustUnsigned: !hub.source.trustUnsigned } })}
-            >
-              ${hub.source.trustUnsigned ? 'Stop trusting unsigned content' : 'Trust unsigned content'}
-              for ${name}
-            </button>`
-        : null
-    }
+    ${!hub.source.keys && !hub.source.key ? html`<${UnsignedTrust} source=${hub.source} locked=${changed} save=${save} />` : null}
     ${url !== 'offline' ? html`<button onClick=${() => apply({ action: 'refresh', name })}>Refresh and verify index</button>` : null}
     ${hub.index ? html`<button onClick=${() => apply({ action: 'export', name })}>Export bundle</button>` : null}
     <label
@@ -199,9 +249,13 @@ export const Mirror = ({ hub, apply }) => {
         accept=".tar"
         onChange=${load} /></label
     >${error}
-    <details>
+    <details ref=${settings}>
       <summary>Edit trust and source</summary>
-      <${Editor} initial=${{ action: 'hub', hub: hub.source }} apply=${apply} />
+      <${Editor}
+        initial=${{ action: 'hub', hub: hub.source }}
+        locked=${changed}
+        apply=${save}
+      />
     </details>
     <button onClick=${() => apply({ action: 'remove', kind: 'hubs', name })}>
       Remove hub

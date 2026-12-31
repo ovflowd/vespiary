@@ -14,7 +14,7 @@ import {
   recordRebuild,
   pinRepairCheckout,
 } from './recovery.mjs';
-import { assertReviewActive } from './review-stop.mjs';
+import { assertFixSlot, assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
 /** @import { z } from 'zod' */
@@ -70,6 +70,10 @@ export const fixBase = ({ baseRef, metadata }) =>
 const recordFix = (data, original) => {
   data.parentId = original.id;
   data.metadata.fixOf = original.id;
+  const { subjectBody, workSubject } = original.metadata;
+  const message = typeof subjectBody === 'string' ? subjectBody : workSubject;
+  data.metadata.workSubject =
+    typeof message === 'string' ? message.split('\n', 1)[0] : original.title;
   data.metadata.fixBranch = original.branch;
   delete data.metadata.fixCommit;
   if (typeof original.metadata.commit === 'string') {
@@ -128,6 +132,14 @@ const recordReview = async (deps, data, work) => {
   }
 };
 
+/** Whichever job once made that branch.
+ * @param {z.output<typeof enqueueSchema>} data - Validated job options
+ * @param {string|null|undefined} defaultBranch - The project's
+ * @returns {boolean} Whether its base is where the work goes, not work to
+ * continue */
+const namesTarget = (data, defaultBranch) =>
+  Boolean(data.parent || data.followUpOf) || data.baseRef === defaultBranch;
+
 /**
  * Separates the branch being continued from the new job's output branch.
  * A blocker may name the review as its parent, or just name the work branch.
@@ -135,11 +147,17 @@ const recordReview = async (deps, data, work) => {
  * @param {QueueDeps} deps - The store
  * @param {string} projectId - The resolved project
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
- * @param {boolean} [integration] - A merge queue job starts at the commit it
- * names, never at the reviewed head
+ * @param {{ integration: boolean, rerunId?: string, defaultBranch?: string|null }} origin
+ * - A merge queue job starts at the commit it names, never at the reviewed
+ * head. A copy continues what its source did.
  * @returns {Promise<Job|null|undefined>} Source of the recorded commit
  */
-const resolveWork = async (deps, projectId, data, integration = false) => {
+const resolveWork = async (
+  deps,
+  projectId,
+  data,
+  { integration, rerunId, defaultBranch }
+) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
@@ -150,7 +168,11 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
   if (data.mode === 'ro' || integration) {
     return;
   }
-  for (const requested of data.parentId ? [] : [data.branch, data.baseRef]) {
+  const names = [data.branch];
+  if (!rerunId && !namesTarget(data, defaultBranch)) {
+    names.push(data.baseRef);
+  }
+  for (const requested of data.parentId ? [] : names) {
     if (!requested) {
       continue;
     }
@@ -178,41 +200,6 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
 // A JSON enqueue request cannot supply the source of a trusted rerun.
 export const rerunSource = Symbol('rerunSource');
 
-/** Serialize fixes with the controller before either caller can enqueue.
- * @param {QueueDeps} deps - Queue
- * @param {string} id - Continued work
- * @param {boolean} managed - Daemon dispatch
- * @param {string} [project] - Required project for a rebuild */
-async function assertFixSlot(deps, id, managed, project) {
-  const parent = await deps.store.get(
-    'SELECT review_root,project_id FROM jobs WHERE id=?',
-    [id]
-  );
-  if (project && parent?.project_id !== project) {
-    throw invalid(
-      'A rebuild requires its original reviewed job in this project'
-    );
-  }
-  const root = await lockJob(deps, parent?.review_root ?? id);
-  const data = fromJson(root.review_data, {});
-  if (
-    data.policy !== 'converge' ||
-    !activeSeries.includes(root.review_status)
-  ) {
-    return;
-  }
-  if (!managed || data.workId !== id) {
-    throw conflict('Review autopilot already manages this work item');
-  }
-  const active = await deps.store.get(
-    "SELECT id FROM jobs WHERE review_root=? AND mode='rw' AND state IN ('queued','leased','running','parked')",
-    [root.id]
-  );
-  if (active) {
-    throw conflict(`Fix ${active.id} is already active`);
-  }
-}
-
 /** The review series a new job belongs to, from its parent or rerun source.
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
@@ -224,9 +211,23 @@ async function seriesOf(deps, projectId, data, rerunId) {
   let source;
   if (sourceId) {
     source = await deps.store.get(
-      'SELECT id FROM jobs WHERE id = ? AND project_id = ?',
+      'SELECT id, kind, created_by, parent_id, metadata FROM jobs WHERE id = ? AND project_id = ?',
       [sourceId, projectId]
     );
+  }
+  // Fresh copies keep the original prompt even after leaving the loop.
+  // Carry its format only from the verified source, never from input metadata.
+  delete data.metadata.automaticReviewFormat;
+  if (
+    rerunId &&
+    data.kind === 'review' &&
+    source?.kind === 'review' &&
+    source.parent_id &&
+    source.parent_id === data.parentId &&
+    (source.created_by === 'review-autopilot' ||
+      fromJson(source.metadata, {}).automaticReviewFormat === true)
+  ) {
+    data.metadata.automaticReviewFormat = true;
   }
   if (rerunId && !source) {
     throw invalid(`rerun source ${rerunId} not found in this project`);
@@ -266,8 +267,8 @@ async function keepLocal(deps, data, work) {
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
- * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
- * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, loopRoot: string | null }>}
+ * @param {{managed:boolean, rerunId?:string, defaultBranch?:string|null, by?:string}} origin - Managed continuation, verified rerun source, the project's default branch and creator
+ * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, publicationSources: string[], recoveryOrigin: string|null, loopRoot: string | null }>}
  * Jobs this one continues, its review series and, for a fix of a review loop,
  * the work whose loop it is.
  */
@@ -275,9 +276,10 @@ export const linkWork = async (
   deps,
   projectId,
   data,
-  { managed, rerunId, by }
+  { managed, rerunId, defaultBranch, by }
 ) => {
   const requested = data.parentId;
+  const requestedBase = data.baseRef;
   const integration = by === 'merge-queue' && Boolean(data.metadata.mergeHead);
   if (requested) {
     delete data.metadata.fixOf;
@@ -293,13 +295,12 @@ export const linkWork = async (
   if (by !== 'review-autopilot') {
     delete data.metadata.repairLockfile;
   }
-  const work = await resolveWork(
-    deps,
-    projectId,
-    data,
-    integration || Boolean(rebuild)
-  );
-  pinRepairCheckout(data, recovery, work);
+  const work = await resolveWork(deps, projectId, data, {
+    integration: integration || Boolean(rebuild),
+    rerunId,
+    defaultBranch,
+  });
+  pinRepairCheckout(data, recovery, work, requestedBase);
   const kept = await keepLocal(deps, data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
@@ -307,7 +308,19 @@ export const linkWork = async (
   const loopRoot = await managedBranch(deps, projectId, data, managed);
   const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
   const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  return { sources, reviewSeries, loopRoot, kept };
+  const publicationSources = [work?.id ?? rebuild, rerunId].filter(
+    id => typeof id === 'string'
+  );
+  const origin = rebuild ? 'merge-queue' : 'review-autopilot';
+  const recoveryOrigin = recovery && data.metadata.recoveryCopy ? origin : null;
+  return {
+    sources,
+    reviewSeries,
+    publicationSources,
+    recoveryOrigin,
+    loopRoot,
+    kept,
+  };
 };
 
 /** @param {QueueDeps} deps - Queue services

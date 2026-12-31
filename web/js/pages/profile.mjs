@@ -12,7 +12,8 @@ import {
   SessionsTable,
 } from '../components/sessions-table.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import { Tabs, TabPanel } from '../components/tabs.mjs';
+import { TabBar } from '../components/tab-bar.mjs';
+import { TabPanel } from '../components/tabs.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
@@ -26,7 +27,10 @@ import { humanize } from '../lib/settings-labels.mjs';
 import { setTheme, theme } from '../lib/theme.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { DeliverySettings } from './profile/delivery.mjs';
+import { GitTab } from './profile/git.mjs';
+import { BrowserPush } from './profile/push.mjs';
 import { SessionsPanel } from './security/sessions-panel.mjs';
+import { TokensPanel } from './security/tokens-panel.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 
@@ -43,8 +47,12 @@ const NotificationsTab = () => {
       private delivery.
     </p>`;
   }
+  const browser = html`<${BrowserPush} />`;
+  const waiting = error
+    ? browser
+    : html`<${SkeletonCard} shape="form" label="Loading delivery settings" />`;
   return html`<${ErrorNotice} error=${error} retry=${reload} />
-    ${data ? html`<${DeliverySettings} ...${data} refresh=${reload} />` : !error && html`<${SkeletonCard} shape="form" label="Loading delivery settings" />`}`;
+    ${data ? html`<${DeliverySettings} ...${data} refresh=${reload}>${browser}<//>` : waiting}`;
 };
 
 /** @returns {Markup} Theme setting for this browser */
@@ -75,7 +83,11 @@ const OwnerProfile = ({ id }) => {
 const MemberProfile = ({ sessions }) => {
   const { data, error, reload } = useResource(
     signal => api.get('/auth/profile', { signal }),
-    []
+    [],
+    {
+      events: ['changed.person', 'changed.group', 'changed.auth'],
+      intervalMs: 60_000,
+    }
   );
   if (error) {
     return html`<${ErrorNotice} error=${error} retry=${reload} />`;
@@ -119,46 +131,66 @@ const ProfileRecords = ({ personId, sessions }) => {
     : html`<${OwnerProfile} id=${personId} />`;
 };
 
-/** @param {{notifications?:boolean,sessions?:boolean}} props - Profile tab from the URL
+/** The tabs only somebody on People has, and what they are called. */
+const PERSON_TABS = [
+  { id: 'sessions', label: 'Sessions' },
+  { id: 'tokens', label: 'API tokens' },
+  { id: 'git', label: 'Git' },
+];
+
+/** @param {{id:string,personId?:string}} props - The open tab and whose profile
+ * @returns {Markup} What the tab shows. Its heading is for screen readers only: the tab names it */
+const TabContent = ({ id, personId }) => {
+  if (id === 'notifications') {
+    return html`<${NotificationsTab} />`;
+  }
+  if (id === 'git') {
+    return html`<${GitTab} />`;
+  }
+  const tab = PERSON_TABS.find(item => item.id === id);
+  return html`<div class="stack">
+    <h2 class="sr-only">${tab?.label ?? 'Person profile'}</h2>
+    ${
+      id === 'tokens'
+        ? html`<${TokensPanel} personId=${personId} />`
+        : html`<${ProfileRecords}
+            personId=${personId}
+            sessions=${id === 'sessions'}
+          />`
+    }
+  </div>`;
+};
+
+/** @param {{notifications?:boolean,sessions?:boolean,tokens?:boolean,git?:boolean}} props - Profile tab from the URL
  * @returns {Markup} Signed-in person's settings */
-export const ProfilePage = ({ notifications, sessions }) => {
+export const ProfilePage = ({ notifications, sessions, tokens, git }) => {
   const user = authState.value?.user;
   const person = user?.person;
   const personId = person?.id;
-  let id = 'general';
-  if (notifications) {
-    id = 'notifications';
-  } else if (sessions && person) {
-    id = 'sessions';
-  }
+  const open = new Set([
+    sessions && 'sessions',
+    tokens && 'tokens',
+    git && 'git',
+  ]);
+  const personTabs = person ? PERSON_TABS : [];
+  const tab = personTabs.find(item => open.has(item.id));
+  const id = notifications ? 'notifications' : (tab?.id ?? 'general');
   return html`<${PageHeader}
       title="Profile"
       description=${person?.name ?? actorLabel(user?.actor)}
     />
-    <${Tabs}
+    <${TabBar}
       tabs=${[
         { id: 'general', label: 'General' },
         { id: 'notifications', label: 'Notifications' },
-        ...(person ? [{ id: 'sessions', label: 'Sessions' }] : []),
+        // Git is listed once jobs can use it. Until then it opens by its address.
+        ...personTabs.filter(item => item.id !== 'git' || id === 'git'),
       ]}
       label="Profile"
       value=${id}
-      onChange=${(/** @type {string} */ tab) => navigate(tab === 'general' ? '/profile' : `/profile/${tab}`)}
+      onChange=${(/** @type {string} */ next) => navigate(next === 'general' ? '/profile' : `/profile/${next}`)}
     />
     <${TabPanel} id=${id} class="stack">
-      ${
-        notifications
-          ? html`<${NotificationsTab} key=${personId} />`
-          : html`<div class="stack">
-              <h2 class="sr-only">
-                ${id === 'sessions' ? 'Sessions' : 'Person profile'}
-              </h2>
-              <${ProfileRecords}
-                key=${personId}
-                personId=${personId}
-                sessions=${id === 'sessions'}
-              />
-            </div>`
-      }
+      <${TabContent} key=${personId} id=${id} personId=${personId} />
     <//>`;
 };

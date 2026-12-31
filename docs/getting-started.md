@@ -68,5 +68,5 @@ instead, use `vespiary requests add "…"` or the dashboard's [Chat](dashboard.m
 ## Next
 
 - [Chat apps](messaging.md): Telegram, Discord, Slack and WhatsApp
-- [More machines](cluster.md)
+- [More machines](cluster.md), which `vespiary nodes add <name> --ssh <host>` sets up for you
 - [Command line](cli.md) and [settings](configuration.md)

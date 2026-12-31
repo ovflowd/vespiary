@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { isDeepStrictEqual } from 'node:util';
 
 import { actorName } from '#core/actors.mjs';
 import { shellJoin } from '#core/shell.mjs';
@@ -10,11 +11,21 @@ import { writeAudit } from './audit.mjs';
 import { describeCall, displayCommand, summarize } from './call-text.mjs';
 import {
   DEFAULT_APPROVAL_TIMEOUT_SEC,
+  EDIT_TOOLS,
   GATE_MATCHER,
   HOOK_TIMEOUT_SLACK_SEC,
+  MAX_APPROVAL_CHANGE,
   MAX_APPROVAL_COMMAND,
+  MIN_APPROVAL_TIMEOUT_SEC,
   SHELL_TOOLS,
 } from './constants.mjs';
+import {
+  changeSize,
+  displayChange,
+  editChange,
+  maskChange,
+  maskedPart,
+} from './edit-change.mjs';
 import {
   hookInputSchema,
   loadGateConfig,
@@ -26,7 +37,9 @@ import { hookPaths } from './hook-entry.mjs';
 /**
  * @import {
  *   ApprovalOutcome,
+ *   ApprovalRequest,
  *   ClaudeGateSettings,
+ *   EditChange,
  *   GateConfig,
  *   GateResult,
  *   GateVerdict,
@@ -87,28 +100,110 @@ const notApprovedBecause = (approval, timeoutSec) => {
  * Why a call was not even sent for approval: masking would hide a part of it.
  *
  * @param {string} why - The matched rules
- * @param {string} tool - The tool called
  * @param {unknown} seen - What an approver would see of the call
+ * @param {string} [retry] - What to try instead
  * @returns {string} The explanation, and what the agent can do
  */
-const hiddenReason = (why, tool, seen) => {
-  const retry = SHELL_TOOLS.has(tool)
-    ? 'Leave that out, and run the step that needs approval as a command of its own. '
-    : '';
+const hiddenReason = (why, seen, retry = '') =>
+  `Not sent for approval: ${why}, and an approver would not see all of it, because Vespiary masks what looks like a ` +
+  `secret. They would see: ${seen}\nMasked are a token or a name that looks like one (such as a long one with sk- in ` +
+  'it), a value whose name contains key, token, secret, password or credential (such as key=…), an authorization ' +
+  `header, a URL's query, and everything after the word basic or bearer. ${retry}If it has to stay, skip this step ` +
+  'and tell the humans what you wanted to do and why (notify_humans).';
 
-  return (
-    `Not sent for approval: ${why}, and an approver would not see all of it, because Vespiary masks what looks like a ` +
-    `secret. They would see: ${seen}\nMasked are a token or a name that looks like one (such as a long one with sk- in ` +
-    'it), a value whose name contains key, token, secret, password or credential (such as key=…), an authorization ' +
-    `header, a URL's query, and everything after the word basic or bearer. ${retry}If it has to stay, skip this step ` +
-    'and tell the humans what you wanted to do and why (notify_humans).'
+/**
+ * Why a call is not even sent for approval: masking would hide a part of its
+ * command, or of the path it edits.
+ *
+ * @param {string} why - The matched rules
+ * @param {string} tool - The tool called
+ * @param {ApprovalRequest & { detail: { command: string } }} request - What
+ * would be asked
+ * @returns {string | null} The explanation, or null when nothing is masked
+ */
+const hiddenCommand = (why, tool, request) => {
+  const { command } = request.detail;
+  // What a masked token hides can be a program or the name of what is deleted.
+  const shown = structuredClone(request);
+  shown.detail.command = maskSecrets(command);
+  scrubApproval(shown);
+
+  if (shown.detail.command === command) {
+    return null;
+  }
+
+  return hiddenReason(
+    why,
+    shown.detail.command,
+    SHELL_TOOLS.has(tool)
+      ? 'Leave that out, and run the step that needs approval as a command of its own. '
+      : ''
   );
 };
 
 /**
+ * @param {string} tool - The edit tool called
+ * @param {ToolInput} input - Its arguments
+ * @returns {EditChange | null} What it changes, as an approver would see it;
+ * null when that cannot be shown
+ */
+const shownChange = (tool, input) => {
+  const change = editChange(tool, input);
+
+  return change && displayChange(change);
+};
+
+/**
+ * Why an edit is not even sent for approval: its approver could not read all
+ * of what it changes, or in which file.
+ *
+ * @param {string} why - The matched rules
+ * @param {string} tool - The edit tool called
+ * @param {EditChange | null} change - The change as it would be shown
+ * @param {boolean} samePath - Whether the path is shown as it is
+ * @returns {string | null} The explanation, or null when all of it can be shown
+ */
+const unshownReason = (why, tool, change, samePath) => {
+  if (!samePath) {
+    return (
+      `Not sent for approval: ${why}, and the path of the file would be shown to an approver differently from what it ` +
+      'is, because of several blanks in a row, a blank at its start or end, a line break or an invisible character. Use a path ' +
+      'without them, or skip this step and tell the humans what you wanted to do and why (notify_humans).'
+    );
+  }
+  if (!change) {
+    return (
+      `Not sent for approval: ${why}, and Vespiary cannot show an approver what this ${tool} call changes: a text is ` +
+      'missing, or it has an argument Vespiary does not know. Call it again with all of its usual arguments and no other.'
+    );
+  }
+
+  const size = changeSize(change);
+
+  if (size > MAX_APPROVAL_CHANGE) {
+    return (
+      `Not sent for approval: ${why}, and the change is ${size} characters, more than an approver is shown ` +
+      `(${MAX_APPROVAL_CHANGE}, with a line break or a quote counted as two). Make smaller edits, one after the other. ` +
+      'Start a long new file with its first part and add the rest with edits.'
+    );
+  }
+
+  const masked = maskChange(change);
+
+  return isDeepStrictEqual(masked, change)
+    ? null
+    : hiddenReason(
+        why,
+        maskedPart(change, masked),
+        'Leave that out, with a smaller edit that does not touch that part, or have the file refer to the secret, such as ' +
+          'with ${NAME}. '
+      );
+};
+
+/**
  * Turns an `ask` into an approval round trip: approved allows the call,
- * anything else denies it. A command its approver could not read all of is
- * denied without asking.
+ * anything else denies it. A command or a file edit its approver could not read
+ * all of is denied without asking.
  *
  * @param {object} options - The call and where to ask
  * @param {NonNullable<GateVerdict>} options.verdict - The ask verdict
@@ -147,16 +242,17 @@ const askForApproval = async ({ verdict, call, config, scope, server }) => {
     sessionId: call.session_id,
     timeoutSec: config.approvalTimeoutSec,
   };
-  // What a masked token hides can be a program or the name of what is deleted.
-  const shown = structuredClone(request);
-  shown.detail.command = maskSecrets(command);
-  scrubApproval(shown);
-  if (shown.detail.command !== command) {
-    return {
-      decision: 'deny',
-      reason: hiddenReason(verdict.why, call.tool_name, shown.detail.command),
-      verdict,
-    };
+  let reason = hiddenCommand(verdict.why, call.tool_name, request);
+
+  if (!reason && EDIT_TOOLS.has(call.tool_name)) {
+    const change = shownChange(call.tool_name, call.tool_input);
+    const { file_path: file, notebook_path: notebook } = call.tool_input;
+    const samePath = command === `${call.tool_name} ${file ?? notebook}`;
+    reason = unshownReason(verdict.why, call.tool_name, change, samePath);
+    Object.assign(request.detail, { change });
+  }
+  if (reason) {
+    return { decision: 'deny', reason, verdict };
   }
 
   const approval = await requestApproval({ ...server, approval: request });
@@ -364,7 +460,9 @@ export const claudeGateSettings = ({
           {
             type: 'command',
             command: shellJoin(argv),
-            timeout: approvalTimeoutSec + HOOK_TIMEOUT_SLACK_SEC,
+            timeout:
+              Math.max(MIN_APPROVAL_TIMEOUT_SEC, approvalTimeoutSec) +
+              HOOK_TIMEOUT_SLACK_SEC,
             onFailure: 'block',
           },
         ],

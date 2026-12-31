@@ -3,8 +3,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { ReviewActions, ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons/action-button.mjs';
 import { ChildList } from '../components/child-list.mjs';
+import { confirmAction } from '../components/dialog.mjs';
 import { Disclosure } from '../components/disclosure.mjs';
-import { SelectField } from '../components/fields/select-field.mjs';
+import { valueOf } from '../components/fields/field.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
@@ -23,16 +24,18 @@ import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { dropReason } from '../lib/merge-reasons.mjs';
+import { queueAddress } from '../lib/queue-address.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { may, QUEUE_OPERATORS } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
+import { JobChanges, showsChanges } from './job/changes.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
-import { readJobReport } from './job/job-report.mjs';
+import { fencedDiff, readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
@@ -80,7 +83,7 @@ export const ResultBody = ({ text }) =>
     ? html`<${Markdown}
         anchorPrefix=${RESULT_ANCHOR}
         copyHeadingLinks
-        source=${text}
+        source=${fencedDiff(text) ?? text}
       />`
     : html`<p class="muted log-empty">
         No result yet. The agent writes it when it finishes.
@@ -205,6 +208,7 @@ const Overview = ({ job, reload, tab, setTab }) => {
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
+      <${QueueNote} job=${job} />
       <${RefusalNotice} reason=${job.refused} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <div class="job-details-layout">
@@ -239,8 +243,9 @@ const Overview = ({ job, reload, tab, setTab }) => {
  * @returns {Markup} The page content
  */
 const JobView = ({ job, reload, tab, setTab }) => {
-  const section =
-    location.value.query.get('section') === 'related' ? 'related' : 'overview';
+  const sections = sectionsOf(job);
+  const asked = location.value.query.get('section');
+  const section = sections.find(({ id }) => id === asked)?.id ?? 'overview';
   return html`<${JobHeader} job=${job} reload=${reload}>
       <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
@@ -252,17 +257,23 @@ const JobView = ({ job, reload, tab, setTab }) => {
         onDeleted=${() => navigate('/queue?view=history')}
       />
     <//>
-    <${JobTabs} job=${job} section=${section} />
+    <${Tabs}
+      label="Job sections"
+      value=${section}
+      onChange=${selectSection}
+      tabs=${sections}
+    />
     <${TabPanel} id=${section}
-      >${
-        section === 'related'
-          ? html`<${ChildList} job=${job} reload=${reload} />`
-          : html`<${Overview}
-              job=${job}
-              reload=${reload}
-              tab=${tab}
-              setTab=${setTab}
-            />`
+      >${section === 'changes' && html`<${JobChanges} job=${job} />`}
+      ${section === 'related' && html`<${ChildList} job=${job} reload=${reload} />`}
+      ${
+        section === 'overview' &&
+        html`<${Overview}
+          job=${job}
+          reload=${reload}
+          tab=${tab}
+          setTab=${setTab}
+        />`
       }<//
     > `;
 };
@@ -316,6 +327,23 @@ export const JobPage = ({ id }) => {
   />`;
 };
 
+/** @param {{job:any}} props - Job or review outside autopilot
+ * @returns {Markup} Branch information for manual work */
+const QueueNote = ({ job }) =>
+  job.queueTarget?.reason && !job.autopilot?.reason
+    ? html`<p>${job.queueTarget.reason}</p>`
+    : null;
+
+/** @param {any} job - Work
+ * @returns {boolean} Whether a person can change its queue membership */
+const canQueue = job =>
+  may(QUEUE_OPERATORS, { id: job.projectId }) &&
+  job.kind === 'agent' &&
+  job.state === 'succeeded' &&
+  job.metadata?.pushed &&
+  job.bases.length &&
+  !['landing', 'landed', 'landed-equivalent'].includes(job.merge?.state);
+
 /**
  * @param {{reason?:string}} props - Why the merge queue did not take approved work
  * @returns {any} Markup for the notice, or nothing.
@@ -333,29 +361,56 @@ const RefusalNotice = ({ reason }) =>
  */
 function MergeAction({ job }) {
   const [target, setTarget] = useState('');
-  if (
-    !isAdmin() ||
-    job.kind !== 'agent' ||
-    job.state !== 'succeeded' ||
-    !job.metadata?.pushed ||
-    !job.bases.length ||
-    ['landing', 'landed', 'landed-equivalent'].includes(job.merge?.state)
-  ) {
+  if (!canQueue(job)) {
     return null;
   }
+  const builtFor = job.queueTarget?.base;
   const base =
-    job.merge?.target ?? (job.bases.includes(target) ? target : job.bases[0]);
+    job.merge?.target ??
+    job.bases.find((/** @type {string} */ name) => name === target) ??
+    queueAddress(job.bases, builtFor) ??
+    job.bases[0];
   /** Apply the action to the displayed branch. */
   const change = async () => {
+    const mismatch =
+      !job.merge && job.queueTarget && !queueAddress([base], builtFor);
+    if (mismatch) {
+      const source = builtFor
+        ? `Built for ${builtFor}.`
+        : 'The original branch is unknown.';
+      const confirmed = await confirmAction({
+        title: `Add to the queue for ${base}?`,
+        body: `${source} Landing on ${base} requires a person to approve this candidate.`,
+        confirmLabel: 'Add to merge queue',
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
     await api.post('/merge-queue', {
+      ...(mismatch && { confirmBase: true }),
       action: job.merge ? 'remove' : 'add',
       id: job.id,
       base,
     });
     navigate('/queue?view=merge');
   };
-  return html`${!job.merge && job.bases.length > 1 && html`<${SelectField} label="Base branch" value=${base} options=${job.bases} onChange=${setTarget} />`}<${ActionButton}
-      onClick=${change}
+  return html` ${
+      !job.merge &&
+      job.bases.length > 1 &&
+      html`
+        <label class="row nowrap job-merge-base">
+          Base branch
+          <select
+            value=${base}
+            onChange=${(/** @type {Event} */ event) => setTarget(valueOf(event))}
+          >
+            ${job.bases.map((/** @type {string} */ name) => html`<option value=${name}>${name}</option>`)}
+          </select>
+        </label>
+      `
+    }
+    <${ActionButton} onClick=${change}
       >${job.merge ? 'Remove from merge queue' : 'Add to merge queue'}<//
     >`;
 }
@@ -390,23 +445,13 @@ export const JobCatalog = ({ catalog }) =>
 const selectSection = value =>
   setQuery({ section: value === 'overview' ? null : value });
 
-/**
- * @param {{job:any,section:string}} props - Current job section
- * @returns {Markup} Tabs for switching among job sections
- */
-function JobTabs({ job, section }) {
-  return html`
-    <${Tabs}
-      label="Job sections"
-      value=${section}
-      onChange=${selectSection}
-      tabs=${[
-        { id: 'overview', label: 'Overview' },
-        {
-          id: 'related',
-          label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
-        },
-      ]}
-    />
-  `;
-}
+/** @param {any} job - Job with its related jobs
+ * @returns {{id:string,label:string}[]} The sections its page has */
+const sectionsOf = job => [
+  { id: 'overview', label: 'Overview' },
+  ...(showsChanges(job) ? [{ id: 'changes', label: 'Changes' }] : []),
+  {
+    id: 'related',
+    label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
+  },
+];

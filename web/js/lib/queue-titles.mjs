@@ -10,6 +10,8 @@ const QUEUE = 'merge-queue';
 const NAMES = /** @type {[RegExp, string, boolean][]} */ ([
   [/^Integrate j_\w+$/, 'Integration', false],
   [/^Check ([a-f0-9]{40,64})$/, 'Checks', false],
+  // Proposed checks run where the project's default branch is.
+  [/^Check the default branch$/, 'Checks', false],
   [/^Regenerate j_\w+$/, 'Generated files', false],
   [/^Repair checks of j_\w+$/, 'Repair of the checks', true],
   [/^Review check repair of j_\w+$/, 'Review of the repair', true],

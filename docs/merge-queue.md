@@ -31,7 +31,9 @@ page offers it for a project with a `package.json` when the leader has a clone o
 
 ### Run fewer checks in jobs
 
-A job that changes files runs `checks` too, before it finishes. If all of them take long, give jobs
+A job that changes files runs `checks` too, before it finishes. Its prompt lists the commands
+Vespiary runs and asks the agent to run just the tests for its changes and any other required
+checks that the daemon leaves to it. If all of them take long, give jobs
 a shorter list of their own in `jobChecks`, and leave the full set to the queue. For a project with
 a script that picks the tests a change needs, such as Vespiary itself:
 
@@ -63,9 +65,9 @@ The result of a job that ran the shorter list says so first, `metadata.gateCheck
 branch by hand. That work gets the full set from nobody, so run `checks` yourself before you do.
 
 Only an admin can change the setting. It is read from the settings of the primary, never from the
-repository or the job. A satellite does not read these settings of the primary, so with `jobChecks` set
-the primary sends it both lists: `checks` with the project, and the shorter one only for a job that may
-run it.
+repository or the job. A satellite gets both lists from the primary: `checks` with the project, and
+the shorter one only for a job that may run it. The checks that
+[a satellite adds](cluster.md#rules-from-the-primary) run after the shorter list too.
 
 To clear the override globally or for one project, set it to `null`:
 
@@ -94,22 +96,102 @@ before it signs.
 Keep speculative group size at 1, the only supported value. Configured bases
 remain protected from ordinary job pushes even if the queue is off.
 
+### Let agents propose checks
+
+Agents read your instructions, but nothing makes them follow "run `npm test` before every commit".
+A check does, for every agent. So every job that writes code is asked to propose what the
+instructions, a memory, its prompt or a hook configuration ask for with
+[`propose_checks`](mcp.md#approvals). If the project has no checks yet, it proposes the
+repository's own test and lint commands.
+
+You get one [decision](decisions.md) for the project. It shows each command, the setup command if
+the project has none, and where the agent read it. Nothing runs before you answer:
+
+- **Add checks** needs an owner's [passkey](security.md#sensitive-actions) on the dashboard.
+  Vespiary then runs the setup command and the checks once on the base branch. If all pass, it adds
+  them to the checks the project already has. From then on the project has a list of its own, so
+  later changes of the checks for all projects do not reach it. Work in the queue
+  [starts over in its place](#change-the-settings). The setup command becomes the project's
+  own and runs before every job. Reviews use it too, in place of the
+  [install without scripts](design/project-sources.md#security) of `reviewInstall`. If a check
+  fails, cannot run or takes too long, nothing is added, and one alert names it and links to the
+  run. A run that a restart or the network ends early starts again, up to three attempts in all.
+- **No** changes nothing.
+
+Nobody is reminded of the question. It ends after a day, and a later job may then ask again. Once
+you have answered, agents cannot ask about these commands again. There are two exceptions: with
+another setup command if the run failed, and if the run never got to a result, for example because
+somebody cancelled it. You can still add them by hand.
+
+This works for every project whose jobs can write, also with the queue off: jobs run the checks
+before their commit [either way](review-convergence.md#completion-checks-and-moving-bases). A folder
+that is not a Git repository has no such jobs, so nothing is run or added there.
+
 ## Queue and review
 
 [Review autopilot](review-autopilot.md) submits the latest pushed work with the
 review id and exact approved commit. Its read-only reviewer must use the
 [reviewer contract](review-convergence.md#reviewer-contract) or the
 [strict verdict format](review-prompt.md), depending on the review mode. A new review or a changed branch invalidates
-the old decision. Only a successful read-only review with an APPROVED verdict for that
-commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
-Integration, checks, signatures and landing authorization still apply.
-Autopilot requests enrollment on the first base by default. To keep it manual, set
-`review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
-the lane to manual. You can also request reviews manually.
+the old decision. The latest successful read-only review must approve that commit, or somebody
+with `manage` in the project must [accept its findings](review-autopilot.md) with a passkey
+confirmed after the request. Automatic triage alone cannot
+approve a changes-requested review for the queue. The queue checks the original decision and
+that person’s current rights again before landing. Integration, checks, signatures and landing
+authorization still apply. The original verdict still counts when checking a standing approval.
+You can also request reviews manually.
 
-Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
-the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
-add, reorder or remove work in their project. Explicit removal requires confirmation.
+If you already accepted findings in the dashboard and the queue is empty, run
+`vespiary merge-queue add <job-id>` for the reviewed work. This uses the recorded owner decision
+without filing the follow-ups again. If the owner, review or commit can no longer be verified,
+request a fresh review. Acceptances recorded by earlier versions stored no passkey confirmation,
+so they need a fresh review too.
+
+Approved work joins by itself only the queue of the branch the job was built for. Accepting findings
+for landing requires automatic enrollment on that branch. The branch is the job's
+`--base-ref`, or the project default recorded when the job was queued. A missing base stays
+unknown even if the project later gets a default. A fix, follow-up, sub-job or new run of
+succeeded work inherits the original branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
+`origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
+Older runs with that shorthand need checkout evidence to identify their branch. For work
+stacked on a job branch or commit, Vespiary follows the earlier jobs in the same project.
+When a published job branch becomes the project default, fresh work on that default uses
+its own queue.
+An implicit queue normally uses the branch name from a qualified project default. If an
+earlier release already stored a queue under the qualified spelling, that existing lane
+keeps its address and its entries after upgrade, including when the checks have changed.
+For a default written as `origin/main`, the worker checks the host and prefers the literal
+branch `origin/main`. When the host advertises only `main`, the implicit queue serves `main`.
+If the selected branch changes, automatic enrollment for new review series uses the new
+selection. Entries on the previous branch keep their queue and can still be managed and
+reconciled there. Moving work to the other branch requires choosing and confirming that target.
+While the first host check is pending, approval shows that Vespiary is verifying the target.
+The landing alert follows successful enrollment.
+If the branch is
+unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
+There is no landing alert and no need to port the work.
+When selecting review follow-ups for one job, choose work from one known branch.
+Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
+
+`mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
+The **Queue reviewed work** button (a bolt) at the head of the queue sets it, and so do `vespiary merge-queue automatic`
+and `vespiary merge-queue manual`. If the project has more than one queue, for several target
+branches or because an earlier queue still keeps its entries, the switch counts for the queue of
+that branch only and wins over the setting there. If a project does not set it, work
+that autopilot approved joins, and work from other reviews follows the global default, which is off.
+An older `review.autoQueue: false` keeps the work of autopilot out until you remove it. For a
+project with one target branch, using the switch removes it.
+
+Choose **Add to merge queue** on the job page to add work yourself. To add work to another
+branch, read the warning and confirm the target. On the CLI repeat the add with
+`--base <branch> --confirm-base`. For the API and `merge_queue_add`, supply `base` and
+`confirmBase: true`. This only adds the work. A person must still approve the tested
+candidate. Existing entries stay in their queues and show the same warning. A standing
+grant cannot land work built for another branch or work whose branch is unknown.
+
+Agents can use `merge_queue_add` to add, reorder or remove work in their project. Explicit removal
+requires confirmation.
 When a person approves an MCP removal, Vespiary removes that exact entry as part of the decision.
 The request cannot remove a newer review, even if the commit is unchanged. If the entry changed,
 dismiss the stale request and check the queue again.
@@ -136,6 +218,10 @@ moves or needs someone. Failed work is in the Failed tab only, where **Retry all
 failed** change all of it in one request after one confirmation. Entries that need reconciliation
 also show in Active and are not part of it, and **Retry all** leaves out work whose fix is still
 open. The CLI has the same two commands for a project.
+
+A failed entry whose fix or repair is queued or running is not listed as failed: it shows in Active
+as `repairing`, in the dashboard, the CLI and the API, and the two commands above leave it alone. It
+returns to Failed if that work ends without success.
 
 ```sh
 vespiary merge-queue retry-failed demo --base main
@@ -182,10 +268,18 @@ History lists the newest departures first. It says whether work landed, was alre
 the target, was replaced or was removed, and an earlier failure moves to the status details.
 Who removed an entry comes from the audit log, so older rows can lack it.
 
+If the queue does not take newly approved work, owners see **Approved, but not queued** with
+the reason on the job page and above the queue. The note goes away when the work is queued, when
+another review of it finishes, when its pull request is merged, or after 30 days. The queue does
+not try again by itself, so choose **Add to merge queue** once the reason is gone.
+
 A newer approved fix or rerun in the same review series replaces the earlier job in that queue,
 even when the new job has its own branch. Dependencies follow the replacement. The old row links
 to it in **History**. This happens without a removal request. The replacement still needs its own
 checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
+When a change to the hosted default leaves an earlier lane in place, an approved replacement whose
+checkout still identifies that lane follows the earlier entry there. The lane's own automatic
+enrollment setting applies.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
 Removing an entry stops it from landing on its own. A fix that continues that exact job
@@ -212,7 +306,7 @@ job fails, changes or leaves the queue, affected followers start over without
 spending retries. If a follower fails to prepare, the queue tries it again only
 when the first job lands or its candidate changes. Set the limit to 1 to disable parallel preparation.
 
-The queue checks the candidate first. If it passes every check, the queue does not check the target,
+Without test readers, the queue normally checks the candidate first. If it passes every check, the queue does not check the target,
 and the entry then has no baseline: nothing is known about the target. If it fails, the queue checks
 the tip of the target too, to tell a new failure from one that the target already has. That run comes
 second and can be on the same node, so with `allowBaselineFailures` a check must not leave anything
@@ -226,7 +320,7 @@ queue then lands work without the full set, so give it the full list.
 
 Jobs the queue starts do not count against the project's job spawning limits.
 The queue has its own limits for retries, repairs and batches. With baseline failures allowed,
-a failing check needs the same exit code and output fingerprint on both commits. Variable
+a failing check without a reader needs the same exit code and output fingerprint on both commits. Variable
 output may prevent a match. Inspect both logs.
 
 A check that could not run on the candidate never passes, whatever the base does: its command is missing
@@ -250,6 +344,64 @@ If either source cannot be read, the queue cannot confirm that CI passed.
 If classic checks are disabled and no ruleset names a check, add a required status check
 to a ruleset or classic protection for that branch. To allow a person to land without required CI,
 turn off `waitForRequiredCI`. A standing approval always needs at least one required check.
+
+### Compare individual tests
+
+Use `checkReaders` for commands that always run the same suite. Match the exact argument
+array in `checks` or `jobChecks`. For example, to read Node's built-in JUnit reporter, set
+these fields in the project's merge queue settings.
+
+```json
+{
+  "checks": [["node", "--test", "--test-reporter=junit"]],
+  "checkReaders": [
+    { "command": ["node", "--test", "--test-reporter=junit"], "reader": "node" }
+  ]
+}
+```
+
+Use `junit` for other runners. Write one complete JUnit XML document to stdout and nothing
+else, with a file on each case or its suite, a name and a failure message when applicable.
+If a script writes the report to a file and prints it, delete that file first, or a run that
+crashes prints the old one. Run `node` directly or with `npm test --silent`, because npm
+prints a header. Node also has to report its final totals. Keep progress output on stderr.
+Each command can print up to 16 MiB of XML with up to 50,000 test cases. The job keeps
+up to 950,000 bytes of comparison evidence across commands and attempts. That fits a target,
+a final run and a retry of 30,000 tests with 300 typical failures each. Long failure names
+or paths leave less room. A report that exceeds a limit is discarded in full. A node also drops
+the reports of a result that does not fit one request to the primary.
+
+Vespiary keeps full SHA-256 fingerprints of each failure's identity and message. To check
+which tests ran or were skipped, it keeps 48 bits per identity. It rejects duplicate keys
+within a report and checks a full digest of all identities when the sets of keys match.
+When the suite changes, a collision across runs could still hide a replaced test. The
+comparison relies on the runner and node to report results honestly.
+
+If the target has no readable report, or a report is too big to keep, the check is judged
+by its exit code and output as without a reader. The same goes for nodes on an older version.
+A report is unreadable if, among other things, two tests have the same name, a Node test
+with subtests fails, or Node prints an `Error:` diagnostic such as a missed coverage
+threshold. If the target has a readable report but the change does not, the change stops.
+
+A report does not list everything that can go wrong. Node's reporter leaves out a failing
+`after` hook of a `describe` block and an exit code set after the tests of a file that
+already has a failure. A command that runs more than its tests, such as `a && b`, hides
+what comes after a failing test. Read the log before you approve a known failure.
+
+The queue runs the target first, even if the candidate passes. A candidate that passes does
+not need that run to succeed. It compares files and full test names, ignoring checkout paths
+and temporary directory suffixes in messages. Losing or skipping a passing test or running
+fewer tests blocks the change. A new failure or a different message gets one retry of the
+full command, provided Git can verify that the test file is tracked and did not change. A
+pass on retry is marked **flaky**. The first failure counts for added or edited tests. A
+candidate with only flaky failures passes, so a standing approval covers it.
+
+With `allowBaselineFailures` and without `pauseOnRedBase`, matching failures can proceed
+to a person's approval. A standing grant alone never covers them. Each known failure
+gets one follow-up per project, command and test with the target commit. Owners get an
+alert on the first report. The project's known problems show the count and when each
+was first and last reported. These failures trigger no automatic repair or fix job. After
+10 new ones from one job, one alert counts the rest.
 
 ### Place in the job queue
 
@@ -288,9 +440,10 @@ Every member keeps its own candidate, built on the member before it. The checks 
 on the last candidate, which contains all members, and once on the base if that fails. One push then
 lands all of them, so each member adds its own commits, with its message, author and job
 trailer. Before the push the leader repeats the review, approval, range and signature
-checks for every member, and compares what each one adds with its reviewed change. With
-per-entry approval, the batch waits until each member is approved. One decision never
-covers another member.
+checks for every member, and compares what each one adds with its reviewed change. One
+decision never covers another member. Work that needs a person and work that does not never
+share a batch, and a batch lands only when each member is approved. If only some are, they leave
+it and are tested again without the ones that [still wait](#while-work-waits).
 
 If the checks fail, or cannot run on the tested commit although the target can run them, the
 queue tests shorter parts of the batch until it finds the first member that breaks them. The
@@ -299,15 +452,24 @@ alone, where it lands, gets repaired, uses its own retries or fails with its own
 members after it start over without spending retries.
 
 With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting, even if the
-change on it would pass. The queue shows the reason and sends one alert. Fix the branch, then select **Resume**. Without
-it, a failure that the base has too only counts if `allowBaselineFailures` is false. Each
-entry then fails with a reason that names the target.
+change on it would pass. The queue shows the reason and sends one alert. Fix the cause, then select
+**Resume**. Without it, a failure that the base has too only counts if `allowBaselineFailures` is
+false or the command could not run. Each entry then fails with a reason that names the target or the
+command.
 
 If a member is removed, replaced or loses its approval, the members before it are tested
 again and the ones after it start over. If something else fails before the push, only the
 member at fault runs alone, or every member does if the queue cannot tell.
 
 ## Repair failed checks
+
+When only commit message checks fail, the queue can rebuild a candidate once without
+a model, even with no agent repair attempts. It recognizes local commands and required
+GitHub checks named for commit messages, commit subjects, Conventional Commits or
+commitlint. It tries
+Conventional Commits for plain generated subjects and runs the project checks again.
+A second failure stops the entry. A check hidden inside a general test command
+follows the usual repair policy.
 
 Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
 checks. The default is 0, which parks the entry. Only new failures that the check jobs
@@ -321,7 +483,10 @@ vespiary merge-queue settings --project demo '{"gateRepairAttempts":2}'
 
 The agent starts from the failing commit and receives the failed commands and the end of
 their output. It uses the fix model of the project's review settings, or else the model of
-the original job. Other entries keep landing in the meantime. The executor folds the repair
+the original job. Other entries keep landing in the meantime. Before the commit, the repair
+must pass the checks that passed on the target, like any other
+[job](review-convergence.md#completion-checks-and-moving-bases). If it still fails after two
+repair turns, nothing is pushed and the attempt is used. The executor folds the repair
 into a single commit on the tested base with the approved message and author, so the
 failing commit never reaches the target.
 
@@ -363,7 +528,8 @@ Select **Retry** to build a new one. The queue cannot land work with a Git older
 on a node that runs its jobs ([Git version](deployment/bare-metal.md#git-version)).
 
 Set `conflicts` to false to park conflicting work instead of repairing it. The executor
-still applies only the reviewed range, whatever the merge method. **Queue fix** starts a
+still applies only the reviewed range, whatever the merge method. A squash keeps the reviewed
+tip's author and date and uses the job's message and trailers. **Queue fix** starts a
 job that resolves the conflict and needs its own review. The failed entry stays in the queue until
 the approved fix replaces it.
 
@@ -431,9 +597,18 @@ entry. The queue cannot confirm that it landed.
 
 Before each push the leader repeats the comparison for the candidate, including one that only
 fast-forwards the target. Only files whose exact result had a lightweight review may differ. A
-rebase may contain only commits with the author, date and subject of a reviewed commit, in the
-same order, and without such a review each one must make the same change as its original. It may
+rebase must preserve the author, date and order of the reviewed commits. Without such
+a review each commit must make the same change as its original. It may
 leave out only commits that the target already contains or that change nothing there.
+For every method the leader checks [commit addresses](security.md#peoples-own-git-accounts)
+against each entry's own reviewed range and the project profile.
+
+A rebase or squash can correct a subject Vespiary wrote, using the job's signing
+settings. The job trailer must match a job in this project that recorded creating
+that exact commit. The leader plans each replacement before checks and verifies the
+exact subjects on a rebase. Other commits keep their subjects. A candidate that
+needs a correction cannot fast-forward directly to the original branch. Keeping both
+parents preserves the original history, including its messages.
 
 ### Resolve conflicts
 
@@ -443,10 +618,19 @@ lines from the incoming work. In the resolution, **Target** and **Work** label m
 **New** marks lines found on neither side and shared lines stay unmarked. The resulting diff
 below shows what changes on the target.
 
-The queue resolves some conflicts by rule. If every conflict is one of those, it needs no
-checks. The exact result gets the lightweight review and lands. This covers both sides adding
-entries to the same Markdown list, such as a changelog. The entries of the target come first.
-Two entries that end with the same wrapped line still count as a conflict.
+When both sides add complete entries to the same Markdown list, such as a changelog,
+the queue keeps the target entries first. If these are the only conflicts, all in existing
+regular non-executable files, and the result matches the reviewed change, it needs no
+lightweight review. Configured checks and landing approvals still apply. The queue checks
+each rebased commit and verifies the reviewed change again before pushing.
+Conflicting entries that contain link or image reference definitions still need
+lightweight review because definitions can affect references elsewhere in the file.
+Lightweight review also applies when the combined document changes how a link or image
+reference resolves on either side, even if its definition is outside the conflict.
+
+Two entries that end with the same wrapped line still count as a conflict. Other rule
+resolutions, including ones alongside list additions, still go to lightweight review.
+The queue can apply its rules even when the project has no checks.
 
 An agent can write the text for other conflicts, but only if the project has checks to test it.
 Without any, the entry stops and names the files, for example **Conflicts with main in
@@ -503,6 +687,21 @@ runtime digest they cannot prove independence. If the queue cannot verify the
 models, select supported models that report usage and retry integration.
 Set an explicit order to control cost and disclosure.
 
+When the target moves after a person or grant allowed a repaired candidate to land,
+the queue can reuse the writer's exact answers on the same entry. The reviewed head,
+fork and repair settings must match. Every open hunk in a round must match its path,
+base, both sides and surrounding lines. If equal hunks got different answers, a model
+answers again. Git rerere stays off. The queue records
+`merge.recall` in the audit and spends no model attempt on those answers.
+
+The executor validates the answers again. The new candidate goes through checks,
+any required lightweight review independent of every writer, and a new landing
+decision or a valid grant. If a later round cannot be recalled, an answer lands in
+the wrong hunk, review fails or finds no slot in time, or checks regress, the queue rebuilds
+with the usual repair models and skips recall for the rest of that head. That includes
+the GitHub checks the landing waits for, unless they fail on the target too. If only a commit
+message check fails, a person has to look, because other answers cannot fix it.
+
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages, a diff summary, the messages of the target's commits to the
 conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
@@ -515,7 +714,7 @@ than 15 minutes for a slot, check model availability and retry integration.
 Replies over 16,000 characters or 32,000 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
-commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
+commit lands. Unless lightweight review is disabled, a result that differs or had a conflict beyond verified list additions
 needs an exact `APPROVED` verdict from a read-only worker. It receives the reviewed change, the
 later changes of the target and the result for each of these files. Configured checks run on
 the target and the candidate as usual. The audit links the original review to the tested SHA.
@@ -524,6 +723,11 @@ the target and the candidate as usual. The audit links the original review to th
 equivalent patches without conflicts and to the exact commit the lightweight review
 approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
+
+For a queue fix, review autopilot prefers the configured reviewer if its model differs
+from every writer in the fix rounds, including helpers. Otherwise it looks through configured
+fallbacks, available accounts and preferred models. An explicit reviewer account stays pinned.
+If there is no suitable alternative, the usual reviewer can still review the fix.
 
 A standing grant takes the result of a queue fix job, or of its later rounds, only if
 `autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
@@ -541,47 +745,80 @@ appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
 
-With per-entry approval, independent work can pass an entry or batch waiting for a person.
-The queue builds that work on the current target, discarding any preparation based on the
-unapproved commit. A conflict repair stays with the candidate it was prepared against.
-Dependencies still have to land first. Several requests can be open at
-once. When one change lands, the queue withdraws requests for the old base and rebuilds
-those candidates without spending a retry. Each new candidate needs fresh approval.
-
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
-and verify with an owner passkey. The decision covers
-only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
-approval themselves;
+and verify with an owner passkey, unless you confirmed with it in this browser in the last ten
+minutes. The decision covers the reviewed change: the reviewed commit and its review, under the
+queue's settings, for as long as something [checks it again](#while-work-waits) on a moved target.
+The CLI, agent tools, chat and bearer tokens cannot grant approval themselves;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
 
-Whoever queued or wrote the work cannot approve it, and the request says so instead of offering it.
-This covers everyone the records name: whoever wrote, queued or ran again the work itself, an
-earlier round of it, or the failed work it fixes. Someone who only selects **Queue fix** does not
-become its author.
+Two settings decide how many approvals a landing takes and whose count, under
+**Settings → Git → Landing approvals** for all projects and on a project for its own:
 
-The one exception is an owner who is the only person able to approve landings. Another owner counts
-as able to approve while they
+- **Approvals needed** (`landing.minApprovals`), 1 to 5. That many different people have to approve
+  the same reviewed change. One person counts once, whatever they approve with.
+- **Approvals of people who had a part count** (`landing.countOwnApprovals`). This covers everyone
+  the records name: whoever wrote, queued or ran again the work itself, an earlier round of it, or
+  the failed work it fixes, also through their token or the orchestrator. Someone who only selects
+  **Queue fix** does not become its author.
+
+An installation that is upgraded starts with one approval and with approvals of people who had a
+part switched off. A new installation starts with it on. A project's own values are kept in
+`providerOverrides.rules`.
+
+Only owners change these settings. Making one stricter for all projects needs nothing more. Making
+one looser needs a passkey confirmation on the dashboard: the CLI, tokens, agents and `vespiary`
+seeding refuse it, and the prompt says how many waiting jobs a lower number lets land. A project's
+own value stays when the value for all projects gets stricter later, so setting one needs the same
+confirmation, except 5 approvals and **No**. So does removing one that equals the value for all
+projects, and [leaving a rule behind](security.md#job-pushes-and-experimental-land) by way of a
+project or its repository. A number above the number of people who can approve is refused, and so is
+raising it while a cluster member runs an older release.
+
+0.1 releases ignore both settings and land on one approval of another person. So do the
+original 0.3.0 release candidates through 0.3.0-rc.12, published before version numbering restarted. Set
+the number back to 1 before you return to one of these. A member on such a release that joins or
+comes back later is not kept out: the other members raise an alert, and while it leads, work that
+needs more approvals lands on one.
+
+With approvals of people who had a part off, the request tells them so instead of offering it. The
+one exception is an owner who is the only person able to approve landings. Another owner counts as
+able to approve while they
 
 - have a passkey,
 - have an open invite, or
 - could approve within the last 24 hours, and then lost the role, the passkey or the account.
 
 A passkey that belongs to nobody in **People** counts too. The request names what stands in the way.
-The audit log marks an approval of your own work with `onlyApprover`. The queue checks the rule again
-right before it lands. If another owner can approve by then, nothing lands and the queue asks again.
 
-An approval ends when the person who gave it loses the right: they are removed or are no longer an
-owner. The queue checks this again right before it lands. The entry goes back to **needs decision**,
-its history says why, and the queue asks again. The same ends a
-[standing approval](#standing-approvals) its giver set up.
+An approval ends when the person who gave it loses the right (they are removed or are no longer an
+owner), when the passkey it was confirmed with is removed, and with what
+[changes the work](#while-work-waits). Every approval is checked again each time they are counted
+and right before the push. If the rest is no longer enough, nothing lands and the queue asks again.
+A raised number holds waiting work at once. A [standing approval](#standing-approvals) counts as one
+approval, of its giver, and ends for good with its giver's right, its passkey or a change of either
+setting. The audit log marks an approval of your own work with `selfApproved`.
 
-If everyone who can approve had a part in the work, nobody can approve it. Add another owner, or
-queue the change as a new job that does not continue it.
+The queue page shows how far a landing is, such as `1 of 2 approvals (Ada, 10:42)`. Each request is
+answered once, so the queue files the next one for the next person.
 
-A request closes on its own once someone approves the work in the merge queue, or once its commit
-changes, lands or leaves the queue. **Approve selected** in **Approvals** leaves these requests out.
-Select **Land tested commit** there instead.
+An answer to a request that is not **Land tested commit**, such as **Keep parked**, holds the job:
+no approval counts, also after the queue rebuilds it, until the person who gave that answer
+approves it or an owner selects **Withdraw rejection** on the newest round, while it waits for a
+decision. An owner who had a part in the work can withdraw another person's answer only where they
+could approve the work, so with approvals of people who had a part off only if nobody else can.
+Withdrawing does not bring back what that person approved before, and ends a standing
+approval they gave. A later round of the same work is held too, even if the answered one was
+removed: the queue keeps such an entry in its [history](#old-failures-and-history) until the
+rejection is taken back.
+
+If nobody is able to approve, add another owner, or queue the change as a new job that does not
+continue the work.
+
+A request closes on its own once enough people approve the work in the merge queue, or once its
+commit changes, lands or leaves the queue. **Approve selected** in **Approvals** leaves these
+requests out. Select **Land tested commit** there instead.
 
 Every request links to the comparison of the target and the candidate on the Git host, such as
 **See the change on GitHub**. Look at it there before you approve: the host shows the true content,
@@ -596,7 +833,59 @@ request names the two commits and the `git diff` command that compares them. Run
 your own, not in the project's folder or in Vespiary's clone
 ([why](security.md#your-own-commands-where-jobs-write)).
 
-If the candidate changes, the queue withdraws the request and asks again for the new one.
+If the queue builds a new candidate before enough people approved, it withdraws the request and
+asks again for the new one.
+
+### While work waits
+
+A tested entry that needs a person steps aside. The entries behind it are tested and land, also in
+batches, and only those that depend on it wait. It keeps the state `needs decision`. While it waits
+it is not rebuilt or checked again, so it has one open request however often the target moves. The
+queue files the next one when that expires after 24 hours. A job that leaves a batch is asked
+about once more, by itself. Several requests can be open at once. Anything prepared on top of the
+waiting commit is dropped and built on the current target instead. When the queue lands a change,
+other tested work that did not step aside is built again without spending a retry.
+
+Work that an agent repaired does not step aside while a person is asked about it. Approval of the
+repair covers only the tested candidate, so the entry holds up its branch until someone decides.
+Work that stepped aside does not land past it either, also once it is approved. Once a request
+about the repair is answered without a yes, it steps aside like other work. A later approval lands
+it if the target did not move. Otherwise it is built again and asked about anew.
+
+Once enough people approve it, it goes back in line at its original place. A landing already in
+progress finishes first. If the target moved, the queue first builds it
+again on the new target and runs the checks again, and then lands it without asking again.
+Approvals given before and after the target moved count together. They stay only while the work is
+what they were given for:
+
+- Something checks the new candidate: the project has a command in `checks`, or
+  `waitForRequiredCI` is on and the target's protection names a required check. If the queue
+  cannot establish either, an approval holds only on the target it was given on, and the queue
+  asks again. A decision for one commit stays limited to it even if CI becomes available later.
+  When CI is the only check, the queue verifies that protection still names checks both when
+  it tests the rebuilt candidate and just before it lands.
+- Git applied the reviewed change on its own. If an agent or a regenerate command had to write any
+  part of the new candidate, or an agent repaired a failed check, the approvals are gone and the
+  queue asks about the new commit. An approval of such a commit holds for that commit only.
+- No merge driver of the target was needed. If `.gitattributes` names one such as `union`, and
+  the change would conflict without it, lines would land together that nobody saw together, so the
+  queue asks again.
+- The reviewed commit, its review and the settings are the same. A new commit, a new review,
+  another target branch or project source, or a
+  [changed setting](#change-the-settings) drops them.
+- The target only moved on. If it was rewritten, so that the commit below the approved candidate
+  is gone from it, the queue asks again.
+
+What is pushed still has to show exactly the reviewed change ([What may land](#what-may-land)),
+and its checks have to pass.
+
+When the queue tries an entry again on its own, for example after a lost worker or a batch that
+broke up, its approvals stay. **Retry**, a parked or failed entry and a push that turned out not to
+have landed drop them.
+
+Releases up to 0.1.0 still find waiting work as `needs decision`, but hold up the branch for it
+again. After a return to one, only an approval given for exactly the commit an entry has counts.
+An approval that was carried to a rebuilt commit does not, so it asks for that one again.
 
 ### Standing approvals
 
@@ -609,21 +898,49 @@ In the project's **Merge queue** settings, change **Approval needed** and save.
 | Automatic (`automatic`)                | One grant that lasts until revoked, the rules change or the owner loses authority.                                                               |
 
 For either grant, use the saved branch controls in the project or **Approvals → Merge queue**.
-Confirm the branch and checks with a fresh owner passkey. Saving settings alone grants nothing.
+The confirmation shows the local commands and whether the current branch tip meets the GitHub
+check requirement. Before each automatic landing, Vespiary checks the commit it would push.
+Confirm with an owner's passkey. One confirmation covers every
+[sensitive action](security.md#sensitive-actions) in that browser session for ten minutes, so a
+grant given in that time asks for no other. The prompt for an automatic grant says that it lasts
+until somebody revokes it, and names the waiting work if the grant includes it. Saving settings
+alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
-Use **Revoke** or `vespiary merge-queue revoke demo --base main` to stop future landings immediately.
+Each branch header shows the queue state, landing grant and rules, followed by any known
+obstacle and the actions available to you. **Renew until** shows the estimated end of a new
+standing approval window. **Queue reviewed work** is the bolt button beside pause and settings,
+pressed while it is on. A note about particular entries links to their tab. When the queue page
+shows one branch with a grant, **Approve all waiting landings** also appears in that header.
+Use **Revoke** in the header or `vespiary merge-queue revoke demo --base main` to stop future
+landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
-when settings are restored, any project edit or write to the instance's merge queue settings
-ends automatic approval. Changing an inherited review or repair rule that counts for landing
-also ends automatic approval. Restoring the rule or restoring the grant giver's owner role
-cannot bring a grant back, even if the queue was offline. Confirm the saved rules again.
+when settings are restored, any project edit or write to the instance's merge queue or landing
+approval settings ends automatic approval. Changing an inherited review or repair rule that
+counts for landing also ends automatic approval. Restoring the rule or restoring the grant
+giver's owner role cannot bring a grant back, even if the queue was offline. Confirm the saved rules again.
+
+0.1 releases kept no record of the passkey behind a grant. An automatic grant from one ends with the
+upgrade, because nothing could end it together with that passkey. An alert names each queue, and an
+owner turns automatic landing on again there.
 
 By default, the grant covers work reviewed from that moment, including any earlier work carried
-into a change only if its review also qualifies. **Include waiting work** also covers the earlier
-reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
-covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
+into a change only if its review also qualifies. The grant counts as the approval of its giver, so
+with two approvals needed one more person has to approve each job. **Include waiting work** also covers the earlier
+reviews selected in the confirmation. Untick any review to leave it for individual approval,
+which also holds after another review of the same commit and when you replace or renew the grant,
+unless you tick it then. Revoking the grant forgets the choice.
+The list explains exclusions, such as a later review requesting changes, a superseded round,
+work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
+selected. The button counts reviews outside the active grant and disappears when all waiting reviews
+are covered. In the confirmation, reviews already covered are marked separately so you can
+keep them covered in the replacement grant. A changed list or a selection that becomes ineligible requires a fresh
+confirmation. The estimated expiry updates while the confirmation is open. **Renew until** starts
+a new window for future reviews when the grant is saved, and the queue shows the saved expiry.
+Use **Include waiting work** when offered to renew the window and
+carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
+individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 
@@ -646,20 +963,39 @@ approvals too. This needs:
   protection, branch rules, check runs and statuses,
 - a target branch with at least one required status check in classic protection or an active
   ruleset, and
-- workflows that run on the branches that hold the candidates: `vespiary/*`, `vespiary-*`, or a
+- workflows that run on the branches that hold the candidates: `vespiary/**`, `vespiary-*`, or a
   job's own branch when the queue lands it as it is.
 
-While a check has not reported or still runs, or GitHub does not answer for now, the entry waits
+When you give a grant, Alerts names any required check without a retained candidate report.
+The queue keeps a bounded history of reports, including checks that were optional when they
+reported, and can also check an existing candidate. This warning is advisory. Landing with
+the grant requires fresh passing results for the exact commit.
+
+If other checks appear but a required check is absent, or no checks appear for five minutes,
+the row names the missing check. The queue raises one alert while the branch has this problem
+and lets independent work pass, except when an agent repaired the entry: such work
+[holds up its branch](#while-work-waits). Configure the workflow to run on pushes to both
+`vespiary/**` and `vespiary-*`, including when it already runs on pull requests and pushes to
+the target. The queue checks again. Once the check reports, an individual approval can land
+with a pending protected check when protected CI is optional. Selected GitHub checks still
+need to pass. If the branch loses its last required check, the standing approval falls back
+to an owner decision.
+The alert keeps naming the missing check if GitHub temporarily stops answering. It closes
+when the queue is disabled, the branch is removed from its targets, or a batch switches to
+a different tested commit. Under mandatory CI,
+a reported failure takes precedence over waiting for another check to report.
+
+While a reported check still runs or GitHub does not answer for now, the entry waits
 and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
 files the landing request, unless `waitForRequiredCI` is set. The standing approval still lands the
 entry if the checks pass before anybody answers. Any other answer to a landing request of a job than
-yes, such as **Keep parked**, stops standing approvals from landing that job, also after the queue
-rebuilds it: only your approval does.
+yes holds the job, as [above](#authorize-landing).
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
-asks you to approve it, and the row says why. It stays your decision until the queue builds a new
-candidate.
+asks you to approve it, and the row says why. When the last check found no required GitHub check,
+the header shows that saved result. The entry [steps aside](#while-work-waits) and stays
+your decision, even if the branch protection changes in the meantime.
 
 ### Change the settings
 
@@ -807,8 +1143,9 @@ once no entry has retired for a minute, or after about 15 minutes at the latest.
 
 Landed, retired, replaced and removed entries stay in **History** for `mergeQueue.historyDays`
 (default 30), and at least until their review is older than `mergeQueue.staleDays`. They then
-leave the queue record. Entries that live work depends on, repairs or replaced stay longer. The
-audit events remain. [Branch cleanup](git.md#cleanup) still knows which branches landed.
+leave the queue record. Entries that live work depends on, repairs or replaced stay longer, and so
+do entries with a [rejection](#authorize-landing) that nobody took back. The audit events remain.
+[Branch cleanup](git.md#cleanup) still knows which branches landed.
 
 A moved target or checkout mismatch discards the old decision and triggers fresh
 integration and checks, even when the changed files do not overlap. The executor
@@ -883,7 +1220,7 @@ only to abandon work that did not land. Removal leaves its dependents blocked.
 
 With `POST /merge-queue`, send action `inspect` with the job ID, base and candidate
 SHA to see the tip, outcome and explanation. Inspection leaves the queue unchanged
-and does not consume the passkey sign-in. To confirm, send action `reconcile`
+and needs no passkey confirmation. To confirm, send action `reconcile`
 with the same fields and the outcome through the API or MCP `merge_queue_manage`.
 
 In the CLI, omit the outcome to inspect first. Supply the fresh owner passkey

@@ -1,7 +1,7 @@
-import { useRef, useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons/action-button.mjs';
-import { confirmAction, Modal } from '../components/dialog.mjs';
+import { Modal } from '../components/dialog.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { HeldJobs } from '../components/held-jobs.mjs';
@@ -13,21 +13,26 @@ import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { Loaded } from '../components/ui/loaded.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
-import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries, queueViews } from '../lib/merge-queue.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
-import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
+import { useProjects } from '../lib/resources.mjs';
+import {
+  deniedReason,
+  EVERY_PROJECT,
+  isProjectLimited,
+  may,
+  QUEUE_OPERATORS,
+} from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import {
   pageCheckState,
   selectionCheckbox,
 } from '../lib/selection-checkbox.mjs';
 import { status } from '../lib/status.mjs';
-import { toast } from '../lib/toast.mjs';
-import { useResource } from '../lib/use-resource.mjs';
 import { JobBulk } from './queue/bulk.mjs';
+import { clearQueue } from './queue/clear.mjs';
 import { HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
 import { useJobs } from './queue/jobs.mjs';
@@ -47,37 +52,6 @@ import { useSelection } from './queue/selection.mjs';
 /** Why clearing the queue is off while a search narrows the list. */
 const SEARCH_BLOCKS_CLEAR =
   'Clear the search first: this cancels every waiting job of the project, not only the ones found.';
-
-/**
- * Cancels every queued (or parked) job, of one project or all, after a typed
- * confirmation.
- *
- * @param {{ project: string, name: string, state: string }} options - Project
- * filter, its name and which state to clear
- * @returns {Promise<boolean>} False when the user backed out
- */
-const clearQueue = async ({ project, name, state }) => {
-  const filter = { state, ...(project ? { project } : {}) };
-  const data = await api.post('/queue/clear', { ...filter, preview: true });
-  const ok = await confirmAction({
-    title: project ? `Clear the queue of ${name}?` : 'Clear the whole queue?',
-    body: `${project ? `Project ID: ${project}. ` : ''}${plural(data.count, `${state} job`)} will be cancelled. Running jobs keep running.`,
-    confirmLabel: 'Clear queue',
-    danger: true,
-    typed: 'clear',
-  });
-  if (!ok) {
-    return false;
-  }
-
-  const result = await api.post('/queue/clear', {
-    ...filter,
-    expected: data.expected,
-  });
-  toast(`Cancelled ${plural(result?.cancelled ?? 0, 'job')}.`, 'ok');
-
-  return true;
-};
 
 /**
  * The checkbox heading the selection column: picks or drops every job of the
@@ -356,7 +330,8 @@ const switchView = next =>
   });
 
 /**
- * Keep the owner's queue-wide clear control outside selection mode.
+ * Keep the queue-wide clear control, for who operates what the list covers,
+ * outside selection mode.
  *
  * @param
  * {{ query: QueueQuery, projects:any[], jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
@@ -366,16 +341,17 @@ const switchView = next =>
 const ClearQueueAction = ({ query, projects, jobs, selection }) => {
   const { state, q } = query;
 
-  if (!isAdmin() || selection.active) {
-    return null;
-  }
-
   /** @type {any[]} */
   const list = jobs.data?.jobs ?? [];
   // The jobs shown for a project filter carry its resolved id.
   const project = query.project ? list[0]?.projectId : '';
   const name = projects.find(item => item.id === project)?.name ?? project;
-  if (query.project && !project) {
+  const where = project ? { id: project, name } : EVERY_PROJECT;
+  if (
+    selection.active ||
+    (query.project && !project) ||
+    !may('operate', where)
+  ) {
     return null;
   }
   return html`<${ClearButton}
@@ -398,9 +374,16 @@ function queueTabs(merging, view, lanes) {
     label="Queue views"
     value=${merging ? 'merge' : view}
     onChange=${switchView}
-    tabs=${queueViews(status.value?.jobs, lanes, isAdmin())}
+    tabs=${queueViews(status.value?.jobs, lanes, may(QUEUE_OPERATORS))}
   />`;
 }
+
+/**
+ * Closes the queue form.
+ *
+ * @returns {void} Nothing; the query drops the form.
+ */
+const closeForm = () => setQuery({ enqueue: null });
 
 /**
  * Jobs for the swarm, in the order they will run, and the finished ones.
@@ -409,19 +392,22 @@ function queueTabs(merging, view, lanes) {
  */
 export const QueuePage = () => {
   const query = readQuery();
-  const [enqueueing, setEnqueueing] = useState(false);
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
   const queueable = projectList.filter(item => !deniedReason('queue', item));
-  const merging = isAdmin() && location.value.query.get('view') === 'merge';
+  const merging =
+    may(QUEUE_OPERATORS) && location.value.query.get('view') === 'merge';
+  // At `?enqueue=1`, so a link from elsewhere can open the form.
+  const enqueueing =
+    location.value.query.get('enqueue') === '1' && queueable.length > 0;
   const { key, jobs } = useJobs(query, merging);
   const merges = useMergeQueue();
   const entries = mergeEntries(merges.data);
   const selection = useSelection([key]);
   /** Closes the dialog and reloads. */
   const queued = () => {
-    setEnqueueing(false);
+    closeForm();
     void jobs.reload();
   };
 
@@ -452,7 +438,7 @@ export const QueuePage = () => {
               ${query.view === 'active' && html`<${ClearQueueAction} ...${actions} />`}
               <${ActionButton}
                 class="primary"
-                onClick=${() => setEnqueueing(true)}
+                onClick=${() => setQuery({ enqueue: '1' })}
                 disabled=${queueable.length === 0}
                 denied=${deniedReason('queue')}
               >
@@ -464,7 +450,7 @@ export const QueuePage = () => {
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}
-      onClose=${() => setEnqueueing(false)}
+      onClose=${closeForm}
       onQueued=${queued}
     />`;
 };

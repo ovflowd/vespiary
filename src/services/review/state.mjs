@@ -1,4 +1,4 @@
-import { toJson } from '#store/columns.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
@@ -6,11 +6,12 @@ import { limitFor } from './rounds.mjs';
 
 /** @import {ServiceDeps,Job,QueueDeps,SqlCondition} from '../types.d.ts' */
 /** @import { Context, Series } from './autopilot.mjs' */
+/** @import { Enrollment } from '#git/queue/types.d.ts' */
 
 /** The loop goes on from these by itself. */
 const automatic = ['tie-break', 'triage', 'pending', 'reviewing', 'fixing'];
 export const waiting = [...automatic, 'needs owner', 'needs owner decision'];
-const resumable = ['paused', 'fix failed', 'review cancelled'];
+export const resumable = ['paused', 'fix failed', 'review cancelled'];
 export const activeSeries = [...waiting, ...resumable];
 export const manualReviewStatuses = [
   'stopped',
@@ -60,12 +61,15 @@ export function manualCutoff({ store, tx }, id) {
   });
 }
 
-/** Work with accepted findings still needs an approved review.
+/** Automatic triage alone cannot authorize queue enrollment.
  * @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds
  * @returns {boolean} Whether the latest verdict approves the work. */
 const canLand = (status, data) =>
-  status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
+  status === 'approved' &&
+  (data?.ownerDecision
+    ? !data.ownerDecisionNeedsReview
+    : data?.history?.at(-1)?.verdict === 'APPROVED');
 
 /** @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds
@@ -82,7 +86,7 @@ function reviewDetails(status, data, settled) {
   } else if (canLand(status, data)) {
     cta = 'Land';
   } else if (!settled && !automatic.includes(status)) {
-    cta = 'Review';
+    cta = refusedReview(status, data) ? 'Review again' : 'Review';
   }
   return {
     level: cta && cta !== 'Land' ? 'warn' : 'info',
@@ -108,7 +112,7 @@ function reviewDetails(status, data, settled) {
 
 /** Persist a series transition in the same transaction as the queue change.
  * @param {ServiceDeps} deps - Services
- * @param {Job} root - Locked work
+ * @param {Pick<Job,'id'|'projectId'|'title'>} root - Locked work
  * @param {string} status - New state
  * @param {{data?:Partial<Series>,message?:string,settled?:boolean,cutoff?:number|null}} [options] - Round data, notification and since when manual reviews count, if not from now */
 export async function transition(
@@ -149,7 +153,7 @@ export async function transition(
   }
 }
 
-/** @param {Job} root - Work item
+/** @param {Pick<Job,'id'|'projectId'>} root - Work item
  * @param {string} status - New state
  * @param {Partial<Series>} [data] - Recorded decision
  * @returns {{ jobId: string, projectId: string, status: string, round?: number,
@@ -212,6 +216,43 @@ export async function save(
     data.history.filter(r => r.reviewedSha).length +
     Number(['reviewing', 'tie-break'].includes(status));
   return transition(deps, root, status, { data, message, settled });
+}
+
+/** Resolve a deferred notification only for the same approved series.
+ * @param {ServiceDeps} deps - Review storage
+ * @param {Enrollment} request - Enrollment pinned to a review and head
+ * @param {string} [reason] - Why pickup failed */
+export async function finishEnrollment(deps, request, reason) {
+  const { store, tx } = deps;
+  await tx.run(async () => {
+    const row = await store.get(
+      `SELECT id,project_id,title,review_data FROM jobs WHERE project_id=? AND review_status='approved'
+       AND id=(SELECT COALESCE(review_root,id) FROM jobs WHERE id=?)${forUpdate(store)}`,
+      [request.project, request.id]
+    );
+    if (!row) {
+      return;
+    }
+    /** @type {Partial<Series>} */
+    const data = fromJson(row.review_data, {});
+    if (
+      data.pendingTargetReview !== request.review ||
+      data.workId !== request.id ||
+      data.approvedSha !== request.head
+    ) {
+      return;
+    }
+    delete data.pendingTargetReview;
+    data.reason = reason;
+    const prefix = data.triagedBy
+      ? 'Automatically approved after independent release triage. '
+      : '';
+    const root = { id: row.id, projectId: row.project_id, title: row.title };
+    await transition(deps, root, 'approved', {
+      data,
+      message: reason ? undefined : `${prefix}Ready to land`,
+    });
+  });
 }
 
 /** Check a manual replacement against the latest ended loop and its exact checkout.
@@ -298,3 +339,10 @@ export function resetFailures(data) {
   delete data.contractFailures;
   delete data.retryAt;
 }
+
+/** @param {string} status - Loop phase
+ * @param {Partial<Series>} [data] - Last transition
+ * @returns {boolean} Whether a fresh review can replace a refused report */
+export const refusedReview = (status, data) =>
+  status === 'stuck' &&
+  Boolean(data?.reason?.startsWith('Review report refused'));

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
@@ -7,8 +7,10 @@ import { searchSettings, settingsIndex } from '../../lib/settings-search.mjs';
 import { SchemaForm, SettingsMatches } from '../schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../settings-nav.mjs';
 import { Card } from '../ui/card.mjs';
+import { main } from './card-spacing.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { Markup } from '../../types.d.ts' */
 
 /**
  * A JSON Schema object of the given properties.
@@ -131,6 +133,7 @@ const shown = root =>
 /** @type {Meta<typeof SettingsSearch>} */
 export default {
   title: 'Navigation/SettingsSearch',
+  decorators: [main],
   component: SettingsSearch,
   subcomponents: { SettingsNav },
   args: { query: '' },
@@ -159,15 +162,44 @@ export const ActiveSection = {
     const active = () => root.querySelector('[aria-current="page"]');
     await expect(active()).toHaveTextContent('Agents');
     if (picker.offsetWidth) {
-      await userEvent.selectOptions(picker, 'settings-executor');
+      await userEvent.selectOptions(picker, 'settings-messaging');
     } else {
       const tab = /** @type {HTMLElement} */ (active());
       tab.focus();
       await userEvent.keyboard('{ArrowDown}');
       await expect(active()).toHaveFocus();
     }
-    await expect(active()).toHaveTextContent('Executor');
-    await expect(picker.value).toBe('settings-executor');
+    await expect(active()).toHaveTextContent('Messaging');
+    await expect(picker.value).toBe('settings-messaging');
+  },
+};
+
+/**
+ * What the integrations of a kind share has a group of its own, and no
+ * section is listed twice.
+ *
+ * @type {StoryObj<typeof SettingsSearch>}
+ */
+export const IntegrationsGroup = {
+  play: async ({ canvasElement }) => {
+    const menu = canvasElement.querySelector('.vertical-tabs select');
+    /**
+     * @param {string} selector - Options of the narrow menu
+     * @returns {string[]} The option labels.
+     */
+    const options = selector =>
+      [...(menu?.querySelectorAll(selector) ?? [])].map(
+        option => option.textContent
+      );
+    await expect(options('[label="Integrations"] option')).toEqual([
+      'Agents',
+      'Messaging',
+      'Runners',
+    ]);
+    await expect(options('option').toSorted()).toEqual(
+      NAMES.map(humanize).toSorted()
+    );
+    await expect(shown(canvasElement)).toEqual(options('option'));
   },
 };
 
@@ -286,5 +318,41 @@ export const LowScreen = {
         menu.getBoundingClientRect().bottom + 1
       );
     }
+  },
+};
+
+const changeCpu = fn();
+
+/** @returns {Markup} CPU limits that follow what is typed */
+const CpuLimits = () => {
+  const [value, setValue] = useState({ cpuQuota: '350%', cpuCores: 2 });
+  changeCpu.mockImplementation(setValue);
+  return html`<${SchemaForm}
+    section="executor.limits"
+    schema=${object({ cpuQuota: { anyOf: [text, { type: 'null' }] }, cpuCores: { type: 'number' } })}
+    value=${value}
+    onChange=${changeCpu}
+  />`;
+};
+
+/** @type {StoryObj<typeof SettingsSearch>} */
+export const NodeCpu = {
+  render: () => html`<${CpuLimits} />`,
+  play: async ({ canvas }) => {
+    const cap = canvas.getByLabelText('Maximum CPU cores per job');
+    await expect(cap).toHaveValue(3.5);
+    await expect(
+      canvas.getByLabelText('Default CPU cores per job')
+    ).toHaveValue(2);
+    await userEvent.clear(cap);
+    // userEvent itself shortens 1.0, on the way to 1.05.
+    fireEvent.input(cap, { target: { value: '1.0' } });
+    await new Promise(requestAnimationFrame);
+    await expect(/** @type {HTMLInputElement} */ (cap).value).toBe('1.0');
+    fireEvent.input(cap, { target: { value: '1.05' } });
+    await expect(changeCpu).toHaveBeenLastCalledWith({
+      cpuQuota: '105%',
+      cpuCores: 2,
+    });
   },
 };

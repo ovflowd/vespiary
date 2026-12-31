@@ -2,11 +2,13 @@ import { conflict } from '#core/errors.mjs';
 import { git, gitTry, runGit } from '#executor/git.mjs';
 import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
 
+import { assertNames } from '../commit-names.mjs';
 import { unreviewedParents } from './failure-cause.mjs';
 
+/** @import {Names} from '../commit-names.mjs' */
 /** @import { Run } from '#executor/conflict-hunks.mjs' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
-/** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
+/** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],subjects?:Record<string,string>}} Candidate */
 
 const unknownRange =
   'Cannot establish the reviewed range. Queue a fix or submit the complete change for a new review';
@@ -41,7 +43,7 @@ export async function includesCommit(options, tip, candidate) {
   return ancestry.code === 0;
 }
 
-/** @param {{base?:string,candidate?:string,head:string,reviewedBase?:string,direct?:boolean,reworked?:boolean,repair?:{report:{equivalent?:boolean,files:string[]}}}} entry - Prepared work
+/** @param {{base?:string,candidate?:string,head:string,reviewedBase?:string,direct?:boolean,reworked?:boolean,subjects?:Record<string,string>,repair?:{report:{equivalent?:boolean,files:string[]}}}} entry - Prepared work
  * @param {string} method - Configured history policy
  * @returns {Candidate} What its own part of a push may contain */
 export const candidateOf = (entry, method) => ({
@@ -49,6 +51,7 @@ export const candidateOf = (entry, method) => ({
   head: entry.candidate ?? '',
   method: landingMethod(entry, method),
   reviewed: entry.head,
+  subjects: entry.subjects,
   reviewedBase: entry.reviewedBase,
   // Only files whose exact result had another review may differ.
   repaired:
@@ -62,7 +65,7 @@ export const candidateOf = (entry, method) => ({
  * member is missing.
  * @param {GitOptions} options - Private repository
  * @param {string} source - Remote with the reviewed heads
- * @param {{expected:string,head:string}} push - Tested base and pushed commit
+ * @param {{expected:string,head:string,names?:Names}} push - Tested base and pushed commit
  * @param {Candidate[]} parts - Members in order */
 export async function assertParts(options, source, push, parts) {
   let below = push.expected;
@@ -84,7 +87,7 @@ export async function assertParts(options, source, push, parts) {
     if (reviewed && reviewed !== head) {
       await git(['fetch', '--no-tags', '--', source, reviewed], options);
     }
-    await assertCandidate(options, part);
+    await assertCandidate(options, part, push.names);
   }
 }
 
@@ -126,8 +129,9 @@ export async function assertRange(options, entry, base, method) {
 
 /** Last check of what a push adds, independent of the integration's evidence.
  * @param {GitOptions} options - Private repository
- * @param {Candidate} target - Approved history */
-export async function assertCandidate(options, target) {
+ * @param {Candidate} target - Approved history
+ * @param {Names} [names] - People and profile */
+export async function assertCandidate(options, target, names) {
   const { expected, head, method, reviewed, reviewedBase } = target;
   const parents = await git(
     ['show', '--no-show-signature', '-s', '--format=%P', head],
@@ -160,6 +164,13 @@ export async function assertCandidate(options, target) {
     expected,
     method
   );
+  if (names && reviewed && reviewedBase) {
+    await assertNames(options, names, {
+      head,
+      tips: [expected],
+      reviewed: [reviewed, `^${reviewedBase}`],
+    });
+  }
   if (method === 'rebase') {
     await assertCommits(options, target);
   }
@@ -177,10 +188,11 @@ export async function assertCandidate(options, target) {
 
 /** @param {GitOptions} options - Private repository
  * @param {string} range - Commits to identify, oldest first
+ * @param {Record<string,string>} [subjects] - Exact subjects computed by the leader for the approved originals
  * @returns {Promise<{ sha: string; identity: string; }[]>}
  * Commit IDs and signer identities in log order.
  */
-const identities = async (options, range) => {
+const identities = async (options, range, subjects) => {
   const log = await git(
     [
       'log',
@@ -196,10 +208,20 @@ const identities = async (options, range) => {
   return log
     .split('\n')
     .filter(Boolean)
-    .map(line => ({ sha: line.slice(0, 40), identity: line.slice(41) }));
+    .map(line => {
+      const sha = line.slice(0, 40);
+      const identity = line.slice(41);
+      const subject = subjects?.[sha];
+      return {
+        sha,
+        identity: subject
+          ? identity.slice(0, identity.lastIndexOf('\0') + 1) + subject
+          : identity,
+      };
+    });
 };
 
-/** Replays keep the author, date and subject, even after a conflict repair.
+/** Replays must match the author, date and exact planned subject.
  * Without one, each commit must also match its original, because the net
  * change can hide what an earlier commit adds. A commit may be absent only if
  * the target contains it, or if it changes nothing in its place.
@@ -207,9 +229,13 @@ const identities = async (options, range) => {
  * @param {Candidate} target - Linear candidate */
 async function assertCommits(
   options,
-  { expected, head, reviewed, reviewedBase, repaired }
+  { expected, head, reviewed, reviewedBase, repaired, subjects }
 ) {
-  const approved = await identities(options, `${reviewedBase}..${reviewed}`);
+  const approved = await identities(
+    options,
+    `${reviewedBase}..${reviewed}`,
+    subjects
+  );
   const actual = await identities(options, `${expected}..${head}`);
   /** @type {Run} */
   const run = (args, input) => git(args, { ...options, input });

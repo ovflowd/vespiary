@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { isTokenRefusal } from '#core/errors.mjs';
+import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { startDaemon } from '#src/daemon.mjs';
+import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 
@@ -13,6 +16,7 @@ import { createRemoteQueueClient } from '../remote-queue.mjs';
 /** @import { RemoteQueueClient } from '../types.d.ts' */
 /** @import { NodeInfo, TokenRole } from '#services/models.d.ts' */
 /** @import { PrimaryInfo } from '../types.d.ts' */
+/** @import { Daemon } from '../../types.d.ts' */
 
 /**
  * @param {RemoteQueueClient} client - A satellite
@@ -86,6 +90,7 @@ describe('a removed node', () => {
         action: 'node.remove',
       });
       assert.equal(entry?.target, 'n_gone');
+      assert.deepEqual(entry?.data, { accessRevoked: 1 });
       const [ended] = await primary.services.audit.list({
         action: 'token.revoke',
       });
@@ -241,4 +246,50 @@ describe('a removed node', () => {
     assert.equal(rejoined.node.id, 'n_busy');
     await primary.services.queue.cancel(queued.id, { by: 'test' });
   });
+});
+
+it('keeps a removed node out after the primary restarts', async () => {
+  await using home = await tempDaemonHome();
+  /**
+   * Starts the primary over the same store.
+   *
+   * @returns {Promise<Daemon>} The started daemon.
+   */
+  const boot = () =>
+    startDaemon({
+      env: {
+        VESPIARY_HOME: home.path,
+        VESPIARY_LISTEN_PORT: '0',
+        VESPIARY_SOCKET: home.socket,
+      },
+      modules: [createClusterModule()],
+      log: createLogger({ level: 'silent' }),
+      handleSignals: false,
+    });
+  let daemon = await boot();
+
+  try {
+    const { token } = await daemon.ctx.services.tokens.create({
+      label: 'satellite',
+      role: 'node',
+    });
+    /**
+     * The satellite as it starts, with the token in its config.
+     *
+     * @returns {Promise<{ node: NodeInfo; primary: PrimaryInfo; }>} The node and the primary as joined.
+     */
+    const start = () =>
+      join(
+        createRemoteQueueClient({ primaryUrl: daemon.url, token }),
+        'n_restarted'
+      );
+    await start();
+    await daemon.ctx.services.nodes.remove('n_restarted', { by: 'test' });
+    await daemon.stop();
+    daemon = await boot();
+
+    await refusesToken(start());
+  } finally {
+    await daemon.stop();
+  }
 });

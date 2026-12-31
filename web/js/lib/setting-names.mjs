@@ -14,6 +14,7 @@ const PROVIDER_NAMES = /** @type {Record<string, string>} */ ({
 /** Settings a project can change for itself, in both policy sections. */
 const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   checks: 'Check commands',
+  firstFixModel: 'First fix model',
   jobChecks: 'Shorter checks for jobs',
   baseBranches: 'Base branches',
   requiredChecks: 'Required GitHub checks',
@@ -62,6 +63,8 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
 
 /** Names by dotted path, where the key alone does not say enough. */
 const NAMES = /** @type {Record<string, string>} */ ({
+  'landing.minApprovals': 'Approvals needed',
+  'landing.countOwnApprovals': 'Approvals of people who had a part count',
   'instance.publicUrl': 'Public address',
   'instance.timezone': 'Time zone',
   'instance.issueBase': 'Issue links lead to',
@@ -119,11 +122,14 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'dashboard.paneStreamsPerPrincipal': 'Live consoles per person',
   'dashboard.paneStreamsTotal': 'Live consoles in total',
   'dashboard.sessionTtlHours': 'Sign out when unused for (hours)',
+  // Git policy's own group, not the section of the same key.
+  'gitPolicy.landing': 'Landing',
   'gitPolicy.landing.baseBranches': 'Protected branches',
   'executor.launcher': 'Start jobs with',
   'executor.limits.memoryMax': 'Memory per job',
   'executor.limits.tasksMax': 'Processes and threads per job',
-  'executor.limits.cpuQuota': 'CPU per job',
+  'executor.limits.cpuQuota': 'Maximum CPU cores per job',
+  'executor.limits.cpuCores': 'Default CPU cores per job',
   'executor.gitUser': 'Commit author',
   'executor.signing': 'Commit signing',
   'executor.signing.socket': 'Signer’s socket',

@@ -4,7 +4,7 @@ import { cutText } from '#core/text.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
-import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
+import { forUpdate, inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   DELETE_CHUNK,
@@ -16,6 +16,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { workRoot } from './decisions.mjs';
+import { publicationLineage } from './job-branch.mjs';
 import { failureKind, toJob, visibleError } from './job-model.mjs';
 import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
@@ -48,6 +49,7 @@ import { clampLimit } from './pagination.mjs';
 import { refusals } from './refusals.mjs';
 import { reviewContext } from './review/context.mjs';
 import { outsideReview } from './review/state.mjs';
+import { workBases } from './work-base.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -86,31 +88,6 @@ async function branchHistory({ store }, project) {
     jobs: rows.map(row => ({ ...toJob(row), series: String(row.series) })),
     sources: links.map(row => String(row.related_id)),
   };
-}
-
-/** The job, the root of its series and the work it continues, as recorded when
- * each was queued. What a node reports later changes none of it. The series
- * stays known after a job in between is deleted.
- * @param {ServiceDeps} deps - Job store
- * @param {string} id - Job
- * @returns {Promise<string[]>} Ids, the job's first
- */
-async function continuedWork({ store }, id) {
-  const job = await store.get('SELECT review_series_id FROM jobs WHERE id=?', [
-    id,
-  ]);
-  const ids = new Set([id, String(job?.review_series_id ?? id)]);
-  // A set also visits what is added while going through it.
-  for (const next of ids) {
-    const rows = await store.all(
-      "SELECT related_id FROM job_relations WHERE job_id=? AND relation IN ('fixOf','rerunOf','retryOf')",
-      [next]
-    );
-    for (const row of rows) {
-      ids.add(String(row.related_id));
-    }
-  }
-  return [...ids];
 }
 
 /** Batch the display fields for queue polls, tolerating deleted jobs.
@@ -199,10 +176,15 @@ const progress = async (deps, id, text, actor) => {
  * until they are), newest first.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ limit?: number }} [options] - How many at most
+ * @param {{ limit?: number,projectIds?:string[]|null }} [options] - How many and where
  * @returns {Promise<Job[]>} The jobs
  */
 const unacked = async ({ store }, options = {}) => {
+  const { where, params } = whereClause([
+    [`state IN ${sqlList(FINISHED_STATES)}`, ...FINISHED_STATES],
+    ['finished_at IS NOT NULL'],
+    inProjects('project_id', options.projectIds),
+  ]);
   const acked =
     store.driver === 'postgres'
       ? "metadata ->> 'ackedAt'"
@@ -211,10 +193,10 @@ const unacked = async ({ store }, options = {}) => {
   // acknowledged: pick by id, and read only the others.
   const rows = await store.all(
     `SELECT * FROM jobs WHERE id IN (
-       SELECT id FROM jobs WHERE state IN ${sqlList(FINISHED_STATES)} AND finished_at IS NOT NULL
+       SELECT id FROM jobs ${where}
        ORDER BY finished_at DESC LIMIT ${UNACKED_SCAN_LIMIT}
      ) AND ${acked} IS NULL ORDER BY finished_at DESC LIMIT ?`,
-    [...FINISHED_STATES, clampLimit(options.limit)]
+    [...params, clampLimit(options.limit)]
   );
 
   return rows.map(toJob);
@@ -289,13 +271,15 @@ const ack = (deps, ids, actor) =>
 export { bulkFields, removeSchema } from './job-set.mjs';
 
 /**
- * Counts the complete target set without paging or resolving names.
+ * Captures the complete target set and a bounded list for review.
  *
  * @param {JobsDeps} deps - The store and projects
  * @param {z.input<typeof removeSchema> | {project?: string, state?: 'queued' | 'parked'}} input - The resolved operation
- * @returns {Promise<{count: number, expected: string}>} The confirmation snapshot
+ * @param {{ check?: (projectIds: string[]) => void }} [options] - Refuses a set
+ * in projects the caller may not act on
+ * @returns {Promise<{count: number, expected: string, items: {title:string,detail:string}[]}>} The confirmation snapshot
  */
-const preview = async (deps, input) => {
+const preview = async (deps, input, { check } = {}) => {
   const query =
     'ids' in input
       ? { ids: input.ids, state: [...HISTORY_STATES] }
@@ -312,10 +296,21 @@ const preview = async (deps, input) => {
     ...(conditions ?? []),
     ('ids' in input || 'all' in input) && outsideReview,
   ]);
-  const rows = await deps.store.all(`SELECT id FROM jobs ${where}`, params);
+  const rows = await deps.store.all(
+    `SELECT id, project_id, title, state FROM jobs ${where} ORDER BY created_at DESC, id`,
+    params
+  );
+  check?.(rows.map(row => /** @type {string} */ (row.project_id)));
   const ids = rows.map(row => /** @type {string} */ (row.id));
 
-  return { count: ids.length, expected: jobDigest(ids) };
+  return {
+    count: ids.length,
+    expected: jobDigest(ids),
+    items: rows.slice(0, 100).map(row => ({
+      title: String(row.title),
+      detail: String(row.state),
+    })),
+  };
 };
 
 /**
@@ -327,7 +322,9 @@ const preview = async (deps, input) => {
  * @param {JobsDeps} deps - The store, transactor and projects
  * @param {z.input<typeof removeSchema>} input - Job ids, or a filter
  * @param {Actor} actor - Who deleted them
- * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
+ * @param {{ idOnly?: boolean, check?: (projectIds: string[]) => void }} [options]
+ * - Require a resolved project id, and refuse all for a job in a project the
+ * caller may not act on
  * @returns {Promise<{ deleted: number, ids: string[] }>} How many jobs were
  * deleted, and the ids of at most MAX_DELETE_IDS of them
  */
@@ -358,6 +355,7 @@ const remove = async (deps, input, actor, options) => {
     );
     const deleted = rows.map(row => /** @type {string} */ (row.id));
 
+    options?.check?.(rows.map(row => /** @type {string} */ (row.project_id)));
     checkJobs(deleted, target.expected);
     await deleteJobRows(deps, deleted);
 
@@ -389,9 +387,10 @@ const remove = async (deps, input, actor, options) => {
  * @param {JobsDeps} deps - The store, transactor and projects
  * @param {string} id - The job id
  * @param {Actor} actor - Who deleted it
+ * @param {{ check?: (projectIds: string[]) => void }} [options] - As of `remove`
  * @returns {Promise<{ deleted: number, ids: string[] }>} The deleted job
  */
-const removeOne = async (deps, id, actor) => {
+const removeOne = async (deps, id, actor, options) => {
   const job = await get(deps, id);
 
   if (!HISTORY_STATES.includes(/** @type {any} */ (job.state))) {
@@ -400,7 +399,7 @@ const removeOne = async (deps, id, actor) => {
     );
   }
 
-  const result = await remove(deps, { ids: [id] }, actor);
+  const result = await remove(deps, { ids: [id] }, actor, options);
 
   if (result.deleted === 0) {
     throw conflict(`job ${id} changed state and was not deleted`);
@@ -416,38 +415,40 @@ const removeOne = async (deps, id, actor) => {
  * @param {ServiceDeps & { paths: Paths }} deps - The store, transactor,
  * clock and the home's paths
  * @param {{ projects: ProjectsService }} services - The projects service
- * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
- * typeof setStack, mergeLabels: typeof mergeLabels, refusals: typeof
- * refusals, projectsOf: typeof projectsOf, branchHistory: typeof
- * branchHistory, continuedWork: typeof continuedWork, workRoot: typeof workRoot,
- * reviewContext: typeof reviewContext, independentReview: typeof independentReview,
- * latestReview: typeof latestReview, latestRound: typeof
- * latestRound, list: typeof list, notices: typeof notices, count: typeof count,
- * page: typeof page, counts: typeof counts, files: typeof files, readOutput:
- * typeof readOutput, readFile: typeof readFile, readResult: typeof readResult,
- * reportPreview: typeof reportPreview, progress: typeof progress, unacked:
- * typeof unacked, ack: typeof ack, preview: typeof preview, remove: typeof
- * remove, removeOne: typeof removeOne, recordPush: typeof recordPush,
- * recordPullState: typeof recordPullState, hasPull: typeof hasPull }>} The job
+ * @returns {BoundOperations<{ workBases: typeof workBases, get: typeof get, tree:
+ * typeof tree, setStack: typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
+ * projectsOf, branchHistory: typeof branchHistory, publicationLineage: typeof
+ * publicationLineage, workRoot: typeof workRoot, reviewContext: typeof
+ * reviewContext, independentReview: typeof independentReview, latestReview:
+ * typeof latestReview, latestRound: typeof
+ * latestRound, refusals: typeof refusals, list: typeof list, notices: typeof
+ * notices, count: typeof count, page: typeof page, counts: typeof counts,
+ * files: typeof files, readOutput: typeof readOutput, readFile: typeof
+ * readFile, readResult: typeof readResult, reportPreview: typeof reportPreview,
+ * progress: typeof progress, unacked: typeof unacked, ack: typeof ack, preview:
+ * typeof preview, remove: typeof remove, removeOne: typeof removeOne,
+ * recordPush: typeof recordPush, recordPullState: typeof recordPullState,
+ * hasPull: typeof hasPull }>} The job
  * operations bound to these dependencies.
  */
 export const createJobsService = (deps, { projects }) =>
   bindOperations(
     { ...deps, projects },
     {
+      workBases,
       get,
       tree,
       setStack,
       mergeLabels,
-      refusals,
       projectsOf,
       branchHistory,
-      continuedWork,
+      publicationLineage,
       workRoot,
       reviewContext,
       independentReview,
       latestReview,
       latestRound,
+      refusals,
       list,
       notices,
       count,

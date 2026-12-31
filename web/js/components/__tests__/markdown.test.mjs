@@ -790,6 +790,27 @@ describe('Code highlighting', () => {
     assert.equal(textOf(diagram ?? []), 'flowchart LR\nA --> B\n');
   });
 
+  it('tells a changed --i or ++i in a hunk from a file header', async () => {
+    const header = '--- a/x\n+++ b/x\n';
+    const hunk = '@@ -1 +1 @@\n---i;\n+++i;\n--- old\n';
+    const diff = `${header}${hunk}${header}${hunk}`;
+    const tokens = await highlight(diff, 'diff');
+    assert.equal(textOf(tokens ?? []), diff);
+    const file = [
+      ['--- a/x', 'comment'],
+      ['+++ b/x', 'comment'],
+      ['---i;', 'deletion'],
+      ['+++i;', 'addition'],
+      ['--- old', 'deletion'],
+    ];
+    assert.deepEqual(
+      tokens
+        ?.filter(token => typeof token !== 'string')
+        .map(token => [token.children[0], token.scope]),
+      [...file, ...file]
+    );
+  });
+
   it('returns none for code nested deeper than a page can draw', async () => {
     for (const [language, open, close] of /** @type {const} */ ([
       ['bash', '"$(', ')"'],

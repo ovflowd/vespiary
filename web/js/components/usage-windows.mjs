@@ -1,9 +1,8 @@
-import { api } from '../lib/api.mjs';
 import { DAY_S, HOUR_S, MINUTE_S, SECOND_MS } from '../lib/constants.mjs';
 import { ago, dateTime, pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { useLimits } from '../lib/resources.mjs';
 import { useTick } from '../lib/use-poll.mjs';
-import { useResource } from '../lib/use-resource.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { METER_HIGH, Meter } from './ui/meter.mjs';
 import { Time } from './ui/time.mjs';
@@ -177,11 +176,7 @@ export const UsageWindows = ({ windows, compact, empty = 'None reported' }) => {
  * when the daemon could not say
  */
 export const useWindowsByAccount = () => {
-  const limits = useResource(
-    signal => api.get('/usage/limits', { signal }),
-    [],
-    { intervalMs: 15_000 }
-  );
+  const limits = useLimits();
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];
 

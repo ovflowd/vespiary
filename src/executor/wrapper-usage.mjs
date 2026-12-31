@@ -6,7 +6,8 @@ import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
-import { mainModel } from '#providers/usage.mjs';
+import { mainModel, usageSince } from '#providers/usage.mjs';
+import { usageEntry } from '#providers/utils.mjs';
 
 import {
   LIVE_USAGE_FILE,
@@ -47,6 +48,10 @@ export const collectJobOutput = async (run, runChildren) => {
     if (logged?.usage) {
       if (output.usage.length === 0) {
         output.usage = [logged.usage];
+        output.sessionTotal = true;
+        for (const entry of run.beforeFallback ?? []) {
+          entry.model ??= logged.usage.model;
+        }
       } else {
         for (const entry of output.usage) {
           entry.model ??= logged.usage.model;
@@ -58,7 +63,9 @@ export const collectJobOutput = async (run, runChildren) => {
 
   /** Save a changed report for the daemon to pick up on its next tick. */
   const publish = async () => {
-    const { usage, windows } = await snapshot();
+    const output = await snapshot();
+    const { windows } = output;
+    const usage = gateUsage(run, output);
     const current = JSON.stringify({ usage, windows });
     if ((usage.length || windows.length) && current !== previous) {
       await writeJsonAtomic(
@@ -113,6 +120,19 @@ const usedModels = usage => {
   return names.length === usage.length ? names : undefined;
 };
 
+/** Another model may have edited the work, in this wrapper or an earlier one.
+ * Then usage of this run cannot name every writer.
+ * @param {WrapperRun} run - Launch
+ * @param {CollectedOutput['usage']} usage - Usage by model
+ * @returns {Pick<JobStatus, 'reportedModel'|'reportedModels'>} Known writers */
+const reportedWriters = ({ spec, fixUsage }, usage) =>
+  fixUsage || spec.gate?.firstFix?.spent
+    ? { reportedModel: null }
+    : {
+        reportedModel: authorModel(spec, usage),
+        reportedModels: usedModels(usage),
+      };
+
 /**
  * The status the daemon reads: how the agent ended, why, and what it produced.
  *
@@ -163,9 +183,8 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
-    reportedModel: authorModel(run.spec, output.usage),
-    reportedModels: usedModels(output.usage),
-    usage: output.usage.map(entry => ({
+    ...reportedWriters(run, output.usage),
+    usage: gateUsage(run, output).map(entry => ({
       ...entry,
       model: entry.model ?? run.spec.model,
     })),
@@ -183,7 +202,8 @@ export function recordGate(run, ended, output, outcome) {
     outcome.rechecked = true;
     outcome.sessionId = run.spec.gate.recheck;
   }
-  if (run.spec.gate) {
+  // A gate of push hooks alone has no checks to report.
+  if (run.spec.gate?.commands.length) {
     outcome.gatePassed =
       ended.exit.code === 0 &&
       ended.reason === 'exit' &&
@@ -191,4 +211,36 @@ export function recordGate(run, ended, output, outcome) {
       !ended.exit.configurationError &&
       !output.isError;
   }
+}
+
+/** Keep the original turn separate from the cost of the fallback, even
+ * when the CLI reports a running session total.
+ * @param {WrapperRun} run - Current wrapper
+ * @param {CollectedOutput} output - Last author snapshot
+ * @returns {JobStatus['usage']} Rows for this attempt */
+function gateUsage(run, { usage, sessionTotal }) {
+  const {
+    beforeFallback,
+    fixUsage = run.liveFix?.() ?? [],
+    fallbackMs = 0,
+  } = run;
+  const target = run.spec.gate?.firstFix?.target;
+  if (!beforeFallback || !target) {
+    return [...usage, ...fixUsage];
+  }
+  const extra =
+    sessionTotal || run.adapter?.sessionUsage
+      ? usageSince(beforeFallback, usage)
+      : usage;
+  if (!extra.length) {
+    extra.push(usageEntry({ model: run.spec.model }));
+  }
+  return [
+    ...beforeFallback,
+    ...fixUsage,
+    ...extra.map((entry, i) => ({
+      ...entry,
+      fix: { target, ms: i ? 0 : fallbackMs },
+    })),
+  ];
 }

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   describePermissions,
+  describeRights,
   effectivePermissions,
   listensTo,
   may,
@@ -109,6 +110,23 @@ describe('person permissions', () => {
         channels: null,
       }),
       'ask; projects none; DMs only'
+    );
+  });
+
+  it('names what only a built-in group gives', () => {
+    const sre = {
+      group: 'sre',
+      name: 'SRE',
+      permissions: ['ask', 'operate'],
+      projects: null,
+    };
+    assert.equal(
+      describeRights({
+        roles: ['observer'],
+        permissions: null,
+        groups: [/** @type {any} */ (sre)],
+      }),
+      'ask, operate; every project; DMs and groups'
     );
   });
 });

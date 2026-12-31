@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { gitEnvironmentFrom } from '#executor/git.mjs';
 
-import { targetTip } from './branches/archive.mjs';
+import { advertisedBranch, targetTip } from './branches/archive.mjs';
 import { transportFor } from './credentials.mjs';
 import { matchesAccountHost, resolveProject } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
@@ -12,46 +12,41 @@ import { revokeInstallationToken } from './minting.mjs';
 import { safeSource } from './remote.mjs';
 import { prepareTransport } from './transport.mjs';
 
+/** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { Project, ServiceDeps, Services } from '#services/types.d.ts' */
 /** @typedef {Pick<ServiceDeps,'clock'> & Pick<Services,'git'|'settings'> & {paths:Paths,secretsService:Services['secrets']}} TargetDeps */
 
 /** Read the remote advertisement outside any worker repository.
  * @param {string} home - Daemon home
- * @param {string} source - Saved remote
- * @param {string|null} baseRef - Work's target or the remote HEAD
  * @param {Record<string,string>} env - Scoped transport
- * @returns {Promise<string|undefined>} Verified tip, if available */
-async function readTip(home, source, baseRef, env) {
+ * @param {(options:GitOptions)=>Promise<string|null>} read - Remote probe
+ * @returns {Promise<string|null>} Verified answer, or null if absent */
+async function inIsolation(home, env, read) {
   const cwd = await mkdtemp(join(home, 'review-target-'));
   try {
-    return await targetTip(
-      {
-        cwd,
-        env: {
-          ...gitEnvironmentFrom(process.env),
-          ...env,
-          GIT_CEILING_DIRECTORIES: home,
-          GIT_CONFIG_GLOBAL: '/dev/null',
-          GIT_CONFIG_NOSYSTEM: '1',
-        },
-        timeoutMs: 5000,
+    return await read({
+      cwd,
+      env: {
+        ...gitEnvironmentFrom(process.env),
+        ...env,
+        GIT_CEILING_DIRECTORIES: home,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
       },
-      source,
-      baseRef
-    );
+      timeoutMs: 5000,
+    });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
-/** Only a live answer can confirm that a conflict recorded at publication
- * still applies. A local checkout may belong to another node.
+/** Probe the current project remote using scoped credentials.
  * @param {TargetDeps} deps - Leader's Git services
  * @param {Project} project - Saved repository
- * @param {string|null} baseRef - Work's target or the remote HEAD
- * @returns {Promise<string|undefined>} Verified tip, if available */
-export async function liveReviewTarget(deps, project, baseRef) {
+ * @param {(options:GitOptions)=>Promise<string|null>} read - Remote probe
+ * @returns {Promise<string|null|undefined>} Verified answer, absence, or unavailable remote */
+async function probe(deps, project, read) {
   if (project.sourceKind !== 'git' || !safeSource(project.source)) {
     return;
   }
@@ -60,7 +55,7 @@ export async function liveReviewTarget(deps, project, baseRef) {
     const { home } = deps.paths;
     if (!account) {
       if (accountFrom !== 'mapping') {
-        return await readTip(home, project.source, baseRef, {});
+        return await inIsolation(home, {}, read);
       }
       return;
     }
@@ -74,7 +69,7 @@ export async function liveReviewTarget(deps, project, baseRef) {
       const prepared = await prepareTransport(home, connection.transport);
       try {
         await connection.checkCurrent?.();
-        return await readTip(home, project.source, baseRef, prepared.env);
+        return await inIsolation(home, prepared.env, read);
       } finally {
         await prepared.dispose();
       }
@@ -88,7 +83,38 @@ export async function liveReviewTarget(deps, project, baseRef) {
       }
     }
   } catch {
-    // Let the pinned review's regular preflight check the target.
     return undefined;
   }
+}
+
+/** @param {TargetDeps} deps - Leader's Git services
+ * @param {Project} project - Saved repository
+ * @param {string|null} baseRef - Exact branch or remote HEAD
+ * @returns {Promise<string|null|undefined>} Tip, absent ref, or unavailable remote */
+export function advertisedReviewTip(deps, project, baseRef) {
+  return probe(deps, project, async options => {
+    const tip = await targetTip(options, project.source, baseRef);
+    return tip ?? null;
+  });
+}
+
+/** @param {TargetDeps} deps - Leader's Git services
+ * @param {Project} project - Saved repository
+ * @param {string} literal - Project default starting with origin/
+ * @returns {Promise<string|null|undefined>} Hosted branch, absence, or unavailable remote */
+export function advertisedQueueBranch(deps, project, literal) {
+  return probe(deps, project, options =>
+    advertisedBranch(options, project.source, literal)
+  );
+}
+
+/** Only a live answer can confirm that a conflict recorded at publication
+ * still applies. A local checkout may belong to another node.
+ * @param {TargetDeps} deps - Leader's Git services
+ * @param {Project} project - Saved repository
+ * @param {string|null} baseRef - Work's target or the remote HEAD
+ * @returns {Promise<string|undefined>} Verified tip, if available */
+export async function liveReviewTarget(deps, project, baseRef) {
+  const tip = await advertisedReviewTip(deps, project, baseRef);
+  return tip ?? undefined;
 }

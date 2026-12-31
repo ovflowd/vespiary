@@ -1,3 +1,4 @@
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { api } from '../../lib/api.mjs';
@@ -35,8 +36,24 @@ export function confirmRemoval(lane, items) {
       items.length === 1
         ? `Remove “${mergeEntryName(items[0])}”?`
         : `Remove ${items.length} selected entries?`,
-    body: `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`,
-    confirmLabel: 'Remove',
+    body:
+      items.length === 1
+        ? `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`
+        : undefined,
+    bulk:
+      items.length > 1
+        ? {
+            description: `Entries leave ${lane.name} → ${lane.base}, keeping their jobs and branches.`,
+            items: items.map(entry => ({
+              title: mergeEntryName(entry),
+              detail: entry.state,
+            })),
+          }
+        : undefined,
+    confirmLabel:
+      items.length === 1
+        ? 'Remove'
+        : `Remove ${bulkQuantity(items.length, 'entry', 'entries')}`,
     danger: true,
   });
 }
@@ -49,6 +66,7 @@ export function confirmLanding(lane, item) {
   return confirmAction({
     title: `Land “${mergeEntryName(item)}” on ${lane.base}?`,
     body: html`<div class="stack">
+      ${item.branchWarning && html`<p>${item.branchWarning}</p>`}
       ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
       <${LandingChange} change=${item.change} commits=${item.commits} />
     </div>`,
@@ -58,17 +76,23 @@ export function confirmLanding(lane, item) {
 
 /** @param {any} lane - Branch
  * @param {string} action - Command for the whole group
- * @param {number} count - Failed entries it changes
+ * @param {any[]} items - Failed entries shown in the group
  * @returns {Promise<boolean>} Whether the owner confirmed */
-export function confirmFailed(lane, action, count) {
+export function confirmFailed(lane, action, items) {
   const remove = action === 'remove-failed';
-  const entries = plural(count, 'failed entry', 'failed entries');
+  const label = `${remove ? 'Remove' : 'Retry'} ${bulkQuantity(items.length, 'failed entry', 'failed entries')}`;
   return confirmAction({
-    title: `${remove ? 'Remove' : 'Retry'} ${entries}?`,
-    body: remove
-      ? `This removes all failed work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`
-      : `All failed work for ${lane.name} → ${lane.base} waits for a fresh integration, checks and landing approval.`,
-    confirmLabel: remove ? 'Remove all failed' : 'Retry all',
+    title: `${label}?`,
+    bulk: {
+      description: remove
+        ? `Failed work leaves ${lane.name} → ${lane.base}, keeping the jobs and branches.`
+        : `Failed work for ${lane.name} → ${lane.base} gets fresh integration, checks and landing approval.`,
+      items: items.map(entry => ({
+        title: mergeEntryName(entry),
+        detail: entry.reason,
+      })),
+    },
+    confirmLabel: label,
     danger: remove,
   });
 }

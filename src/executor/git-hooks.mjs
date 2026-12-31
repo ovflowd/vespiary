@@ -3,10 +3,12 @@ import { join, relative } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
+import { REAL_OBJECTS } from './constants.mjs';
 import { gitConfigEnv } from './git.mjs';
+import { detectProcMode } from './sandbox-probe.mjs';
 
 /** @import {FileHandle} from 'node:fs/promises' */
-/** @import {LaunchSpec, Supervisor} from './types.d.ts' */
+/** @import {ChildExit, LaunchSpec, Supervisor} from './types.d.ts' */
 
 const network = [
   '--share-net',
@@ -30,8 +32,6 @@ const baseSandbox = [
     dir,
     dir,
   ]),
-  '--proc',
-  '/proc',
   '--dev',
   '/dev',
   '--tmpfs',
@@ -44,7 +44,7 @@ const baseSandbox = [
 
 /** Mount only the toolchain, worktree and read-only Git data.
  * @param {LaunchSpec} spec - Daemon-selected paths
- * @param {string|undefined} path - Executable search path
+ * @param {string|undefined} path - Executable search path for the hook
  * @returns {Promise<{ sandbox: string[]; root: string; env: { GIT_NO_REPLACE_OBJECTS: '1'; GIT_GRAFT_FILE: '/dev/null/none'; PATH: string; HOME: string; TMPDIR: string; CI: string; GIT_CONFIG_NOSYSTEM: string; GIT_TERMINAL_PROMPT: string; }; } | null>}
  * Null when the hook context cannot be sandboxed.
  */
@@ -61,7 +61,11 @@ const hookSandbox = async (spec, path) => {
   if (actualRoot !== root || actualCommon !== commonDir) {
     return null;
   }
-  const sandbox = [...baseSandbox, '--bind', root, root];
+  const procMode = await detectProcMode({ PATH: '/usr/bin:/bin' });
+  // Hooks expose only their own processes. If a fresh procfs is unavailable,
+  // leave /proc empty inside the sandbox.
+  const proc = procMode === 'mount' ? ['--proc', '/proc'] : ['--dir', '/proc'];
+  const sandbox = [...baseSandbox, ...proc, '--bind', root, root];
   if (commonDir) {
     sandbox.push(
       '--ro-bind',
@@ -84,6 +88,7 @@ const hookSandbox = async (spec, path) => {
     ...gitConfigEnv([
       ['safe.directory', root],
       ['credential.helper', ''],
+      ...REAL_OBJECTS,
       [
         'core.hooksPath',
         spec.hookWorkspace?.hooksPath ??
@@ -93,6 +98,11 @@ const hookSandbox = async (spec, path) => {
   };
   return { sandbox, root, env };
 };
+
+/** @param {ChildExit} exit - How a hook ended
+ * @returns {string|null} What went wrong, if anything */
+const describeEnd = ({ code, signal, spawnError }) =>
+  code === 0 ? null : (spawnError ?? signal ?? `exit code ${code}`);
 
 /**
  * Run in the isolated wrapper before the daemon acquires push credentials.
@@ -116,9 +126,11 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
   const { sandbox, root, env } = profile;
   for (const hook of spec.prePush) {
     const [command, ...args] = hook.command;
-    await log.write(`[pre-push] ${JSON.stringify(hook.command)}\n`);
+    const label = JSON.stringify(hook.command);
+    await log.write(`[pre-push] ${label}\n`);
     const cwd = await realpath(join(spec.cwd, hook.cwd)).catch(() => null);
-    let failed = true;
+    /** @type {string|null} */
+    let problem = 'its folder is not in the worktree';
     if (cwd && !relative(root, cwd).split('/').includes('..')) {
       let expired = false;
       const timer = setTimeout(() => {
@@ -143,14 +155,18 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
             stdio: ['ignore', log.fd, log.fd],
           }
         );
-        failed = expired || result.code !== 0;
+        problem = expired
+          ? `timed out after ${hook.timeoutSeconds} s`
+          : describeEnd(result);
       } finally {
         clearTimeout(timer);
       }
     }
-    if (failed) {
-      const message = `pre-push ${command} failed (${hook.failure})`;
-      await log.write(`[vespiary] ${message}\n`);
+    if (problem) {
+      const message = `pre-push failed (${hook.failure}, ${problem}): ${label}`;
+      // The full command is above the output. A long one here would take the
+      // place of the output in what the agent gets.
+      await log.write(`[vespiary] ${message.slice(0, 200)}\n`);
       if (hook.failure === 'block' || supervisor.reason !== 'exit') {
         return message;
       }

@@ -1,9 +1,11 @@
-import { conflict, hasErrorCode } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { checkIncident } from './check-incidents.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
 import { sortEntries } from './edit-entry.mjs';
-import { digest, laneFor } from './policy.mjs';
+import { leftBehind } from './legacy-lanes.mjs';
+import { laneFor } from './policy.mjs';
 import {
   dismissWorkers,
   requestsOf,
@@ -16,33 +18,6 @@ import { pushed, restart, underTerms } from './terms.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { Lane, Entry } from './types.d.ts' */
-
-/** Up to 0.3.0-rc.5 the key was a digest of the settings, so every change of
- * them started another queue and left the last one behind. */
-const former = /^[a-f0-9]{64}$/;
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Queue of an earlier release
- * @returns {Promise<string>} Digest of the remote its work was pushed to, or nothing if no job is left to tell */
-const sourceOf = async (ctx, lane) => {
-  for (const { id } of lane.entries) {
-    try {
-      const job = await ctx.services.jobs.get(id);
-      if (typeof job.metadata.mergeSource === 'string') {
-        return job.metadata.mergeSource;
-      }
-    } catch (error) {
-      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
-        throw error;
-      }
-    }
-  }
-  return '';
-};
-
-/** @param {Lane} lane - Queue
- * @returns {number} Its latest review */
-const latest = lane => Math.max(0, ...lane.entries.map(e => e.reviewedAt));
 
 /** @param {Entry} e - Work in a queue
  * @returns {boolean} Whether the target has it */
@@ -98,44 +73,16 @@ const combine = lanes => {
   return work;
 };
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {{base:string,formerKey:string}} target - Branch, and the key an earlier release gave the current settings
- * @returns {Promise<Lane[]>} Queues left behind, the one in use until the update first */
-async function leftBehind(ctx, p, { base, formerKey }) {
-  const { kv } = ctx.services;
-  const source = digest(p.source);
-  /** @type {Lane[]} */
-  const rows = [];
-  const keys = await kv.keys(QUEUE_NAMESPACE);
-  for (const key of keys.filter(name => former.test(name))) {
-    /** @type {Lane|undefined} */
-    const lane = await kv.get(QUEUE_NAMESPACE, key);
-    if (lane?.project !== p.id || lane.base !== base) {
-      continue;
-    }
-    // Only the current settings lead to a key that names this remote.
-    let from = source;
-    if (key !== formerKey) {
-      from = await sourceOf(ctx, lane);
-    }
-    if (from === source) {
-      rows.push(lane);
-    }
-  }
-  return rows.toSorted(
-    (a, b) =>
-      Number(b.key === formerKey) - Number(a.key === formerKey) ||
-      latest(b) - latest(a)
-  );
-}
-
-/** What a decision about the queue takes back in an earlier one. A pause, a new
- * grant and the choice of automatic enrollment win there by themselves.
+/** What a decision about the queue takes back in an earlier one. A pause and a
+ * new grant win there by themselves. The choice of automatic enrollment is a
+ * setting of the project now, which a choice that 0.3 stored in a queue would
+ * win over.
  * @type {Record<string,Partial<Lane>|undefined>} */
 const OVERRULED = {
   resume: { paused: false, pauseReason: undefined },
   revoke: { grant: undefined },
+  automatic: { automatic: undefined },
+  manual: { automatic: undefined },
 };
 
 /** Somebody can decide about a queue in the first seconds after an update,
@@ -193,10 +140,10 @@ const settleAlerts = async (ctx, lanes, entries) => {
  * changed the settings. Only the holder of the worker lease may do this.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {string} base - Target branch */
-export async function adoptQueues(ctx, p, base) {
+ * @param {string} target - Target branch */
+export async function adoptQueues(ctx, p, target) {
   const { kv, eventsLog } = ctx.services;
-  const { key, terms, formerKey } = await laneFor(ctx, p, base);
+  const { key, terms, formerKey, base } = await laneFor(ctx, p, target);
   const rows = await leftBehind(ctx, p, { base, formerKey });
   if (!rows.length) {
     return;
@@ -215,6 +162,7 @@ export async function adoptQueues(ctx, p, base) {
   /** @type {Lane} */
   const next = {
     ...first,
+    base,
     key,
     paused: flags.some(lane => lane.paused),
     pauseReason: flags.find(lane => lane.pauseReason)?.pauseReason,
@@ -225,6 +173,11 @@ export async function adoptQueues(ctx, p, base) {
   };
   await kv.transaction(async () => {
     await settleAlerts(ctx, lanes, next.entries);
+    const prior = [
+      ...(stored?.entries ?? []),
+      ...rows.flatMap(row => row.entries),
+    ];
+    await checkIncident(ctx, prior, next);
     const saved = await kv.compareAndSet(QUEUE_NAMESPACE, key, stored, next);
     if (!saved) {
       throw conflict('Queue changed');
@@ -241,7 +194,9 @@ export async function adoptQueues(ctx, p, base) {
       }
     }
     await dismissWorkers(ctx, stored ? [stored, ...rows] : rows, next);
-    await eventsLog.append('merge.updated');
+    await eventsLog.append('merge.updated', {
+      subject: { kind: 'project', id: p.id },
+    });
   });
 }
 

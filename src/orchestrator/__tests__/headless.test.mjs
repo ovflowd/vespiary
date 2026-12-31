@@ -12,9 +12,11 @@ import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { parseCodexLine } from '#providers/codex/parser.mjs';
 import { parseGrokLine } from '#providers/grok/parser.mjs';
 import { parseOpencodeLine } from '#providers/opencode/parser.mjs';
+import { requiresProc } from '#test/host.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { KILL_GRACE_MS, OUTPUT_GRACE_MS } from '../constants.mjs';
+import { HeadlessConsole } from '../headless-console.mjs';
 import { runHeadlessTurn } from '../headless.mjs';
 import { cliWithCommand } from './fixtures/leftover.mjs';
 
@@ -22,7 +24,7 @@ import { cliWithCommand } from './fixtures/leftover.mjs';
 
 /** @import { TurnResult } from '../types.d.ts' */
 /** @import { ProviderEvent } from '#providers/types.d.ts' */
-/** @import { ProcStat } from '../../executor/types.d.ts' */
+/** @import { ProcStat } from '../../executor/wrapper-types.d.ts' */
 
 /**
  * @param {string} line
@@ -130,6 +132,8 @@ const runWith = (script, env) =>
  * @returns {string}
  */
 const login = name => `{"accessToken":"${name}-access-token-0123456789"}`;
+
+const skipZombie = await requiresProc();
 
 describe('headless turns', () => {
   it('collects the session id, text, tools, usage and ignores lines that are not events', async () => {
@@ -309,6 +313,17 @@ describe('headless turns', () => {
     assert.equal(result.error, `27 1 ${argument}`);
   });
 
+  it('masks the error like the console: options with a secret and control sequences', async () => {
+    const reason = 'cannot run --password hunter42 \x1b]0;title\x07\x1b[2Jhere';
+    for (const script of [
+      `process.stderr.write(${JSON.stringify(reason)}); process.exit(1)`,
+      `console.log(${JSON.stringify(JSON.stringify({ type: 'error', message: reason }))})`,
+    ]) {
+      const result = await turn(script);
+      assert.equal(result.error, 'cannot run --password [redacted] here');
+    }
+  });
+
   it('suppresses echoed prompt data on a broken pipe and SIGTERM', async () => {
     const result = await turn(
       `
@@ -433,7 +448,7 @@ describe('headless turns', () => {
 
   it(
     'ends a stopped turn at once when only a zombie is left in its group',
-    { timeout: 15_000, skip: process.platform !== 'linux' },
+    { timeout: 15_000, skip: skipZombie },
     async t => {
       const supported = await procSupported();
       if (!supported) {
@@ -549,6 +564,40 @@ describe('headless turns', () => {
     );
     // The cut falls into the key: nothing of it is left.
     assert.match(String(cut.error), /^(?:\[redacted\])?x+$/);
+  });
+
+  it('hides its keys on the console too, while the turn runs and after', async () => {
+    // No pattern knows this one: only the turn's own environment gives it away.
+    const key = 'Zq7vK2mWx9LpRt4YbN8cHd5FgJ1sAeUo3TiQw6E';
+    const shown = new HeadlessConsole();
+    /** @type {string[]} */
+    const live = [];
+    await runHeadlessTurn({
+      invocation: {
+        command: process.execPath,
+        args: [
+          '-e',
+          `
+          const print = text => console.log(JSON.stringify({ type: 'text', text }));
+          print('It is ' + process.env.OPENAI_API_KEY);
+          setTimeout(() => print('the end'), 300);
+        `,
+        ],
+        env: { OPENAI_API_KEY: key },
+        stdin: 'ignore',
+      },
+      parseLine(line) {
+        // The lines before this one are on the console by now.
+        live.push(shown.text());
+        return parseLine(line);
+      },
+      cwd: process.cwd(),
+      prompt: '',
+      timeoutMs: 20_000,
+      console: shown,
+    });
+    assert.deepEqual(live, ['', 'It is [redacted]']);
+    assert.equal(shown.text(), 'It is [redacted]\nthe end');
   });
 
   it('hides the tokens of its login, from before the turn and renewed ones', async () => {

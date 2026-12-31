@@ -152,6 +152,37 @@ describe('orchestrator controller (headless mode)', () => {
     }
   });
 
+  it('says how many earlier replies the typed one stands in for', async () => {
+    await h.orchestrator.tick();
+    await idle(h);
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    const asked = await h.services.requests.post({
+      text: 'Ship it?',
+      source: 'web',
+      fromLabel: 'Alice',
+      personId: owner.id,
+    });
+    const actor = { by: 'passkey:alice', personId: owner.id, present: true };
+
+    await h.services.requests.reply(asked.id, 'stop, not the API', actor);
+    await h.services.requests.reply(asked.id, 'thanks', actor);
+    /** @returns {string | undefined} The turn given the last reply */
+    const last = () =>
+      h.provider.turns
+        .map(turn => String(turn.initialPrompt))
+        .find(prompt => prompt.includes('thanks'));
+    await waitUntil(() => last() !== undefined, { what: 'the last reply' });
+    await idle(h);
+
+    assert.match(
+      String(last()),
+      /it adds to that request and 1 more message\(s\) there, so read list_requests and get_replies first/
+    );
+  });
+
   for (const saved of [true, false]) {
     it(`keeps untrusted fields out of the complete wake prompt (saved session: ${saved})`, async () => {
       const person = await hostileNames(h);

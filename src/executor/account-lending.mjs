@@ -1,3 +1,4 @@
+/** @import { Account } from '#services/types.d.ts' */
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -16,7 +17,12 @@ import {
 } from '#providers/login-files.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
-import { ACCOUNT_DIR, LOGIN_RENEWED, STOP_POLL_MS } from './constants.mjs';
+import {
+  FIX_ACCOUNT_DIR,
+  ACCOUNT_DIR,
+  LOGIN_RENEWED,
+  STOP_POLL_MS,
+} from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
 import { claimFolder } from './files.mjs';
 import { levelLogins } from './login-copies.mjs';
@@ -54,11 +60,19 @@ const lentHome = (runtime, jobId) =>
  * @param {TrackedJob} item - The job
  * @param {{ credential: AccountCredential, adapter: ProviderAdapter }} account
  * - The account and its provider
+ * @param {boolean} [fix] - Separate provider for the first check repair
  * @returns {Promise<AccountCredential>} The credential, pointing at the job's
  * own home
  */
-const lendAccount = async (runtime, item, { credential, adapter }) => {
-  const home = lentHome(runtime, item.id);
+const lendAccount = async (
+  runtime,
+  item,
+  { credential, adapter },
+  fix = false
+) => {
+  const home = fix
+    ? join(runtime.paths.job(item.id).dir, FIX_ACCOUNT_DIR)
+    : lentHome(runtime, item.id);
   await bestEffort(
     runtime,
     { what: "clear the job's account home", jobId: item.id },
@@ -81,7 +95,11 @@ const lendAccount = async (runtime, item, { credential, adapter }) => {
     }
   }
 
-  item.state.lentLogin = lent;
+  if (fix) {
+    item.state.fixLogin = { ...lent, provider: adapter.id };
+  } else {
+    item.state.lentLogin = lent;
+  }
   await saveState(runtime.paths, item);
 
   return { ...credential, home };
@@ -96,16 +114,58 @@ const LASTING_HOLD = / is disabled$| is unavailable for /;
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
+ * @param {string} [fixProvider] - Another provider for the first fix
  * @returns {Promise<AccountCredential | null>} Its credential (isolated: in the
  * job's own home), or null for none
  */
-export const selectAccount = async (runtime, item) => {
+export const selectAccount = async (runtime, item, fixProvider) => {
+  const { services } = runtime.ctx;
+  const { job } = item.state;
+  const account = await pickAccount(runtime, item, fixProvider);
+  if (fixProvider) {
+    item.state.fixAccountId = account?.id;
+  } else {
+    item.state.accountLabel = account?.label ?? null;
+  }
+  if (!account) {
+    return null;
+  }
+
+  const credential = await accountCredential(
+    services.accounts,
+    runtime.paths.home,
+    account
+  );
+  const adapter = getProvider(fixProvider ?? job.provider);
+  if (!runtime.isolated && !parentReview(job)) {
+    if (!fixProvider) {
+      item.state.ownLogins = await homeLogins(credential.home, adapter);
+    }
+
+    return credential;
+  }
+
+  return lendAccount(
+    runtime,
+    item,
+    { credential, adapter },
+    Boolean(fixProvider)
+  );
+};
+
+/**
+ * Select an available account with the same hold rules for both turns.
+ * @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Author
+ * @param {string} [fixProvider] - Separate provider
+ * @returns {Promise<Account|null>} Available account */
+async function pickAccount(runtime, item, fixProvider) {
   const { services } = runtime.ctx;
   const { job } = item.state;
   let account;
   try {
-    account = await services.accounts.pick(job.provider, {
-      pinned: job.accountId,
+    account = await services.accounts.pick(fixProvider ?? job.provider, {
+      pinned: fixProvider ? null : job.accountId,
       availableOnly: true,
       accountFailover: job.metadata.accountFailover === true,
       preferSubscription:
@@ -131,25 +191,8 @@ export const selectAccount = async (runtime, item) => {
       : error;
   }
 
-  item.state.accountLabel = account?.label ?? null;
-  if (!account) {
-    return null;
-  }
-
-  const credential = await accountCredential(
-    services.accounts,
-    runtime.paths.home,
-    account
-  );
-  const adapter = getProvider(job.provider);
-  if (!runtime.isolated && !parentReview(job)) {
-    item.state.ownLogins = await homeLogins(credential.home, adapter);
-
-    return credential;
-  }
-
-  return lendAccount(runtime, item, { credential, adapter });
-};
+  return account;
+}
 
 /**
  * The jobs whose agent runs on this node with a copy of an account's login.
@@ -162,7 +205,7 @@ const borrowers = runtime =>
     .values()
     .filter(
       ({ state, pid, finishing, ending }) =>
-        state.lentLogin &&
+        (state.lentLogin || state.fixLogin) &&
         state.phase === 'launched' &&
         pid &&
         (!finishing || ending)
@@ -213,15 +256,20 @@ const recordCopy = async (runtime, { item, lent, name }, copy) => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob[]} items - The jobs
+ * @param {string} accountId - Account whose home to hold
  * @param {AsyncDisposableStack} stack - How long the homes stay open
  * @returns {Promise<Map<TrackedJob, string>>} Where to reach each until then,
  * less those that are not the daemon's own directory any more
  */
-const holdHomes = async (runtime, items, stack) => {
+const holdHomes = async (runtime, items, accountId, stack) => {
   const uid = process.getuid?.();
   const homes = new Map();
   for (const item of items) {
-    const home = await openTarget(lentHome(runtime, item.id)).catch(() => null);
+    const path =
+      item.state.fixLogin?.accountId === accountId
+        ? join(runtime.paths.job(item.id).dir, FIX_ACCOUNT_DIR)
+        : lentHome(runtime, item.id);
+    const home = await openTarget(path).catch(() => null);
     if (home) {
       stack.use(home.handle);
       if (uid === undefined || home.uid === uid) {
@@ -253,12 +301,19 @@ const levelAccount = async (runtime, { accountId, adapter, ended }) => {
   const levelBorrowers = async () => {
     const items = borrowers(runtime)
       .concat(ended ?? [])
-      .filter(({ state }) => state.lentLogin?.accountId === accountId);
+      .filter(
+        ({ state }) =>
+          state.lentLogin?.accountId === accountId ||
+          state.fixLogin?.accountId === accountId
+      );
     await using stack = new AsyncDisposableStack();
-    const homes = await holdHomes(runtime, items, stack);
+    const homes = await holdHomes(runtime, items, accountId, stack);
     for (const name of adapter.loginFiles) {
       const jobs = items.flatMap(item => {
-        const lent = item.state.lentLogin;
+        const lent =
+          item.state.fixLogin?.accountId === accountId
+            ? item.state.fixLogin
+            : item.state.lentLogin;
         const key = lent?.files[name];
         const dir = homes.get(item);
         if (!lent || !key || !dir) {
@@ -308,7 +363,11 @@ const levelAccount = async (runtime, { accountId, adapter, ended }) => {
  */
 export const keepLoginsCurrent = async runtime => {
   const lent = new Map(
-    borrowers(runtime).map(item => [item.state.lentLogin?.accountId, item])
+    borrowers(runtime).flatMap(item =>
+      [item.state.lentLogin, item.state.fixLogin].flatMap(login =>
+        login ? [[login.accountId, item]] : []
+      )
+    )
   );
   for (const [accountId, { id, state }] of lent) {
     await bestEffort(
@@ -317,7 +376,11 @@ export const keepLoginsCurrent = async runtime => {
       () =>
         levelAccount(runtime, {
           accountId: String(accountId),
-          adapter: getProvider(state.job.provider),
+          adapter: getProvider(
+            state.fixLogin?.accountId === accountId
+              ? state.fixLogin.provider
+              : state.job.provider
+          ),
         })
     );
   }
@@ -355,7 +418,7 @@ export const triedLogins = ({ state }) => {
  * login, which then stays where it is
  * @returns {Promise<void>}
  */
-export const returnLogin = async (runtime, item, { signedOut }) => {
+const returnOwn = async (runtime, item, { signedOut }) => {
   const { lentLogin, job } = item.state;
   if (!lentLogin) {
     return;
@@ -378,5 +441,30 @@ export const returnLogin = async (runtime, item, { signedOut }) => {
     // The job that renewed it first may not have opened its copy yet.
     await delay(2 * STOP_POLL_MS);
     await levelAccount(runtime, { accountId, adapter });
+  }
+};
+
+/**
+ * Returns the logins of the job and of its first fix. One that fails must not
+ * cost the other account its login, and still throws: the copies stay then.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ signedOut: boolean }} ended - Whether the provider refused the
+ * job's own login
+ * @returns {Promise<void>}
+ */
+export const returnLogin = async (runtime, item, ended) => {
+  const { fixLogin } = item.state;
+  try {
+    if (fixLogin) {
+      await levelAccount(runtime, {
+        accountId: fixLogin.accountId,
+        adapter: getProvider(fixLogin.provider),
+        ended: item,
+      });
+    }
+  } finally {
+    await returnOwn(runtime, item, ended);
   }
 };

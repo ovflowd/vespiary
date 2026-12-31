@@ -1,12 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { api } from '../../lib/api.mjs';
-import {
-  chatLoadError,
-  loadChat,
-  mergeMessages,
-  sendChat,
-} from '../../lib/chat/messages.mjs';
+import { chatLoadError, loadChat, sendChat } from '../../lib/chat/messages.mjs';
 import {
   chatPreference,
   saveChatPreference,
@@ -18,6 +12,10 @@ import {
   WIDTH_KEY,
 } from '../../lib/chat/preferences.mjs';
 import {
+  conversationId,
+  conversations,
+  conversationVersion,
+  unreadCounts,
   chatCanAttach,
   chatCommands,
   chatDraft,
@@ -34,28 +32,23 @@ import {
 import { inConversation } from '../../lib/conversation.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
-import { readMore } from '../../lib/paging.mjs';
 import { IconButton } from '../buttons/icon-button.mjs';
 import { Icon } from '../icons.mjs';
-import { PagingFooter, usePrepend } from '../paging.mjs';
 import { SideSheet } from '../side-sheet.mjs';
 import { SkeletonRow } from '../skeleton.mjs';
 import { Empty } from '../ui/empty.mjs';
 import { ErrorNotice } from '../ui/error-notice.mjs';
 import { Composer } from './composer.mjs';
+import { ConversationControls } from './conversations.mjs';
 import {
   useNarrow,
   useDockTransition,
   toggleFromOpener,
   useOpenFocus,
 } from './dock.mjs';
+import { ChatLog } from './log.mjs';
 import { uploadUrl } from './message.mjs';
-import {
-  Announcer,
-  ThreadItems,
-  useDropZone,
-  useStickToBottom,
-} from './thread.mjs';
+import { useDropZone } from './thread.mjs';
 
 /** @import { ChatCommand, ChatMessage, ChatWait, Markup } from '../../types.d.ts' */
 
@@ -71,26 +64,22 @@ const DOCK_ID = 'chat-dock';
 /** The most unread answers the button counts; more show as 9+. */
 const UNREAD_CAP = 9;
 
-/** @returns {number} Page width excluding the fixed desktop sidebar */
-const usableWidth = () => {
-  const sidebar = document.querySelector('.shell > .sidebar');
-  const occupied =
-    sidebar && getComputedStyle(sidebar).position !== 'fixed'
-      ? sidebar.getBoundingClientRect().width
-      : 0;
-  return document.documentElement.clientWidth - occupied;
-};
+/** The space to leave for the page when chat docks, in pixels. */
+const PAGE_MIN_WIDTH = 400;
 
 /**
  * The edge that resizes the panel, by pointer or by the arrow keys, Home and
  * End.
  *
- * @param {{ width: number, onResize: (width: number) => void }} props - The
+ * @param {{ width: number, max: number, onResize: (width: number) => void }} props - The
  * width, and what sets it
  * @returns {Markup} The separator
  */
-const ResizeHandle = ({ width, onResize }) => {
-  const max = clampWidth(Number.MAX_SAFE_INTEGER, usableWidth());
+const ResizeHandle = ({ width, max, onResize }) => {
+  /** @param {number} next - The requested width */
+  const resize = next => {
+    onResize(Math.min(max, Math.max(MIN_WIDTH, next)));
+  };
 
   /** @param {PointerEvent} event - The press on the edge */
   const onPointerDown = event => {
@@ -102,10 +91,7 @@ const ResizeHandle = ({ width, onResize }) => {
      * @param {PointerEvent} move - The pointer moving
      * @returns {void} No return value.
      */
-    const onMove = move =>
-      onResize(
-        clampWidth(width + direction * (move.clientX - start), usableWidth())
-      );
+    const onMove = move => resize(width + direction * (move.clientX - start));
     handle.setPointerCapture(event.pointerId);
 
     /** Stops following the pointer. */
@@ -132,7 +118,7 @@ const ResizeHandle = ({ width, onResize }) => {
 
     if (next !== undefined) {
       event.preventDefault();
-      onResize(clampWidth(next, usableWidth()));
+      resize(next);
     }
   };
 
@@ -229,47 +215,6 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
 };
 
 /**
- * Pages back from the earliest loaded message in the live dock.
- * @param {{current:HTMLDivElement|null}} list - Scroll container
- * @param {ChatPanelProps} props - Thread
- * @returns {ReturnType<typeof usePrepend> | null} Top sentinel state
- */
-const useHistory = (list, { history, messages }) => {
-  const [resume, setResume] = useState(/** @type {string|null} */ (''));
-  const next =
-    history && resume !== null && messages.length
-      ? resume || String(messages[0]?.id)
-      : null;
-  const paging = usePrepend(list, 'chat', next, async (id, signal, pages) => {
-    const page = await readMore(
-      id,
-      signal,
-      async position => {
-        const params = new URLSearchParams({ limit: '50' });
-        if (position) {
-          params.set('before', position);
-        }
-        const result = await api.get(`/messaging/web/messages?${params}`, {
-          signal,
-        });
-        const items = /** @type {typeof messages} */ (result.messages);
-        const before = items.length === 50 ? String(items[0]?.id) : null;
-        return { items, next: before };
-      },
-      { seen: new Set(messages.map(message => message.id)), budget: pages }
-    );
-    return {
-      count: page.items.length,
-      /** Preserves any newer copy already received. */ insert: () => {
-        setResume(page.next && page.items.length ? '' : page.next);
-        chatMessages.value = mergeMessages(page.items, chatMessages.value);
-      },
-    };
-  });
-  return history && messages.length ? paging : null;
-};
-
-/**
  * The chat's content: the thread, what is going on, and the composer. Files
  * dropped anywhere on it are attached.
  *
@@ -279,16 +224,8 @@ const useHistory = (list, { history, messages }) => {
 export const ChatPanel = props => {
   const messages = props.messages.filter(inConversation);
   const { uploadSrc = uploadUrl, canAttach = true } = props;
-  const list = useRef(/** @type {HTMLDivElement | null} */ (null));
   const adder = useRef(/** @type {((files: File[]) => void) | null} */ (null));
   const drop = useDropZone(adder);
-
-  const paging = useHistory(list, { ...props, messages });
-  const waiting = props.waiting ?? null;
-  useStickToBottom(
-    list,
-    messages.length + (waiting ? 0.25 : 0) + (waiting?.cause ? 0.25 : 0)
-  );
 
   return html`<div
     id=${props.id}
@@ -296,6 +233,7 @@ export const ChatPanel = props => {
     ...${drop.on}
   >
     ${props.dialog ? null : html`<${ChatHeader} onClose=${props.onClose} />`}
+    <${ConversationControls} visible=${props.history} />
     <${ChatState}
       loading=${props.loading ?? false}
       error=${props.error ?? null}
@@ -304,24 +242,12 @@ export const ChatPanel = props => {
       canAttach=${canAttach}
       onRetry=${props.onRetry}
     />
-    <div
-      class="chat-log"
-      role="log"
-      aria-live="off"
-      aria-label="Messages"
-      ref=${list}
-    >
-      ${paging ? html`<${PagingFooter} up paging=${paging} />` : null}
-      <ol class="chat-list">
-        <${ThreadItems}
-          messages=${messages}
-          uploadSrc=${uploadSrc}
-          now=${props.now}
-          waiting=${waiting}
-        />
-      </ol>
-    </div>
-    <${Announcer} messages=${messages} waiting=${waiting} />
+    <${ChatLog}
+      ...${props}
+      key=${conversationVersion.value}
+      messages=${messages}
+      uploadSrc=${uploadSrc}
+    />
     <${Composer}
       onSend=${props.onSend}
       commands=${props.commands ?? []}
@@ -342,7 +268,7 @@ export const ChatPanel = props => {
 const savedWidth = () => {
   const saved = Number(chatPreference(WIDTH_KEY));
 
-  return clampWidth(saved || DEFAULT_WIDTH, usableWidth());
+  return saved || DEFAULT_WIDTH;
 };
 
 /**
@@ -353,30 +279,60 @@ const savedWidth = () => {
 const closeChat = () => toggleChat(false);
 
 /**
- * Restores the preferred width when the window can fit it again.
- *
- * @returns {{ width: number, resize: (next: number) => void }} Dock sizing
+ * Fits chat to the shell as the sidebar or the page's scrollbar changes.
+ * @param {boolean} open - Whether chat now reserves a scrollbar gutter
+ * @returns {{ width: number, max: number, overlay: boolean, resize: (next: number) => void }} Dock sizing
  */
-const useDockWidth = () => {
-  const [width, setWidth] = useState(savedWidth);
+const useDockWidth = open => {
+  const [preferred, setPreferred] = useState(savedWidth);
+  const [{ max, overlay }, setSpace] = useState({
+    max: DEFAULT_WIDTH,
+    overlay: false,
+  });
   useLayoutEffect(() => {
-    /**
-     * Rechecks the viewport limit.
-     * @returns {void} No return value.
-     */
-    const updateWidth = () => setWidth(savedWidth());
-    updateWidth();
-    window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
-  }, []);
+    const shell = document.querySelector('.shell');
+    const sidebar = shell?.querySelector(':scope > .sidebar');
+    const area = shell ?? document.documentElement;
+    /** Reads the space available for chat and the page. */
+    const update = () => {
+      const drawer = sidebar && getComputedStyle(sidebar).position === 'fixed';
+      const occupied =
+        sidebar && !drawer ? sidebar.getBoundingClientRect().width : 0;
+      const available = area.clientWidth - occupied;
+      const dockLimit = Math.floor(available - PAGE_MIN_WIDTH);
+      const needsOverlay = !!(shell && (drawer || dockLimit < MIN_WIDTH));
+      const shareLimit = clampWidth(Number.MAX_SAFE_INTEGER, available);
+      const limit =
+        shell && !needsOverlay ? Math.min(shareLimit, dockLimit) : shareLimit;
+      setSpace(previous =>
+        previous.max === limit && previous.overlay === needsOverlay
+          ? previous
+          : { max: limit, overlay: needsOverlay }
+      );
+    };
+
+    // Opening chat can reserve the gutter before an observer notification.
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    if (sidebar) {
+      observer.observe(sidebar);
+    }
+    return () => observer.disconnect();
+  }, [open]);
 
   /** @param {number} next - The new width */
   const resize = next => {
-    setWidth(next);
+    setPreferred(next);
     saveChatPreference(WIDTH_KEY, String(next));
   };
 
-  return { width, resize };
+  return {
+    width: Math.min(max, Math.max(MIN_WIDTH, preferred)),
+    max,
+    overlay,
+    resize,
+  };
 };
 
 /**
@@ -388,18 +344,19 @@ const useDockWidth = () => {
  */
 export const ChatDock = () => {
   const narrow = useNarrow();
-  const { width, resize } = useDockWidth();
   const slot = useRef(/** @type {HTMLElement | null} */ (null));
   const input = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const open = chatOpen.value;
+  const { width, max, overlay, resize } = useDockWidth(open);
 
   const mounted = useDockTransition(open, narrow, slot);
   useOpenFocus(open, input);
   useLayoutEffect(() => {
     if (slot.current) {
       slot.current.style.setProperty('--chat-width', `${width}px`);
+      slot.current.style.setProperty('--chat-max', `${max}px`);
     }
-  }, [width, open, narrow]);
+  }, [width, max, open, narrow]);
 
   if (!open && (inboxOpen.value || narrow || !mounted)) {
     return null;
@@ -431,9 +388,10 @@ export const ChatDock = () => {
     onClose=${closeChat}
     slot=${slot}
     labelledBy="chat-title"
+    dockClass=${overlay ? 'chat-overlay' : undefined}
   >
     ${panel}
-    ${!narrow && html`<${ResizeHandle} width=${width} onResize=${resize} />`}
+    ${!narrow && html`<${ResizeHandle} width=${width} max=${max} onResize=${resize} />`}
   <//>`;
 };
 
@@ -444,7 +402,11 @@ export const ChatDock = () => {
  * @returns {Markup} The button
  */
 export const ChatButton = ({ class: extra }) => {
-  const unread = chatUnread.value;
+  const unread = conversations.value.reduce(
+    (sum, { id }) =>
+      id === conversationId.value ? sum : sum + (unreadCounts.value[id] ?? 0),
+    chatUnread.value
+  );
   const open = chatOpen.value;
   const count = unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(unread);
   const label = unread > 0 ? `Chat, ${count} unread` : 'Chat';

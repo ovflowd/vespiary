@@ -1,111 +1,69 @@
 import { z } from 'zod';
 
-import { effort as level } from '#config/effort.mjs';
-import { providerId } from '#config/fields.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { liveReviewTarget } from '#git/review-target.mjs';
-import { roleProblem } from '#providers/roles.mjs';
+import { jobChecksFor, passedChecksFor } from '#git/job-checks.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { MAX_PRIORITY } from '../constants.mjs';
-import { setValue } from '../kv.mjs';
+import { hasPull } from '../job-push.mjs';
+import { get as getJob } from '../job-read.mjs';
+import { getValue, keys } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
-import { inheritContext } from '../queue/continuation.mjs';
+import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
-import { fallbackTarget } from '../queue/model.mjs';
+import {
+  refusedTargets,
+  reviewRefusalTargets,
+} from '../queue/refusal-targets.mjs';
+import { workBases } from '../work-base.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
-import { independentReviewer } from './convergence.mjs';
-import { fixSpec } from './fix-writer.mjs';
+import { attachReview } from './completion.mjs';
+import { lockfileFixSpec } from './fix-writer.mjs';
 import { knownFindings } from './followup-filing.mjs';
-import { fitPrompt } from './prompts.mjs';
+import { fitPrompt, fixPrompt } from './prompts.mjs';
+import { reviewChoice } from './reviewer-choice.mjs';
 import { retireParked, save } from './state.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
+/** @typedef {'fix'|'refresh'|'lockfile'} FixKind */
+/** @typedef {FixKind|'review'|'triage'} ChildKind */
 
-/** Prefer independent configured targets without pinning an account or
- * overriding the normal lease-time availability checks.
- * @param {Context} ctx - Current work
- * @param {Round|undefined} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
- * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
- * independent of the prior one, if configured. */
-async function reviewer({ deps, project, root, work }, prior) {
-  if (!prior) {
-    return;
-  }
-  const swarm = await deps.settings.get('swarm');
-  const providers = await deps.settings.get('providers');
-  const accounts = await deps.accounts.list();
-  const specs = new Set([
-    ...swarm.fallbacks,
-    ...accounts
-      .filter(account => account.enabled)
-      .map(account => account.provider),
-    swarm.provider,
-    ...Object.entries(providers).flatMap(([name, p]) =>
-      p.preferredModels.map(model => `${name}:${model}`)
-    ),
-  ]);
-  const node = await nextNode(deps, root, work);
-  for (const spec of specs) {
-    const target = fallbackTarget(
-      { swarm, providers },
-      project.providerOverrides,
-      spec,
-      node
-    );
-    const provider = providerId.parse(target.provider);
-    if (accounts.some(account => account.provider === provider)) {
-      const available = await deps.accounts.candidates(provider);
-      if (!available.length) {
-        continue;
-      }
-    }
-    const { model, effort, problem } = target;
-    if (
-      !problem &&
-      independentReviewer(prior, { provider, model, accountId: null }) &&
-      !roleProblem(provider, {
-        providers,
-        model,
-        role: 'review',
-        jobMode: 'ro',
-      })
-    ) {
-      return { provider, model, effort: level.parse(effort) };
-    }
-  }
-  return anotherAccount(deps, prior);
+/** @param {Context['data']} data - Attempts of this work
+ * @returns {Set<string|undefined>} Providers that declined this checkout */
+export function declinedProviders(data) {
+  return new Set(
+    data.history
+      .filter(item => item.workId === data.workId)
+      .flatMap(item =>
+        // Earlier versions recorded any report they refused, without a decline.
+        item.refused && item.declined
+          ? [item.provider]
+          : (item.declinedTriage ?? [])
+      )
+  );
 }
 
 /** @param {Context['deps']} deps - Services
- * @param {Round} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null | undefined,
- * accountId: string } | undefined>} Same provider and model under another
- * account. */
-async function anotherAccount(deps, prior) {
-  if (prior.provider && prior.accountId) {
-    const provider = providerId.parse(prior.provider);
-    const candidates = await deps.accounts.candidates(provider);
-    const account = candidates.find(item =>
-      independentReviewer(prior, {
-        provider,
-        model: prior.model ?? null,
-        accountId: item.id,
-      })
-    );
-    if (account) {
-      return { provider, model: prior.model, accountId: account.id };
-    }
-  }
-}
+ * @returns {Parameters<typeof jobChecksFor>[0]} What tells the checks of a job */
+const checkLookup = deps => ({
+  settings: deps.settings,
+  kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+  jobs: {
+    get: getJob.bind(null, deps),
+    hasPull: hasPull.bind(null, deps),
+    workBases: workBases.bind(null, deps),
+  },
+});
 
 /** @param {Context} ctx - Locked series
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @param {ChildKind} kind - Next action
  * @returns {Promise<Awaited<ReturnType<typeof enqueueChild>> | undefined>} The
  * child, or undefined after marking the series stuck. */
 async function queueChild(ctx, kind) {
@@ -129,62 +87,115 @@ async function queueChild(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
- * @returns {Promise<{ target: any, prompt: string } | null | undefined>} Prompt and
+ * @returns {Promise<{ target: any, prompt: string }>} Prompt and target of a fix */
+async function fixSpec(ctx) {
+  const { deps, work, policy, project, data } = ctx;
+  const defaults = await deps.settings.get('mergeQueue');
+  const { checks } = resolveQueue(defaults, project.providerOverrides);
+  const shorter = await jobChecksFor(checkLookup(deps), project, {
+    ...work,
+    baseRef: fixBase(work) ?? null,
+  });
+  return {
+    prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
+    target: policy.fix,
+  };
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {ChildKind} kind - Next action
+ * @param {string|null} node - Child job affinity
+ * @returns {Promise<{ target: any, prompt: string, excluded?: ReturnType<typeof refusedTargets> } | null | undefined>} Prompt and
  * target of the child, if one is available. */
-async function childSpec(ctx, kind) {
-  const { work, policy, data } = ctx;
+async function childSpec(ctx, kind, node) {
   if (kind === 'refresh') {
     return {
       prompt:
         'Integrate the current target base into the existing work branch, resolve any conflicts, and run the project checks.',
-      target: policy.fix,
+      target: ctx.policy.fix,
     };
   }
   if (kind === 'fix') {
     return fixSpec(ctx);
   }
-  const triage = kind === 'triage';
+  if (kind === 'lockfile') {
+    return lockfileFixSpec(ctx);
+  }
+  return reviewSpec(ctx, kind === 'triage', node);
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {boolean} triage - Ask for an independent release ruling
+ * @param {string|null} node - Child job affinity
+ * @returns {Promise<{target:any,prompt:string,excluded?:ReturnType<typeof refusedTargets>}|null|undefined>}
+ * Review prompt and target, null if none is available, or undefined after
+ * marking the series stuck.
+ */
+async function reviewSpec(ctx, triage, node) {
+  const { deps, project, work, policy, data, root, refused } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
-  /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
-  let target = policy.reviewer;
-  if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
-    target = await reviewer(ctx, prior);
-    if (!target) {
+  const { refusal, files } = await repairEvidence(ctx);
+  const independent = triage || reviewStage(data) === 'tie-break';
+  const declined = declinedProviders(data);
+  const target = await reviewChoice(ctx, node, {
+    triage,
+    independent,
+    prior,
+    refusal,
+    declined,
+  });
+  if (target === null) {
+    if (!declined.size) {
       return null;
     }
+    await save(
+      ctx,
+      'stuck',
+      'Review declined. Configure another provider for a fresh review.'
+    );
+    return;
   }
+  const excluded =
+    refused && refusedTargets(refused, independent ? prior : undefined);
   if (triage) {
     return {
       target,
-      prompt: triagePrompt(data.history, reviewBase(work, ctx.root)),
+      excluded,
+      prompt: triagePrompt(data.history, reviewBase(work, root)),
     };
+  }
+  let passed;
+  if (policy.autoQueue) {
+    passed = await passedChecksFor(checkLookup(deps), project, work);
   }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
-    root: ctx.root,
+    refusal: refusal?.reviewFailure,
+    files,
+    passed,
+    root,
   });
   if (policy.convergence === 'strict') {
-    return { target, prompt };
+    return { target, prompt, excluded };
   }
   const known = await knownFindings(ctx);
-  return { target, prompt: fitPrompt(prompt, [known]) };
+  return { target, prompt: fitPrompt(prompt, [known]), excluded };
 }
 
 /** @param {Context} ctx - Locked series
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
- * @returns {Promise<Job | null>} The queued job, or null when no target is
+ * @param {ChildKind} kind - Next action
+ * @returns {Promise<Job | null | undefined>} The queued job, or null when no target is
  * available. */
 async function enqueueChild(ctx, kind) {
-  const { deps, work, policy, project, data } = ctx;
-  const spec = await childSpec(ctx, kind);
-  if (!spec) {
-    return null;
-  }
-  const { target, prompt } = spec;
-  const fix = kind === 'fix' || kind === 'refresh';
-  const reviewed = data.history.findLast(round => round.reviewedSha);
+  const { deps, work, project, data } = ctx;
   const node = await nextNode(deps, ctx.root, work);
+  const spec = await childSpec(ctx, kind, node);
+  if (!spec) {
+    return spec;
+  }
+  const { target, prompt, excluded } = spec;
+  const fix = !['review', 'triage'].includes(kind);
+  const reviewed = data.history.findLast(round => round.reviewedSha);
   const child = await deps.queue.enqueue(
     {
       project: project.id,
@@ -194,14 +205,15 @@ async function enqueueChild(ctx, kind) {
       reason: fix ? 'Address review blockers' : 'Review the current commit',
       metadata: {
         ...(fix && {
-          ...(kind === 'fix' &&
-            data.lockfileFix === work.id && { repairLockfile: true }),
+          ...(kind === 'lockfile' && { repairLockfile: true }),
           originalBase: ctx.root.metadata.baseCommit,
           lastReviewed: reviewed?.head ?? null,
         }),
+        ...(ctx.refused && { refusalRetryOf: ctx.refused.id }),
         reviewRound:
           data.history.filter(r => r.reviewedSha).length + Number(!fix),
       },
+      [reviewRefusalTargets]: excluded,
       prompt,
       labels: work.labels.filter(label => !project.labels.includes(label)),
       nodeAffinity: node,
@@ -209,13 +221,7 @@ async function enqueueChild(ctx, kind) {
         ? Math.min(MAX_PRIORITY, Math.max(1, work.priority + 1))
         : work.priority,
       ...target,
-      ...(fix
-        ? {
-            mode: 'rw',
-            ...((policy.convergence === 'converge' ||
-              data.lockfileFix === work.id) && { maxAttempts: 1 }),
-          }
-        : { kind: 'review', mode: 'ro', maxAttempts: 1 }),
+      ...childMode(ctx.policy, fix, kind === 'lockfile'),
     },
     { by: kind === 'triage' ? 'review-triage' : 'review-autopilot' }
   );
@@ -228,6 +234,18 @@ async function enqueueChild(ctx, kind) {
     );
   }
   return child;
+}
+
+/** @param {Context['policy']} policy - Series policy
+ * @param {boolean} fix - Whether the child is a writer
+ * @param {boolean} lockfile - Whether the writer is a one-time lockfile repair
+ * @returns {{kind?:'review',mode:'rw'|'ro',maxAttempts?:number}} Child mode and attempt limit */
+function childMode(policy, fix, lockfile) {
+  if (!fix) {
+    return { kind: 'review', mode: 'ro', maxAttempts: 1 };
+  }
+  const once = policy.convergence === 'converge' || lockfile;
+  return { mode: 'rw', ...(once && { maxAttempts: 1 }) };
 }
 
 /** @param {Context} ctx - Current series
@@ -249,6 +267,22 @@ export async function latestPinnedReview(deps, work) {
   }
 }
 
+/** Attach a newer pinned review that finished while the series was waiting.
+ * @param {Context} ctx - Locked series
+ * @param {Row} row - Locked root
+ * @returns {Promise<boolean>} Whether a review was attached */
+export async function reattach({ deps, work, data }, row) {
+  if (work.state !== 'succeeded' || !(data.reviewId || data.approvalId)) {
+    return false;
+  }
+  const latest = await latestPinnedReview(deps, work);
+  if (!latest || latest.id === data.reviewId || data.triageId) {
+    return false;
+  }
+  await attachReview(deps, row, work, latest.id);
+  return true;
+}
+
 /** @param {Context['data']} data - Series awaiting reviewer evidence
  * @returns {'tie-break' | 'reviewing'} A disputed blocker makes the next review
  * a tie-break. */
@@ -259,21 +293,6 @@ export function reviewStage(data) {
   return tie ? 'tie-break' : 'reviewing';
 }
 
-/** @param {Context} ctx - Work to review
- * @returns {Promise<boolean>} Whether recorded conflicts apply to the live target */
-async function stillConflicts({ work, deps, project }) {
-  const { targetCommit, targetConflicts } = work.metadata;
-  if (
-    typeof targetCommit !== 'string' ||
-    !Array.isArray(targetConflicts) ||
-    !targetConflicts.length
-  ) {
-    return false;
-  }
-  const live = await liveReviewTarget(deps, project, work.baseRef);
-  return live === targetCommit;
-}
-
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt
  * @returns {Promise<boolean>} False when no reviewer could be dispatched. */
@@ -281,12 +300,9 @@ export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
-  if (!child) {
-    const conflicted = await stillConflicts(ctx);
-    if (conflicted) {
-      await queueFix(ctx, true);
-      return true;
-    }
+  if (!child && ctx.targetConflicted) {
+    await queueFix(ctx, 'refresh');
+    return true;
   }
   if (child && partialFixReview(ctx, child)) {
     data.reason =
@@ -314,10 +330,11 @@ export async function queueReview(ctx, retry = false) {
 }
 
 /** @param {Context} ctx - Current series
- * @param {boolean} [refresh] - Integrate a moving base
+ * @param {FixKind} [kind] - What the writer should do
  * @returns {Promise<void>} Settles once the fix is queued or the series is
  * blocked. */
-export async function queueFix(ctx, refresh = false) {
+export async function queueFix(ctx, kind = 'fix') {
+  const refresh = kind === 'refresh';
   if (
     refresh &&
     (!ctx.policy.autoFix || ctx.data.baseRefreshId === ctx.work.id)
@@ -330,7 +347,7 @@ export async function queueFix(ctx, refresh = false) {
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
   }
-  const child = await queueChild(ctx, refresh ? 'refresh' : 'fix');
+  const child = await queueChild(ctx, kind);
   if (!child) {
     return;
   }
@@ -351,11 +368,12 @@ export async function queueFix(ctx, refresh = false) {
 
 /** Relations such as the round show in badges, never in titles.
  * @param {Context} ctx - Current work
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @param {ChildKind} kind - Next action
  * @returns {string} Title of the work prefixed with what the child does. */
 function childTitle({ root }, kind) {
   const prefix = {
     fix: 'Fix ',
+    lockfile: 'Fix ',
     review: 'Review ',
     triage: 'Triage ',
     refresh: 'Refresh base for ',
@@ -364,7 +382,7 @@ function childTitle({ root }, kind) {
     root.title.replace(/^(?:Fix:\s*|(?:Fix|Review) round \d+:\s*)+/u, '') ||
     root.title;
   return (
-    kind === 'fix' && title.startsWith('Fix ') ? title : prefix + title
+    prefix === 'Fix ' && title.startsWith(prefix) ? title : prefix + title
   ).slice(0, 200);
 }
 
@@ -385,18 +403,27 @@ export async function queueTriage(ctx) {
   return child !== null;
 }
 
-/** @param {Context} ctx - Locked series
- * @param {Job} job - Review that approved the current head */
-export async function enrollApproved({ deps, work }, job) {
-  await setValue(deps, {
-    namespace: 'merge.reviews',
-    key: `${job.finishedAt}-${job.id}`,
-    value: {
-      project: work.projectId,
-      id: work.id,
-      head: work.metadata.commit,
-      review: job.id,
-      autopilot: true,
-    },
-  });
+/** Read the original diff without copying large file lists into loop history.
+ * Older attempts lack the refusal flag, so also check the job state.
+ * @param {Context} ctx - Locked work
+ * @returns {Promise<{refusal?:Round,files?:unknown}>} Last refusal for this checkout */
+async function repairEvidence({ data, work, deps }) {
+  if (!data.contractFailures) {
+    return {};
+  }
+  const refusal = data.history.findLast(
+    round =>
+      round.refused !== false &&
+      round.reviewFailure &&
+      round.workId === work.id &&
+      round.head === work.metadata.commit
+  );
+  if (!refusal) {
+    return {};
+  }
+  const job = await deps.store.get(
+    "SELECT metadata FROM jobs WHERE id=? AND parent_id=? AND project_id=? AND kind='review' AND state='succeeded'",
+    [refusal.reviewId, work.id, work.projectId]
+  );
+  return job ? { refusal, files: fromJson(job.metadata, {}).reviewFiles } : {};
 }

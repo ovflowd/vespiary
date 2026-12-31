@@ -1,12 +1,16 @@
 import { hash } from 'node:crypto';
 
-import { principalOf } from '#access/principal.mjs';
+import { isGranted } from '#access/groups.mjs';
+import { can } from '#access/index.mjs';
+import { askerOf } from '#access/principal.mjs';
+import { isPerson, principalOf } from '#api/auth/rights.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { audit } from './audit.mjs';
-import { approvalFor, onceApproved } from './gate.mjs';
+import { approvalFor, assertStillAllowed, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
 import { result } from './result.mjs';
 
@@ -19,7 +23,13 @@ import { result } from './result.mjs';
 /**
  * @typedef {object} Confirmable
  * @property {Removal} [removal] - Entry removed by the decision itself
- * @property {boolean} [ownerOnly] - Require an owner decision
+ * @property {boolean} [ownerOnly] - Require an owner decision, asked in the
+ * dashboard or chat only
+ * @property {boolean} [owner] - What it changes is for owners, so only they
+ * decide an approval of it
+ * @property {string | null} [projectId] - The one project it acts on, whose
+ * owners and admins decide an approval of it; without one, those of every
+ * project
  * @property {string} tool - The tool, to call again with `approval_ref`
  * @property {string | null} target - What it acts on, for the audit log
  * @property {string} summary - What will happen, in Vespiary's words
@@ -28,6 +38,8 @@ import { result } from './result.mjs';
  * @property {string} [ref] - The approval the caller presents
  * @property {number} waitSec - How long to wait for a decision
  * @property {{expected: string, count: number}} [snapshot] - Jobs shown at confirmation
+ * @property {boolean} [whole] - Whether the summary names all that a yes does,
+ * so that chat may approve it
  * @property {(expected?: string) => Promise<ToolResult>} act - The action
  */
 
@@ -61,13 +73,40 @@ const CONFIRM_SCHEMA = {
 
 /**
  * Whether a caller's destructive calls need confirming: people's own clients
- * (operator and admin tokens). Vespiary's agents keep their own flows.
+ * (including personal tokens). Vespiary's agents keep their own flows.
  *
  * @param {Pick<Auth, 'role'>} auth - The caller
- * @returns {boolean} True for operator and admin callers
+ * @returns {boolean} True for people’s clients
  */
 export const confirmsDestructive = auth =>
-  auth.role === 'operator' || auth.role === 'admin';
+  auth.role === 'operator' || auth.role === 'admin' || auth.role === 'observer';
+
+/**
+ * Whether the client's own yes counts. A person's client confirms only what
+ * that person could decide as the approval the call would file instead.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {{ projectId?: string | null, owner?: boolean }} action - What it
+ * acts on, and whether it takes an owner
+ * @returns {Promise<boolean>} True when it does
+ */
+export const confirmsOwn = async ({ auth, services }, { projectId, owner }) => {
+  if (!isPerson(auth)) {
+    return true;
+  }
+  const person = principalOf(auth);
+
+  if (owner) {
+    return can(person, 'instance.owner');
+  }
+  let project = null;
+
+  if (projectId) {
+    project = await services.projects.get(projectId);
+  }
+
+  return isGranted(person, 'manage', project);
+};
 
 /**
  * Sorts an object's keys at every level, so equal arguments hash equally.
@@ -145,6 +184,9 @@ export const elicitConfirmation = async (call, { tool, target, summary }) => {
     { tool, summary }
   );
 
+  if (confirmed) {
+    await assertStillAllowed(call);
+  }
   return confirmed;
 };
 
@@ -188,17 +230,22 @@ export const approvedJobs = expected => {
  */
 export const confirmThen = async (call, action) => {
   if (!action.ownerOnly && !action.ref && call.elicit) {
-    const confirmed = await elicitConfirmation(call, action);
+    const own = await confirmsOwn(call, action);
 
-    if (!confirmed) {
-      return result(`Not done: "${action.summary}" was not confirmed.`, {
-        status: 'declined',
-      });
+    if (own) {
+      const confirmed = await elicitConfirmation(call, action);
+
+      if (!confirmed) {
+        return result(`Not done: "${action.summary}" was not confirmed.`, {
+          status: 'declined',
+        });
+      }
+
+      return action.act(action.snapshot?.expected);
     }
-
-    return action.act(action.snapshot?.expected);
   }
 
+  // What became a change for owners since it was asked needs one of theirs.
   const match = {
     tool: action.tool,
     // Older daemons must not spend an automatic removal a second time.
@@ -206,20 +253,27 @@ export const confirmThen = async (call, action) => {
       action.removal ? 'merge.remove' : action.tool,
       action.args
     ),
+    ...(action.owner && { owner: true }),
   };
   const approval = await approvalFor(call, {
     kind: action.ownerOnly ? ISSUE_WRITE_KIND : MCP_CONFIRM_KIND,
     summary: `${action.summary}; ${askedBy(call)}`,
+    projectId: action.projectId,
     detail: {
       ...match,
       target: action.target,
       ...(action.removal && { removal: action.removal }),
       ...(action.snapshot && { ...action.snapshot, filter: action.args }),
+      // Masking cuts the stored summary, so it would no longer say all.
+      ...(action.whole &&
+        scrubText(action.summary, Infinity) === action.summary && {
+          whole: true,
+        }),
     },
     match,
     decisionKey: action.removal
       ? callDigest('merge.remove', {
-          principal: principalOf(call.auth),
+          principal: askerOf(call.auth),
           scope: call.auth.scope,
           ...match,
           removal: action.removal,

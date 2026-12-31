@@ -1,8 +1,10 @@
+import { useContext } from 'preact/hooks';
+
 import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { FormLock } from '../../components/fields/form-lock.mjs';
-import { swarmPatch } from '../../components/schema-form.mjs';
+import { SettingsAccess, swarmPatch } from '../../components/schema-form.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { FormError } from '../../components/ui/form-error.mjs';
@@ -164,7 +166,8 @@ const saveSection = async (section, patch, version) => {
 };
 
 /**
- * Reset, discard and save buttons of a section.
+ * Reset, discard and save buttons of a section. Only who may change all of it
+ * resets it.
  *
  * @param
  * {{ section: string, dirty: boolean, busy: boolean, onReset: () => Promise<void>, onDiscard: () => void }}
@@ -172,9 +175,12 @@ const saveSection = async (section, patch, version) => {
  * reset and discard actions
  * @returns {Markup} The action row
  */
-const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
-  html`<div class="actions control-row">
-    ${!NO_RESET.has(section) && html`<button type="button" class="ghost flush-start" onClick=${onReset}>Reset to defaults</button><span class="spacer"></span>`}
+const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) => {
+  const access = useContext(SettingsAccess);
+  const resets = !NO_RESET.has(section) && (!access || access(section));
+
+  return html`<div class="actions control-row">
+    ${resets && html`<button type="button" class="ghost flush-start" onClick=${onReset}>Reset to defaults</button><span class="spacer"></span>`}
     <div class="row control-row">
       <button type="button" onClick=${onDiscard} disabled=${!dirty}>
         Discard
@@ -182,6 +188,7 @@ const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
       <${SubmitButton} busy=${busy} disabled=${!dirty}>Save<//>
     </div>
   </div>`;
+};
 
 /**
  * Counts notification channels in the draft, including the built-in chat

@@ -86,6 +86,7 @@ export const ROOT_OPERATIONS = [
     "The dashboard's files under the installed build's name",
     PUBLIC
   ),
+  hidden('GET', '/push/*', 'Notification worker, manifest and icons', PUBLIC),
   hidden('GET', '/ui/*', "The dashboard's modules and styles", PUBLIC),
   hidden('GET', '/vendor/*', "The dashboard's browser packages", PUBLIC),
   hidden('GET', REFERENCE_PATH, 'This API reference', READ),

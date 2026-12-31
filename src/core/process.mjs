@@ -144,7 +144,7 @@ export const runCommand = (command, args, options = {}) => {
       env: { ...env },
       cwd: options.cwd,
       timeout: timeoutMs,
-      encoding: 'utf8',
+      encoding: options.encoding ?? 'utf8',
       maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
       windowsHide: true,
       signal: options.signal,

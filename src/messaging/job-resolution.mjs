@@ -1,9 +1,13 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
-import { may } from '#services/permissions.mjs';
 import { seesProject } from '#services/read-scope.mjs';
 
-import { jobProjectScope } from './command-access.mjs';
+import {
+  jobProjectScope,
+  mayChangeJobs,
+  queueProjectScope,
+  queueReplyNeeds,
+} from './command-access.mjs';
 import { CommandError } from './command-errors.mjs';
 import { MIN_JOB_ID_CHARS, RECENT_JOBS_SCANNED } from './constants.mjs';
 import { shortId } from './format.mjs';
@@ -94,8 +98,8 @@ export const resolveJob = async (services, arg, projectIds) => {
 };
 
 /**
- * Resolves a job a queue command changes, refusing one in a project the person
- * may not steer.
+ * Resolves a job a queue command changes, refusing one in a project where the
+ * person may neither queue nor operate.
  *
  * @param {CommandContext} ctx - Who runs it
  * @param {string | undefined} arg - What the person typed
@@ -103,16 +107,25 @@ export const resolveJob = async (services, arg, projectIds) => {
  * @throws {CommandError} When it names no job or a job out of their reach
  */
 export const resolveQueueJob = async (ctx, arg) => {
-  const projectIds = await jobProjectScope(ctx, true);
-  ctx.visibility.requiredProjects = projectIds ?? [];
+  const readable = await jobProjectScope(ctx, true);
+  const projectIds = readable ?? [];
+  const own = await queueProjectScope(ctx);
+  ctx.visibility.requiredProjects = projectIds;
+  // Someone who only looks in some projects may still be told why a job there
+  // stays as it is, which an answer that needs `queue` would not reach them.
+  if (own.length < projectIds.length) {
+    ctx.visibility.requiredPermission = 'job.view';
+  }
   const job = await resolveJob(ctx.services, arg, projectIds);
   ctx.visibility.projectId = job.projectId;
   delete ctx.visibility.requiredProjects;
   const project = await ctx.services.projects.get(job.projectId);
 
-  if (!may(ctx.person, 'queue', { project })) {
+  if (!mayChangeJobs(ctx.person, { project })) {
     throw new CommandError(`You may not change jobs of ${project.name}.`);
   }
+
+  ctx.visibility.requiredPermission = queueReplyNeeds(ctx.person);
 
   return job;
 };

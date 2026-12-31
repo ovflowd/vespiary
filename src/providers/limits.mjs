@@ -6,6 +6,7 @@
 
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { cutText } from '#core/text.mjs';
+import { USAGE_WINDOW_MAX_MINUTES } from '#services/constants.mjs';
 
 /** @import { UsageLimit } from './types.d.ts' */
 
@@ -244,6 +245,19 @@ const epochReset = text => {
 };
 
 /**
+ * A wait for a usage reset ends no later than the longest usage window from
+ * now, whoever reports it.
+ *
+ * @param {number | null} resetsAt - The reset as reported
+ * @param {number} now - The current time
+ * @returns {number | null} The reset to wait for, or null when none is given
+ */
+export const boundReset = (resetsAt, now) =>
+  resetsAt === null
+    ? null
+    : Math.min(resetsAt, now + USAGE_WINDOW_MAX_MINUTES * MINUTE_MS);
+
+/**
  * When a usage limit resets, as its notice says: an epoch, a relative "try
  * again in", or a clock time with an optional date and zone.
  *
@@ -287,7 +301,7 @@ export const usageLimitOf = (text, now) => {
 
   return {
     text: cutText(line.trim(), 300),
-    resetsAt: parseResetsAt(text, now),
+    resetsAt: boundReset(parseResetsAt(text, now), now),
   };
 };
 
@@ -296,12 +310,14 @@ export const usageLimitOf = (text, now) => {
  *
  * @param {UsageLimit} limit - The limit
  * @param {number} now - The current time
- * @returns {number} The reset, or an hour from now when it gave none
+ * @returns {number} The reset, at most a usage window away, or an hour from
+ * now when it gave none
  */
-export const cooldownUntil = (limit, now) =>
-  limit.resetsAt !== null && limit.resetsAt > now
-    ? limit.resetsAt
-    : now + USAGE_LIMIT_FALLBACK_MS;
+export const cooldownUntil = (limit, now) => {
+  const until = boundReset(limit.resetsAt, now);
+
+  return until !== null && until > now ? until : now + USAGE_LIMIT_FALLBACK_MS;
+};
 
 /**
  * A reset time for people to read, in UTC.

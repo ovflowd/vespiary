@@ -2,6 +2,7 @@ import { expect, spyOn } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { location } from '../../lib/router.mjs';
 import { UsagePage } from '../../pages/usage.mjs';
 import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
@@ -131,6 +132,42 @@ export const Limits = {
       await expect(value.left - name.right).toBeGreaterThan(4);
       await expect(value.height).toBeLessThan(1.5 * name.height);
     }
+    await expectTableFits(canvasElement);
+  },
+};
+
+/** @type {StoryObj<typeof UsagePage>} */
+export const FirstFixes = {
+  beforeEach: () => {
+    const route = location.value;
+    location.value = { ...route, query: new URLSearchParams('by=fix') };
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path.startsWith('/usage/limits')) {
+        return { limits: [] };
+      }
+      if (path.includes('by=day')) {
+        return { rows: [] };
+      }
+      return {
+        rows: [
+          {
+            ...row('demo / provider:model', 1),
+            attempts: 5,
+            passed: 3,
+            durationMs: 312_000,
+          },
+        ],
+        totals: row('', 2),
+      };
+    });
+    return () => {
+      get.mockRestore();
+      location.value = route;
+    };
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const result = await canvas.findByText(/3 of 5 passed on the first try/);
+    await expect(result).toBeVisible();
     await expectTableFits(canvasElement);
   },
 };

@@ -70,6 +70,33 @@ queueSuite(
       assert.equal(mac?.title, 'mlx job');
     });
 
+    it('rejects an MLX review pinned to a known Intel Mac', async () => {
+      const { nodes } = t.services;
+      await nodes.register({
+        id: 'mac',
+        name: 'mac',
+        role: 'member',
+        version: '0',
+        platform: 'darwin',
+        capabilities: ['agents'],
+      });
+      const target = {
+        nodeAffinity: 'mac',
+        provider: 'mlx',
+        model: 'mlx-community/Qwen',
+        kind: /** @type {const} */ ('review'),
+        mode: /** @type {const} */ ('ro'),
+      };
+      await nodes.heartbeat('mac', { stats: { arch: 'x64' } });
+      await assert.rejects(enqueue('Intel', target), {
+        code: 'E_INVALID',
+        message: /cannot run mlx jobs/,
+      });
+      await nodes.heartbeat('mac', { stats: { arch: 'arm64' } });
+      const job = await enqueue('Apple silicon', target);
+      assert.equal(job.provider, 'mlx');
+    });
+
     it('keeps a Mac-pinned Ollama job leaseable when a client switches to Claude', async () => {
       const { nodes, queue } = t.services;
       await nodes.register({
@@ -403,12 +430,12 @@ queueSuite(
         String(passing?.leaseToken),
         {
           resultSummary: 'done\u0000',
-          metadata: { note: 'a\u0000b' },
+          metadata: { subjectBody: 'a\u0000b' },
         }
       );
       assert.equal(done.state, 'succeeded');
       assert.equal(done.resultSummary?.replaceAll('\u0000', ''), 'done');
-      assert.equal(done.metadata.note, 'ab');
+      assert.equal(done.metadata.subjectBody, 'ab');
     });
 
     it('reclaims expired leases after a simulated node crash, without double ownership', async () => {

@@ -335,6 +335,11 @@ describe('orchestrator instructions', () => {
     assert.doesNotMatch(text, /Hive|p_HOSTILE|git@example|srv\/notes|`web`/);
     assert.match(text, /## Owner instructions\nPrefer small PRs.\n$/);
     assert.match(text, /Never run Git there yourself, not even `git status`/);
+    assert.match(
+      text,
+      /Never list, count or chase pending approvals\s+in a chat message, board update or brief unless the owner asks/
+    );
+    assert.match(text, /tell the owner only what is new/);
     assert.match(text, /`job_get`, `job_result` and `job_output`/);
     assert.doesNotMatch(text, /\{\{/);
   });

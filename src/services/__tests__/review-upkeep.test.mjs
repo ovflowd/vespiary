@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { HOUR_MS } from '#core/constants.mjs';
+import { VERSION } from '#core/version.mjs';
 import { reviewSetup } from '#src/review/setup-identity.mjs';
 import { fromJson } from '#store/columns.mjs';
 import {
@@ -742,6 +743,7 @@ for (const scenario of [
   'setupCommand changes',
   'reviewInstall changes',
   'setupCommand changes and lockfile repair fails',
+  'setupCommand changes and lockfile repair fails before a review finds blockers',
   'setupCommand changes and a manual review is queued',
   'setupCommand stays the same',
 ]) {
@@ -800,6 +802,13 @@ for (const scenario of [
     if (manual) {
       assert.equal(queued[0].id, manual.id);
     }
+    if (scenario.endsWith('finds blockers')) {
+      await finish(t, changes);
+      await reviews.tick();
+      const [writer] = await queue.list();
+      assert.equal(writer?.mode, 'rw');
+      assert.equal(writer.metadata.repairLockfile, undefined);
+    }
   });
 }
 
@@ -841,6 +850,8 @@ for (const outcome of [
     const root = await exhaustSetup(t, lockFailure);
     const { queue, reviews } = t.services;
     const [fix] = await queue.list();
+    const outcomeState = await loopOf(t, root.id);
+    assert.ok(fix, outcomeState.reason);
     assert.equal(fix.parentId, root.id);
     assert.equal(fix.mode, 'rw');
     assert.match(fix.prompt, /pkg@1/);
@@ -864,7 +875,9 @@ for (const outcome of [
       await upkeep(t);
       const remaining = await alerts(t);
       assert.deepEqual(remaining.open, []);
-      assert.ok(remaining.reasons.includes('Reviewed successfully'));
+      assert.ok(
+        remaining.reasons.includes('A later review approved this commit.')
+      );
       return;
     }
     const same = outcome.includes('same commit');
@@ -958,6 +971,14 @@ for (const scenario of [
         retryable: false,
         error: 'copy failed',
       });
+      const saved = await t.store.get(
+        'SELECT recovery_origin FROM jobs WHERE id=?',
+        [copy.job.id]
+      );
+      assert.equal(
+        saved?.recovery_origin,
+        rebuild ? 'merge-queue' : 'review-autopilot'
+      );
       const removed = await jobs.remove({ ids: [job.id] }, by);
       assert.equal(removed.deleted, 1);
       copy = await repeat(copy.job.id);
@@ -991,4 +1012,155 @@ it('reports a confirmed stale branch once without dismissing it', async () => {
   const remaining = await alerts(t);
   assert.equal(remaining.open.length, 1);
   assert.match(remaining.open[0], /stale.*Submit a rebased change/);
+});
+
+/** @param {TestServices} t - Services
+ * @returns {Promise<Job>} A loop whose reviewer could not run three times */
+async function stuckReview(t) {
+  const work = await setup(t);
+  const { reviews, queue } = t.services;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await reviews.tick();
+    t.clock.advance(60_000);
+    await reviews.tick();
+    const job = await queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await queue.fail(job.id, job.leaseToken, {
+      error: 'no package store',
+      retryable: false,
+    });
+  }
+  await reviews.tick();
+  const loop = await loopOf(t, work.id);
+  assert.equal(loop.status, 'stuck');
+  return work;
+}
+
+for (const change of ['setup', 'version']) {
+  it(`reviews a stuck loop once more after a ${change} change`, async () => {
+    await using t = await createTestServices();
+    const work = await stuckReview(t);
+    const { reviews, queue, projects } = t.services;
+    await upkeep(t);
+    const unchanged = await queue.list();
+    assert.deepEqual(unchanged, []);
+    if (change === 'setup') {
+      await projects.update(work.projectId, { setupCommand: 'npm ci' });
+    } else {
+      await t.store.run(
+        'UPDATE jobs SET review_data = REPLACE(review_data, ?, ?) WHERE id = ?',
+        [`"failureVersion":"${VERSION}"`, '"failureVersion":"0.0.1"', work.id]
+      );
+    }
+    await upkeep(t);
+    const [review, ...others] = await queue.list();
+    assert.deepEqual(others, []);
+    assert.equal(review.metadata.reviewCommit, head);
+    const retrying = await loopOf(t, work.id);
+    assert.equal(retrying.status, 'reviewing');
+    const open = await alerts(t);
+    assert.deepEqual(open.open, []);
+
+    await fail(t);
+    await reviews.tick();
+    const again = await loopOf(t, work.id);
+    assert.equal(again.status, 'stuck');
+    await projects.update(work.projectId, { setupCommand: 'npm install' });
+    await upkeep(t);
+    const later = await queue.list();
+    assert.deepEqual(later, []);
+    const seen = await alerts(t);
+    assert.equal(seen.open.length, 1);
+  });
+}
+
+it('leaves a review a person holds alone after a setup change', async () => {
+  await using t = await createTestServices();
+  const work = await stuckReview(t);
+  const { queue, projects } = t.services;
+  const { reviewId } = await loopOf(t, work.id);
+  assert.ok(reviewId);
+  await queue.retry(reviewId, { by: 'cli' });
+  await queue.park(reviewId, { by: 'cli' });
+  await projects.update(work.projectId, { setupCommand: 'npm ci' });
+  await upkeep(t);
+  const jobs = await queue.list({ state: 'parked' });
+  assert.deepEqual(
+    jobs.map(job => [job.id, job.metadata.parkReason]),
+    [[reviewId, 'held']]
+  );
+  const loop = await loopOf(t, work.id);
+  assert.equal(loop.status, 'stuck');
+});
+
+it('gives a failure recorded before versions one more review', async () => {
+  await using t = await createTestServices();
+  const work = await stuckReview(t);
+  await t.store.run(
+    'UPDATE jobs SET review_data = REPLACE(review_data, ?, ?) WHERE id = ?',
+    ['"failureVersion"', '"unknown"', work.id]
+  );
+  await upkeep(t);
+  const queued = await t.services.queue.list();
+  assert.equal(queued.length, 1);
+});
+
+it('retires a stuck loop whose work landed instead of reviewing it', async () => {
+  await using t = await createTestServices();
+  const work = await stuckReview(t);
+  await t.services.projects.update(work.projectId, { setupCommand: 'npm ci' });
+  await upkeep(t, allLanded);
+  const queued = await t.services.queue.list();
+  assert.deepEqual(queued, []);
+});
+
+/** @param {TestServices} t - Services
+ * @returns {Promise<void>} Fails the one queued job */
+async function fail(t) {
+  const job = await t.services.queue.lease({ nodeId: 'node' });
+  assert.ok(job);
+  await t.services.queue.fail(job.id, job.leaseToken, {
+    error: 'no package store',
+    retryable: false,
+  });
+}
+
+it('retires a stuck card only for a live queue entry for the current fix and head', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t);
+  const { reviews, kv } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  const commit = 'c'.repeat(40);
+  const fix = await finish(t, 'B1 fixed: tests/save.test.mjs', { commit });
+  await t.store.run(
+    "UPDATE jobs SET review_status='stuck',review_cutoff_at=? WHERE id=?",
+    [t.clock.now(), root.id]
+  );
+  const entry = {
+    id: fix.id,
+    head: commit,
+    state: 'queued',
+    reviewedAt: t.clock.now(),
+  };
+  for (const patch of [
+    { id: root.id },
+    { head },
+    { state: 'removed' },
+    { reviewedAt: entry.reviewedAt - 1 },
+    {},
+  ]) {
+    await kv.set('merge.queue', 'lane', {
+      project: root.projectId,
+      entries: [{ ...entry, ...patch }],
+    });
+    await upkeep(t);
+    const count = await reviews.waitingCount(null);
+    assert.equal(count, Number(Object.keys(patch).length > 0));
+  }
+  const done = await loopOf(t, root.id);
+  assert.equal(done.status, 'stopped');
+  assert.match(done.reason ?? '', /merge queue/);
+  assert.equal(done.approvedSha, undefined);
 });

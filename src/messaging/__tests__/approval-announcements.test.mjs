@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { summarize } from '#security/call-text.mjs';
+import { REASONS } from '#security/patterns.mjs';
 import { notifications } from '#services/notifications.mjs';
 
 import {
@@ -35,7 +37,7 @@ describe('approval announcements', () => {
     const [announcement] = dms(h);
     assert.ok(announcement);
     assert.match(announcement.text, /^\u{1F510} \*Approval needed\*/u);
-    assert.match(announcement.text, new RegExp(`yes ${approval.ref}`));
+    assert.match(announcement.text, /\u{1F44D} approve/u);
     assert.match(
       announcement.text,
       new RegExp(`_ref ${approval.ref} \\u00B7 \\d\\d:\\d\\d UTC_$`)
@@ -57,20 +59,20 @@ describe('approval announcements', () => {
     h = await createHarness();
     const command = `echo \`id\` && ${'x'.repeat(400)}`;
     await h.services.approvals.create({
-      kind: 'command',
-      summary: 'run it',
-      detail: { command },
+      kind: 'gate',
+      summary: `${REASONS.ghApiDelete}: ${summarize(command)}`,
+      detail: { why: REASONS.ghApiDelete, command },
       requestedBy: 'orchestrator',
     });
     await h.settle();
     const [announcement] = dms(h);
     assert.ok(announcement);
     const line =
-      announcement.text.split('\n').find(item => item.includes('command:')) ??
+      announcement.text.split('\n').find(item => item.startsWith('Command:')) ??
       '';
     assert.match(
       line,
-      /^- command: `echo \u02CBid\u02CB && x+` … \(cut, \d+ more characters\)$/u
+      /^Command: `echo \u02CBid\u02CB && x+` … \(cut, \d+ more characters\)$/u
     );
   });
 

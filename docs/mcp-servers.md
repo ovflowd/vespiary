@@ -75,10 +75,10 @@ including reads, writes, execution and network access.
 | `deny`  | Block the call.                                                                                             |
 
 The approval card shows the reviewed description and the supplied arguments.
-Treat both as untrusted. Arguments are stored in the approval, so keep secrets
-out of them. A timeout after 50 seconds denies that call. The daemon audits
-decisions as `mcp-server.decision`. Only admins manage declarations. Job agents
-can request a call through the job socket and cannot set policy there.
-These policies govern calls through the catalog bridge. Keep sandbox and
-network restrictions in place for commands or endpoints a job can access
-independently.
+Treat both as untrusted. Chat never shows an argument's value, yet a yes or a 👍
+there [approves the call](security.md#approvals); with the policy `once` it can only be denied.
+Arguments are stored in the approval, so keep secrets out of them. A timeout after 50 seconds denies
+that call. The daemon audits decisions as `mcp-server.decision`. Only admins manage declarations.
+Job agents can request a call through the job socket and cannot set policy there. These policies
+govern calls through the catalog bridge. Keep sandbox and network restrictions in place for commands
+or endpoints a job can access independently.

@@ -76,6 +76,7 @@
 .merge-reason {
   display: block;
   max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .merge-reason[data-explained='true'] {
   cursor: help;
@@ -131,11 +132,8 @@
 .merge-work a:hover {
   text-decoration: underline;
 }
-.merge-grip {
-  cursor: grab;
-  color: var(--muted);
-}
-@container merge (width < 46rem) {
+/* Stack before the selection column and the grip crowd out the job title. */
+@container merge (width < 64rem) {
   .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
   }
@@ -188,8 +186,5 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-  .merge-grip {
-    display: none;
   }
 }

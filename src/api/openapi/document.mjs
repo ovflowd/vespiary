@@ -181,15 +181,31 @@ const responsesOf = op => {
 };
 
 /**
- * What `whoMayCall` adds for a dashboard session whose person is limited to
- * some projects, by the operation's `projects`.
+ * What `whoMayCall` adds for people who are limited to some projects, by the
+ * operation's `projects`.
  */
 const PROJECT_NOTES = {
   none: '',
   scoped:
-    ' A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.',
+    ' Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.',
   whole:
-    ' A dashboard session whose person is limited to some projects is refused (403): this covers every project.',
+    ' Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.',
+};
+
+/**
+ * @param {Operation} op - The operation
+ * @returns {string} Who else may call it, after its roles
+ */
+const besidesRoles = op => {
+  const loopback = op.loopback
+    ? ', or no token at all from a client on this host'
+    : '';
+  const action = op.action
+    ? `, or a dashboard session or a token of somebody who may \`${op.action}\``
+    : '';
+  const person = op.person ? `, or a person who ${op.person}` : '';
+
+  return `${loopback}${action}${person}`;
 };
 
 /**
@@ -203,8 +219,14 @@ export const whoMayCall = op => {
     return 'No sign-in needed.';
   }
 
+  if (op.ownerOnly && op.roles.includes('observer')) {
+    return 'Any dashboard session or the local owner socket. Bearer tokens are refused.';
+  }
   if (op.ownerOnly) {
     return 'Owner dashboard session or local owner socket. Bearer tokens are refused.';
+  }
+  if (op.sessionOnly && op.roles.includes('observer')) {
+    return 'Any dashboard session, and nothing else. Tokens and the unix socket are refused.';
   }
   if (op.sessionOnly && !op.action) {
     return 'An owner dashboard session only. Tokens and the socket are refused.';
@@ -213,16 +235,12 @@ export const whoMayCall = op => {
     return `A dashboard session only, whose person may \`${op.action ?? 'ask'}\` or \`request\`; tokens and the socket are refused.`;
   }
 
+  if (op.own) {
+    return "Role `admin`, or anybody's dashboard session for what is their own.";
+  }
+
   const roles = op.roles.map(role => `\`${role}\``).join(', ');
-  const loopback = op.loopback
-    ? ', or no token at all from a client on this host'
-    : '';
-
-  const action = op.action
-    ? `, or a dashboard session whose person may \`${op.action}\``
-    : '';
-
-  return `Roles: ${roles}${loopback}${action}.${PROJECT_NOTES[op.projects ?? 'none']}`;
+  return `Roles: ${roles}${besidesRoles(op)}.${PROJECT_NOTES[op.projects ?? 'none']}`;
 };
 
 /**
@@ -338,7 +356,7 @@ const COMPONENTS = {
       scheme: 'bearer',
       bearerFormat: 'vsp_…',
       description:
-        'An API token from `vespiary tokens create`, with the role it was created with.',
+        'An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one from before 0.2 has a role instead.',
     },
     passkeySession: {
       type: 'apiKey',

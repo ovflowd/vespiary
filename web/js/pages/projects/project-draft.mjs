@@ -1,10 +1,12 @@
 import { api } from '../../lib/api.mjs';
+import { cpuBody, cpuDraft } from '../../lib/job-cpu.mjs';
 import {
   gitHostOf,
   isFileProject,
   syncBody,
   syncDraft,
 } from '../../lib/project-sources.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { accountOnHost, saveAccount } from './project-git.mjs';
 
@@ -18,6 +20,30 @@ import { accountOnHost, saveAccount } from './project-git.mjs';
  */
 const parsePatterns = text =>
   text.trim() ? text.split(',').map(name => name.trim()) : undefined;
+
+/**
+ * An empty policy where there was none says nothing, and the server counts it
+ * as a change that only an owner may make.
+ *
+ * @param {any} project - Saved project
+ * @param {any} overrides - The overrides to send
+ * @returns {boolean} Whether they hold such a policy
+ */
+const addsEmptyPolicy = (project, overrides) =>
+  Boolean(overrides?.gitPolicy) &&
+  !project.providerOverrides?.gitPolicy &&
+  !Object.keys(overrides.gitPolicy).length;
+
+const OVERRIDES = [
+  'preferences',
+  'cpuCores',
+  'checkCores',
+  'cpuAffinity',
+  'policy',
+  'mergeQueue',
+  'rules',
+  'jobBranchPatterns',
+];
 
 /** @param {any} project - Saved project
  * @param {Record<string, any>} patch - Changed fields
@@ -50,13 +76,11 @@ const patchBody = (project, patch, values) => {
   ) {
     result.sync = syncBody(values);
   }
-  if (
-    ['preferences', 'policy', 'mergeQueue', 'jobBranchPatterns'].some(
-      key => key in patch
-    )
-  ) {
+  if (OVERRIDES.some(key => key in patch)) {
     result.providerOverrides = {
       ...values.preferences,
+      ...cpuBody(values),
+      rules: values.rules,
       jobBranchPatterns:
         'jobBranchPatterns' in patch
           ? parsePatterns(values.jobBranchPatterns)
@@ -65,15 +89,15 @@ const patchBody = (project, patch, values) => {
       mergeQueue: values.mergeQueue,
     };
   }
-  if (project.version && project.revision === undefined) {
+  const versioned = project.version && project.revision === undefined;
+  if (versioned) {
     result.expectedVersion = project.version;
-    if (
-      result.providerOverrides &&
-      !project.providerOverrides?.gitPolicy &&
-      !Object.keys(result.providerOverrides.gitPolicy).length
-    ) {
-      delete result.providerOverrides.gitPolicy;
-    }
+  }
+  if (
+    (versioned || !isAdmin()) &&
+    addsEmptyPolicy(project, result.providerOverrides)
+  ) {
+    delete result.providerOverrides.gitPolicy;
   }
   return result;
 };
@@ -86,9 +110,18 @@ const projectDraft = (project, account) => ({
   account,
   preferences: Object.fromEntries(
     Object.entries(project.providerOverrides ?? {}).filter(
-      ([key]) => !['gitPolicy', 'mergeQueue', 'jobBranchPatterns'].includes(key)
+      ([key]) =>
+        ![
+          'cpu',
+          'gitPolicy',
+          'mergeQueue',
+          'rules',
+          'jobBranchPatterns',
+        ].includes(key)
     )
   ),
+  ...cpuDraft(project.providerOverrides?.cpu),
+  rules: project.providerOverrides?.rules,
   jobBranchPatterns:
     project.providerOverrides?.jobBranchPatterns?.join(', ') ?? '',
   mergeQueue: project.providerOverrides?.mergeQueue,
@@ -120,6 +153,7 @@ export function useProjectDraft(project, account, only) {
       'setupCommand',
       'policy',
       'mergeQueue',
+      'rules',
     ]),
   });
 }

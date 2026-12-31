@@ -2,7 +2,7 @@ import { unavailable } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 
 import { credential, test } from './account-credentials.mjs';
-import { setError, setCooldown } from './account-health.mjs';
+import { setError, setCooldown, testUnsaved } from './account-health.mjs';
 import { exhausted } from './account-limits.mjs';
 import {
   candidates,
@@ -56,7 +56,7 @@ const pick = async (deps, provider, options = {}) => {
  * typeof candidates, shares: typeof shares, resolve: typeof resolve, pick:
  * typeof pick, ready: typeof accountReady, announceUsable: typeof
  * announceUsable, onUsable: typeof onUsable, registerTester: typeof
- * registerTester, test: typeof test }>} The account operations bound to these
+ * registerTester, test: typeof test, testUnsaved: typeof testUnsaved }>} The account operations bound to these
  * dependencies.
  */
 export const createAccountsService = (deps, { secrets }) =>
@@ -87,5 +87,6 @@ export const createAccountsService = (deps, { secrets }) =>
       onUsable,
       registerTester,
       test,
+      testUnsaved,
     }
   );

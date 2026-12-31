@@ -7,42 +7,52 @@ import { runAgain } from '#services/queue/rerun.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
-import { assertMayIn } from '../auth/rights.mjs';
+import { assertMayIn, isPerson } from '../auth/rights.mjs';
 import { visibleJob, withVisibleParents } from '../auth/scope/visibility.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { rerunActor } from './queue-links.mjs';
 
-/** @import { Job } from '#services/types.d.ts' */
+/** @import { Job, Permission } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
 
+/** Who may stop, hold, restart and reorder a job: whoever queues or operates. */
+export const QUEUE_RUNNERS = /** @type {const} */ (['queue', 'operate']);
+
 /**
- * Throws unless the caller may change the queue in a job's project: a
- * dashboard session's person may be limited to some projects, and a job out
- * of them is answered as a missing one.
+ * Throws unless the caller may change the queue in a job's project: the
+ * person it acts as may be limited to some projects, and a job out of them is
+ * answered as a missing one.
  *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @param {string} id - The job id
+ * @param {Permission | Permission[]} [permission] - What lets them, or several
+ * of which one is enough
  * @returns {Promise<void>}
  */
-export const assertMayChangeJob = async (ctx, request, id) => {
+export const assertMayChangeJob = async (
+  ctx,
+  request,
+  id,
+  permission = 'queue'
+) => {
   const auth = authOf(request);
 
-  if (auth.via !== 'web' || auth.role === 'admin') {
+  if (!isPerson(auth) || auth.role === 'admin') {
     return;
   }
 
   const job = await visibleJob(ctx.services, auth, id);
   const project = await ctx.services.projects.get(job.projectId);
 
-  assertMayIn(auth, 'queue', project);
+  assertMayIn(auth, permission, project);
 };
 
 /**
  * A queue action can return a job whose parent belongs to another project.
- * @param {RouteContext} ctx - Services
- * @param {FastifyRequest} request - Caller
+ * @param {Pick<RouteContext,'services'>} ctx - Services
+ * @param {Pick<FastifyRequest,'auth'>} request - Caller
  * @param {Job} job - Updated job
  * @returns {Promise<Job>}
  * The updated job with its parent reference scoped to the caller.
@@ -55,15 +65,15 @@ export const mutationResult = async (ctx, request, job) => {
 };
 
 /**
- * @param {FastifyRequest} request - Queue request
+ * @param {Pick<FastifyRequest,'auth'>} request - Queue request
  * @returns {boolean} Whether the caller may override the provider account.
  */
 export function mayChangeAccount(request) {
   const auth = authOf(request);
-  return auth.via !== 'web' || auth.role === 'admin';
+  return !isPerson(auth) || auth.role === 'admin';
 }
 
-/** @param {FastifyRequest} request - Queue request
+/** @param {Pick<FastifyRequest,'auth'>} request - Queue request
  * @param {{accountId?:string|null,accountFailover?:boolean}} body - Override
  */
 export function checkAccount(request, body) {
@@ -76,6 +86,7 @@ export function checkAccount(request, body) {
 }
 export const againBody = z.strictObject({
   ...accountFields,
+  startFresh: z.boolean().optional(),
   sameCommit: z.boolean().optional(),
 });
 
@@ -97,7 +108,10 @@ export const againJob = async (ctx, request) => {
     ctx.services,
     id,
     { actor, ...body, release: auth.role === 'admin' },
-    input => enqueueFor(ctx.services, auth, input, rerunActor(auth, actor))
+    async input => {
+      const queuer = await rerunActor(ctx, auth, actor, input.project);
+      return enqueueFor(ctx.services, auth, input, queuer);
+    }
   );
   await audit(ctx.services, request, {
     action: 'job.run-again',

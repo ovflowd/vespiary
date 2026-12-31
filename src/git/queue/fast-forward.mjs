@@ -11,7 +11,8 @@ import { assertParts } from './reviewed-range.mjs';
 /** @import { Transport } from '../types.d.ts' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @import {Candidate} from './reviewed-range.mjs' */
-/** @typedef {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[],verify:boolean,publicKey?:string|null,transport?:Transport|null}} Target */
+/** @import {Names} from '../commit-names.mjs' */
+/** @typedef {{names?:Names,source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[],verify:boolean,publicKey?:string|null,transport?:Transport|null}} Target */
 
 /**
  * Rejects unsigned commits and incomplete revision listings.

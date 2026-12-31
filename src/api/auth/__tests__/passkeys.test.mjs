@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
+import consumers from 'node:stream/consumers';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { openStore } from '#store/index.mjs';
@@ -182,6 +185,37 @@ describe('first-run setup', () => {
     const result = await json(response);
     assert.equal(result.status, 400);
     assert.match(result.body.error.message, /localhost/);
+  });
+
+  it("takes ceremonies from the dashboard's own port only, until origins are set", async () => {
+    const elsewhere = 'http://localhost:1';
+    /**
+     * A page on another port, whose name `fetch` would not send as the Host.
+     * @returns {Promise<{ status: number | undefined, text: string }>}
+     * The answer to a sign-in from there.
+     */
+    const signIn = async () => {
+      const sent = httpRequest(`${d.url}/api/v1/auth/login/options`, {
+        method: 'POST',
+        headers: {
+          host: new URL(elsewhere).host,
+          origin: elsewhere,
+          'content-type': 'application/json',
+        },
+      });
+      sent.end('{}');
+      const [response] = await once(sent, 'response');
+      const answer = await consumers.text(response);
+
+      return { status: response.statusCode, text: answer };
+    };
+    const refused = await signIn();
+    assert.equal(refused.status, 403);
+    assert.match(refused.text, /dashboard\.origins/);
+
+    await d.services.settings.update('dashboard', { origins: [elsewhere] });
+    const configured = await signIn();
+    assert.equal(configured.status, 200, configured.text);
   });
 
   it('rejects an attestation signed for another origin, or without user verification', async () => {

@@ -1,9 +1,18 @@
 import type { z } from 'zod';
 
-import type { decisionInput } from './decision-input.mjs';
+import type { TargetDeps } from '#git/review-target.mjs';
 
-export type DecisionInput = z.output<typeof decisionInput>;
+import type {
+  channelAction,
+  checksAction,
+  proposalDecision,
+} from './decision-input.mjs';
+
+export type DecisionInput = z.output<typeof proposalDecision>;
 export type DecisionOption = DecisionInput['options'][number];
+export type ChannelAction = z.output<typeof channelAction>;
+export type ChecksAction = z.output<typeof checksAction>;
+
 /** The page of a Git host with everything a landing adds, as the queue built it. */
 export interface LandingChange {
   /** What people call the host, e.g. `GitHub` or `git.example.com`. */
@@ -30,7 +39,11 @@ export type DecisionDetail = Pick<
     change?: LandingChange | null;
     commits?: { base?: string; head?: string };
     quoted?: boolean;
+    commitOnly?: boolean;
+    branchWarning?: { version: number; branches: string };
   };
+  /** Chosen with a passkey, by a Vespiary that asks for one. */
+  confirmed?: boolean;
 };
 
 export interface DecisionOrigin {
@@ -40,6 +53,8 @@ export interface DecisionOrigin {
   detected?: boolean;
   withdrawn?: string;
   landing?: DecisionDetail['landing'];
+  /** Vespiary worded this proposal itself. */
+  proposal?: boolean;
 }
 
 import type {
@@ -58,11 +73,17 @@ export interface ApprovalDecision {
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   /**
-   * Only the merge queue can attest that the decider lands their own work
-   * because nobody else can approve it.
+   * Only the merge queue can attest that the decider may approve this
+   * landing, which matters when they asked for it themselves.
    */
-  onlyApprover?: boolean;
+  landingChecked?: boolean;
+  /** Whether the decider had a part in the work they land. */
+  ownLanding?: boolean;
+  /** Who answers: a person, or the token that does. */
   principal?: string;
+  /** The person behind it, and the token they answer through. */
+  personId?: string;
+  tokenId?: string;
   approve: boolean;
   by: string;
   via: string;
@@ -71,7 +92,8 @@ export interface ApprovalDecision {
   permissions?: PersonPermissions | null;
 }
 
-export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
+export interface ApprovalsDeps
+  extends ServiceDeps, Pick<Services, 'kv'>, TargetDeps {
   removeEntry: (approval: import('./types.d.ts').Approval) => Promise<void>;
   verifyTerms: (id: string, person: string, since: number) => Promise<boolean>;
   queue: BoundOperations<{

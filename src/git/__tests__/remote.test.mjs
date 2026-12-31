@@ -3,12 +3,49 @@ import { describe, it } from 'node:test';
 
 import {
   parseRemote,
+  repositoryOf,
   repoWebUrl,
   rewriteConfig,
   safeRemote,
 } from '#git/remote.mjs';
 
 describe('git remotes', () => {
+  it('names one repository the same however its address is written', () => {
+    for (const source of [
+      'https://git.example.com/Team/Repo.git',
+      'http://git.example.com:8080//team/repo/',
+      'git@git.example.com:team/repo',
+      'ssh://git@git.example.com.:2222/team/repo.git',
+    ]) {
+      assert.equal(repositoryOf(source), 'git.example.com/team/repo', source);
+    }
+    assert.equal(
+      repositoryOf('file:///srv/repo.git/'),
+      repositoryOf('file:///srv/repo')
+    );
+    assert.notEqual(
+      repositoryOf('https://git.example.com/team/repo'),
+      repositoryOf('https://mirror.example.com/team/repo')
+    );
+  });
+
+  it('recognises the GitHub web and SSH aliases as the same repository', () => {
+    for (const source of [
+      'https://www.github.com/Acme/Web.git',
+      'ssh://git@ssh.github.com:443/Acme/Web.git',
+      'git@ssh.github.com:Acme/Web.git',
+    ]) {
+      assert.equal(repositoryOf(source), 'github.com/acme/web');
+      const repo = parseRemote(source);
+      assert.ok(repo);
+      assert.equal(repoWebUrl(repo), 'https://github.com/Acme/Web');
+    }
+    assert.equal(
+      repositoryOf('https://www.github.com.example.org/acme/web'),
+      'www.github.com.example.org/acme/web'
+    );
+  });
+
   it('finds the host and path of every source form', () => {
     assert.deepEqual(parseRemote('git@github.com:acme/web.git'), {
       host: 'github.com',

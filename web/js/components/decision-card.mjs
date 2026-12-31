@@ -4,12 +4,15 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { mayChoose, optionLabel } from '../lib/decision-options.mjs';
 import { html } from '../lib/html.mjs';
 import { isQuoted } from '../lib/landing-change.mjs';
+import { approvalCount } from '../lib/merge-queue.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { ApprovalRow } from './approval-card.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { ChannelProposal } from './channels/channel-proposal.mjs';
+import { ChecksProposal } from './checks-proposal.mjs';
 import {
   ChoiceForm,
   ChooseButton,
@@ -24,6 +27,27 @@ import { Badge } from './ui/badge.mjs';
 /** @import { Markup } from '../types.d.ts' */
 /** @import { DecisionDetail, DecisionOption } from '../lib/decision-options.mjs' */
 /** @typedef {(option: DecisionOption, note: string) => Promise<boolean>} ChooseOption */
+
+/**
+ * Which options this viewer may choose, as the server's `may` lists them, and
+ * why they may answer nothing.
+ *
+ * @param {{detail:DecisionDetail, may?:{options:string[]}}} approval - Decision
+ * @param {string|null} [denied] - Why this person cannot decide anything
+ * @returns {{mine:(option:DecisionOption)=>boolean, refused?:string|null}} The
+ * test for one option and the reason
+ */
+const offerOf = ({ detail, may }, denied) => {
+  /** @param {DecisionOption} option - A choice
+   * @returns {boolean} Whether their roles give it to them */
+  const mine = ({ label }) => !may || may.options.includes(label);
+  const none = !detail.options.some(mine);
+  return {
+    mine,
+    refused:
+      denied ?? (none ? 'Your roles don’t let you answer this.' : undefined),
+  };
+};
 
 const stateLabels = new Map([
   ['approved', 'Answered'],
@@ -76,20 +100,15 @@ const Dismiss = ({ onClick, disabled, denied }) =>
     >Dismiss<//
   >`;
 
-/** Who may not land a request may not be the one to close it for everybody,
- * so their caller passes nothing to do.
- * @param {(()=>Promise<void>)|undefined} onClick - Closes the request
- * @param {boolean} disabled - While a choice is being sent
- * @param {string|null|undefined} denied - Why this person cannot
+/** Where the server says who may dismiss, only they are shown the button;
+ * without its word, only whoever may land the work.
+ * @param {any} approval - The request
+ * @param {{onClick:(()=>Promise<void>)|undefined, landingDenied?:string, disabled:boolean, denied?:string|null}} given - What closes it, why this person may not land it and why the button is off
  * @returns {Markup|null} The button, if there is anything it can do
  */
-const dismissButton = (onClick, disabled, denied) =>
-  onClick
-    ? html`<${Dismiss}
-        onClick=${onClick}
-        disabled=${disabled}
-        denied=${denied}
-      />`
+const dismissButton = ({ may }, { onClick, landingDenied, ...props }) =>
+  onClick && (may ? may.dismiss : !landingDenied)
+    ? html`<${Dismiss} onClick=${onClick} ...${props} />`
     : null;
 
 /** How an ended request reads in its row; a passed deadline says it already.
@@ -101,19 +120,31 @@ const Ended = ({ state, dismissed }) =>
   state !== 'expired' &&
   html`<${Badge} plain>${dismissed ? 'Dismissed' : stateLabels.get(state)}<//>`;
 
-/** The row's way to answer: the button to the list, or how it ended.
- * @param {{state:string, dismissed?:boolean, list:false|{of:string,expanded:boolean,onOpen:()=>void}, hasNote:boolean, denied?:string|null, dismiss:Markup|null}} props - What this person may do now
+/** The row's way to answer: the button to the list, or how it ended. Who may
+ * close a request without choosing anything keeps Dismiss either way.
+ * @param {{approval:any, stand:ReturnType<typeof standing>, note:string, opened:boolean, onOpen:()=>void, dismiss:Markup|null}} props - What this person may do now
  * @returns {Markup} Markup for the actions.
  */
-const RowActions = ({ state, dismissed, list, hasNote, denied, dismiss }) =>
-  list
-    ? html`<${ChooseButton}
-        ...${list}
-        hasNote=${hasNote}
-        denied=${denied}
-        dismiss=${dismiss}
-      />`
-    : html`<${Ended} state=${state} dismissed=${dismissed} />`;
+const RowActions = ({ approval, stand, note, opened, onOpen, dismiss }) => {
+  if (stand.choosable) {
+    return html`<${ChooseButton}
+      of=${approval.ref}
+      expanded=${opened}
+      onOpen=${onOpen}
+      hasNote=${!stand.refused && !!note.trim()}
+      denied=${stand.refused}
+      dismiss=${dismiss}
+    />`;
+  }
+  return dismiss
+    ? html`<div class="row approval-actions control-row" data-size="small">
+        ${dismiss}
+      </div>`
+    : html`<${Ended}
+        state=${approval.state}
+        dismissed=${approval.dismissed}
+      />`;
+};
 
 /** What is being decided, and how it was if it has ended.
  * @param {{approval:any, quoted:boolean, waiting:Markup|null}} props - The request, who worded it and what shows until its text is there
@@ -122,6 +153,7 @@ const RowActions = ({ state, dismissed, list, hasNote, denied, dismiss }) =>
 const Asked = ({ approval, quoted, waiting }) => {
   const { detail, state } = approval;
   return html`${waiting ?? (quoted ? html`<${QuotedText} text=${detail.context} />` : html`<${ClampedMarkdown} body=${detail.context} />`)}
+    <${Proposals} approval=${approval} options=${detail.options} />
     ${detail.detected ? html`<p class="muted small">Vespiary listed this from the end of the orchestrator’s reply. No request was filed, and nothing is held or approved by it.</p>` : null}
     <${Outcome}
       state=${state}
@@ -131,7 +163,7 @@ const Asked = ({ approval, quoted, waiting }) => {
 };
 
 /** The open request's list of choices, to read only once it takes no answer.
- * @param {{body:{current:HTMLDivElement|null}, answerable:boolean, detail:DecisionDetail, quoted:boolean, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, denied?:string|null, landingDenied?:string}} props - The request and what this person may do with it
+ * @param {{body:{current:HTMLDivElement|null}, answerable:boolean, detail:DecisionDetail, quoted:boolean, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, mine:(option:DecisionOption)=>boolean, denied?:string|null, landingDenied?:string}} props - The request and what this person may do with it
  * @returns {Markup} Markup for the list.
  */
 const Answer = ({ body, answerable, denied, ...props }) =>
@@ -215,24 +247,34 @@ const useNotedChoice = (ref, opened, onChoose, quoted) => {
 /**
  * @param {any} approval - The request
  * @param {ChooseOption|undefined} onChoose - Sends a choice
- * @param {string|null|undefined} denied - Why this person cannot decide anything
- * @returns {{answerable:boolean, landingDenied?:string, choosable:boolean}}
- * Whether it still takes an answer, why this person may not approve its landing
- * and whether any choice is left to them
+ * @param {string|null|undefined} given - Why this person cannot decide anything
+ * @returns {ReturnType<typeof offerOf> & {answerable:boolean, landingDenied?:string, choosable:boolean}}
+ * Which choices are theirs, whether it still takes an answer, why this person
+ * may not approve its landing and whether any choice is left to them
  */
-const standing = (approval, onChoose, denied) => {
+const standing = (approval, onChoose, given) => {
+  const { mine, refused } = offerOf(approval, given);
   const answerable =
     approval.state === 'pending' &&
     approval.expiresAt > Date.now() &&
     Boolean(onChoose);
   const landingDenied =
-    answerable && !denied ? approval.landingDenied : undefined;
+    answerable && !refused ? approval.landingDenied : undefined;
   const choosable =
     answerable &&
     approval.detail.options.some((/** @type {DecisionOption} */ { action }) =>
       mayChoose(landingDenied, action?.type)
     );
-  return { answerable, landingDenied, choosable };
+  return { mine, refused, answerable, landingDenied, choosable };
+};
+
+/** @param {{approval:{counted?:{name:string,at?:number}[],needed?:number},options:DecisionOption[]}} props - A decision and its choices
+ * @returns {Markup} How far its approvals are, and what an agent proposes, for the owner to check */
+const Proposals = ({ approval, options }) => {
+  const count = approvalCount(approval);
+  return html`${count ? html`<p class="muted small">${count}</p>` : null}
+  ${options.map(({ action }) => action?.type === 'connect_channel' && html`<${ChannelProposal} action=${action} />`)}
+  ${options.map(({ action }) => action?.type === 'add_checks' && html`<${ChecksProposal} action=${action} />`)}`;
 };
 
 /** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, onDismiss?: () => Promise<void>, denied?:string|null, list?:OpenOne, startOpen?:boolean}} props - Decision and answer controls
@@ -258,37 +300,34 @@ export const DecisionCard = ({
     onChoose,
     quoted
   );
-  const { answerable, landingDenied, choosable } = standing(
-    approval,
-    onChoose,
-    denied
-  );
-  const list = choosable && {
-    of: approval.ref,
-    expanded: opened,
-    onOpen: openList,
-  };
-  const hasNote = !denied && !!note.trim();
-  const dismiss = dismissButton(
-    answerable && !landingDenied ? onDismiss : undefined,
-    busy,
-    denied
-  );
-  const act = { detail, quoted, choose, write, denied, landingDenied };
+  const stand = standing(approval, onChoose, denied);
+  const { mine, refused, answerable, landingDenied } = stand;
+  const dismiss = dismissButton(approval, {
+    onClick: answerable ? onDismiss : undefined,
+    landingDenied,
+    disabled: busy,
+    denied: approval.may ? undefined : denied,
+  });
+  const act = { detail, quoted, choose, write, mine, landingDenied };
   const aside =
     approval.state === 'pending' &&
-    html`<${Answer} ...${act} body=${body} answerable=${answerable} />`;
+    html`<${Answer}
+      ...${act}
+      denied=${refused}
+      body=${body}
+      answerable=${answerable}
+    />`;
   return html`<${ApprovalRow}
       approval=${approval}
       check=${check}
       title=${approval.summary}
       actions=${html`<${RowActions}
-        state=${approval.state}
-        dismissed=${approval.dismissed}
+        approval=${approval}
+        stand=${stand}
+        note=${note}
+        opened=${opened}
+        onOpen=${openList}
         dismiss=${dismiss}
-        list=${list}
-        hasNote=${hasNote}
-        denied=${denied}
       />`}
       reason=${landingDenied}
       expanded=${opened}

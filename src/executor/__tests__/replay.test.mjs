@@ -131,10 +131,10 @@ it('limits regeneration to declared tracked outputs', async t => {
 it('combines list additions and rejects marker injection', async () => {
   const text =
     '<<<<<<< ours\n- first\n||||||| base\n=======\n- second\n>>>>>>> theirs\n';
-  const joined = await resolveHunks(text, 'CHANGELOG.md', [], []);
+  const joined = await resolveHunks(text, 'CHANGELOG.md', []);
   assert.equal(joined, '- first\n- second\n');
   await assert.rejects(
-    resolveHunks(text, 'file.txt', [], ['<<<<<<< x\n']),
+    resolveHunks(text, 'file.txt', [], { answers: ['<<<<<<< x\n'] }),
     /markers/
   );
 });
@@ -166,7 +166,7 @@ it('finds each conflict and the lines around it', async () => {
     `\n1\n2\n${one}3\n4\n5\n6\n${one}`,
     'file.txt',
     hunks,
-    ['both\n', 'again\n']
+    { answers: ['both\n', 'again\n'] }
   );
   assert.equal(out, '\n1\n2\nboth\n3\n4\n5\n6\nagain\n');
   assert.deepEqual(
@@ -178,12 +178,12 @@ it('finds each conflict and the lines around it', async () => {
   );
   for (const text of ['plain\n', one.slice(0, -8), `${one}=======\n`]) {
     await assert.rejects(
-      resolveHunks(text, 'file.txt', [], ['x', 'x']),
+      resolveHunks(text, 'file.txt', [], { answers: ['x', 'x'] }),
       /Unsupported conflict markers/
     );
   }
   await assert.rejects(
-    resolveHunks(one.replace('main', '>>>>>>> x'), 'file.txt', [], []),
+    resolveHunks(one.replace('main', '>>>>>>> x'), 'file.txt', []),
     /Ambiguous nested/
   );
 });
@@ -200,7 +200,7 @@ it('combines entries with wrapped lines, nested items and blank lines', async ()
     ['- A\n', '- C', '- A\n- C\n'],
     ['', '- C', '- C'],
   ]) {
-    const out = await resolveHunks(marked(main, incoming), 'plan.md', [], []);
+    const out = await resolveHunks(marked(main, incoming), 'plan.md', []);
     assert.equal(out, `${combined}\nkept=1\n`);
   }
 });
@@ -216,7 +216,7 @@ it('leaves anything but complete list entries to the repair model', async () => 
   ]) {
     /** @type {Hunk[]} */
     const hunks = [];
-    await resolveHunks(text, 'plan.md', hunks, []);
+    await resolveHunks(text, 'plan.md', hunks);
     assert.equal(hunks[0].resolution, undefined, text);
   }
 });
@@ -227,7 +227,7 @@ it('keeps following lines and CRLF endings', async () => {
       marked('# target', '# incoming', eol),
       'config.ini',
       [],
-      ['# both']
+      { answers: ['# both'] }
     );
     assert.equal(out, `# both${eol}kept=1${eol}`);
   }
@@ -308,12 +308,14 @@ it('rejects the reviewed side as an answer when it drops the target change', asy
     ['one', 'one\nthree', ['one', 'two']],
   ]) {
     const text = marked(String(main), String(incoming), '\n', [...base]);
-    const out = await resolveHunks(text, 'x.ini', [], [String(incoming)]);
+    const out = await resolveHunks(text, 'x.ini', [], {
+      answers: [String(incoming)],
+    });
     assert.equal(out, `${incoming}\nkept=1\n`);
   }
   const deletion = marked('one', 'one\ntwo\nthree', '\n', ['one', 'two']);
   await assert.rejects(
-    resolveHunks(deletion, 'x.ini', [], ['one\ntwo\nthree']),
+    resolveHunks(deletion, 'x.ini', [], { answers: ['one\ntwo\nthree'] }),
     /dropped the target change/
   );
 });
@@ -355,11 +357,11 @@ it('leaves edited or deleted list items to the repair model', async () => {
     /** @type {Hunk[]} */
     const hunks = [];
     const text = marked(main, incoming, '\n', [...base]);
-    await resolveHunks(text, 'a.md', hunks, []);
+    await resolveHunks(text, 'a.md', hunks);
     assert.equal(hunks[0].resolution, undefined);
   }
   const repeated = marked('- x\n- x', '- x\n- y');
-  const out = await resolveHunks(repeated, 'a.md', [], []);
+  const out = await resolveHunks(repeated, 'a.md', []);
   assert.equal(out, '- x\n- x\n- y\nkept=1\n');
 });
 
@@ -536,18 +538,20 @@ it('rejects an answer that restores lines only the base has', async () => {
   const text = marked('target', 'wanted\nunapproved', '\n', ['unapproved']);
   /** @type {Hunk[]} */
   const hunks = [];
-  await resolveHunks(text, 'x.ini', hunks, []);
+  await resolveHunks(text, 'x.ini', hunks);
   assert.equal(hunks[0].base, 'unapproved\n');
   for (const answer of [
     'target\nwanted\nunapproved',
     'target\nwanted\n  unapproved',
   ]) {
     await assert.rejects(
-      resolveHunks(text, 'x.ini', [], [answer]),
+      resolveHunks(text, 'x.ini', [], { answers: [answer] }),
       /neither the target nor the reviewed change/
     );
   }
-  const out = await resolveHunks(text, 'x.ini', [], ['target\nwanted']);
+  const out = await resolveHunks(text, 'x.ini', [], {
+    answers: ['target\nwanted'],
+  });
   assert.equal(out, 'target\nwanted\nkept=1\n');
   // Both a line the target kept and one the review repeats may stay.
   for (const [main, incoming] of [
@@ -555,7 +559,9 @@ it('rejects an answer that restores lines only the base has', async () => {
     ['target', 'same\nwanted\nsame'],
   ]) {
     const kept = marked(main, incoming, '\n', ['same']);
-    await resolveHunks(kept, 'x.ini', [], ['same\ntarget\nwanted']);
+    await resolveHunks(kept, 'x.ini', [], {
+      answers: ['same\ntarget\nwanted'],
+    });
   }
 });
 

@@ -1,4 +1,5 @@
 /** @import * as oxfmt from 'oxfmt' */
+/** @import { ListEdit } from './markdown-list-edits.mjs' */
 import { basename, dirname, join } from 'node:path';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
@@ -7,8 +8,13 @@ import { pinFolder, readPinned, replacePinned } from './checkout-files.mjs';
 import { linesBefore, markedConflicts } from './conflict-markers.mjs';
 import { MAX_CONFLICT_BYTES, CONFLICT_NEWLINE } from './constants.mjs';
 import { MergeConflictError } from './git.mjs';
+import {
+  listDocument,
+  listDocuments,
+  verifiedListEdits,
+} from './markdown-list-edits.mjs';
 
-/** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
+/** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string,verifiedList?:boolean}} Hunk */
 /** @typedef {{files:string[],hunks:Hunk[],intent:string,targetLog?:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
 /** @typedef {(args:string[],input?:string)=>Promise<string>} Run - Git with these arguments and standard input */
 
@@ -251,11 +257,14 @@ export const checkAnswer = (resolution, h, base = h.base ?? '') => {
  * @param {string} text - Git diff3 style
  * @param {string} path - Repository path
  * @param {Hunk[]} hunks - Evidence
- * @param {string[]} answers - Ordered replacements
+ * @param {{answers?:string[],originals?:string[]}} [evidence] - Ordered replacements and original Markdown documents
  * @returns {Promise<string>}
  * The full file text, retaining original text outside the hunks.
  */
-export async function resolveHunks(text, path, hunks, answers) {
+export async function resolveHunks(text, path, hunks, evidence = {}) {
+  const { answers = [], originals } = evidence;
+  /** @type {ListEdit[]} */
+  const edits = [];
   let cursor = 0;
   let out = '';
   for (const [ours, middle, divider, theirs] of markedConflicts(text)) {
@@ -279,12 +288,20 @@ export async function resolveHunks(text, path, hunks, answers) {
     }
     hunks.push({ ...h, resolution });
     const block = text.slice(start, end);
-    out += text.slice(cursor, start) + terminated(resolution, block);
+    const replacement = terminated(resolution, block);
+    out += text.slice(cursor, start) + replacement;
     cursor = end;
+    edits.push({ ...h, start, end, resolution: replacement });
   }
   out += text.slice(cursor);
   if (/^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m.test(out)) {
     throw conflict('Unsupported conflict markers');
+  }
+  const verified = verifiedListEdits(text, edits, originals);
+  for (const [index, edit] of edits.entries()) {
+    if (verified.has(edit.start)) {
+      hunks[hunks.length - edits.length + index].verifiedList = true;
+    }
   }
   return out;
 }
@@ -319,16 +336,18 @@ export function mergedMode(stages) {
 const mergesAlone = async (run, path, { tree, entries }) => {
   try {
     mergedMode(entries.join('\n'));
-    const blob = `${tree}:${path}`;
-    const size = await run(['cat-file', '-s', blob]);
-    if (Number(size) > MAX_CONFLICT_BYTES) {
+    const text = await listDocument(run, `${tree}:${path}`);
+    if (text === undefined) {
       return false;
     }
-    const text = await run(['cat-file', 'blob', blob]);
+    const originals = await listDocuments(run, path, entries);
     /** @type {Hunk[]} */
     const hunks = [];
-    await resolveHunks(text, path, hunks, []);
-    return hunks.every(h => h.resolution !== undefined);
+    await resolveHunks(text, path, hunks, { originals });
+    return hunks.every(
+      h =>
+        h.resolution !== undefined && (!/\.md$/i.test(path) || h.verifiedList)
+    );
   } catch (error) {
     if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
       throw error;

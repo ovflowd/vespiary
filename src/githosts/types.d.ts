@@ -40,6 +40,8 @@ export interface Inspection {
 export interface Connection {
   /** Preserve CLI eligibility for pre-existing accounts with an inspection report. */
   legacyTools?: boolean;
+  /** CI selection before the App's in-place opt-in. Null means no CI selection. */
+  ciBeforeWrite?: 'read' | null;
   baseUrl: string;
   auth: AuthKind;
   selection: Selection;

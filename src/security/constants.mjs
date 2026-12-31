@@ -16,10 +16,22 @@ export const GATE_MATCHER =
 export const DEFAULT_APPROVAL_TIMEOUT_SEC = 600;
 
 /**
+ * The shortest wait the approvals API takes. The settings allow a shorter one,
+ * and hooks that read it would drop the whole gate config.
+ */
+export const MIN_APPROVAL_TIMEOUT_SEC = 5;
+
+/**
  * The most an approval request shows of a command; a longer one is denied,
  * never shown cut.
  */
 export const MAX_APPROVAL_COMMAND = 2000;
+
+/**
+ * The most an approval request holds of what a file edit changes, as JSON; a
+ * longer one is denied, never shown cut.
+ */
+export const MAX_APPROVAL_CHANGE = 16_000;
 
 /**
  * The part of a command an approval summary shows; the detail carries all of
@@ -58,13 +70,8 @@ export const HOOK_TIMEOUT_SLACK_SEC = 60;
  */
 export const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
 
-/** Tools that write the file they name. */
-export const EDIT_TOOLS = new Set([
-  'Edit',
-  'Write',
-  'MultiEdit',
-  'NotebookEdit',
-]);
+/** Tools that write the file they name. `editChange` must know each. */
+export { EDIT_TOOLS } from '#web/lib/file-edits.mjs';
 
 /** Tools that read the file they name, or the files under it. */
 export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);

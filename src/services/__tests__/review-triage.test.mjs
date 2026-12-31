@@ -5,10 +5,13 @@ import { it } from 'node:test';
 
 import { providerId } from '#config/fields.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
+import { discover } from '#git/queue/enrollment.mjs';
 import { digest } from '#git/queue/policy.mjs';
+import { readLane, reviewed as queueReview } from '#git/queue/state.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import {
   approved as approvalReport,
+  awaitRetry,
   block,
   by,
   finding,
@@ -16,6 +19,7 @@ import {
   head,
   inspected,
   paths,
+  publishedReviewSource,
   report,
   setup,
 } from '#test/review.mjs';
@@ -23,14 +27,32 @@ import { createTestServices } from '#test/services.mjs';
 
 import { shipAnswer, startTieBreak, startTriage } from './review-fixture.mjs';
 
+/** @import {ModuleContext} from '#src/types.d.ts' */
+
 it('opens an owner decision after triage and files blockers only when accepted', async () => {
   await using t = await createTestServices();
-  const { reviews, queue, approvals, jobs, followups, settings, projects } =
-    t.services;
+  const {
+    reviews,
+    queue,
+    approvals,
+    jobs,
+    followups,
+    settings,
+    projects,
+    nodes,
+  } = t.services;
+  await nodes.register({
+    id: 'node',
+    name: 'Review runner',
+    role: 'member',
+    version: '1',
+    platform: 'linux',
+  });
+  const { repo, source, commit } = await publishedReviewSource(t);
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: 'https://example.org/repo',
+    source,
     defaultBranch: 'main',
     pushBranches: true,
     providerOverrides: {
@@ -42,16 +64,17 @@ it('opens an owner decision after triage and files blockers only when accepted',
     { project: project.id, title: 'work', prompt: 'edit' },
     by
   );
+  git(repo, ['branch', `vespiary/${root.id}`, 'topic']);
   await finish(t, 'done', {
-    commit: head,
+    commit,
     pushed: true,
     mergeSource: digest(project.source),
   });
   await settings.update('swarm', { fallbacks: ['claude'] });
-  const reviewed = { baseCommit: head, mergeSource: digest(project.source) };
+  const reviewed = { baseCommit: commit, mergeSource: digest(project.source) };
   const item = finding();
   await reviews.tick();
-  await finish(t, report(head, [item]), reviewed);
+  await finish(t, report(commit, [item]), reviewed);
   await reviews.tick();
   const [triage] = await queue.list();
   assert.equal(triage.createdBy, 'review-triage');
@@ -61,8 +84,8 @@ it('opens an owner decision after triage and files blockers only when accepted',
     t,
     block('vespiary-triage', {
       version: 1,
-      inspected,
-      head,
+      inspected: { ...inspected, sha: commit },
+      head: commit,
       status: 'complete',
       answers: [
         {
@@ -80,7 +103,8 @@ it('opens an owner decision after triage and files blockers only when accepted',
   const waiting = await jobs.get(root.id);
   assert.equal(waiting.autopilot?.status, 'needs owner');
   const approval = await approvals.get(String(waiting.autopilot?.approvalId));
-  assert.deepEqual(approval.detail.choices, [
+  const offer = await approvals.reviewOffer(approval);
+  assert.deepEqual(offer.detail.choices, [
     'land',
     'another',
     'three',
@@ -90,18 +114,52 @@ it('opens an owner decision after triage and files blockers only when accepted',
   const scope = { projects: [root.projectId] };
   const before = await followups.list(scope, { limit: 1 });
   assert.equal(before.items.length, 0);
-  await approvals.decide(approval.id, {
-    by: 'owner',
+  const person = await t.services.people.create({
+    name: 'Owner',
     roles: ['owner'],
-    via: 'test',
-    approve: true,
-    reviewChoice: 'land',
   });
+  const choice = /** @type {const} */ ({ reviewChoice: 'land', approve: true });
+  const decision = {
+    ...choice,
+    by: 'passkey:owner',
+    principal: person.id,
+    roles: ['owner'],
+    via: 'web',
+  };
+  await assert.rejects(approvals.decide(approval.id, decision), /passkey/);
+  await approvals.decide(approval.id, { ...decision, passkeyConfirmed: true });
   await reviews.tick();
   const approved = await jobs.get(root.id);
-  assert.equal(approved.autopilot?.approvedSha, head);
+  assert.equal(approved.autopilot?.approvedSha, commit);
   const after = await followups.list(scope, { limit: 1 });
   assert.equal(after.items[0].rule, 'triaged-release');
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, log: console })
+  );
+  await discover(ctx);
+  const lane = await readLane(ctx, project);
+  assert.deepEqual(
+    lane.entries.map(e => [e.id, e.review, e.head]),
+    [[root.id, approval.detail.reviewId, commit]]
+  );
+  const review = await queueReview(ctx, project, approved);
+  assert.equal(review.metadata.verdict, 'CHANGES REQUESTED');
+  assert.equal(review.metadata.reviewBlocked, true);
+  const independent = await jobs.independentReview(lane.entries[0]);
+  assert.equal(independent, false);
+  await assert.rejects(
+    queueReview(ctx, project, {
+      ...approved,
+      metadata: { ...approved.metadata, commit: 'e'.repeat(40) },
+    }),
+    /different round/
+  );
+  await t.services.people.create({ name: 'Other owner', roles: ['owner'] });
+  await t.services.people.update(person.id, { roles: ['member'] });
+  await assert.rejects(
+    queueReview(ctx, project, approved),
+    /may no longer do so in this project/
+  );
 });
 
 it('keeps the round and the owner request when a triage job runs again', async () => {
@@ -276,4 +334,22 @@ it('approves disputed fixes using the correct Git comparison', async t => {
       assert.equal(saved.autopilot?.status, 'approved');
     });
   }
+});
+
+it('keeps triage independent of both the original and the refusing reviewer', async () => {
+  await using t = await createTestServices();
+  const { root, original } = await startTriage(t);
+  const { reviews, queue, jobs } = t.services;
+  const refused = await finish(
+    t,
+    'The provider flagged this output as a possible security risk.'
+  );
+  assert.notEqual(refused.provider, original.provider);
+  await reviews.tick();
+  await awaitRetry(t, 15000);
+  const saved = await jobs.get(root.id);
+  assert.equal(saved.autopilot?.status, 'needs owner');
+  assert.equal(saved.autopilot?.approvedSha, undefined);
+  const pending = await queue.list({ state: 'queued' });
+  assert.deepEqual(pending, []);
 });

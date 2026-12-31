@@ -16,7 +16,7 @@ import { group } from '../queue/summary.mjs';
 import { fetchTips, jobName, targetTip } from './archive.mjs';
 import { FETCH_HEADS } from './constants.mjs';
 import { onTarget } from './on-target.mjs';
-import { branchName, jobBranch, targetStep } from './work-target.mjs';
+import { branchName, jobBranch, qualifiedBranchName } from './work-target.mjs';
 
 export { onTarget };
 
@@ -299,41 +299,20 @@ const resultsOf = ({ cwd }, target, tip) => {
   return known.reasons;
 };
 
-/** The branch a job's work is for.
- * @param {Job} job - Owner of a branch
- * @param {Snapshot['jobs']} jobs - Project history
- * @param {string} base - Default branch
- * @param {string} branch - Branch to prove landed
- * @returns {string|undefined} Its target */
-const targetOf = (job, jobs, base, branch) => {
-  const seen = new Set();
-  const own = new Set([branch]);
-  /** @type {Job|undefined} */
-  let next = job;
-  while (next && !seen.has(next)) {
-    seen.add(next);
-    const { target, from = '', implicit } = targetStep(next, own);
-    if (target) {
-      return target;
-    }
-    if (implicit) {
-      return base === branch ? undefined : base;
-    }
-    next = jobs.get(from);
-  }
-  return undefined;
-};
-
 /** @param {Remote} remote - Recovery repository
  * @param {Finished[]} finished - Branches nothing else needs
  * @param {Snapshot} state - Dependencies
  * @returns {Promise<(row:Finished)=>Promise<Proof|undefined>>} Whether the target has the work of a branch */
 const prover = async ({ options, url }, finished, state) => {
+  const landings = state.landings.map(landing => ({
+    ...landing,
+    base: qualifiedBranchName(landing.base),
+  }));
   /** @type {Map<string,string|undefined>} */
   const tips = new Map();
   for (const target of [
     ...finished.map(row => row.target),
-    ...state.landings.map(row => row.base),
+    ...landings.map(row => row.base),
   ]) {
     if (!tips.has(target)) {
       const tip = await targetTip(options, url, target);
@@ -358,7 +337,7 @@ const prover = async ({ options, url }, finished, state) => {
   for (let i = 0; i < heads.length; i += FETCH_HEADS) {
     await fetchTips(options, url, heads.slice(i, i + FETCH_HEADS));
   }
-  const proofs = await recorded(options, tips, state);
+  const proofs = await recorded(options, tips, { ...state, landings });
 
   return async ({ branch, job, target }) => {
     const { sha } = branch.commit;
@@ -392,21 +371,46 @@ const sighting = ({ branch, target }, known, now) => {
     : { sha, target, at: now };
 };
 
-/** @param {Branch} branch - Advertised branch
+/** Resolve checkout identity only for branches otherwise eligible for cleanup.
+ * @param {Branch[]} branches - Host inventory
  * @param {Snapshot} state - Dependencies
- * @param {Settings & {protectedRef:ReturnType<typeof protectedRefMatcher>}} settings - Cleanup policy
- * @returns {Finished | {name:string,reason:string}} Verified target or why to keep the branch */
-function cleanupCandidate(branch, state, settings) {
-  const { name } = branch;
-  const job = namedJob(name, state.jobs);
-  const reason = kept(branch, job, state, settings);
-  if (reason || !job) {
-    return { name, reason: reason ?? 'no matching job' };
+ * @param {Settings} settings - Current rules
+ * @param {Sightings} seen - Sightings still on the host
+ * @returns {Promise<{finished:Finished[],keep:{name:string,reason:string}[]}>}
+ * Branches with a target to verify, and branches that must stay.
+ */
+async function cleanupTargets(branches, state, settings, seen) {
+  const protectedRef = protectedRefMatcher(settings.rules);
+  /** @type {{name:string,reason:string}[]} */
+  const keep = [];
+  /** @type {Omit<Finished,'target'>[]} */
+  const candidates = [];
+  for (const branch of branches) {
+    const { name } = branch;
+    const job = namedJob(name, state.jobs);
+    const reason = kept(branch, job, state, { ...settings, protectedRef });
+    if (reason || !job) {
+      keep.push({ name, reason: reason ?? 'no matching job' });
+    } else {
+      candidates.push({ branch, job });
+    }
   }
-  const target = targetOf(job, state.jobs, settings.base, name);
-  return target
-    ? { branch, job, target }
-    : { name, reason: 'target could not be established' };
+  /** @type {Finished[]} */
+  const finished = [];
+  const targets = await settings.workBases(
+    settings.project,
+    candidates.map(({ job }) => job.id)
+  );
+  for (const { branch, job } of candidates) {
+    const target = targets.get(job.id);
+    if (target) {
+      finished.push({ branch, job, target });
+    } else {
+      keep.push({ name: branch.name, reason: 'unknown target' });
+      delete seen[branch.name];
+    }
+  }
+  return { finished, keep };
 }
 
 /** Only work that is on its target loses its branch.
@@ -419,28 +423,18 @@ function cleanupCandidate(branch, state, settings) {
  */
 export async function classify(remote, branches, state, settings) {
   const { policy, now } = settings;
-  const protectedRef = protectedRefMatcher(settings.rules);
-  /** @type {{name:string,reason:string}[]} */
-  const keep = [];
   /** @type {(Branch & {reason:string})[]} */
   const remove = [];
-  /** @type {Finished[]} */
-  const finished = [];
   const names = new Set(branches.map(branch => branch.name));
   const seen = Object.fromEntries(
     Object.entries(state.seen).filter(([name]) => names.has(name))
   );
-  for (const branch of branches) {
-    const candidate = cleanupCandidate(branch, state, {
-      ...settings,
-      protectedRef,
-    });
-    if ('target' in candidate) {
-      finished.push(candidate);
-    } else {
-      keep.push(candidate);
-    }
-  }
+  const { finished, keep } = await cleanupTargets(
+    branches,
+    state,
+    settings,
+    seen
+  );
   if (finished.length) {
     const prove = await prover(remote, finished, state);
     const age = policy.retentionDays * DAY_MS;

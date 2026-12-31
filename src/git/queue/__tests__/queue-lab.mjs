@@ -10,12 +10,12 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
-import { addOwner } from '#test/services.mjs';
+import { addOwner, addPasskey } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
 import { completeReport } from '../equivalence.mjs';
 import { lanes } from '../merge.mjs';
-import { digest } from '../policy.mjs';
+import { digest, policyFor } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { grantScope } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
@@ -35,9 +35,14 @@ const actor = { by: 'test' };
  * @param {string} [owner] - Owner */
 export async function activateGrant({ ctx, p }, owner = 'person:operator') {
   const lane = await readLane(ctx, p);
+  const { approvalMode } = await policyFor(ctx, p);
+  let passkey;
+  if (approvalMode === 'automatic') {
+    passkey = await addPasskey(ctx.services, owner.replace('person:', ''));
+  }
   await control(
     ctx,
-    { action: 'grant', id: p.id, scope: grantScope(lane, false) },
+    { action: 'grant', id: p.id, scope: grantScope(lane, false), passkey },
     owner,
     true
   );
@@ -229,7 +234,8 @@ const createWorkers = (
       const result = await hooks.check(String(job.baseRef), job);
       metadata = {
         ...metadata,
-        mergeReport: result && [result],
+        checkRuns: hooks.checkRuns,
+        mergeReport: result && [result].flat(),
         checkProblems: [hooks.problem ?? ''],
       };
       error = result ? undefined : (hooks.crash ?? 'Setup failed');
@@ -255,14 +261,19 @@ const createWorkers = (
    * @param {(job:Job)=>boolean} [hold] - Workers that keep running */
   const serve = async (reply, hold) => {
     for (const nodeId of hooks.nodes ?? ['node']) {
-      let job = await queue.lease({ nodeId });
+      // A satellite's requests say that it takes no file projects, which
+      // is also how the queue knows that Vespiary writes no commits there.
+      const ask = hooks.satellites?.includes(nodeId)
+        ? { nodeId, noFileProjects: true }
+        : { nodeId };
+      let job = await queue.lease(ask);
       while (job) {
         if (hold?.(job)) {
           held.push(job);
         } else {
           await perform(job, reply);
         }
-        job = await queue.lease({ nodeId });
+        job = await queue.lease(ask);
       }
     }
   };
@@ -286,7 +297,7 @@ const createWorkers = (
  * check results are scripted.
  * @param {TestServices} t - Scratch home
  * @param {object} policy - Queue settings
- * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>, message?:string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
  */
 export async function lab(t, policy) {
   const repo = await repository(t.paths.home);
@@ -310,7 +321,7 @@ export async function lab(t, policy) {
         async () =>
         async (
           /** @type {string} */ sha,
-          /** @type {boolean|undefined} */ named
+          /** @type {boolean|'configured'|undefined} */ named
         ) =>
           hooks.required?.(sha, named) ?? true,
     })
@@ -341,16 +352,22 @@ export async function lab(t, policy) {
    * @param {string} [parentId] - Continued work
    * @returns {Promise<{ id: string; head: string; }>}
    * @param {Record<string,string>} [metadata] - Recorded job evidence
+   * @param {string} [message] - Simulate an executor commit after enqueue
    */
-  const submit = async (baseCommit, parentId, metadata) => {
-    const head = await work('rev-parse', 'HEAD');
+  const submit = async (baseCommit, parentId, metadata, message) => {
     const job = await queue.enqueue(
       { project: p.id, title: 'work', prompt: 'edit', parentId, metadata },
       actor
     );
+    if (message) {
+      await commit(`${message}\n\nVespiary-Job: ${job.id}`, { change: 'work' });
+    }
+    const head = await work('rev-parse', 'HEAD');
     const branch = `vespiary/${job.id}`;
     await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
     await finish('Done', {
+      committed: Boolean(message),
+      subjectBody: message,
       commit: head,
       baseCommit,
       pushed: true,

@@ -1,4 +1,5 @@
 import { validate } from '#api/validation.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
@@ -6,6 +7,7 @@ import { LEASE_REQUESTS } from '#services/constants.mjs';
 import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
 import { satelliteReadiness } from './lease-terms.mjs';
+import { gitRules, ruledProject, rulesToSend } from './primary-rules.mjs';
 import {
   completeBody,
   failBody,
@@ -97,34 +99,37 @@ const agentAccess = async (ctx, request, jobId) => {
 };
 
 /**
+ * @typedef {{ requestId: string, jobId: string, replayUntil?: number,
+ * agentTokenId?: string }} StoredLeaseRequest
+ */
+
+/**
  * Revokes the agent token a lost lease response carried, when the same
  * request is repeated for the same job: it is useless to the node.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {{ nodeId: string, requestId: string, jobId: string }} retry - The
+ * @param {{ nodeId: string, requestId?: string, jobId: string }} retry - The
  * node, the repeated request id and the job leased again
- * @returns {Promise<void>}
+ * @returns {Promise<StoredLeaseRequest | undefined>} The matching request
  */
 const revokeLostToken = async (ctx, { nodeId, requestId, jobId }) => {
-  const stored = await ctx.services.kv.get(LEASE_REQUESTS, nodeId);
-  const last =
-    /** @type {{ requestId: string, jobId: string, agentTokenId?: string } | undefined} */ (
-      stored
-    );
-  const lost =
-    last?.requestId === requestId && last.jobId === jobId
-      ? last.agentTokenId
-      : undefined;
-
-  if (!lost) {
-    return;
+  if (!requestId) {
+    return undefined;
+  }
+  /** @type {StoredLeaseRequest | undefined} */
+  const last = await ctx.services.kv.get(LEASE_REQUESTS, nodeId);
+  if (last?.requestId !== requestId || last.jobId !== jobId) {
+    return undefined;
   }
 
-  try {
-    await ctx.services.tokens.revoke(lost);
-  } catch {
-    // Already revoked or expired: nothing to clean up.
+  if (last.agentTokenId) {
+    try {
+      await ctx.services.tokens.revoke(last.agentTokenId);
+    } catch {
+      // Already revoked or expired: nothing to clean up.
+    }
   }
+  return last;
 };
 
 /**
@@ -167,33 +172,72 @@ const issueContext = async (ctx, job, project) => {
   return issueData;
 };
 
+/** @param {ModuleContext} ctx - Primary
+ * @param {Job} job - Leased job
+ * @param {Project} project - Job project
+ * @returns {Promise<{ context: string; suggestionScope: "person" | "project" | null; issueData: string | undefined; }>} The text the memories are chosen by, and where proposals go.
+ */
+const readingOf = async (ctx, job, project) => {
+  const { memories } = ctx.services;
+  const context = await memories.context(job);
+  const suggestionScope = await memories.suggestionScope(job);
+  const issueData = await issueContext(ctx, job, project);
+
+  return { context, suggestionScope, issueData };
+};
+
 /**
  * An older satellite refuses the whole policy of a queue with a setting it does
- * not know. The job's grant says when the shorter list of checks applies. In
- * every other case the job must run those of the queue, and a satellite does
- * not read the settings of this instance.
+ * not know, so `jobChecks` stays here. The job's grant says when the shorter
+ * list applies.
  *
- * @param {ModuleContext} ctx - The module context
  * @param {Project} project - The job's project
- * @returns {Promise<Project>} It, as a satellite gets it
+ * @returns {Project} It, as a satellite gets it
  */
-const satelliteProject = async (ctx, project) => {
-  const defaults = await ctx.services.settings.get('mergeQueue');
+const satelliteProject = project => {
   const providerOverrides = /** @type {Record<string, any>} */ (
     structuredClone(project.providerOverrides)
   );
-  const { checks, jobChecks } = {
-    ...defaults,
-    ...providerOverrides.land,
-    ...providerOverrides.mergeQueue,
-  };
-  if (checks.length && jobChecks?.length) {
-    providerOverrides.mergeQueue = { ...providerOverrides.mergeQueue, checks };
-  }
+  delete providerOverrides.mergeQueue?.firstFixModel;
+  delete providerOverrides.land?.firstFixModel;
   delete providerOverrides.mergeQueue?.jobChecks;
   delete providerOverrides.land?.jobChecks;
+  delete providerOverrides.mergeQueue?.checkReaders;
+  delete providerOverrides.land?.checkReaders;
 
   return { ...project, providerOverrides };
+};
+
+/**
+ * Reads the rules that go with a leased job, whatever its project.
+ *
+ * @param {Pick<ModuleContext['services'], 'settings'>} services - The services
+ * @returns {Promise<(project: Project) => Record<string, unknown>>} What a
+ * lease of a project's job says of the project and its rules
+ */
+const rulesReader = async ({ settings }) => {
+  const defaults = await gitRules(settings);
+  const queue = await settings.get('mergeQueue');
+  const rules = await rulesToSend(settings);
+
+  return project => {
+    const ruled = ruledProject(project, defaults);
+
+    const {
+      firstFixModel,
+      checkReaders = [],
+      allowBaselineFailures,
+      pauseOnRedBase,
+    } = resolveQueue(queue, project.providerOverrides);
+    return {
+      ...ruled,
+      project: satelliteProject(ruled.project),
+      firstFixModel,
+      // Sent even without readers, so that a satellite's own never count.
+      comparison: { checkReaders, allowBaselineFailures, pauseOnRedBase },
+      rules,
+    };
+  };
 };
 
 /**
@@ -228,15 +272,23 @@ const leaseJob = async (ctx, request) => {
   }
   const capacity = await leaseCapacity(ctx, node, body.capacity);
   const { satelliteReady, held } = satelliteReadiness(body.pendingTerms);
-  const wait = { memoryBlocked: 0 };
+  /** @type {{ memoryBlocked?: number, cpuBlocked?: true }} */
+  const wait = {};
+  // Before the lease: a job must not be out before its rules are known.
+  const withRules = await rulesReader(services);
   const job = await services.queue.lease({
     nodeId,
     capacity,
     gpuCapacity: body.gpuCapacity,
+    cpu: body.cpu,
     memory: body.memory,
     /** @param {number} estimate - Reservation blocked by node headroom */
     memoryBlocked: estimate => {
       wait.memoryBlocked = estimate;
+    },
+    /** Notes that the node lacks CPU cores. */
+    cpuBlocked: () => {
+      wait.cpuBlocked = true;
     },
     ...nodeAbilities(node),
     projects: body.projects,
@@ -251,35 +303,29 @@ const leaseJob = async (ctx, request) => {
 
   const reviews = held.size ? { heldTerms: [...held] } : {};
   if (!job) {
-    return { job: null, ...reviews, ...(wait.memoryBlocked && wait) };
+    return { job: null, ...reviews, ...wait };
   }
 
   const project = await services.projects.get(job.projectId);
   const { requestId } = body;
 
-  if (requestId) {
-    await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
-  }
-
+  const last = await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
   const agent = await agentAccess(ctx, request, job.id);
 
-  if (requestId) {
-    await services.kv.set(LEASE_REQUESTS, nodeId, {
-      requestId,
-      jobId: job.id,
+  if (last) {
+    // Keep the original replay deadline without overwriting a newer lease.
+    await services.kv.compareAndSet(LEASE_REQUESTS, nodeId, last, {
+      ...last,
       agentTokenId: agent.id,
     });
   }
 
-  const context = await services.memories.context(job);
-  const suggestionScope = await services.memories.suggestionScope(job);
-  const issueData = await issueContext(ctx, job, project);
-  const sent = await satelliteProject(ctx, project);
+  const reading = await readingOf(ctx, job, project);
   return {
     job,
     ...reviews,
-    project: sent,
-    agent: { ...agent.access, context, suggestionScope, issueData },
+    ...withRules(project),
+    agent: { ...agent.access, ...reading },
     features: [...PRIMARY_FEATURES],
   };
 };
@@ -373,7 +419,17 @@ const complete = async (ctx, request) => {
     request,
     completeBody
   );
-  const job = await ctx.services.queue.complete(jobId, leaseToken, result);
+  // Only the primary's own runs deliver branches and write files back.
+  const {
+    pullRequest: _pull,
+    sourceWrite: _write,
+    sourceWriteError: _writeError,
+    ...metadata
+  } = result.metadata ?? {};
+  const job = await ctx.services.queue.complete(jobId, leaseToken, {
+    ...result,
+    metadata,
+  });
 
   await ctx.services.tokens.revokeScope(`job:${jobId}`);
 

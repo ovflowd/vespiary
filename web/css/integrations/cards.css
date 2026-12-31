@@ -1,10 +1,10 @@
 /* Integrations: a box per integration, and per kind in Add integration. At
-   20rem an integration's box fits its four actions on one line from tablet
-   to the widest main area; only the narrowest phones wrap them. */
+   21rem an integration's box fits its seven icon actions beside removal, so
+   only the narrowest phones move some into More. */
 .integration-grid {
   display: grid;
   gap: var(--gap);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 /* The All section: each kind is a cell, so kinds with one card or none sit
    side by side; a kind with several cards takes the whole row. A kind spans
@@ -13,7 +13,7 @@
 .integration-groups {
   display: grid;
   gap: 1.5rem var(--gap);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 .integration-groups > .integration-group {
   display: grid;
@@ -238,4 +238,11 @@ svg.brand-icon {
 }
 .job-header-actions .row-actions {
   justify-content: flex-start;
+}
+.job-merge-base.row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.job-merge-base select {
+  width: auto;
 }

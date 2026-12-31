@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 
-import { HARDENED_GIT, OWN_GIT } from './constants.mjs';
+import { HARDENED_GIT, OFFLINE_GIT, OWN_GIT } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { useJail } from './git-jail/index.mjs';
 import { git, gitTry } from './git.mjs';
@@ -96,6 +96,19 @@ const stayOut = (args, options) => {
       : options,
   ];
 };
+
+/** Read changed paths as the check user under the wrapper's supervisor.
+ * @param {string[]} args - Path query
+ * @param {Record<string,string>} env - Check environment
+ * @returns {{command:string,args:string[],env:Record<string,string>}} Offline checkout probe */
+export function checkoutProbe(args, env) {
+  const [guarded, options] = stayOut(args, { env });
+  return {
+    command: 'git',
+    args: [...HARDENED_GIT, ...guarded],
+    env: { ...options.env, ...OFFLINE_GIT },
+  };
+}
 
 /**
  * What git says if it lacks files or folders. A damaged repository can be the

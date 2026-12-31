@@ -5,11 +5,12 @@ import { createTestServices } from '#test/services.mjs';
 
 import { control, controls } from '../control.mjs';
 import { regressions } from '../evidence.mjs';
+import { grantCovers } from '../grant-cover.mjs';
 import { nextEntry } from '../merge.mjs';
 import { tick } from '../processor.mjs';
-import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
+
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Lane } from '../types.d.ts' */
 
@@ -52,7 +53,7 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
    * @returns {string | undefined}
    */
   const by = (now, changes) =>
-    approver(
+    grantCovers(
       lane,
       dependent,
       now,
@@ -102,7 +103,7 @@ it('rejects forged review data, applies a manual queue policy and picks the last
     /pushed/
   );
   const fix = await queue.enqueue(
-    { ...input, branch: `vespiary/${root.id}-r1` },
+    { ...input, parentId: root.id, branch: `vespiary/${root.id}-r1` },
     { by: 'test' }
   );
   await finish('Done', { commit, pushed: true });

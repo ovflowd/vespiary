@@ -9,10 +9,10 @@ import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { childRoot } from './children.mjs';
-import { attachReview, dismiss } from './completion.mjs';
+import { dismiss } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
 import { dismissWaiting } from './dismissal.mjs';
-import { latestPinnedReview, queueReview } from './dispatch.mjs';
+import { latestPinnedReview, queueReview, reattach } from './dispatch.mjs';
 import { endFinishedLoops } from './loop-upkeep.mjs';
 import { reviewMetrics, waitingCount } from './metrics.mjs';
 import { resolveOwner } from './owner.mjs';
@@ -24,30 +24,32 @@ import {
   recoverPushes,
   waitForPublication,
 } from './publication.mjs';
-import { lockRepairFailed, recoverReview } from './retry.mjs';
+import { recoverFix, recoverReview } from './retry.mjs';
 import {
   activeSeries,
   endedByOwner,
   manualCutoff,
-  retireParked,
   save,
   transition,
   waiting,
   withdrawOwnerRequest,
   freshAfterLoop,
+  finishEnrollment,
 } from './state.mjs';
+import { probeConflict, recheckConflict } from './target-conflicts.mjs';
 import { finishTriage } from './triage.mjs';
 import { sha } from './verdict.mjs';
 
+/** @import { Enrollment } from '#git/queue/types.d.ts' */
 /** @import { TargetDeps } from '#git/review-target.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Inspect } from './loop-upkeep.mjs' */
-/** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
+/** @import {ServiceDeps,KvService,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
-/** @typedef {ServiceDeps & TargetDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean,lockfileFix?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number}} Series */
-/** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
-/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
+/** @typedef {ServiceDeps & TargetDeps & {kv:KvService,accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,pendingTargetReview?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean,lockfileFix?:string}} Series */
+/** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series,targetConflicted?:boolean,refused?:Job}} Context */
+/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string,ownerAcceptanceConfirmed?:boolean}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
 /**
  * @param {Context} ctx - Locked series
@@ -130,46 +132,21 @@ async function stopSeries(ctx) {
   return save(ctx, 'stopped');
 }
 
-/** Attach a newer pinned review that finished while the series was waiting.
- * @param {Deps} deps - Services
- * @param {Row} row - Locked root
- * @param {Job} work - Current work
- * @param {Series} data - Locked series
- * @returns {Promise<boolean>} Whether a review was attached */
-async function reattach(deps, row, work, data) {
-  if (work.state !== 'succeeded' || !(data.reviewId || data.approvalId)) {
-    return false;
-  }
-  const latest = await latestPinnedReview(deps, work);
-  if (!latest || latest.id === data.reviewId || data.triageId) {
-    return false;
-  }
-  await attachReview(deps, row, work, latest.id);
-  return true;
-}
-
-/** Lock the work a series currently follows.
- * @param {Deps} deps - Services
- * @param {Row} row - Locked root
- * @param {Series} data - Series state
- * @returns {Row | Promise<Row>} The root row itself, or the locked follow-up
- * job.
- */
-const lockWork = (deps, row, data) =>
-  data.workId === row.id ? row : lockJob(deps, data.workId);
-
 /** Re-read under lock so two leaders cannot advance the same series.
  * @param {Deps} deps - Services
  * @param {string} id - Root work id
- * @param {{row:Row,stale:boolean}} [stuck] - Snapshot already checked for landing and replacement
+ * @param {Awaited<ReturnType<typeof probeConflict>>} probe - Remote target observation
+ * @param {{row:Row,stale:boolean}} [stuck] - Snapshot already checked by upkeep
  * @returns {Promise<void>} Settles when the series has been advanced.
  */
-async function step(deps, id, stuck) {
+async function step(deps, id, probe, stuck) {
   const row = await lockJob(deps, id);
+  const recovering = Boolean(stuck);
   if (
     stuck
       ? row.review_status !== 'stuck' ||
-        row.review_data !== stuck.row.review_data
+        JSON.stringify(row.review_data) !==
+          JSON.stringify(stuck.row.review_data)
       : !polled.includes(row.review_status)
   ) {
     return;
@@ -183,7 +160,7 @@ async function step(deps, id, stuck) {
   /** @type {Series} */
   const data = fromJson(row.review_data, { workId: id, history: [] });
   policy.convergence = data.policy ?? policy.convergence;
-  const source = await lockWork(deps, row, data);
+  const source = await (data.workId === id ? row : lockJob(deps, data.workId));
   const work = toJob(source);
   const grants = await reviewGrants(deps, root.id);
   const ctx = {
@@ -194,23 +171,46 @@ async function step(deps, id, stuck) {
     policy: { ...policy, maxRounds: policy.maxRounds + grants.extra },
     data,
   };
-  if (grants.cancelled) {
-    return stopSeries(ctx);
-  }
-  if (
+  return advanceLocked(ctx, row, probe, {
+    recovering,
+    stale: stuck?.stale ?? false,
+    cancelled: grants.cancelled,
+  });
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Row} row - Root job
+ * @param {Awaited<ReturnType<typeof probeConflict>>} probe - Remote target observation
+ * @param {{recovering:boolean,stale:boolean,cancelled:boolean}} status - Recovery and cancellation flags
+ * @returns {Promise<void>} The next transition, when one is needed */
+async function advanceLocked(
+  ctx,
+  row,
+  probe,
+  { recovering, stale, cancelled }
+) {
+  const { project, root } = ctx;
+  const moved =
     root.metadata.mergeSource &&
-    root.metadata.mergeSource !== digest(project.source)
-  ) {
-    return save(ctx, 'stopped', 'The project source changed during review.');
+    root.metadata.mergeSource !== digest(project.source);
+  if (cancelled || moved) {
+    if (recovering) {
+      return;
+    }
+    return cancelled
+      ? stopSeries(ctx)
+      : save(ctx, 'stopped', 'The project source changed during review.');
   }
-  if (stuck) {
-    return recoverReview(ctx, stuck.stale);
+  if (recovering) {
+    return recoverReview(ctx, stale);
   }
-  const attached = await reattach(deps, row, work, data);
-  if (attached) {
+  const conflicted = await recheckConflict(ctx, probe);
+  if (conflicted === undefined) {
     return;
   }
-  if (row.review_status !== 'review cancelled') {
+  ctx.targetConflicted = conflicted;
+  const attached = await reattach(ctx, row);
+  if (!attached && row.review_status !== 'review cancelled') {
     await advance(ctx);
   }
 }
@@ -223,7 +223,8 @@ async function tick(deps) {
   );
   for (const row of rows) {
     try {
-      await deps.tx.run(() => step(deps, row.id));
+      const probe = await probeConflict(deps, row);
+      await deps.tx.run(() => step(deps, row.id, probe));
     } catch (err) {
       if (
         err instanceof z.ZodError ||
@@ -355,10 +356,12 @@ async function cancelChild(deps, root, data) {
  * => ReturnType<typeof manualCutoff>, observe: (project: string, branch:
  * string, head: string | null) => Promise<void>, stop: (id: string) =>
  * ReturnType<typeof control>, control: (id: string, action: 'pause' | 'resume'
- * | 'cancel' | 'dismiss') => ReturnType<typeof control> }} The review autopilot
+ * | 'cancel' | 'dismiss') => ReturnType<typeof control>,
+ * finishEnrollment: (request: Enrollment, reason?: string) => Promise<void> }} The review autopilot
  * operations.
  */
 export const createReviewService = deps => ({
+  finishEnrollment: finishEnrollment.bind(null, deps),
   /**
    * Resume any outstanding rounds.
    * @returns {ReturnType<typeof tick>} Settles when every series has been
@@ -397,7 +400,7 @@ export const createReviewService = deps => ({
    */
   endFinished: inspect =>
     endFinishedLoops(deps, inspect, (row, stale) =>
-      step(deps, row.id, { row, stale })
+      deps.tx.run(() => step(deps, row.id, undefined, { row, stale }))
     ),
   /**
    * @param {string} id - Series root
@@ -427,36 +430,6 @@ export const createReviewService = deps => ({
 });
 
 /**
- * @param {Context} ctx - Locked failed continuation
- * @returns {Promise<void>} Settles once a retry is queued or the series is
- * stuck.
- */
-async function retryFix(ctx) {
-  const { deps, data, work } = ctx;
-  const failures = data.fixFailures ?? 0;
-  if (failures >= 2 && !data.retryAt) {
-    await retireParked(ctx, work);
-    return save(
-      ctx,
-      'stuck',
-      `Fix failed after two retries. ${work.error ?? work.id}`
-    );
-  }
-  if (!data.retryAt) {
-    data.fixFailures = failures + 1;
-    data.retryAt = deps.clock.now() + 15000 * 2 ** failures;
-    return save(
-      ctx,
-      'fixing',
-      `Fix failed. Scheduled retry ${data.fixFailures} of 2.`
-    );
-  }
-  delete data.retryAt;
-  await deps.queue.retry(work.id, { by: 'review-autopilot' });
-  await save(ctx, 'fixing');
-}
-
-/**
  * @param {Context} ctx - Current work
  * @returns {boolean} Whether the continuation ended without a result.
  */
@@ -466,35 +439,5 @@ function failedFix({ work, root }) {
     (work.id !== root.id &&
       work.state === 'parked' &&
       ['attempts', 'target'].includes(String(work.metadata.parkReason)))
-  );
-}
-
-/**
- * @param {Context} ctx - Locked work
- * @returns {Promise<void>} Settles once the failure is recorded or retried.
- */
-function recoverFix(ctx) {
-  if (ctx.work.state === 'cancelled') {
-    return save(ctx, 'review cancelled');
-  }
-  if (ctx.work.metadata.repairLockfile && ctx.data.lockfileFix) {
-    return lockRepairFailed(ctx);
-  }
-  if (ctx.work.error?.startsWith('blocked: gate failing')) {
-    return save(ctx, 'blocked', ctx.work.error);
-  }
-  // Another run cannot repair what stopped the commit, such as a locked key.
-  const finished = ctx.work.error?.startsWith('The work is finished but');
-  if (
-    !finished &&
-    ctx.policy.convergence === 'converge' &&
-    ctx.work.id !== ctx.root.id
-  ) {
-    return retryFix(ctx);
-  }
-  return save(
-    ctx,
-    'fix failed',
-    'Fix did not complete. Retry or resume the fix to continue.'
   );
 }

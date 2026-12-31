@@ -36,13 +36,26 @@ export const Defaults = {
     ).toHaveAttribute('href', '#/profile/notifications?connect=telegram');
     await userEvent.click(web);
     await canvas.findByText('Saved');
-    await userEvent.click(
-      canvas.getByRole('checkbox', { name: 'Only critical for Jobs' })
-    );
+    // Only what asks for an answer is on until somebody turns more on.
+    const jobs = canvas.getByRole('switch', { name: 'Jobs' });
+    const critical = canvas.getByRole('checkbox', {
+      name: 'Only critical for Jobs',
+    });
+    await expect(
+      canvas.getByRole('switch', { name: 'Approvals' })
+    ).toBeChecked();
+    await expect(
+      canvas.getByRole('switch', { name: 'Requests' })
+    ).toBeChecked();
+    await expect(jobs).not.toBeChecked();
+    await expect(critical).toBeDisabled();
+    await userEvent.click(jobs);
+    await userEvent.click(critical);
     await expect(api.post).toHaveBeenLastCalledWith(
       '/notifications',
       expect.objectContaining({
         channels: ['web'],
+        kinds: ['approval', 'request', 'job'],
         onlyCritical: ['job'],
         action: 'delivery',
       })

@@ -4,7 +4,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { settleBatches } from './batch.mjs';
 import { assertIdle, edit, sortEntries } from './edit-entry.mjs';
-import { readLane, saveLane } from './state.mjs';
+import { readWorkLane, saveLane } from './state.mjs';
 
 /** @import { LaneContext,Lane } from './types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -27,14 +27,15 @@ export const snapshot = z.strictObject({
 async function prepare(ctx, id, target) {
   const job = await ctx.services.jobs.get(id);
   const project = await ctx.services.projects.get(job.projectId);
-  const old = await readLane(ctx, project, target);
+  const old = await readWorkLane(ctx, project, id, target);
   assertIdle(old.entries);
   const lane = structuredClone(old);
   const entry = lane.entries.find(e => e.id === id);
   if (!entry) {
     throw conflict('No editable entry');
   }
-  edit(lane.entries, { action: 'remove', id }, 'merge-queue');
+  const caller = { by: 'merge-queue', at: ctx.clock.now() };
+  edit(lane.entries, { action: 'remove', id }, caller);
   const { base, key, terms } = old;
   return {
     old,
@@ -54,8 +55,10 @@ export async function removalFor(ctx, id, base) {
 
 /** Never follow a replaced job or a changed default base on confirmation.
  * @param {LaneContext} ctx - Queue services
- * @param {Pick<Approval,'detail'|'requestedBy'>} approval - Confirmed operation */
-export async function applyRemoval(ctx, approval) {
+ * @param {Pick<Approval,'detail'|'requestedBy'>} approval - Confirmed operation
+ * @param {{actorPersonId?:string|null,tokenId?:string}} [behind] - The person
+ * and token that asked, for the audit log */
+export async function applyRemoval(ctx, approval, behind) {
   const expected = snapshot.parse(approval.detail.removal);
   const { old, lane, removal } = await prepare(ctx, expected.id, expected.base);
   if (
@@ -71,6 +74,7 @@ export async function applyRemoval(ctx, approval) {
   await saveLane(ctx, old, lane);
   await ctx.services.audit.record({
     actor: approval.requestedBy,
+    ...behind,
     via: 'merge-queue',
     action: 'merge.remove',
     target: expected.id,

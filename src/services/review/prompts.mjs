@@ -11,7 +11,7 @@ import { convergenceGuidance, triage } from './policy.mjs';
 /** @import { parseVerdict } from './verdict.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 /** @typedef {{id:string,status:string,detail:string}} Response */
-/** @typedef {ReturnType<typeof parseVerdict> & {reviewFailure?:string,round?:number,reviewId:string,finishedAt?:number|null,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], filed?:Record<string,string>, fixed?:string[], triage?:TriageEvidence}} Round */
+/** @typedef {ReturnType<typeof parseVerdict> & {reviewFailure?:string,ignoredReviewFiles?:string[],refused?:boolean,declined?:boolean,declinedTriage?:string[],round?:number,reviewId:string,finishedAt?:number|null,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], filed?:Record<string,string>, fixed?:string[], triage?:TriageEvidence}} Round */
 
 /**
  * @param {Round[]} history - Prior attempts

@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { hasErrorCode } from '#core/errors.mjs';
 
 import { audit } from '../audit.mjs';
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireAction } from '../auth/guard.mjs';
 import { idParams, validate } from '../validation.mjs';
+import { assertMayChangeJob } from './queue-again.mjs';
 
 /** @import {FastifyRequest} from 'fastify' */
 /** @import {RouteContext, RouteSpec} from '../types.d.ts' */
@@ -17,7 +18,7 @@ export const dismissReviewLoops = z.strictObject({
 });
 
 /**
- * Apply one control and record the administrator who made the decision.
+ * Apply one control, as who steers the job's project may, and record who did.
  * @param {RouteContext} ctx - Services
  * @param {FastifyRequest} request - Administrator decision
  * @param {string} id - Job
@@ -26,6 +27,7 @@ export const dismissReviewLoops = z.strictObject({
  * The review series id and its resulting state.
  */
 async function applyControl(ctx, request, id, action) {
+  await assertMayChangeJob(ctx, request, id, 'steer');
   const result = await ctx.services.reviews.control(id, action);
   await audit(ctx.services, request, {
     action: `review.${action}`,
@@ -39,7 +41,7 @@ export const REVIEW_ROUTES = [
   {
     method: 'POST',
     url: '/jobs/:id/review-loop',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     /**
      * @param {RouteContext} ctx - Services
      * @param {FastifyRequest} request - Administrator decision
@@ -55,7 +57,7 @@ export const REVIEW_ROUTES = [
   {
     method: 'POST',
     url: '/review/loops/dismiss',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     /**
      * @param {RouteContext} ctx - Services
      * @param {FastifyRequest} request - Confirmed selection
@@ -73,6 +75,7 @@ export const REVIEW_ROUTES = [
         } catch (error) {
           if (
             !hasErrorCode(error, 'E_CONFLICT') &&
+            !hasErrorCode(error, 'E_FORBIDDEN') &&
             !hasErrorCode(error, 'E_NOT_FOUND')
           ) {
             throw error;
@@ -86,7 +89,7 @@ export const REVIEW_ROUTES = [
   {
     method: 'POST',
     url: '/jobs/:id/stop-autopilot',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     /**
      * Stop future automatic rounds and record the administrator.
      * @param {RouteContext} ctx - Services
@@ -96,6 +99,7 @@ export const REVIEW_ROUTES = [
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
+      await assertMayChangeJob(ctx, request, id, 'steer');
       const result = await ctx.services.reviews.stop(id);
       await audit(ctx.services, request, {
         action: 'review.stop',

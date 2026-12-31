@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { needsCredential } from '#git/credential-wait.mjs';
 
 import { collectCalls } from './catalog.mjs';
-import { ACCOUNT_DIR } from './constants.mjs';
+import { FIX_ACCOUNT_DIR, ACCOUNT_DIR } from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
 import { errorKind } from './failure-kind.mjs';
 import { requestAgent } from './isolation.mjs';
@@ -80,6 +80,13 @@ export const removeCredentials = async (runtime, item) => {
     );
   }
 
+  if (item.state.fixLogin) {
+    await bestEffort(
+      runtime,
+      { what: 'remove the first fix account home', jobId },
+      () => removeTree(join(files.dir, FIX_ACCOUNT_DIR))
+    );
+  }
   if (item.state.lentLogin) {
     await bestEffort(
       runtime,

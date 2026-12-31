@@ -24,6 +24,7 @@ import { doctorSummary } from './doctor-policy.mjs';
 import { manualRoute } from './failover.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
+import { turnStatus } from './headless.mjs';
 import { statusTarget, identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { manualWake } from './manual-wake.mjs';
@@ -188,6 +189,10 @@ export class Orchestrator {
     if (current.state === 'unknown') {
       return;
     }
+    if (this.headless.running) {
+      // The account check can end this pass, and the turn may be stuck.
+      await this.headless.tick();
+    }
     const ready = await reconcileAccount(this, settings, current);
     if (!ready) {
       return;
@@ -276,10 +281,14 @@ export class Orchestrator {
     this.runtime.active = true;
     this.coordinator.join(this.runtime.member());
     await this.runtime.restore();
-    // Stopped meanwhile, nothing would end what starts here.
-    this.#unsubscribers = this.runtime.active ? subscribeEvents(this) : [];
+    if (!this.runtime.active) {
+      // Stopped meanwhile: nothing would end what starts below.
+      return;
+    }
 
-    if (this.runtime.active && this.tickMs > 0) {
+    this.#unsubscribers = subscribeEvents(this);
+
+    if (this.tickMs > 0) {
       this.#timer = every(
         this.tickMs,
         () => this.tick(),
@@ -345,7 +354,6 @@ export class Orchestrator {
     const { runtime } = this;
     const settings = await runtime.orchestratorSettings();
     const { session, lastObservation, guard } = runtime;
-    const { lastTurn } = this.headless;
     const usageWindows = await sessionWindows(runtime, settings.provider);
 
     const usageToday = await runtime.usageToday();
@@ -375,13 +383,7 @@ export class Orchestrator {
       usageLimited: usageLimitedOf(guard.usageLimit),
       usageWindows,
       error: this.probe.error ?? runtime.lastError,
-      ...(lastTurn && {
-        lastTurn: {
-          at: lastTurn.at,
-          exitCode: lastTurn.exitCode,
-          error: lastTurn.error,
-        },
-      }),
+      ...turnStatus(this.headless),
       attach: { socket: this.tmux.socket, session: this.tmux.session },
       usageToday,
       claims: this.coordinator.load(this.id),
@@ -507,9 +509,9 @@ export class Orchestrator {
   }
 
   /**
-   * The session's terminal (tmux) or the last turn's text (headless); once a
-   * tmux session has ended, what it showed when it exited. The chat view
-   * leaves out the CLI's input box and what it shows around it.
+   * The session's terminal (tmux), or the text of the running or last turn
+   * (headless); once a tmux session has ended, what it showed when it exited.
+   * The chat view leaves out the CLI's input box and what it shows around it.
    *
    * @param {{ lines?: number, ansi?: boolean, view?: 'raw' | 'chat' }} [options] - How many
    * lines of the terminal, and whether to keep only the conversation
@@ -519,7 +521,7 @@ export class Orchestrator {
     this.#ensureActive();
     const settings = await this.runtime.activeSettings();
     if (settings.mode === 'headless') {
-      return { text: this.headless.lastTurn?.text ?? '', mode: 'headless' };
+      return { text: this.headless.console.text(ansi), mode: 'headless' };
     }
 
     const state = await this.tmux.paneState();

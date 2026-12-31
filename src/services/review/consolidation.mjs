@@ -21,15 +21,27 @@ const fileLocation =
   /(?<![\w@.-])([\w@.-]+(?:\/[\w@.-]+)+(?=:\d+|\b)|[\w@.-]+(?=:\d+))(?::\d+(?::\d+)?(?:[-–]\d+(?::\d+)?)?)?/;
 const locations = new RegExp(`${endpoint.source}|${fileLocation.source}`, 'gi');
 
+/** @param {string} text - Report prose
+ * @returns {string} The text without Markdown decorations around paths */
+const undecorated = text =>
+  text
+    .replaceAll(/[*`]/g, '')
+    .replaceAll(/\[([^\]\n]+)\]\([^\s)]+\)/g, '$1')
+    .replaceAll(/(?<![\w/])(__?)(\S[^\n]*?)\1(?![\w/])/g, '$2');
+
+/** @param {string} text - One complete blocker
+ * @returns {string[]} Every file the blocker names with a path or a line */
+export const mentionedFiles = text =>
+  Array.from(undecorated(text).matchAll(locations), match => match[1]).filter(
+    Boolean
+  );
+
 /** Ignore locations that drift between commits and group related component sites.
  * @param {string} text - One complete blocker
  * @returns {{ file: string, component: string, cause: string, endpoints:
  * Set<string> }} Location-independent parts that identify a finding. */
 export function identity(text) {
-  const plain = text
-    .replaceAll(/[*`]/g, '')
-    .replaceAll(/\[([^\]\n]+)\]\([^\s)]+\)/g, '$1')
-    .replaceAll(/(?<![\w/])(__?)(\S[^\n]*?)\1(?![\w/])/g, '$2');
+  const plain = undecorated(text);
   let file = '';
   /** @type {Set<string>} */
   const endpoints = new Set();

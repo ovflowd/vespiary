@@ -55,10 +55,15 @@ export const permissionPreset = write =>
 
 /**
  * Choose access and explain the actions each group permits.
- * @param {{value:Selection,onChange:(value:Selection)=>void, unavailable?:string[]}} props - Current selection
+ * @param {{value:Selection,onChange:(value:Selection)=>void, unavailable?:string[],github?:boolean}} props - Current selection
  * @returns {Markup} Capability controls
  */
-export const GitPermissionPicker = ({ value, onChange, unavailable = [] }) =>
+export const GitPermissionPicker = ({
+  value,
+  onChange,
+  unavailable = [],
+  github = false,
+}) =>
   html` <fieldset class="stack">
     <legend>What Vespiary will be able to do</legend>
     <div class="row control-row wrap">
@@ -70,7 +75,14 @@ export const GitPermissionPicker = ({ value, onChange, unavailable = [] }) =>
       </button>
     </div>
     ${GROUPS.filter(([id]) => !unavailable.includes(id)).map(
-      ([id, title, read, write]) =>
+      ([
+        id,
+        title,
+        read,
+        write = github && id === 'ci'
+          ? 'Cancel queued GitHub Actions runs for replaced job and candidate commits'
+          : undefined,
+      ]) =>
         html` <div class="stack" key=${id}>
           <${CheckField}
             label=${title}

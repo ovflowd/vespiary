@@ -131,7 +131,7 @@ const collectOne = async (deps, sent, attachment) => {
       data: { kind: attachment.kind },
     });
 
-    return `[attachment from ${person.name} discarded: only owners and approvers can send files]`;
+    return `[attachment from ${person.name} discarded: only owners, approvers and people whose group may approve can send files]`;
   }
 
   const stored = await keep(deps, attachment);
@@ -185,11 +185,10 @@ const collectAttachments = async (deps, sent) => {
  * @param {Sent} sent - Channel and sender
  * @returns {Promise<string>} The context paragraph, or '' when there is none
  */
-const dmContext = async ({ services, clock }, { runtime, person }) => {
-  const last = await services.kv.get(
-    DM_CONTEXT_NAMESPACE,
-    `${runtime.id}:${person.id}`
-  );
+const dmContext = async ({ services, clock }, { runtime, person, message }) => {
+  const last = await (runtime.id === WEB_CHANNEL_ID
+    ? services.webChat.chatContext(person.id, message.messageId)
+    : services.kv.get(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`));
 
   if (!last?.text || clock.now() - Number(last.at) > DM_CONTEXT_MS) {
     return '';
