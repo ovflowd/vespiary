@@ -4,7 +4,6 @@ import { policyFields } from '#config/sections/git-policy.mjs';
 import { fixUsage } from '#services/fix-usage.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
-import { fitsInteger } from '#store/sql.mjs';
 
 import { checkRunsSchema } from './check-report.mjs';
 import {
@@ -139,7 +138,7 @@ export const jobStatusSchema = z.object({
   resourceError: z.string().max(120).optional(),
   memoryPeak: z.number().int().nonnegative().optional(),
   attempt: z.string().optional(),
-  exitCode: z.preprocess(fitsInteger, z.number().int().nullable()),
+  exitCode: z.number().int().nullable(),
   signal: z.string().max(32).nullable(),
   reason: z.enum([
     'exit',

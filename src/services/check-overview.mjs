@@ -86,6 +86,7 @@ async function stoppedBy({ store, clock }, project) {
  * @param {number} now - Clock
  * @returns {ShownTest[]} Its notable tests, the worst first */
 function testsOf(runs, now) {
+  const tried = enough(perCommit(runs));
   // The newest run comes first and has the name of today.
   const known = new Map(
     runs.toReversed().flatMap(run => run.tests.map(test => [test.test, test]))
@@ -93,7 +94,7 @@ function testsOf(runs, now) {
   const tests = Array.from(known.values(), ({ test, name, folder }) => {
     const own = testRuns(runs, test);
     const { failed, flaky, longestMs } = statsOf(own);
-    const limits = { now, slowMs: SLOW_TEST_MS };
+    const limits = { now, slowMs: SLOW_TEST_MS, tried };
     const labels = labelsOf(own, limits, testTimes(runs, test));
     return { id: test, name, folder, labels, failed, flaky, longestMs };
   });
