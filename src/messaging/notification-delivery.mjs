@@ -269,7 +269,7 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
     return;
   }
   const eligible = deliveryFilter(prefs);
-  const { groups, queue, seen, projectIds, lastSent } = await collectPending(
+  const { groups, queue, projectIds, lastSent } = await collectPending(
     services,
     person,
     {
@@ -312,7 +312,6 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
   );
   if (sent.length) {
     await recordBatch(deps, id, {
-      seen,
       queue,
       sent,
       channel: prepared.channel,

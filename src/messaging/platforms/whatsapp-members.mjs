@@ -189,24 +189,26 @@ export class WhatsAppDirectory {
       return true;
     }
 
-    if (isLidJid(id)) {
-      const phones = list.flatMap(({ lid, phone }) =>
-        !lid && phone ? [phone] : []
-      );
-      if (!phones.length) {
-        return false;
-      }
-      const accounts = await numbers.currentAccounts(phones);
-      this.#requireRevision(revision);
-      return accounts.has(id);
-    }
-    const lidOnly = list.filter(({ lid, phone }) => lid && !phone);
-    if (!lidOnly.length) {
+    const byLid = isLidJid(id);
+    const candidates = byLid
+      ? list.flatMap(({ lid, phone }) => (!lid && phone ? [phone] : []))
+      : list.flatMap(({ lid, phone }) => (lid && !phone ? [lid] : []));
+    if (!candidates.length) {
       return false;
     }
-    const accounts = await numbers.currentAccounts([id]);
+    const { accounts, complete } = await numbers.currentAccounts(
+      byLid ? candidates : [id]
+    );
     this.#requireRevision(revision);
-    return lidOnly.some(({ lid }) => lid && accounts.get(lid) === id);
+    const matched = byLid
+      ? accounts.has(id)
+      : candidates.some(lid => accounts.get(lid) === id);
+    if (!matched && !complete) {
+      throw unavailable(
+        'WhatsApp returned incomplete or ambiguous account evidence'
+      );
+    }
+    return matched;
   }
 
   /**

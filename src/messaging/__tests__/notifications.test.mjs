@@ -121,10 +121,7 @@ describe('notifications', () => {
         row => row.title === 'Review GitHub Copilot terms'
       );
       assert.ok(terms);
-      const sent = await services.kv.get(
-        'notification-sent',
-        `person:${owner.id}:web`
-      );
+      const sent = await services.digestHistory.read(`person:${owner.id}:web`);
       assert.ok(sent.includes(terms.key));
     });
   }
@@ -268,10 +265,7 @@ describe('notifications', () => {
       const messages = await services.webChat.list(person.id);
       assert.equal(messages.length, 1);
       assert.match(messages[0].text, /Review GitHub Copilot terms/);
-      const sent = await services.kv.get(
-        'notification-sent',
-        `person:${person.id}:web`
-      );
+      const sent = await services.digestHistory.read(`person:${person.id}:web`);
       assert.equal(sent.length, 1);
     }
     await services.kv.set('integration.terms', `copilot:${account.id}`, {

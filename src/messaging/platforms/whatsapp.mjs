@@ -258,7 +258,7 @@ class WhatsAppPlatform extends PlatformBase {
     const phone = userOf(chatId);
     if (isPhoneJid(chatId) && PHONE_NUMBER.test(phone)) {
       try {
-        const accounts = await this.#numbers.currentAccounts([phone]);
+        const { accounts } = await this.#numbers.currentAccounts([phone]);
         return accounts.keys().next().value;
       } catch (error) {
         this.#log.warn(

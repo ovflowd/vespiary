@@ -288,10 +288,7 @@ for (const change of [
       !commitsAtSend.includes(true),
       'delivery started after access changed'
     );
-    const sent = await services.kv.get(
-      'notification-sent',
-      `${owner}:telegram`
-    );
+    const sent = await services.digestHistory.read(`${owner}:telegram`);
     if (atSend) {
       assert.equal(committed, true);
     }
@@ -301,7 +298,7 @@ for (const change of [
       assert.equal(sent?.length, 1);
     } else {
       assert.deepEqual(dms(h, 'tg'), []);
-      assert.equal(sent, undefined);
+      assert.deepEqual(sent, []);
     }
   });
 }
@@ -367,8 +364,7 @@ for (const boundary of /** @type {const} */ ([
         await adapter.stop();
       }
       assert.equal(paused, true);
-      const delivered = await services.kv.get(
-        'notification-sent',
+      const delivered = await services.digestHistory.read(
         `${owner}:${channel}`
       );
       if (change === 'none') {
@@ -377,7 +373,7 @@ for (const boundary of /** @type {const} */ ([
         assert.equal(delivered?.length, 1);
       } else {
         assert.deepEqual(sent, []);
-        assert.equal(delivered, undefined);
+        assert.deepEqual(delivered, []);
       }
     });
   }
@@ -426,21 +422,17 @@ it('bounds large digest batches and continues after one recipient fails', async 
   }
   const runtime = hub.runtimes().find(r => String(r.config.platform) === 'web');
   assert.ok(runtime?.platform);
-  const original = services.kv.set;
+  const original = services.digestHistory.remember;
   let failed = false;
   /** @type {typeof original} */
-  const failOnce = (namespace, key, value, options) => {
-    if (
-      namespace === 'notification-sent' &&
-      key === `person:${first.id}:web` &&
-      !failed
-    ) {
+  const failOnce = (key, keys) => {
+    if (key === `person:${first.id}:web` && !failed) {
       failed = true;
       throw new Error('test digest marker write failure');
     }
-    return original(namespace, key, value, options);
+    return original(key, keys);
   };
-  t.mock.method(services.kv, 'set', failOnce);
+  t.mock.method(services.digestHistory, 'remember', failOnce);
   const observed = t.mock.method(runtime.platform, 'sendDm');
   await deliverInbox(digestContext(h));
   assert.equal(failed, true);
@@ -511,10 +503,7 @@ for (const channel of ['web', 'telegram']) {
       messages[0].text,
       /critical · Build · Original critical failure/
     );
-    const first = await services.kv.get(
-      'notification-sent',
-      `${owner}:${channel}`
-    );
+    const first = await services.digestHistory.read(`${owner}:${channel}`);
     assert.equal(first?.length, 1);
 
     // The warning can still be delivered if the subscriber enables it.
@@ -585,7 +574,7 @@ for (const total of [1000, 1001]) {
     assert.ok(dms(h, 'tg')[0].text.includes(requests[0].title));
     await deliverInbox(digestContext(h));
     assert.equal(dms(h, 'tg').length, 1);
-    const sent = await services.kv.get('notification-sent', subscription);
+    const sent = await services.digestHistory.read(subscription);
     assert.equal(sent?.length, total);
   });
 }

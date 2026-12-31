@@ -116,7 +116,7 @@ export class WhatsAppNumbers {
   /**
    * Retrieve fresh address evidence for a private link or group membership.
    * @param {string[]} phones - Phone addresses from a link or the roster
-   * @returns {Promise<Map<string, string>>} A complete mapping of asked phone digits by current LID
+   * @returns {Promise<{accounts:Map<string, string>,complete:boolean}>} Verified phone digits by current LID and whether every phone was mapped
    */
   async currentAccounts(phones) {
     const { socket, timing } = this.#deps;
@@ -134,12 +134,7 @@ export class WhatsAppNumbers {
     if (connection !== socket()) {
       throw unavailable('WhatsApp reconnected while checking accounts');
     }
-    if (accounts.size !== new Set(phones).size) {
-      throw unavailable(
-        'WhatsApp returned incomplete or ambiguous account evidence'
-      );
-    }
-    return accounts;
+    return { accounts, complete: accounts.size === new Set(phones).size };
   }
 
   /**

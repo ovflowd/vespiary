@@ -20,6 +20,7 @@ import {
   LIVE_REOPEN_SPREAD_MS,
   LIVE_RETRY_MS,
   STATUS_POLL_MS,
+  TICK_MS,
 } from '#web/lib/constants.mjs';
 
 /** @import { AddressInfo } from 'node:net' */
@@ -455,7 +456,10 @@ describe(
               exact: false,
             })
             .waitFor({ timeout: 5000 });
-          await page.clock.fastForward(hour / 2);
+          // The text can be visible before the effect registers its refresh timer.
+          // Run a full refresh interval after jumping, within the same minute.
+          await page.clock.pauseAt(openedAt + hour / 2);
+          await page.clock.runFor(TICK_MS + 1000);
           await dialog
             .getByText(`it ends around ${times[1]}.`, {
               exact: false,

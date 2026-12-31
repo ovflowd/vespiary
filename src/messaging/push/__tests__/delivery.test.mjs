@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { testSession } from '#api/auth/__tests__/session-case.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { recordBatch } from '#services/notification-digests.mjs';
 import {
   inboxOf,
   notificationChange,
@@ -433,31 +434,144 @@ for (const driver of DRIVERS) {
     const rows = await t.store.all('SELECT last_sent_at FROM push_devices');
     assert.ok(rows.every(row => row.last_sent_at !== null));
   });
-  it(`${driver} keeps what still waits when the history is full`, async () => {
-    await using t = await createTestServices({ driver });
-    const { enroll, post, sweep, calls } = await setup(t);
-    await post();
-    await post();
-    await enroll();
-    const row = await t.store.get('SELECT sent FROM push_devices');
-    /** @type {string[]} */
-    const waiting = fromJson(row?.sent, []);
-    assert.equal(waiting.length, 2);
-    const gone = Array.from({ length: 998 }, (_, i) => hash('md5', `${i}`));
-    await t.store.run('UPDATE push_devices SET sent = ?', [
-      JSON.stringify([...waiting, ...gone]),
-    ]);
-    await post();
-    for (let i = 0; i < 4; i++) {
-      await sweep();
+  for (const scenario of [
+    'unchanged legacy group',
+    'newer occurrence after legacy acknowledgement',
+    'exact occurrence marker',
+  ]) {
+    it(`${driver} reconciles browser push history: ${scenario}`, async () => {
+      await using t = await createTestServices({ driver });
+      const { s, device, id, owner, person, sweep, calls } = await setup(t);
+      const prefs = await s.kv.get('notification-delivery', owner);
+      await s.kv.set('notification-delivery', owner, {
+        ...prefs,
+        kinds: ['alert'],
+      });
+      const alert = () =>
+        s.eventsLog.append('alert', {
+          data: { level: 'error', kind: 'test.error', text: 'Repeated alert' },
+        });
+      await alert();
+      t.clock.advance(1);
+      await alert();
+      const inbox = await inboxOf(s, person, t.clock.now());
+      const group = inbox.items.find(item => item.kind === 'alert');
+      assert.equal(group?.occurrences, 2);
+      const older = group.history?.[0]?.key;
+      assert.ok(older);
+      if (scenario === 'exact occurrence marker') {
+        await s.pushDevices.acknowledge(id, device.id, [group.key]);
+      } else {
+        await t.store.run(
+          'UPDATE push_devices SET sent = ?, last_sent_at = ? WHERE id = ?',
+          [JSON.stringify([group.key]), t.clock.now(), device.id]
+        );
+      }
       t.clock.advance(600000);
-    }
-    assert.equal(calls.length, 1);
-    const delivered = await t.store.get('SELECT sent FROM push_devices');
-    const history = new Set(fromJson(delivered?.sent, []));
-    assert.equal(history.size, 1001);
-    assert.ok([...waiting, ...gone].every(key => history.has(key)));
-  });
+      if (scenario === 'newer occurrence after legacy acknowledgement') {
+        await alert();
+      }
+      const expected = scenario === 'unchanged legacy group' ? 0 : 1;
+      await sweep();
+      assert.equal(calls.length, expected);
+      const [known] = await s.pushDevices.due(id);
+      assert.ok(known?.seen.has(older));
+      assert.equal(
+        known.seen.size,
+        scenario === 'newer occurrence after legacy acknowledgement' ? 3 : 2
+      );
+      t.clock.advance(600000);
+      await sweep();
+      assert.equal(calls.length, expected);
+    });
+  }
+
+  for (const site of [
+    'chat digest',
+    'browser enrollment',
+    'browser delivery',
+  ]) {
+    it(`${driver} appends delivery history with retired notices: ${site}`, async () => {
+      await using t = await createTestServices({ driver });
+      const { s, id, owner, device, person, digest, post, sweep, calls, row } =
+        await setup(t);
+      await post();
+      await post();
+      const waiting = async () => {
+        const { items } = await inboxOf(s, person, t.clock.now());
+        return items.filter(item => item.kind === 'request' && !item.read);
+      };
+      const original = await waiting();
+      const live = original.map(({ key }) => key);
+      assert.equal(live.length, 2);
+      const gone = Array.from({ length: 998 }, (_, i) => hash('md5', `${i}`));
+      const legacy = [...live, ...gone];
+      const channel = `${owner}:web`;
+      const scope = site === 'chat digest' ? channel : device.id;
+      if (site === 'chat digest') {
+        await s.kv.set('notification-sent', channel, legacy);
+      } else {
+        await t.store.run('UPDATE push_devices SET sent = ? WHERE id = ?', [
+          JSON.stringify(legacy),
+          device.id,
+        ]);
+      }
+
+      // Each accepted notice leaves the inbox before the next write.
+      for (let i = 0; i < 2; i++) {
+        if (site !== 'browser enrollment') {
+          t.clock.advance(600000);
+        } else {
+          t.clock.advance(1);
+        }
+        const request = await post();
+        const [fresh] = await waiting();
+        assert.ok(fresh.path.endsWith(request.id));
+        if (site === 'chat digest') {
+          await recordBatch(t, channel, {
+            channel: 'web',
+            queue: {},
+            sent: [{ row: fresh, keys: [fresh.key] }],
+          });
+        } else if (site === 'browser enrollment') {
+          await s.pushDevices.enroll(id, digest, {
+            ...input,
+            unread: [fresh.key],
+          });
+        } else {
+          await sweep();
+        }
+        await s.requests.close(request.id, { by: 'test' });
+        const remaining = await waiting();
+        assert.ok(!remaining.some(item => item.key === fresh.key));
+      }
+      if (site !== 'chat digest') {
+        await sweep();
+      }
+      assert.equal(calls.length, site === 'browser delivery' ? 2 : 0);
+      if (site === 'chat digest') {
+        const saved = await s.kv.get('notification-sent', channel);
+        assert.deepEqual(saved, legacy);
+      } else {
+        const saved = await row();
+        assert.deepEqual(fromJson(saved?.sent, []), legacy);
+      }
+      const rows = await t.store.all(
+        'SELECT occurrence FROM notification_delivery_markers WHERE scope = ?',
+        [scope]
+      );
+      assert.equal(rows.length, 2);
+      if (site === 'chat digest') {
+        const saved = await s.digestHistory.read(channel);
+        assert.equal(saved.length, 1002);
+        assert.ok(live.every(key => saved.includes(key)));
+      } else {
+        const [known] = await s.pushDevices.due(id);
+        assert.equal(known?.seen.size, 1002);
+        assert.ok(live.every(key => known.seen.has(key)));
+      }
+    });
+  }
   it(`${
     driver
   } filters read, muted, snoozed, disabled, quiet and inaccessible notices`, async () => {

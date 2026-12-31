@@ -1,5 +1,7 @@
+import { deliveryHistory, rememberDelivery } from './notification-history.mjs';
 import { DIGEST_PENDING, DIGEST_SENT, inboxOf } from './notifications.mjs';
 
+/** @import {Store} from '#store/types.d.ts' */
 /** @import {OccurrenceGroups} from './notification-groups.mjs' */
 /** @import {Person,ServiceDeps,Services} from './types.d.ts' */
 
@@ -21,33 +23,41 @@ export const savePending = async (services, id, queue) => {
 };
 
 /**
- * Preserve occurrence markers across changes to inbox visibility and paging.
- * @param {Iterable<string>} previous - Durable delivery history
- * @param {Iterable<string>} sent - Occurrences carried by the accepted batch
- * @returns {string[]} Unique delivered occurrence keys
+ * Bind digest history to the shared store and preserve pre-upgrade keys.
+ * @param {Store} store - Shared database
+ * @param {Services['kv']} kv - Legacy history
+ * @returns {{read:(id:string)=>Promise<string[]>,
+ * remember:(id:string,keys:Iterable<string>)=>Promise<void>}} Digest history
  */
-export const deliveredKeys = (previous, sent) => [
-  ...new Set([...previous, ...sent]),
-];
+export const createDigestHistory = (store, kv) => ({
+  /**
+   * @param {string} id - Personal channel key
+   * @returns {Promise<string[]>} Delivered occurrences
+   */
+  async read(id) {
+    const legacy = await kv.get(DIGEST_SENT, id);
+    return deliveryHistory(store, id, legacy);
+  },
+  remember: rememberDelivery.bind(null, store),
+});
 
 /**
  * Record successful delivery independently of the remaining batch's age.
  * @param {{services:Services,clock:ServiceDeps['clock']}} deps - Leader messaging
  * @param {string} id - Personal channel key
- * @param {{seen:Set<string>,queue:Record<string,number>,sent:{row:{key:string,at:number},keys:string[]}[],channel:string}} batch - Remaining and delivered notices
+ * @param {{queue:Record<string,number>,sent:{row:{key:string,at:number},keys:string[]}[],channel:string}} batch - Remaining and delivered notices
  */
 export const recordBatch = async (
   { services, clock },
   id,
-  { seen, queue, sent, channel }
+  { queue, sent, channel }
 ) => {
   const carried = sent.flatMap(({ keys }) => keys);
   for (const key of carried) {
     delete queue[key];
   }
   await services.kv.transaction(async () => {
-    const keys = deliveredKeys(seen, carried);
-    await services.kv.set(DIGEST_SENT, id, keys);
+    await services.digestHistory.remember(id, carried);
     if (channel === 'web') {
       const previous = await services.kv.get(DIGEST_POSITIONS, id);
       const positions = { ...previous };
@@ -89,7 +99,10 @@ export const digestInbox =
     return inboxOf(services(), person, clock.now(), {
       limit: Infinity,
       occurrenceGroups,
-      keep: new Set(sent?.slice(-REPLAY_LIMIT)),
+      keep: new Set([
+        ...(sent?.slice(-REPLAY_LIMIT) ?? []),
+        ...Object.keys(positions ?? {}),
+      ]),
       pending: { ...positions, ...pending },
     });
   };

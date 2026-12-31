@@ -285,6 +285,9 @@ export interface Services extends ReviewServices, MachineServices {
   eventsLog: EventsLogService;
   logs: LogsService;
   pushDevices: ReturnType<typeof createPushDevices>;
+  digestHistory: ReturnType<
+    typeof import('./notification-digests.mjs').createDigestHistory
+  >;
   webSessions: WebSessionsService;
   kv: KvService;
   withNotificationLock: ReturnType<

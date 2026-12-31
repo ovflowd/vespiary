@@ -90,6 +90,7 @@ import * as chatConversations from './091_chat_conversations.mjs';
 import * as pushDevices from './092_push_devices.mjs';
 import * as firstFix from './093_first_fix.mjs';
 import * as approvalJobIndex from './094_approval_job_index.mjs';
+import * as deliveryMarkers from './095_notification_delivery_markers.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -187,4 +188,5 @@ export const MIGRATIONS = [
   pushDevices,
   firstFix,
   approvalJobIndex,
+  deliveryMarkers,
 ];

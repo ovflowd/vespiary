@@ -433,10 +433,7 @@ describe('dashboard chat', () => {
     );
     assert.equal(notice.severity, 'info');
     await deliverInbox({ ...d.daemon.ctx, hub });
-    const sent = await d.services.kv.get(
-      'notification-sent',
-      `person:${member.id}:web`
-    );
+    const sent = await d.services.digestHistory.read(`person:${member.id}:web`);
     assert.ok(sent.includes(notice.key));
     const delivered = await send(member.headers, 'GET', path);
     assert.deepEqual(delivered.body.items, initial.body.items);

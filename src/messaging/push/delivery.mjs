@@ -48,6 +48,38 @@ export async function testDevice(services, person, id) {
   return accepted === true;
 }
 
+/**
+ * A legacy key covered its group at the time, including earlier
+ * occurrences. A newer occurrence still needs its own acknowledgement.
+ * @param {Services['pushDevices']} devices - Shared browser delivery state
+ * @param {string} person - Device owner
+ * @param {Awaited<ReturnType<Services['pushDevices']['due']>>[number]} device - Due browser
+ * @param {OccurrenceGroups} groups - Currently visible groups, newest first
+ */
+async function acknowledgeLegacy(devices, person, device, groups) {
+  if (!device.legacy.size) {
+    return;
+  }
+  const keys = [];
+  for (const group of groups.values()) {
+    const first = group.findIndex(({ row }) => device.legacy.has(row.key));
+    if (first < 0) {
+      continue;
+    }
+    for (const { row } of group.slice(first + 1)) {
+      if (!device.seen.has(row.key)) {
+        keys.push(row.key);
+      }
+    }
+  }
+  if (keys.length) {
+    await devices.acknowledge(person, device.id, keys);
+    for (const key of keys) {
+      device.seen.add(key);
+    }
+  }
+}
+
 /** Resolve one live inbox and apply a separate history and cooldown per device.
  * @param {PushDeps} deps - Leader hub
  * @param {string} id - Recipient
@@ -79,6 +111,7 @@ async function deliverPerson(deps, id) {
   const started = [];
   try {
     for (const device of due) {
+      await acknowledgeLegacy(devices, id, device, occurrenceGroups);
       const cooling = device.last !== null && now - device.last < 600000;
       const fresh = eligible.filter(
         row =>

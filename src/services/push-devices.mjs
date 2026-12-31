@@ -8,7 +8,7 @@ import { fromFlag, fromJson, num, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 import { DELIVERY_KINDS } from '#web/lib/notification-defaults.mjs';
 
-import { deliveredKeys } from './notification-digests.mjs';
+import { deliveryHistory, rememberDelivery } from './notification-history.mjs';
 
 /** @import {ServiceDeps,KvService} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -16,7 +16,7 @@ import { deliveredKeys } from './notification-digests.mjs';
 /** @import {z} from 'zod' */
 
 /** @typedef {{id:string,label:string,createdAt:number,lastSentAt:number|null,broken:boolean}} Device */
-/** @typedef {{id:string,last:number|null,seen:Set<string>}} Due */
+/** @typedef {{id:string,last:number|null,seen:Set<string>,legacy:Set<string>}} Due */
 /** @typedef {{complete:()=>Promise<boolean>}} Submission */
 /** @typedef {{message:Message,keys:string[],leading:()=>Promise<boolean>,request?:typeof fetch}|{message:{kind:"test",more:false},keys:[],request?:never}} Batch */
 /** @typedef {z.infer<typeof enrollBody> & {unread:string[]}} Enrollment */
@@ -30,7 +30,8 @@ import { deliveredKeys } from './notification-digests.mjs';
  * remove:(person:string,id:string)=>Promise<Device>,
  * people:()=>Promise<string[]>,
  * clear:(person:string)=>Promise<void>,
- * due:(person:string)=>Promise<Due[]>
+ * due:(person:string)=>Promise<Due[]>,
+ * acknowledge:(person:string,id:string,keys:string[])=>Promise<void>
  * }} PushDevices
  */
 const defaultDelivery = {
@@ -110,7 +111,7 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
     const passkey = await credential(deps, person, session);
     const fingerprint = digest(endpoint);
     const own = await store.all(
-      `SELECT id, endpoint_digest, sent FROM push_devices WHERE person_id = ?${lock}`,
+      `SELECT id, endpoint_digest FROM push_devices WHERE person_id = ?${lock}`,
       [person]
     );
     const existing = own.find(row => row.endpoint_digest === fingerprint);
@@ -131,7 +132,7 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(endpoint_digest) DO UPDATE SET
          credential_id = excluded.credential_id, session_hash = excluded.session_hash,
-         label = excluded.label, sealed = excluded.sealed, sent = excluded.sent,
+         label = excluded.label, sealed = excluded.sealed,
          broken = 0, failures = 0, retry_at = NULL
        WHERE push_devices.person_id = excluded.person_id AND push_devices.id = excluded.id
        RETURNING *`,
@@ -143,13 +144,14 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
         label,
         fingerprint,
         sealed,
-        toJson(deliveredKeys(fromJson(existing?.sent, []), unread)),
+        toJson([]),
         now,
       ]
     );
     if (!row) {
       throw conflict('This browser subscription is already in use.');
     }
+    await rememberDelivery(store, id, unread, id);
     await kv.compareAndSet(
       'notification-delivery',
       `person:${person}`,
@@ -171,21 +173,16 @@ async function finish({ store, clock }, row, { keys }, { status, retryAfter }) {
   const match = [row.id, row.sealed];
   const now = clock.now();
   if (status >= 200 && status < 300) {
-    // A test finishing after a digest must not overwrite its history.
-    if (!keys.length) {
-      await store.run(
-        `UPDATE push_devices SET last_sent_at=?, failures=0, retry_at=NULL${where}`,
+    await store.tx(async () => {
+      const updated = await store.get(
+        `UPDATE push_devices SET last_sent_at=?, failures=0, retry_at=NULL${where} RETURNING id`,
         [now, ...match]
       );
-      return;
-    }
-    const sent = toJson(deliveredKeys(fromJson(row.sent, []), keys));
-    await store.run(
-      `UPDATE push_devices SET sent=?,last_sent_at=?,failures=0,retry_at=NULL${
-        where
-      }`,
-      [sent, now, ...match]
-    );
+      if (updated && keys.length) {
+        const id = String(row.id);
+        await rememberDelivery(store, id, keys, id);
+      }
+    });
   } else if (status === 404 || status === 410) {
     await store.run(`DELETE FROM push_devices${where}`, match);
   } else if ([400, 401, 403, 413].includes(status)) {
@@ -241,12 +238,15 @@ async function start(deps, person, id, batch) {
     }
     return;
   }
-  const seen = new Set(fromJson(row.sent, []));
-  if (
-    !test &&
-    (Number(row.retry_at) > clock.now() || keys.some(key => seen.has(key)))
-  ) {
-    return;
+  if (!test) {
+    if (Number(row.retry_at) > clock.now()) {
+      return;
+    }
+    const seen = await deliveryHistory(store, id, fromJson(row.sent, []));
+    const requested = new Set(keys);
+    if (seen.some(key => requested.has(key))) {
+      return;
+    }
   }
   const sub = row.broken ? null : unseal(secrets, row);
   if (!sub) {
@@ -312,6 +312,51 @@ function check(deps, person, session, endpoint) {
   });
 }
 
+/** Find devices ready to submit and read their legacy and exact history.
+ * @param {ServiceDeps} deps - Current installation
+ * @param {string} person - Recipient
+ * @returns {Promise<Due[]>} Due devices and history
+ */
+async function due({ store, clock }, person) {
+  const rows = await store.all(
+    'SELECT id,last_sent_at,sent FROM push_devices WHERE person_id=? AND broken=0 AND (retry_at IS NULL OR retry_at<=?)',
+    [person, clock.now()]
+  );
+  return Promise.all(
+    rows.map(async row => {
+      const id = String(row.id);
+      const legacy = /** @type {string[]} */ (fromJson(row.sent, []));
+      const seen = await deliveryHistory(store, id, legacy);
+      return {
+        id,
+        last: num(row.last_sent_at),
+        seen: new Set(seen),
+        legacy: new Set(legacy),
+      };
+    })
+  );
+}
+
+/**
+ * Preserve group acknowledgements while their legacy markers can still
+ * be associated with the occurrences in the inbox.
+ * @param {ServiceDeps} deps - Current installation
+ * @param {string} person - Current owner
+ * @param {string} id - Device
+ * @param {string[]} keys - Occurrences inherited from legacy history
+ */
+async function acknowledge({ store }, person, id, keys) {
+  await store.tx(async () => {
+    const row = await store.get(
+      `SELECT id FROM push_devices WHERE person_id=? AND id=?${forUpdate(store)}`,
+      [person, id]
+    );
+    if (row) {
+      await rememberDelivery(store, id, keys, id);
+    }
+  });
+}
+
 /** Keep subscription secrets inside the service.
  * @param {ServiceDeps} base - Installation and store
  * @param {KvService} kv - Delivery preferences
@@ -364,18 +409,7 @@ export function createPushDevices(base, kv) {
     async clear(person) {
       await store.run('DELETE FROM push_devices WHERE person_id=?', [person]);
     },
-    /** @param {string} person - Recipient
-     * @returns {Promise<Due[]>} Due devices and history */
-    async due(person) {
-      const rows = await store.all(
-        'SELECT id,last_sent_at,sent FROM push_devices WHERE person_id=? AND broken=0 AND (retry_at IS NULL OR retry_at<=?)',
-        [person, base.clock.now()]
-      );
-      return rows.map(row => ({
-        id: String(row.id),
-        last: num(row.last_sent_at),
-        seen: new Set(/** @type {string[]} */ (fromJson(row.sent, []))),
-      }));
-    },
+    due: due.bind(null, base),
+    acknowledge: acknowledge.bind(null, base),
   };
 }

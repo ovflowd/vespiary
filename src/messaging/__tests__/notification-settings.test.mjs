@@ -564,7 +564,7 @@ for (const [source, newer, interval, states] of /** @type {const} */ ([
       }
       clock.advance(interval * MINUTE_MS - 3 * step);
       await deliverInbox(deps);
-      const sent = await services.kv.get('notification-sent', queueId);
+      const sent = await services.digestHistory.read(queueId);
       const remaining = await services.kv.get('notification-pending', queueId);
       const messages = await services.webChat.list(person.id);
       assert.equal(sent?.includes(first.key) ?? false, state === 'unread');
@@ -832,8 +832,8 @@ ${title}`,
       .toSorted(([, a], [, b]) => Number(a) - Number(b))
       .map(([key]) => key);
     assert.equal(keys.length, total);
-    const previouslySent = await services.kv.get('notification-sent', id);
-    assert.equal(previouslySent, undefined);
+    const previouslySent = await services.digestHistory.read(id);
+    assert.deepEqual(previouslySent, []);
     clock.advance(firstAt + 15 * MINUTE_MS - clock.now());
 
     const delivered = [];
@@ -872,9 +872,9 @@ ${title}`,
       assert.equal(new Set(delivered).size, delivered.length);
       /** @type {string[]} */
       const sent = delivered.map(i => keys[i]);
-      const sentKeys = await services.kv.get('notification-sent', id);
+      const sentKeys = await services.digestHistory.read(id);
       const remaining = await services.kv.get('notification-pending', id);
-      assert.deepEqual(sentKeys, sent);
+      assert.deepEqual(new Set(sentKeys), new Set(sent));
       assert.deepEqual(
         remaining ?? {},
         Object.fromEntries(

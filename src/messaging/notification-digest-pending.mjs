@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { savePending } from '#services/notification-digests.mjs';
 import {
   DIGEST_PENDING,
-  DIGEST_SENT,
   digestLine,
   inboxOf,
 } from '#services/notifications.mjs';
@@ -70,7 +69,7 @@ const pendingGroups = (
  * @param {Services} services - Inbox and digest state
  * @param {Person} person - Current recipient
  * @param {{id:string,now:number,eligible:(row:Item)=>boolean}} options - Subscription and its filters
- * @returns {Promise<{groups:DigestGroup[],queue:Record<string,number>,seen:Set<string>,
+ * @returns {Promise<{groups:DigestGroup[],queue:Record<string,number>,
  * projectIds:string[]|null,lastSent:unknown}>} Pending groups, scope and delivery history
  */
 export const collectPending = async (
@@ -79,7 +78,7 @@ export const collectPending = async (
   { id, now, eligible }
 ) => {
   const [previous, waiting, lastSent] = await Promise.all([
-    services.kv.get(DIGEST_SENT, id),
+    services.digestHistory.read(id),
     services.kv.get(DIGEST_PENDING, id),
     services.kv.get('notification-last-sent', id),
   ]);
@@ -101,5 +100,5 @@ export const collectPending = async (
   if (!isDeepStrictEqual(waiting ?? {}, queue)) {
     await savePending(services, id, queue);
   }
-  return { groups, queue, seen, projectIds, lastSent };
+  return { groups, queue, projectIds, lastSent };
 };

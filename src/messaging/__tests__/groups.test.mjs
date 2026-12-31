@@ -212,7 +212,7 @@ describe('somebody who reads everywhere and works in one project', () => {
      *
      * @returns {Promise<string[] | undefined>} The keys of the items
      */
-    const sent = () => kv.get('notification-sent', `person:${mia}:web`);
+    const sent = () => h.services.digestHistory.read(`person:${mia}:web`);
     const { withNotificationLock } = h.services;
     await deliverInbox({
       ...deps,
@@ -232,7 +232,7 @@ describe('somebody who reads everywhere and works in one project', () => {
       },
     });
     const stale = await sent();
-    assert.equal(stale, undefined);
+    assert.deepEqual(stale, []);
     await deliverInbox(deps);
     const current = await sent();
     assert.equal(current?.length, 1);

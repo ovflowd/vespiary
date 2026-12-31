@@ -23,7 +23,7 @@ import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs/index.mjs';
 import { createMemoriesService } from './memories.mjs';
 import { createNodesService } from './nodes.mjs';
-import { digestInbox } from './notification-digests.mjs';
+import { createDigestHistory, digestInbox } from './notification-digests.mjs';
 import { createNotificationLock } from './notification-lock.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
@@ -89,7 +89,6 @@ export const createServices = options => {
     queue,
   } = services;
   const kv = createKvService(deps);
-  const { audit, people } = services;
 
   /** @type {Services} */
   const result = {
@@ -119,11 +118,12 @@ export const createServices = options => {
     tokens: createTokensService(deps),
     joinCodes: createJoinCodesService(deps),
     forwards: createForwardsService(deps),
-    terms: createTermsService(deps, { kv, audit }),
+    terms: createTermsService(deps, { kv, audit: services.audit }),
     eventsLog: createEventsLogService(deps),
     logs: createLogsService(deps),
-    webSessions: createWebSessionsService(deps, { people }),
+    webSessions: createWebSessionsService(deps, { people: services.people }),
     kv,
+    digestHistory: createDigestHistory(store, kv),
     pushDevices: createPushDevices(deps, kv),
     withNotificationLock: createNotificationLock(deps),
     leases: createLeasesService(deps),

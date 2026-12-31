@@ -1356,6 +1356,87 @@ for (const claim of [
   });
 }
 
+for (const [site, evidence, expected] of /** @type {const} */ ([
+  ['queued LID reply', 'matching and omitted', true],
+  ['queued LID reply', 'matching and ambiguous', true],
+  ['queued LID reply', 'nonmatching and omitted', null],
+  ['phone membership', 'omitted', null],
+  ['phone membership', 'nonmatching', false],
+  ['phone membership', 'matching', true],
+  ['private link lookup', 'matching', ALICE_LID],
+  ['private link lookup', 'omitted', undefined],
+  ['private link lookup', 'ambiguous', undefined],
+])) {
+  it(`uses verified WhatsApp account evidence: ${site}, ${evidence}`, async t => {
+    const members = [ALICE_LID];
+    const { services, receive, hub, socket, sent } = await setup(t, {
+      group: GROUP,
+      members,
+    });
+    const runtime = hub.runtime('wa');
+    assert.ok(runtime?.platform);
+    const adapter = runtime.platform;
+    if (site === 'queued LID reply') {
+      await receive('Please send the update', { from: ALICE_LID });
+      await runtime.forwards;
+      const [request] = await services.requests.listOpen();
+      assert.ok(request);
+      await services.requests.reply(request.id, 'Private update', {
+        by: 'orchestrator',
+      });
+      members.splice(0, 1, jid(PHONES.alice), jid(PHONES.carol));
+    }
+    const ids = {
+      'matching and omitted': [ALICE_LID],
+      'matching and ambiguous': [ALICE_LID],
+      'nonmatching and omitted': [CAROL_LID],
+      matching: [ALICE_LID],
+      nonmatching: [CAROL_LID],
+      omitted: [],
+      ambiguous: [ALICE_LID, CAROL_LID],
+    }[evidence];
+    const list = ids.map(lid => ({ id: jid(PHONES.alice), lid }));
+    if (evidence === 'matching and ambiguous') {
+      list.push(
+        { id: jid(PHONES.carol), lid: CAROL_LID },
+        { id: jid(PHONES.carol), lid: LID }
+      );
+    }
+    const lookup = t.mock.method(socket(), 'executeUSyncQuery', async () => ({
+      list,
+    }));
+
+    if (site === 'private link lookup') {
+      assert.ok(adapter.resolveDmAccount);
+      const current = await adapter.resolveDmAccount(jid(PHONES.alice));
+      assert.equal(current, expected);
+    } else if (site === 'phone membership') {
+      assert.ok(adapter.canDm);
+      const member = adapter.canDm(PHONES.alice);
+      if (expected === null) {
+        await assert.rejects(member, { code: 'E_UNAVAILABLE' });
+      } else {
+        const actual = await member;
+        assert.equal(actual, expected);
+      }
+    } else {
+      sent.length = 0;
+      await hub.sweepReplies();
+      assert.deepEqual(
+        sent.map(message => message.jid),
+        expected ? [ALICE_LID] : []
+      );
+      const remaining = await services.requests.undeliveredReplies();
+      assert.equal(remaining.length, expected ? 0 : 1);
+      if (!expected) {
+        lookup.mock.restore();
+        await hub.sweepReplies();
+        assert.equal(sent.at(-1)?.jid, ALICE_LID);
+      }
+    }
+  });
+}
+
 for (const failure of [
   'phone-to-LID directory',
   'group roster',
