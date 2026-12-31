@@ -983,19 +983,21 @@ owner's passkey, and set up the
 An approval or grant is tied to the passkey that last confirmed in its owner's session, so removing
 that passkey ends it.
 
-[**Allow orchestrator to approve**](merge-queue.md#allow-the-orchestrator-to-approve) is the one way
-work lands that no person approved and no grant covers. It is off by default, only an owner with a
-passkey turns it on, and it needs GitHub's required checks, which also pass
-[when they are skipped or neutral](merge-queue.md#queue-and-review). It trusts the review instead of
-you: the work's own code runs during that review, another job on the same machine can influence it,
-and where the push credential may change workflows, a job's own workflow can report a required
-check. Over chat, who asked for work is known only with the `request_id` of a message that is still
-open. A failure that the target shows too asks a person, which is stricter than for your own
-approval.
+[**Allow orchestrator to approve**](merge-queue.md#allow-the-orchestrator-to-approve)
+is the one way work lands that no person approved and no grant covers. It is off by default, turning
+it on takes the passkey of an owner, or for one project of whoever manages it, and it needs GitHub's
+required checks, which also pass
+[when they are skipped or neutral](merge-queue.md#queue-and-review). It trusts the review instead of you: the work's own code runs during that review,
+another job on the same machine can influence it, and where the push credential may change
+workflows, a job's own workflow can report a required check. Over chat, who asked for work is known
+only with the `request_id` of a message that is still open. A failure that the target shows too asks
+a person, which is stricter than for your own approval.
 
-A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
-way of the project or its repository. These need the same passkey confirmation on the dashboard as
-loosening the rule:
+Whoever may `manage` a project changes its own
+[landing approval rule](merge-queue.md#authorize-landing) with their passkey, also to ask for less.
+Managing a project does not let anyone leave that rule behind by way of the project or its
+repository. These need an owner's passkey confirmation on the dashboard; for the deletion, the
+project's own **Owner** group is enough:
 
 - deleting a project that has a value of its own, equal to or stricter than the one for all
   projects,
@@ -1006,7 +1008,9 @@ loosening the rule:
 Two sources are the same repository when they differ only in transport, login, port, letter case,
 a trailing slash or `.git`. This does **not** cover another host name or SSH alias for the same
 server, a mirror, a fork, or the old address of a renamed repository. Nor does it change projects
-that already share a repository: each keeps its own rule, so set the rule on all of them.
+that already share a repository: each keeps its own rule, so set the rule on all of them. Whoever
+manages one of them can loosen that one's rule, and its work then lands on the branches they share
+under it.
 
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The

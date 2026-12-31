@@ -32,7 +32,10 @@ const projectWith = (t, overrides) =>
     source: 'https://example.test/o/demo.git',
     defaultBranch: 'main',
     pushBranches: true,
-    providerOverrides: { mergeQueue: { enabled: true, ...overrides } },
+    providerOverrides: {
+      // As on an upgraded installation, which alone has older grants.
+      mergeQueue: { enabled: true, gateRepairAttempts: 0, ...overrides },
+    },
   });
 
 /** The settings that every release counted for a queue.

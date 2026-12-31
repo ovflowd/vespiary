@@ -1,4 +1,5 @@
 import { assertConfirmed, counted } from '#access/sensitive.mjs';
+import { forbidden } from '#core/errors.mjs';
 import { approvalsOf, ofThisVersion } from '#git/queue/entry-approvals.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 
@@ -32,8 +33,8 @@ const unblocked = async (ctx, { before, after, project }) => {
   return jobs;
 };
 
-/** How a request from the dashboard loosens the landing approval rule: an
- * owner confirms it with a passkey. Tokens and the CLI socket are refused.
+/** How a request from the dashboard loosens the landing approval rule: with a
+ * passkey. Tokens and the CLI socket are refused. Who may ask is for the caller.
  *
  * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Request identity
@@ -66,3 +67,22 @@ export const confirmLoosening = (ctx, auth) => async change => {
  * @returns {ConfirmLoosening | undefined} Asks, or nothing */
 export const ownerLoosening = (ctx, auth) =>
   auth.role === 'admin' ? confirmLoosening(ctx, auth) : undefined;
+
+/** How a change of a project loosens its landing approval rule: with a passkey,
+ * by an owner or by who manages the project, which the route has checked. What
+ * a move to another repository leaves behind stays for owners.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Request identity
+ * @returns {ConfirmLoosening} Asks */
+export const projectLoosening = (ctx, auth) => {
+  const confirm = confirmLoosening(ctx, auth);
+  return async change => {
+    if (auth.role !== 'admin' && !change.ownRule) {
+      throw forbidden(
+        `${change.sentence}. Only an owner can do this, on the dashboard with a passkey`
+      );
+    }
+    await confirm(change);
+  };
+};

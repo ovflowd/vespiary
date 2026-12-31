@@ -179,7 +179,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   mergeQueue:
     'How reviewed work lands, for every project that sets nothing else.',
   landing:
-    'Who has to approve a landing, for every project that sets nothing else. Loosening this asks for your passkey.',
+    'Who has to approve a landing, for every project that sets nothing else. Only an owner can loosen this, with their passkey.',
   instance: 'Name, public address and time zone.',
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',

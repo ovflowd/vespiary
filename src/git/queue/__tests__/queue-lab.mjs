@@ -334,6 +334,8 @@ export async function lab(t, policy) {
       requireSignature: false,
       approvalMode: 'standing',
       preparationConcurrency: 1,
+      // What a new installation turns on; a test that wants it says so.
+      gateRepairAttempts: 0,
       ...policy,
     },
   });

@@ -414,3 +414,59 @@ export const RepairCi = {
     box.scrollIntoView({ block: 'center' });
   },
 };
+
+/** An admin of the project says who has to approve its landings, and may
+ * loosen that. What is an owner's stays greyed.
+ *
+ * @type {StoryObj<typeof EditProject>}
+ */
+export const ProjectAdmin = {
+  parameters: {
+    rights: {
+      admin: false,
+      actions: ['manage', 'land'],
+      projects: ['p1'],
+      groups: [{ permissions: ['manage', 'land'], projects: ['p1'] }],
+    },
+  },
+  beforeEach: () => {
+    const put = spyOn(api, 'put').mockResolvedValue({
+      ...project,
+      providerOverrides: {
+        rules: { minApprovals: 2, countOwnApprovals: true },
+      },
+      revision: 2,
+      orchestratorApproval: { own: true, allowed: true },
+    });
+    return () => put.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const needed = await canvas.findByLabelText('Approvals needed');
+    await expect(needed).toBeEnabled();
+    await expect(
+      canvas.getByText(/whoever\s+manages this project can change it here/)
+    ).toBeVisible();
+    await expect(canvas.getByLabelText('Setup command')).toBeDisabled();
+    await userEvent.selectOptions(needed, '2');
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Approvals of people who had a part count'),
+      'true'
+    );
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Allow orchestrator to approve'),
+      'true'
+    );
+    await userEvent.click(canvas.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith(
+        '/projects/p1/orchestrator-approval',
+        { on: true }
+      )
+    );
+    await expect(patch).toHaveBeenCalledExactlyOnceWith({
+      providerOverrides: {
+        rules: { minApprovals: 2, countOwnApprovals: true },
+      },
+    });
+  },
+};

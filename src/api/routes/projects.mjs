@@ -28,7 +28,11 @@ import { expectedVersion } from '../revision.mjs';
 import { projectAction } from '../sensitive-words.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { followupScope } from './followups.mjs';
-import { confirmLoosening, ownerLoosening } from './landing-confirm.mjs';
+import {
+  confirmLoosening,
+  ownerLoosening,
+  projectLoosening,
+} from './landing-confirm.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -263,7 +267,7 @@ const updateProject = async (ctx, request) => {
   const project = await ctx.services.projects.update(current.id, body, {
     revision: expectedVersion(request),
     check: confirmedChange(ctx, auth),
-    confirmLoosening: ownerLoosening(ctx, auth),
+    confirmLoosening: projectLoosening(ctx, auth),
   });
 
   await audit(ctx.services, request, {

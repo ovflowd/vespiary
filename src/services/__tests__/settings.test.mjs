@@ -963,6 +963,7 @@ for (const driver of DRIVERS) {
     it('tells the check of a change that it replaces settings it cannot read', async () => {
       const { settings } = t.services;
       const stored = { enabled: true, brandNew: 'x' };
+      await t.store.run("DELETE FROM settings WHERE key = 'mergeQueue'");
       await t.store.run(
         'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 1, 1)',
         ['mergeQueue', JSON.stringify(stored)]

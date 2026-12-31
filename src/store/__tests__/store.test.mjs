@@ -91,6 +91,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '105_check_history_stopped',
   '106_encrypted_chats',
   '107_retired_role_tokens',
+  '108_new_install_gate_repair',
 ]);
 
 const TABLES = [
@@ -319,8 +320,9 @@ for (const driver of DRIVERS) {
       assert.deepEqual(second, []);
       for (const table of TABLES) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
-        // Only the landing approval rule a new installation starts with.
-        assert.equal(row?.n, table === 'settings' ? 1 : 0, table);
+        // Only what a new installation starts with: the landing approval rule
+        // and the repair of failed checks.
+        assert.equal(row?.n, table === 'settings' ? 2 : 0, table);
       }
     });
 
@@ -487,7 +489,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '107_retired_role_tokens');
+      assert.equal(applied.at(-1), '108_new_install_gate_repair');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -575,7 +577,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '107_retired_role_tokens']
+        ['030_audit_publication', '108_new_install_gate_repair']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -666,7 +668,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '107_retired_role_tokens');
+          assert.equal(applied.at(-1), '108_new_install_gate_repair');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -711,6 +713,7 @@ for (const driver of DRIVERS) {
         '105_check_history_stopped',
         '106_encrypted_chats',
         '107_retired_role_tokens',
+        '108_new_install_gate_repair',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);

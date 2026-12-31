@@ -91,9 +91,10 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Allow the orchestrator to approve a project’s landings',
     description:
-      "`on: true` lets reviewed work land without a person once GitHub's required checks pass, `false` stops that, and `null` follows `landing.orchestratorApproves`. A project answer shows both in `orchestratorApproval`. Turning it on takes an owner's passkey on the dashboard. Also a dashboard person who manages the project may turn it off.",
+      "`on: true` lets reviewed work land without a person once GitHub's required checks pass, `false` stops that, and `null` follows `landing.orchestratorApproves`. A project answer shows both in `orchestratorApproval`. Turning it on takes a passkey on the dashboard, of an owner or of somebody who manages the project. A token of theirs may only turn it off.",
     roles: ADMIN,
-    person: 'may `manage` in the project; only an owner may turn it on',
+    person:
+      'may `manage` in the project; turning it on takes a passkey session',
     params: idParams,
     body: orchestratorBody,
   },

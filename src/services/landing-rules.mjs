@@ -7,7 +7,7 @@ import { repositoryOf } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { compareVersions, lineOf } from '#updates/versions.mjs';
 
-import { landingApprovers } from './landing-approvers.mjs';
+import { assertReachable } from './landing-approvers.mjs';
 import { ownSwitch } from './orchestrator-switch.mjs';
 
 /** @import { z } from 'zod' */
@@ -112,14 +112,10 @@ export const olderMembers = nodes =>
 /** A release before this rule would land on one approval, so the number can
  * only go up once every member that may lead keeps to it.
  * @param {ServiceDeps} deps - The store
- * @param {number} wanted - The new minimum */
-const assertEnough = async (deps, wanted) => {
-  const people = await landingApprovers(deps);
-  if (wanted > Math.max(1, people.length)) {
-    throw invalid(
-      `Only ${people.length} ${people.length === 1 ? 'person' : 'people'} can approve landings, so ${wanted} approvals can never be reached`
-    );
-  }
+ * @param {number} wanted - The new minimum
+ * @param {LandingChange['project']} project - The one project, if it is for one */
+const assertEnough = async (deps, wanted, project) => {
+  await assertReachable(deps, wanted, project);
   const nodes = await deps.store.all(
     'SELECT name, role, version FROM nodes ORDER BY name'
   );
@@ -162,7 +158,7 @@ export const assertRuleChange = async (
 ) => {
   const { before, after, project } = change;
   if (after.minApprovals > before.minApprovals) {
-    await assertEnough(deps, after.minApprovals);
+    await assertEnough(deps, after.minApprovals, project);
   }
   if (!loosens) {
     return;
@@ -284,6 +280,7 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
       /** @type {OwnRules | undefined} */ (before?.rules),
       /** @type {OwnRules | undefined} */ (after?.rules)
     ),
+    ownRule: current !== null,
     confirm,
   });
 
@@ -311,8 +308,8 @@ export const assertProjectRemoval = async (deps, project, confirm) => {
 };
 
 /**
- * Turning the orchestrator on for a project lets waiting work land, so that is
- * for owners. Turning it off only tightens.
+ * Turning the orchestrator on for a project lets waiting work land, so that
+ * takes a passkey. Turning it off only tightens.
  *
  * @param {ServiceDeps & { settings: SettingsService }} deps - Project services, inside the write
  * @param {Project} project - The project
@@ -336,6 +333,7 @@ export const assertSwitchChange = async (deps, project, next, confirm) => {
     before,
     after,
     project,
+    ownRule: true,
     loosens: pinned || unpinned || loosensDefaults(before, after),
     confirm,
   });

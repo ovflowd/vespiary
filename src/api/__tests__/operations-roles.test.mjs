@@ -536,7 +536,8 @@ describe('projects', () => {
         ],
       ]);
 
-      assert.deepEqual(found, [200, 403, 403, 403, 403]);
+      // The last one is the admin's to loosen, having just signed in.
+      assert.deepEqual(found, [200, 403, 403, 403, 200]);
     }
 
     const labels = ['gpu'];

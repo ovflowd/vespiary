@@ -140,17 +140,17 @@ and does everything. Everyone else sees Overview, Memory, Follow-ups, Queue and 
 Orchestrators (state and board), Requests, Approvals, Logs (without daemon errors), Usage, Nodes
 and Projects, and gets the controls of their permissions:
 
-| Permission | Adds to the dashboard                                                                                                          |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `ask`      | Questions in [chat](#chat), if direct messages on `web` are allowed                                                            |
-| `request`  | Requests to the orchestrator                                                                                                   |
-| `approve`  | Approving and denying approvals                                                                                                |
-| `queue`    | Queuing a job, and cancel, park, resume, retry, rerun, move and reprioritize. Only an owner picks the account, node or GPU     |
-| `steer`    | Review loops, stacks, pushes, follow-ups, CI, dismissing alerts and pulling a project                                          |
-| `operate`  | Running the merge queue. For every project: drain nodes, the janitor, runner pools and the orchestrator's controls             |
-| `manage`   | A project's **Members** and open settings, deleting finished jobs. For every project: People, Settings, adding projects, audit |
-| `land`     | Approving landings, with your passkey                                                                                          |
-| `own`      | Removing a project and choosing its admins                                                                                     |
+| Permission | Adds to the dashboard                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ask`      | Questions in [chat](#chat), if direct messages on `web` are allowed                                                                                   |
+| `request`  | Requests to the orchestrator                                                                                                                          |
+| `approve`  | Approving and denying approvals                                                                                                                       |
+| `queue`    | Queuing a job, and cancel, park, resume, retry, rerun, move and reprioritize. Only an owner picks the account, node or GPU                            |
+| `steer`    | Review loops, stacks, pushes, follow-ups, CI, dismissing alerts and pulling a project                                                                 |
+| `operate`  | Running the merge queue. For every project: drain nodes, the janitor, runner pools and the orchestrator's controls                                    |
+| `manage`   | A project's **Members**, open settings and **Landing approvals**, deleting finished jobs. For every project: People, Settings, adding projects, audit |
+| `land`     | Approving landings, with your passkey                                                                                                                 |
+| `own`      | Removing a project and choosing its admins                                                                                                            |
 
 A control you may not use is disabled with a tooltip that says why, or is not shown, and a setting
 only an owner changes shows greyed. The sidebar leaves out the pages you can't open: Tunnel,

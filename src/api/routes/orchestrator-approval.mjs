@@ -7,7 +7,7 @@ import { assertMayIn } from '../auth/rights.mjs';
 import { visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
-import { ownerLoosening } from './landing-confirm.mjs';
+import { projectLoosening } from './landing-confirm.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -15,8 +15,8 @@ import { ownerLoosening } from './landing-confirm.mjs';
 export const orchestratorBody = z.strictObject({ on: z.boolean().nullable() });
 
 /**
- * Sets whether the orchestrator may approve landings of a project. Turning it
- * on is for owners with a passkey, turning it off for who manages the project.
+ * Sets whether the orchestrator may approve landings of a project, for who
+ * manages it. Turning it on takes a passkey.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -37,7 +37,7 @@ const setOrchestratorApproval = async (ctx, request) => {
   const { projects } = ctx.services;
   const project = await projects.setOrchestratorApproval(found.id, {
     on,
-    confirmLoosening: ownerLoosening(ctx, auth),
+    confirmLoosening: projectLoosening(ctx, auth),
   });
   await audit(ctx.services, request, {
     action: 'project.orchestrator-approval',

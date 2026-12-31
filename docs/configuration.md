@@ -550,7 +550,8 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 - Batches use `mergeQueue.batchSize` (1 to 16, default 1, which turns them off) and
   `mergeQueue.batchWaitSeconds` (0 to 3600, default 60).
 - Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which
-  turns it off). It always needs a separate review of the repaired commit.
+  turns it off; a new installation starts with 2). It always needs a separate review of the repaired
+  commit.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
   `mergeQueue.queueFixOnFailure`, which starts at most `mergeQueue.maxRepairAttempts` fix jobs for
   the same work, and no more than two when a check failed it. A target that moved allows five
@@ -574,9 +575,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
 Who has to approve a landing. A project's own values are in `providerOverrides.rules`, and its own
 value of `orchestratorApproves` is set on the project's **Landing approvals** card. Only an owner
-loosens them; loosening one, or giving a project a value of its own, takes a passkey on the dashboard
-([merge queue](merge-queue.md#authorize-landing)). Whoever manages a project may turn
-`orchestratorApproves` off for it.
+loosens the values of all projects. An owner, or whoever manages the project, changes a project's own
+values, stricter or looser. Loosening one, or giving a project a value of its own, takes a passkey on
+the dashboard ([merge queue](merge-queue.md#authorize-landing)).
 
 | Key                            | Default | Meaning                                                                                                              |
 | ------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------- |

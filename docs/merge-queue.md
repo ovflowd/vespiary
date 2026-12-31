@@ -537,8 +537,9 @@ A second failure stops the entry. A check hidden inside a general test command
 follows the usual repair policy.
 
 Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
-checks. The default is 0, which parks the entry. Only new failures that the check jobs
-report start a repair. If `allowBaselineFailures` is false and the target fails one of the
+checks. With 0, the queue parks the entry. A new installation starts with 2; an installation that
+already held anything when it was upgraded keeps its setting, which is 0 unless you changed it. Only
+new failures that the check jobs report start a repair. If `allowBaselineFailures` is false and the target fails one of the
 checks too, the entry parks, because no repair of it could pass. Entries that needed a
 conflict repair use `maxRepairAttempts` instead.
 
@@ -870,14 +871,25 @@ An installation that is upgraded starts with one approval and with approvals of 
 part switched off. A new installation starts with it on. A project's own values are kept in
 `providerOverrides.rules`.
 
-Only owners change these settings. Making one stricter for all projects needs nothing more. Making
-one looser needs a passkey confirmation on the dashboard: the CLI, tokens, agents and `vespiary`
-seeding refuse it, and the prompt says how many waiting jobs a lower number lets land. A project's
-own value stays when the value for all projects gets stricter later, so setting one needs the same
-confirmation, except 5 approvals and **No**. So does removing one that equals the value for all
-projects, and [leaving a rule behind](security.md#job-pushes-and-experimental-land) by way of a
-project or its repository. A number above the number of people who can approve is refused, and so is
-raising it while a cluster member runs an older release.
+Only owners loosen the values for all projects. A project's own values are changed by an owner, or
+by whoever may `manage` that project (its admins), stricter or looser. A permission for one project
+reaches no other project and not the values for all.
+
+Making a setting stricter for all projects needs nothing more. Making one looser needs a passkey
+confirmation on the dashboard: the CLI, tokens, agents and `vespiary` seeding refuse it, and the
+prompt says how many waiting jobs a lower number lets land. A project's own value stays when the
+value for all projects gets stricter later, so setting one needs the same confirmation, except 5
+approvals and **No**. So does removing one that equals the value for all projects.
+
+Managing a project does not let anyone
+[leave its rule behind](security.md#job-pushes-and-experimental-land): moving it to another
+repository or adding one beside it takes an owner, and deleting it an owner or the project's own
+**Owner** group.
+
+A number of approvals that cannot be reached is refused. It counts the people with a passkey who may
+approve landings: owners, and whoever has `land` in the project, such as its admins and developers.
+The number for all projects has to be reachable in each Git project that follows it. Raising the
+number is also refused while a cluster member runs an older release.
 
 0.1 releases ignore both settings and land on one approval of another person. So do the
 original 0.3.0 release candidates through 0.3.0-rc.12, published before version numbering restarted. Set
@@ -1107,10 +1119,11 @@ your decision, even if the branch protection changes in the meantime.
 With **Allow orchestrator to approve** on, reviewed work lands without a person once GitHub's
 required checks pass. It is off by default. Turn it on for all projects under **Settings → Git →
 Landing approvals**, or for one project on its **Landing approvals** card, with **Yes**, **No** or
-the value for all projects. Turning it on takes an owner's passkey on the dashboard. Whoever manages
-the project may turn it off. Going back from a project's **No** to the value for all projects takes
-the passkey too, also while that value is off. Tokens, the CLI, agents and `vespiary config import`
-cannot turn it on.
+the value for all projects. Turning it on takes a passkey on the dashboard: an owner's for all
+projects, and for one project an owner's or that of whoever manages it. Going back from a project's
+**No** to the value for all projects takes the passkey too, also while that value is off. Tokens, the
+CLI, agents and `vespiary config import` cannot turn it on. A token of whoever manages the project
+may turn it off.
 
 No grant is stored and no request is answered: the queue works it out each time it counts approvals,
 and once more right before the push. It only fills in where nobody has a say. One approval must be

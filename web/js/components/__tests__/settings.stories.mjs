@@ -829,6 +829,9 @@ export const LandingApprovals = {
     await expect(
       canvas.getByRole('heading', { name: 'Landing approvals' })
     ).toBeVisible();
+    await expect(
+      canvas.getByText(/Only an owner can loosen this/)
+    ).toBeVisible();
   },
 };
 

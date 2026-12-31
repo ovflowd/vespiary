@@ -216,8 +216,9 @@ export const ProjectRules = props =>
     <div class="stack">
       <p class="muted small">
         What you don’t change follows the
-        <a href="#/settings/landing">global defaults</a>. Setting a value of its
-        own asks for your passkey, unless it is the strictest one.
+        <a href="#/settings/landing">global defaults</a>. Owners and whoever
+        manages this project can change it here, stricter or looser. Setting a
+        value of its own asks for your passkey, unless it is the strictest one.
       </p>
       <${RuleField}
         ...${props}

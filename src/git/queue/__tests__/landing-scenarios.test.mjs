@@ -57,6 +57,7 @@ const prepareReview = async (t, scenario) => {
       queueFixOnFailure: ['land', 'uncertain'].includes(scenario),
       requireSignature: false,
       checks: [['npm', 'test']],
+      gateRepairAttempts: 0,
     },
   });
   const input = { project: p.id, title: 'work', prompt: 'test' };
