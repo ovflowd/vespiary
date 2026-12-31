@@ -436,20 +436,43 @@ for (const driver of DRIVERS) {
     assert.equal(after.jobId, null);
   });
 
-  for (const dismissal of /** @type {const} */ ([
-    'same fix',
-    'different fix with the same title and note',
-    'different fix with the same title, note and commit',
-    'closing fix while another job holds the claim',
-    'agent result read after landing',
-    'agent result saved before landing',
-    'human',
-    'exported',
-    'export in progress',
-    'different commit',
-    'legacy dismissal without exact evidence',
+  const outcomeLayouts = {
+    standalone: ['', ''],
+    'directly after a summary bullet': ['- Summary\n', ''],
+    'after a summary bullet and blank line': ['- Summary\n\n', ''],
+    'directly after a nested list item': ['1. Summary\n   - Detail\n', ''],
+    'inside fenced code': ['- Summary\n\n```text\n', '\n```'],
+    'inside an indented code block': ['- Summary\n\n      ', ''],
+    'inside a lazy block quote in a list': ['- > Quoted report\n', ''],
+  };
+  for (const [
+    dismissal,
+    layout = 'standalone',
+    ignoresOutcome = false,
+  ] of /** @type {const} */ ([
+    ['same fix'],
+    ['same fix', 'directly after a summary bullet'],
+    ['same fix', 'after a summary bullet and blank line'],
+    ['same fix', 'directly after a nested list item'],
+    ['same fix', 'inside fenced code', true],
+    ['same fix', 'inside an indented code block', true],
+    ['same fix', 'inside a lazy block quote in a list', true],
+    ['different fix with the same title and note'],
+    ['different fix with the same title, note and commit'],
+    ['closing fix while another job holds the claim'],
+    ['agent result read after landing', 'directly after a summary bullet'],
+    [
+      'agent result saved before landing',
+      'after a summary bullet and blank line',
+    ],
+    ['human'],
+    ['exported'],
+    ['export in progress'],
+    ['different commit'],
+    ['legacy dismissal without exact evidence'],
   ])) {
-    it(`corrects only its own landed fix in a later manual review (${driver}, ${dismissal})`, async () => {
+    const correctsOwnFix = dismissal === 'same fix' && !ignoresOutcome;
+    it(`corrects only its own landed fix in a later manual review (${driver}, ${dismissal}, ${layout})`, async () => {
       await using t = await services();
       const { followups, jobs, reviews } = t.services;
       const item = outside('claimed');
@@ -459,7 +482,10 @@ for (const driver of DRIVERS) {
       const ref = refOf(item.id);
       const fixed = `Follow-up ${ref} fixed: verified`;
       const agent = dismissal.startsWith('agent result');
-      await finish(t, agent ? fixed : 'Done', { commit: next });
+      const [prefix, suffix] = outcomeLayouts[layout];
+      await finish(t, agent ? `${prefix}${fixed}${suffix}` : 'Done', {
+        commit: next,
+      });
       await reviews.control(jobId, 'cancel');
       await approveByHand(t, jobId, next, agent ? '' : fixed);
       if (dismissal === 'agent result saved before landing') {
@@ -517,7 +543,7 @@ for (const driver of DRIVERS) {
         t,
         reviewedWork,
         reviewedHead,
-        `Follow-up ${ref} open: still reproducible`
+        `${prefix}Follow-up ${ref} open: still reproducible${suffix}`
       );
       await pass(t);
       const after = await t.store.get(
@@ -526,7 +552,7 @@ for (const driver of DRIVERS) {
       );
       assert.ok(before);
       assert.ok(after);
-      if (dismissal === 'same fix' || agent || otherClaim) {
+      if (correctsOwnFix || agent || otherClaim) {
         assert.equal(after.dismissed_at, null);
         assert.equal(after.dismissed_by, null);
         assert.equal(after.dismissal_reason, null);

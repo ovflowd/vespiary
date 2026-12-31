@@ -114,28 +114,24 @@ const markdown = new MarkdownIt({ html: true }).disable('inline');
 
 /** Use block positions to keep quotes and code out of the report protocol.
  * @param {string} text - Report
- * @yields {string} Top-level prose and the first line of top-level bullets */
+ * @yields {string} Prose outside code blocks and quotes */
 function* outcomeLines(text) {
   const lines = text.split(/\r\n?|\n/);
-  /** @type {{type:string,level:number,markup:string,map:[number,number]|null}[]} */
+  /** @type {{type:string,map:[number,number]|null}[]} */
   const tokens = markdown.parse(text, {});
-  for (const [index, token] of tokens.entries()) {
-    if (token.type !== 'paragraph_open' || !token.map) {
-      continue;
+  let quoteDepth = 0;
+  for (const token of tokens) {
+    if (token.type === 'blockquote_open') {
+      quoteDepth++;
     }
-    const [start, end] = token.map;
-    if (token.level === 0) {
+    if (token.type === 'blockquote_close') {
+      quoteDepth--;
+    }
+    // Markdown treats an unindented line after a bullet as a continuation.
+    // Keep the source indentation so only standalone outcome lines match.
+    if (quoteDepth === 0 && token.type === 'paragraph_open' && token.map) {
+      const [start, end] = token.map;
       yield* lines.slice(start, end);
-    } else {
-      const item = tokens[index - 1];
-      if (
-        item?.type === 'list_item_open' &&
-        item.level === 1 &&
-        (item.markup === '-' || item.markup === '*') &&
-        item.map?.[0] === start
-      ) {
-        yield lines[start];
-      }
     }
   }
 }
