@@ -872,6 +872,7 @@ describe('CLI parity with the dashboard', () => {
       );
       await run(['queue', 'ls'], { check: true });
       await run(['queue', 'move', second.id, 'top'], { check: true });
+      await run(['providers', 'show', 'codex'], { check: true });
       await run(['providers', 'models', 'codex'], { check: true });
       const demo = await d.services.projects.get('demo');
       await d.services.projects.update(demo.id, {
