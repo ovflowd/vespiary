@@ -17,7 +17,7 @@ import {
   USAGE_WINDOWS_KV,
   USAGE_WINDOWS_MAX,
 } from './constants.mjs';
-import { getValue, setValue } from './kv.mjs';
+import { getValues, setValue } from './kv.mjs';
 
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
 /**
@@ -141,6 +141,27 @@ export const peakPercent = (windows, now) => {
 };
 
 /**
+ * The windows saved under several keys.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @param {string[]} keys - The kv keys
+ * @returns {Promise<Map<string, UsageWindowsRecord>>} The valid records by key
+ */
+const readRecords = async (deps, keys) => {
+  const values = await getValues(deps, USAGE_WINDOWS_KV, keys);
+  /** @type {Map<string, UsageWindowsRecord>} */
+  const records = new Map();
+  for (const [key, value] of values) {
+    const parsed = recordSchema.safeParse(value);
+    if (parsed.success) {
+      records.set(key, parsed.data);
+    }
+  }
+
+  return records;
+};
+
+/**
  * The windows saved under a key.
  *
  * @param {ServiceDeps} deps - The store and master key
@@ -148,10 +169,9 @@ export const peakPercent = (windows, now) => {
  * @returns {Promise<UsageWindowsRecord | null>} The record, or null
  */
 const readRecord = async (deps, key) => {
-  const value = await getValue(deps, USAGE_WINDOWS_KV, key);
-  const parsed = recordSchema.safeParse(value);
+  const records = await readRecords(deps, [key]);
 
-  return parsed.success ? parsed.data : null;
+  return records.get(key) ?? null;
 };
 
 /**
@@ -182,10 +202,14 @@ const accountWindows = async (deps, accountId) => {
  * accounts with room, and whether each is close to its limit
  */
 const rateByHeadroom = async (deps, accounts, now) => {
+  const records = await readRecords(
+    deps,
+    accounts.map(({ id }) => windowsKey({ provider: '', accountId: id }))
+  );
   const rated = [];
   for (const account of accounts) {
-    const windows = await accountWindows(deps, account.id);
-    const used = peakPercent(windows, now) ?? 0;
+    const key = windowsKey({ provider: '', accountId: account.id });
+    const used = peakPercent(records.get(key)?.windows ?? [], now) ?? 0;
     if (used < USAGE_WINDOW_FULL_PERCENT) {
       rated.push({
         account,
@@ -437,10 +461,12 @@ const list = async (deps, { includeUnreportedCodex = false } = {}) => {
   const labels = new Map(
     accounts.map(row => [String(row.id), String(row.label)])
   );
+  const keys = rows.map(row => String(row.key));
+  const seen = await readRecords(deps, keys);
   /** @type {(UsageWindowsRecord & { label: string | null })[]} */
   const records = [];
-  for (const row of rows) {
-    const found = await readRecord(deps, String(row.key));
+  for (const key of keys) {
+    const found = seen.get(key);
     if (!found || (found.accountId && !labels.has(found.accountId))) {
       continue;
     }

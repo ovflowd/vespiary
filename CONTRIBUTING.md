@@ -224,6 +224,9 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
   needs a good reason in the pull request and a line in [docs/security.md](docs/security.md).
 - Keep SQL in `src/store/` and `src/services/`. Routes, MCP tools, chat commands and the CLI go
   through the services.
+- A page asks the database as often for 50 rows as for 10, and reads no table whole that grows with
+  every job. Add a new page to the list in `src/api/__tests__/page-queries.test.mjs`, which checks
+  both.
 - A new route needs an operation in `src/api/openapi/operations`, with the zod schemas it validates
   with and the roles its guard lets through, then `node --run docs:api` for the
   [API reference](docs/contributing/documentation.md#generated-from-the-code). Tests fail until

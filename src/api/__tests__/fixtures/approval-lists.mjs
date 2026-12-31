@@ -135,6 +135,16 @@ export const addCallers = async ({ services }) => {
       { name: 'Mia', groups: [{ group: 'admin', projects: ['bravo'] }] },
     ],
     [
+      'sees every project and manages one',
+      {
+        name: 'Sam',
+        groups: [
+          { group: 'read', projects: null },
+          { group: 'admin', projects: ['bravo'] },
+        ],
+      },
+    ],
+    [
       'lands in one project',
       { name: 'Dev', groups: [{ group: 'developer', projects: ['alpha'] }] },
     ],

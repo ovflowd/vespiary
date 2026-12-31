@@ -1,6 +1,6 @@
 import { conflict, invalid } from '#core/errors.mjs';
 
-import { toAccount, verify } from './account-health.mjs';
+import { toAccounts, verify } from './account-health.mjs';
 import { getRow } from './account-read.mjs';
 import * as terms from './account-terms.mjs';
 import { announceUsable } from './account-usable.mjs';
@@ -106,7 +106,7 @@ export const credential = async (deps, id) => {
  */
 export const test = async (deps, id, stage) => {
   const row = await getRow(deps, id);
-  const account = await toAccount(deps, row);
+  const [account] = await toAccounts(deps, [row]);
   const allowed = await terms.loginReviewed(deps, account.provider, account);
   if (!allowed) {
     throw conflict('Review the account terms in the dashboard');

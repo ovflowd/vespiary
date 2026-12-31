@@ -9,6 +9,8 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createTransactor } from '../transactor.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+
 for (const driver of DRIVERS) {
   describe(`events log service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -82,6 +84,84 @@ for (const driver of DRIVERS) {
       });
       const newer = await t.services.eventsLog.orchestratorState('main');
       assert.equal(newer?.data.state, 'stale');
+    });
+
+    it('reads the newest states of several orchestrators with one query', async () => {
+      for (const [orchestratorId, state] of [
+        ['main', 'working'],
+        ['second', 'idle'],
+        ['second', 'failed'],
+        ['removed', 'idle'],
+      ]) {
+        await t.services.eventsLog.append('orchestrator.state', {
+          data: { orchestratorId, state },
+        });
+      }
+      const all = mock.method(t.store, 'all');
+      const states = await t.services.eventsLog.orchestratorStates([
+        'main',
+        'second',
+        'third',
+      ]);
+      assert.equal(all.mock.callCount(), 1);
+      assert.deepEqual(
+        new Map([...states].map(([id, event]) => [id, event.data.state])),
+        new Map([
+          ['second', 'failed'],
+          ['main', 'working'],
+        ])
+      );
+    });
+
+    it('scrubs a stored event once, and again when its row changes', async () => {
+      await t.services.eventsLog.append('alert', {
+        data: { level: 'warn', kind: 'disk', text: 'low', disks: ['a'] },
+      });
+      /**
+       * Reads the newest alert.
+       * @returns {Promise<VespiaryEvent>}
+       */
+      const read = async () => {
+        const [event] = await t.services.eventsLog.recent({ types: ['alert'] });
+        return /** @type {NonNullable<typeof event>} */ (event);
+      };
+      const first = await read();
+      first.data.text = 'changed by a reader';
+      const second = await read();
+      assert.equal(second.data.text, 'low');
+      // Scrubbing makes a new list each time.
+      assert.equal(second.data.disks, first.data.disks);
+
+      await t.store.run('UPDATE events SET data = ? WHERE id = ?', [
+        '{"text":"Bearer dummy123","password":"dummy","disks":["a"]}',
+        first.id,
+      ]);
+      const third = await read();
+      assert.equal(third.data.text, 'Bearer [redacted]');
+      assert.doesNotMatch(JSON.stringify(third.data), /dummy/);
+    });
+
+    it('keeps the alerts it scrubbed while looking for an orchestrator that never reported', async () => {
+      await t.services.eventsLog.append('alert', {
+        data: { level: 'warn', kind: 'disk', text: 'low', disks: ['a'] },
+      });
+      // More states than the reader keeps events.
+      await t.store.run(
+        `INSERT INTO events (at, type, node_id, data)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2100)
+         SELECT 1, 'orchestrator.state', 'n_test', '{"state":"idle"}' FROM n`
+      );
+      const [first] = await t.services.eventsLog.recent({ types: ['alert'] });
+      const states = await t.services.eventsLog.orchestratorStates([
+        'main',
+        'silent',
+      ]);
+      const [second] = await t.services.eventsLog.recent({ types: ['alert'] });
+
+      assert.deepEqual([...states.keys()], ['main']);
+      assert.ok(first?.data.disks);
+      // Scrubbing makes a new list each time.
+      assert.equal(second?.data.disks, first.data.disks);
     });
 
     it('tails rows written by other nodes onto the local bus', async () => {

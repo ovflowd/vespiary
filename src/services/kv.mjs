@@ -1,5 +1,5 @@
 import { bindOperations } from '#core/operations.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 /** @import { KvEntry, KvService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
@@ -16,6 +16,21 @@ const SEALED = 'sealed:';
 const aad = (namespace, key) => `kv:${namespace}:${key}`;
 
 /**
+ * Parses a stored value, opening it when sealed.
+ *
+ * @param {ServiceDeps['secrets']} secrets - The master key
+ * @param {string} stored - The value as stored
+ * @param {string} bound - The additional data it is bound to
+ * @returns {any} The value
+ */
+const openValue = (secrets, stored, bound) =>
+  JSON.parse(
+    stored.startsWith(SEALED)
+      ? secrets.openString(stored.slice(SEALED.length), bound).toString('utf8')
+      : stored
+  );
+
+/**
  * Reads a value from the store, opening it when sealed.
  *
  * @param {ServiceDeps} deps - The store and the master key
@@ -30,18 +45,32 @@ export const getValue = async ({ store, secrets }, namespace, key, options) => {
     [namespace, key]
   );
 
-  if (!row) {
-    return undefined;
+  return row && openValue(secrets, row.value, aad(namespace, key));
+};
+
+/**
+ * Reads several values of a namespace with one query.
+ *
+ * @param {ServiceDeps} deps - The store and the master key
+ * @param {string} namespace - The namespace
+ * @param {string[]} keys - The keys
+ * @returns {Promise<Map<string, any>>} The values by key, without missing ones
+ */
+export const getValues = async ({ store, secrets }, namespace, keys) => {
+  if (!keys.length) {
+    return new Map();
   }
 
-  const stored = /** @type {string} */ (row.value);
+  const rows = await store.all(
+    `SELECT key, value FROM kv WHERE namespace = ? AND key IN ${sqlList(keys)}`,
+    [namespace, ...keys]
+  );
 
-  return JSON.parse(
-    stored.startsWith(SEALED)
-      ? secrets
-          .openString(stored.slice(SEALED.length), aad(namespace, key))
-          .toString('utf8')
-      : stored
+  return new Map(
+    rows.map(({ key, value }) => [
+      key,
+      openValue(secrets, value, aad(namespace, key)),
+    ])
   );
 };
 

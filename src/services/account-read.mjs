@@ -2,7 +2,7 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { toFlag } from '#store/columns.mjs';
 import { whereClause } from '#store/sql.mjs';
 
-import { toAccount } from './account-health.mjs';
+import { toAccounts } from './account-health.mjs';
 import { nextReset } from './account-limits.mjs';
 import {
   checkAccounts,
@@ -51,16 +51,8 @@ export const list = async (deps, query = {}) => {
     `SELECT * FROM accounts ${where} ORDER BY provider, created_at`,
     params
   );
-  /** @type {Account[]} */
-  const accounts = [];
 
-  for (const row of rows) {
-    const account = await toAccount(deps, row);
-
-    accounts.push(account);
-  }
-
-  return accounts;
+  return toAccounts(deps, rows);
 };
 
 /**
@@ -72,8 +64,9 @@ export const list = async (deps, query = {}) => {
  */
 export const get = async (deps, id) => {
   const row = await getRow(deps, id);
+  const [account] = await toAccounts(deps, [row]);
 
-  return toAccount(deps, row);
+  return account;
 };
 
 /**

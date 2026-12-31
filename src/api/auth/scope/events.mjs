@@ -1,12 +1,21 @@
 import { seesProject } from '#services/read-scope.mjs';
 
-import { EVENT_SCOPE_CACHE } from '../../constants.mjs';
+import { EVENT_SCOPE_CACHE, REPLAY_PAGE } from '../../constants.mjs';
 import { orNull } from './stream-access.mjs';
 import { isOthersDm, readScope, requestPosterOf } from './visibility.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
-/** @import { Services } from '#services/types.d.ts' */
+/** @import { HumanRequest, Services } from '#services/types.d.ts' */
 /** @import { Auth } from '../../types.d.ts' */
+
+/**
+ * @typedef {object} EventView
+ * @property {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} filter
+ * - The event as a caller may hear it, or null to leave it out
+ * @property {(events: VespiaryEvent[]) => Promise<void>} load - Looks up with
+ * a few queries what `filter` asks for these events, which it otherwise looks
+ * up one by one. It decides nothing.
+ */
 
 /**
  * What a caller whose reads are limited may hear of besides what is about
@@ -26,52 +35,108 @@ const OPEN_EVENTS = new Set([
 ]);
 
 /**
- * The project of a job, or null when there is no such job.
- *
- * @param {Services} services - The jobs
- * @param {unknown} jobId - The job
- * @returns {Promise<string | null>} Its project id
- */
-const projectOfJob = async (services, jobId) => {
-  if (typeof jobId !== 'string' || !jobId) {
-    return null;
-  }
-
-  const job = await orNull(services.jobs.get(jobId));
-
-  return job?.projectId ?? null;
-};
-
-/**
  * A lookup that remembers its answers, up to `EVENT_SCOPE_CACHE` of them:
  * a job never moves to another project, nor an approval to another job or a
  * request to another person, so each is looked up once.
  *
- * @param {(key: string) => Promise<string | null>} lookup - The lookup
- * @returns {(key: unknown) => Promise<string | null>} The remembering lookup
+ * @param {(keys: string[]) => Promise<Map<string, string | null>>} lookup - The
+ * lookup, which leaves out what it does not find
+ * @returns {{ of: (key: unknown) => Promise<string | null>, load: (keys: unknown[]) => Promise<void> }}
+ * The remembering lookup, and one that looks up many keys at once beforehand
  */
 const remembered = lookup => {
   /** @type {Map<string, string | null>} */
   const known = new Map();
 
-  return async key => {
-    if (typeof key !== 'string' || !key) {
-      return null;
+  /**
+   * Looks up the keys not remembered yet.
+   *
+   * @param {unknown[]} keys - The keys
+   * @returns {Promise<Map<string, string | null>>} What was found for them
+   */
+  const find = async keys => {
+    const missing = new Set(
+      keys.filter(key => typeof key === 'string' && key && !known.has(key))
+    );
+
+    if (missing.size === 0) {
+      return new Map();
     }
 
-    if (!known.has(key)) {
-      if (known.size >= EVENT_SCOPE_CACHE) {
-        known.clear();
+    const names = /** @type {string[]} */ ([...missing]);
+    const found = await lookup(names);
+
+    if (known.size + names.length > EVENT_SCOPE_CACHE) {
+      known.clear();
+    }
+
+    for (const name of names) {
+      known.set(name, found.get(name) ?? null);
+    }
+
+    return found;
+  };
+
+  return {
+    /**
+     * @param {unknown} key - The key
+     * @returns {Promise<string | null>} Its answer
+     */
+    of: async key => {
+      const name = /** @type {string} */ (key);
+
+      if (known.has(name)) {
+        return known.get(name) ?? null;
       }
 
-      const found = await lookup(key);
+      const found = await find([key]);
 
-      known.set(key, found);
-    }
+      return found.get(name) ?? null;
+    },
 
-    return known.get(key) ?? null;
+    /**
+     * @param {unknown[]} keys - The keys
+     * @returns {Promise<void>}
+     */
+    load: async keys => {
+      await find(keys);
+    },
   };
 };
+
+/**
+ * The requests of a list of ids that still exist. A list has a longest page,
+ * and a private chat left out of it would be shown.
+ *
+ * @param {Services} services - The requests
+ * @param {string[]} ids - Their ids
+ * @returns {Promise<HumanRequest[]>} The requests
+ */
+const requestsOf = async (services, ids) => {
+  const requests = [];
+
+  for (let from = 0; from < ids.length; from += REPLAY_PAGE) {
+    const page = await services.requests.list({
+      ids: ids.slice(from, from + REPLAY_PAGE),
+      limit: REPLAY_PAGE,
+    });
+
+    requests.push(...page);
+  }
+
+  return requests;
+};
+
+/**
+ * The ids of the requests some events are about.
+ *
+ * @param {VespiaryEvent[]} events - The events
+ * @returns {(string | null | undefined)[]} The ids
+ */
+const requestIds = events =>
+  events
+    .filter(event => event.subjectKind === 'request')
+    .map(event => event.subjectId);
 
 /**
  * A check of whether a request is somebody else's private chat, whose events
@@ -79,20 +144,59 @@ const remembered = lookup => {
  *
  * @param {Services} services - The requests
  * @param {string | null | undefined} reader - Whose private chats it reads
- * @returns {(id: unknown) => Promise<boolean>} The check
+ * @returns {{ hides: (id: unknown) => Promise<boolean>, load: (events: VespiaryEvent[]) => Promise<void> }}
+ * The check, and what looks up the requests of many events at once beforehand
  */
 export const othersDmCheck = (services, reader) => {
-  const hidden = remembered(async id => {
-    const request = await orNull(services.requests.get(id));
+  const hidden = remembered(async ids => {
+    const requests = await requestsOf(services, ids);
+    const others = requests.filter(request => isOthersDm(request, reader));
 
-    return request && isOthersDm(request, reader) ? id : null;
+    return new Map(others.map(({ id }) => [id, id]));
   });
 
-  return async id => {
-    const found = await hidden(id);
+  return {
+    /**
+     * @param {unknown} id - The request
+     * @returns {Promise<boolean>} True for somebody else's private chat
+     */
+    hides: async id => {
+      const found = await hidden.of(id);
 
-    return found !== null;
+      return found !== null;
+    },
+
+    /**
+     * @param {VespiaryEvent[]} events - The events
+     * @returns {Promise<void>}
+     */
+    load: events => hidden.load(requestIds(events)),
   };
+};
+
+/**
+ * The jobs whose project has to be looked up to tell what of an event a caller
+ * may hear: a job that was deleted since is found by the project it is named
+ * with.
+ *
+ * @param {VespiaryEvent} event - The event
+ * @returns {unknown[]} Their ids
+ */
+const jobsToLookUp = ({ type, subjectKind, subjectId, data }) => {
+  if (type === 'job.updated') {
+    const { jobIds, projectIds } = data;
+    const named = Array.isArray(projectIds) ? projectIds : [];
+
+    return Array.isArray(jobIds)
+      ? jobIds.filter((_, index) => typeof named[index] !== 'string')
+      : [];
+  }
+
+  if (type === 'queue.cleared') {
+    return Array.isArray(data.ids) ? data.ids : [];
+  }
+
+  return subjectKind === 'job' ? [subjectId] : [];
 };
 
 /**
@@ -102,23 +206,28 @@ export const othersDmCheck = (services, reader) => {
  * @param {Services} services - Jobs, approvals and requests
  * @param {{ scope: readonly string[], poster: string | undefined }} caller
  * - Its projects, and the person whose requests it reads
- * @returns {{ seesJob: (jobId: unknown) => Promise<boolean>, seesSubject: (event: VespiaryEvent) => Promise<boolean> }}
- * The checks of a job and of an event's subject
+ * @returns {{ seesJob: (jobId: unknown) => Promise<boolean>, seesSubject: (event: VespiaryEvent) => Promise<boolean>, load: (events: VespiaryEvent[]) => Promise<void> }}
+ * The checks of a job and of an event's subject, and what looks up the jobs
+ * and requests of many events at once beforehand
  */
 const subjectChecks = (services, { scope, poster }) => {
-  const projectOf = remembered(jobId => projectOfJob(services, jobId));
-  const projectOfApproval = remembered(async ref => {
-    const approval = await orNull(services.approvals.get(ref));
-    if (!approval) {
-      return null;
+  const projectOf = remembered(ids => services.jobs.projectsOf(ids));
+  const projectOfApproval = remembered(async refs => {
+    /** @type {Map<string, string | null>} */
+    const projects = new Map();
+    for (const ref of refs) {
+      const approval = await orNull(services.approvals.get(ref));
+      if (approval) {
+        const project = await services.approvals.projectOf(approval);
+        projects.set(ref, project?.id ?? null);
+      }
     }
-    const project = await services.approvals.projectOf(approval);
-    return project?.id ?? null;
+    return projects;
   });
-  const posterOf = remembered(async id => {
-    const request = await orNull(services.requests.get(id));
+  const posterOf = remembered(async ids => {
+    const requests = await requestsOf(services, ids);
 
-    return request?.personId ?? null;
+    return new Map(requests.map(({ id, personId }) => [id, personId]));
   });
 
   /**
@@ -128,7 +237,7 @@ const subjectChecks = (services, { scope, poster }) => {
    * @returns {Promise<boolean>} True when it is
    */
   const seesJob = async jobId => {
-    const projectId = await projectOf(jobId);
+    const projectId = await projectOf.of(jobId);
 
     return projectId !== null && seesProject(scope, projectId);
   };
@@ -146,13 +255,13 @@ const subjectChecks = (services, { scope, poster }) => {
       }
 
       case 'approval': {
-        const projectId = await projectOfApproval(event.subjectId);
+        const projectId = await projectOfApproval.of(event.subjectId);
 
         return seesProject(scope, projectId);
       }
 
       case 'request': {
-        const personId = await posterOf(event.subjectId);
+        const personId = await posterOf.of(event.subjectId);
 
         return personId !== null && personId === poster;
       }
@@ -178,7 +287,18 @@ const subjectChecks = (services, { scope, poster }) => {
     }
   };
 
-  return { seesJob, seesSubject };
+  /**
+   * Looks up the jobs and requests of many events at once.
+   *
+   * @param {VespiaryEvent[]} events - The events
+   * @returns {Promise<void>}
+   */
+  const load = async events => {
+    await projectOf.load(events.flatMap(jobsToLookUp));
+    await posterOf.load(requestIds(events));
+  };
+
+  return { seesJob, seesSubject, load };
 };
 
 /**
@@ -191,8 +311,8 @@ const subjectChecks = (services, { scope, poster }) => {
  *
  * @param {Services} services - Jobs, approvals, requests, people and projects
  * @param {Auth} auth - The caller
- * @returns {Promise<{ projects: readonly string[], filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
- * The event as the caller may hear it, or null to leave it out
+ * @returns {Promise<{ projects: readonly string[] } & EventView | null>} The
+ * event as the caller may hear it, or null to leave it out
  */
 export const eventScope = async (services, auth) => {
   const scope = await readScope(services, auth);
@@ -201,7 +321,7 @@ export const eventScope = async (services, auth) => {
     return null;
   }
 
-  const { seesJob, seesSubject } = subjectChecks(services, {
+  const { seesJob, seesSubject, load } = subjectChecks(services, {
     scope,
     poster: requestPosterOf(auth),
   });
@@ -277,5 +397,5 @@ export const eventScope = async (services, auth) => {
     return seen ? event : null;
   };
 
-  return { projects: scope, filter };
+  return { projects: scope, filter, load };
 };

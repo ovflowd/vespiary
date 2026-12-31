@@ -42,7 +42,7 @@ import { validate } from '../validation.mjs';
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Auth, RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
 
-/** @typedef {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} EventFilter */
+/** @import { EventView } from '../auth/scope/events.mjs' */
 export const streamQuery = z.object({
   since: z.coerce.number().int().min(0).optional(),
   types: queryList,
@@ -120,10 +120,10 @@ const eventData = event => frame(event).data;
  *
  * @param {RouteContext} ctx - The route context
  * @param {{ limit: number,before?:number, types?: string[], alerts?: 'open'|'history', admin:boolean }} query - How many, and types
- * @param {EventFilter} filter - What the caller may hear of an event
+ * @param {EventView} view - What the caller may hear of an event
  * @returns {Promise<{events:VespiaryEvent[], next:number|null, exhausted?:false, scanned?:number}>} The events and scan boundary
  */
-const recentInScope = async (ctx, query, filter) => {
+const recentInScope = async (ctx, query, view) => {
   /** @type {VespiaryEvent[]} */
   const kept = [];
   /** @type {number | undefined} */
@@ -137,10 +137,14 @@ const recentInScope = async (ctx, query, filter) => {
       types: query.admin ? query.types : undefined,
     });
 
-    for (const event of events) {
-      const shown = await filter(event);
+    const wanted = events.filter(event => matches(event, query.types));
 
-      if (shown && matches(shown, query.types)) {
+    await view.load(wanted);
+
+    for (const event of wanted) {
+      const shown = await view.filter(event);
+
+      if (shown) {
         kept.push(shown);
       }
 
@@ -208,7 +212,7 @@ const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
-  const filter = callerFilter(auth, ctx.services, scope);
+  const view = callerFilter(auth, ctx.services, scope);
   const cursor = continuation(ctx.clock, auth, scope?.projects, {
     events: query.types ?? [],
     alerts: query.alerts,
@@ -226,7 +230,7 @@ const recentEvents = async (ctx, request) => {
     admin: auth.role === 'admin' && !scope,
   };
 
-  const { events, next, ...scan } = await recentInScope(ctx, selection, filter);
+  const { events, next, ...scan } = await recentInScope(ctx, selection, view);
   const shown = await listed(ctx.services, auth, events);
   return {
     ...scan,
@@ -273,7 +277,7 @@ const room = async stream => {
  *
  * @param {RouteContext} ctx - The route context
  * @param
- * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventFilter }}
+ * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventView['filter'] }}
  * replay - The stream, the last event id the client has, the type filter and
  * the caller's scope
  * @returns {Promise<Set<number>>} The ids read
@@ -321,7 +325,7 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
  * change the stream ends, and the browser reconnects under the new ones.
  *
  * @param {SseStream} stream - The stream
- * @param {{ filter: EventFilter, holds: () => Promise<boolean> }}
+ * @param {{ filter: EventView['filter'], holds: () => Promise<boolean> }}
  * access - What the caller may hear and the check of its access
  * @param {(error: unknown) => void} onError - Called when a lookup fails
  * @returns {(event: VespiaryEvent) => void} The sender
@@ -380,7 +384,7 @@ const streamEvents = async (ctx, request, reply) => {
   const since = resumeFrom(request, query.since);
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
-  const filter = callerFilter(auth, ctx.services, scope);
+  const { filter } = callerFilter(auth, ctx.services, scope);
   const holds = await accessHolds(ctx.services, auth);
   /** @type {number | undefined} */
   let newest;

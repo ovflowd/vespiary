@@ -12,6 +12,7 @@ import {
 import { limitTries, redone } from './queue/agent-tries.mjs';
 import { cancel, clear, park, resume, retry } from './queue/control.mjs';
 import { enqueue } from './queue/enqueue.mjs';
+import { heartbeats } from './queue/heartbeats.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
 import { setNode } from './queue/job-node.mjs';
 import { lease } from './queue/lease/transaction.mjs';
@@ -57,7 +58,7 @@ const defaultBackoffMs = attempt =>
  * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
  * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page,
  * holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
- * typeof heartbeat, waits: typeof waits, markRunning: typeof markRunning,
+ * typeof heartbeat, heartbeats: typeof heartbeats, waits: typeof waits, markRunning: typeof markRunning,
  * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
  * reclaimExpired, recordFinalCommit: typeof recordFinalCommit,
  * memoryHistoryStatus: typeof memoryHistoryStatus, resetMemoryHistory: typeof
@@ -88,6 +89,7 @@ export const createQueueService = (deps, services, options = {}) =>
       jobHold,
       lease,
       heartbeat,
+      heartbeats,
       waits,
       markRunning,
       complete,

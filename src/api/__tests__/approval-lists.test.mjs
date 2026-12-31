@@ -381,6 +381,61 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('lets no token answer what another of its owner asked for, an older one with a role', async () => {
+      const fresh = await prepare(driver);
+      await using own = fresh.api;
+      const { headers, people } = fresh.callers;
+      const { tokens } = own.services;
+      const older = await tokens.create({
+        label: 'CI',
+        role: 'admin',
+        ownerId: people.owner,
+      });
+      const others = await tokens.createFor({
+        personId: String(people['second owner']),
+        label: 'phone',
+        permissions: ['owner'],
+      });
+      const asked = await call(
+        own,
+        { authorization: `Bearer ${older.token}` },
+        '/approvals',
+        { kind: 'git.push', summary: 'Push' }
+      );
+      assert.equal(asked.status, 201, JSON.stringify(asked.body));
+
+      for (const [who, sent, allowed] of /** @type {const} */ ([
+        ['their token', headers['token of the owner'], false],
+        ['the owner in person', headers.owner, true],
+        [
+          'a token of another owner',
+          { authorization: `Bearer ${others.token}` },
+          true,
+        ],
+      ])) {
+        const [listed] = await listedBy(own, sent ?? {});
+        assert.equal(listed?.may.dismiss, allowed, who);
+      }
+
+      for (const act of ['approve', 'deny', 'dismiss']) {
+        const path = `/approvals/${asked.body.ref}/${act}`;
+        const answer = await call(own, headers['token of the owner'], path, {});
+        assert.equal(answer.status, 403, act);
+        assert.match(
+          answer.body.error.message,
+          /another of your programs/,
+          act
+        );
+      }
+      const answer = await call(
+        own,
+        { authorization: `Bearer ${others.token}` },
+        `/approvals/${asked.body.ref}/approve`,
+        {}
+      );
+      assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    });
+
     it('has the options of a decision that act where somebody may choose', async () => {
       const fresh = await prepare(driver);
       await using own = fresh.api;

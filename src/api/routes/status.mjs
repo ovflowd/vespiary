@@ -1,3 +1,4 @@
+import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { startOfUtcDay } from '#core/clock.mjs';
 import { VERSION } from '#core/version.mjs';
 import { isTrusted } from '#messaging/model.mjs';
@@ -21,6 +22,7 @@ import { followupScope } from './followups.mjs';
 import { inbox } from './notifications.mjs';
 import { pushRoutes } from './push.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { UsageLimited } from '#orchestrator/types.d.ts' */
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
 
@@ -112,28 +114,24 @@ const stateData = (data, limited) =>
  * without it standing in for the others; a caller limited to some projects
  * is not told why.
  *
- * @param {RouteContext['services']} services - Settings and the event log
+ * @param {ReturnType<typeof orchestratorSpecs>} specs - The orchestrators
+ * @param {Map<string, VespiaryEvent>} states - Their newest state events
  * @param {boolean} limited - Whether the caller is limited to some projects
- * @returns {Promise<Record<string, unknown>[]>} One entry per orchestrator,
- * `main` first
+ * @returns {Record<string, unknown>[]} One entry per orchestrator, `main` first
  */
-const fleetSummary = async (services, limited) => {
-  const section = await services.settings.get('orchestrator');
-  const fleet = [];
-  for (const spec of orchestratorSpecs(section)) {
-    const event = await services.eventsLog.orchestratorState(spec.id);
-    fleet.push({
-      id: spec.id,
-      enabled: spec.enabled,
+const fleetSummary = (specs, states, limited) =>
+  specs.map(({ id, enabled }) => {
+    const event = states.get(id);
+
+    return {
+      id,
+      enabled,
       state: event ? String(event.data.state ?? 'unknown') : 'unknown',
       at: event?.at ?? null,
       error: limited ? null : (event?.data.error ?? null),
       reason: limited ? null : (event?.data.reason ?? null),
-    });
-  }
-
-  return fleet;
-};
+    };
+  });
 
 /**
  * The store's driver and the files it holds, the daemon's event loop delay,
@@ -196,12 +194,12 @@ const requestStatus = async (services, auth) => {
 
 /**
  * @param {RouteContext['services']} services - Core services
+ * @param {VespiaryEvent | undefined} orchestrator - Its newest state event
  * @param {boolean} limited - Caller has project-limited visibility
  * @returns {Promise<OrchestratorSummary>}
  * An unknown state before the first report, with usage data when available.
  */
-const orchestratorSummary = async (services, limited) => {
-  const orchestrator = await services.eventsLog.orchestratorState();
+const orchestratorSummary = async (services, orchestrator, limited) => {
   const usageLimited = await services.kv.get(
     USAGE_LIMITED_KV.namespace,
     USAGE_LIMITED_KV.key
@@ -298,8 +296,17 @@ const getStatus = async (ctx, request) => {
     since: startOfUtcDay(now),
     projectIds,
   });
-  const orchestrator = await orchestratorSummary(services, projectIds !== null);
-  const orchestrators = await fleetSummary(services, projectIds !== null);
+  const limited = projectIds !== null;
+  const section = await services.settings.get('orchestrator');
+  const specs = orchestratorSpecs(section);
+  const states = await services.eventsLog.orchestratorStates(
+    specs.map(({ id }) => id)
+  );
+  const orchestrator = await orchestratorSummary(
+    services,
+    states.get(MAIN_ORCHESTRATOR),
+    limited
+  );
   const nodes = await services.nodes.list();
   const held = await services.queue.holds(nodes, { projectIds });
   const extras = await storeAndChat(ctx, auth, projectIds);
@@ -314,7 +321,7 @@ const getStatus = async (ctx, request) => {
       nodes.find(node => node.id === nodeId)
     ),
     orchestrator,
-    orchestrators,
+    orchestrators: fleetSummary(specs, states, limited),
     jobs: counts,
     held,
     requests,

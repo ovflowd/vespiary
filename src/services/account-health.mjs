@@ -27,26 +27,36 @@ const accountDetail = (text, secret) =>
     : scrubText(redactUrl(text), ACCOUNT_ERROR_MAX, secret);
 
 /**
- * Maps an `accounts` row; the secret shows only whether it is set and its
+ * Maps `accounts` rows; the secret shows only whether it is set and its
  * fingerprint.
  *
  * @param {AccountsDeps} deps - The secrets service
- * @param {Row} row - The row
- * @returns {Promise<Account>} The account
+ * @param {Row[]} rows - The rows
+ * @returns {Promise<Account[]>} The accounts, in the same order
  */
-export const toAccount = async ({ secretsService, secrets, clock }, row) => {
-  /** @type {Account['secret']} */
-  let secretState = { set: false };
+export const toAccounts = async (deps, rows) => {
+  const values = await deps.secretsService.revealAll(
+    rows.flatMap(row => row.secret_id ?? [])
+  );
 
-  let value = null;
-  if (row.secret_id) {
-    try {
-      value = await secretsService.reveal(row.secret_id);
-      secretState = { set: true, fingerprint: secrets.fingerprint(value) };
-    } catch {
-      // A dangling secret id reads as no secret.
-    }
-  }
+  // A dangling secret id reads as no secret.
+  return rows.map(row => toAccount(deps, row, values.get(row.secret_id)));
+};
+
+/**
+ * Maps an `accounts` row.
+ *
+ * @param {AccountsDeps} deps - The master key and clock
+ * @param {Row} row - The row
+ * @param {string} [value] - Its credential
+ * @returns {Account} The account
+ */
+const toAccount = ({ secrets, clock }, row, value) => {
+  /** @type {Account['secret']} */
+  const secretState =
+    value === undefined
+      ? { set: false }
+      : { set: true, fingerprint: secrets.fingerprint(value) };
 
   // A usage limit says nothing about the account once it has reset.
   const reset =
@@ -61,7 +71,7 @@ export const toAccount = async ({ secretsService, secrets, clock }, row) => {
     lastError =
       row.secret_id && !secretState.set
         ? 'Credential check failed'
-        : accountDetail(row.last_error, value);
+        : accountDetail(row.last_error, value ?? null);
   }
 
   return {
