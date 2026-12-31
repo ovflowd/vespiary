@@ -467,6 +467,20 @@ for (const driver of DRIVERS) {
       '<details><summary>Checks</summary>\n\nRegression passed.\n\n</details>\n',
       '',
     ],
+    'directly after a closed details block with a same-line attributed summary':
+      [
+        '<details><summary class="checks">Checks</summary>\n\nRegression passed.\n\n</details>\n',
+        '',
+      ],
+    'directly after a closed details block with an attributed summary on its own line':
+      [
+        '<details open>\n<summary data-label="Checks > Notes" class=checks>Checks</summary>\n</details>\n',
+        '',
+      ],
+    'inside a raw details block with an attributed summary': [
+      '<details>\n<summary class="checks">Checks</summary>\n\n',
+      '\n</details>',
+    ],
     'before a dash divider inside fenced code': ['```text\n', '\n---\n```'],
     'before a dash divider inside indented code': ['    ', '\n    ---'],
     'before an equals divider inside a lazy block quote': [
@@ -533,6 +547,19 @@ for (const driver of DRIVERS) {
           [
             source,
             'directly after a closed details block with a same-line summary',
+          ],
+          [
+            source,
+            'directly after a closed details block with a same-line attributed summary',
+          ],
+          [
+            source,
+            'directly after a closed details block with an attributed summary on its own line',
+          ],
+          [
+            source,
+            'inside a raw details block with an attributed summary',
+            true,
           ],
           [source, 'inside fenced code', true],
           [source, 'inside a lazy block quote in a list', true],
