@@ -28,7 +28,7 @@ Each route says which roles may call it. A passkey session of someone who is not
 
 Some actions need more than being signed in: who may do what, sign-in links and passkeys, Git accounts and signing keys, tokens and MCP clients, landing, approvals only owners may give, commands and protections, updates, and backups. A passkey session gets \`E_CONFIRM\` (403) for them unless its passkey was used in the last ten minutes. The message says what would happen, and nothing has happened yet. Confirm with \`POST /api/v1/auth/login/options\` and \`POST /api/v1/auth/login/verify\`, both with \`"confirm": true\`, and send the request again with the new session cookie of that answer.
 
-A token cannot confirm. One with \`owner\` in its list, like an \`admin\` token, may change commands and protections, start updates and download backups. For the others it gets \`E_FORBIDDEN\`, with where to do them on the dashboard. The unix socket is never asked, but only a passkey session of an owner approves a landing.
+A token cannot confirm. One with \`owner\` in its list, like an \`admin\` token, may change commands and protections, start updates and download backups. For the others it gets \`E_FORBIDDEN\`, with where to do them on the dashboard. The unix socket is never asked, but it approves no landing: a passkey session of somebody who may does, or the own token of such a person, with \`approve\` and \`steer\` in its list, for work they did not ask for.
 
 ## Errors
 

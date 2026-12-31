@@ -10,6 +10,8 @@ import { group } from './queue/summary.mjs';
 /** @typedef {Pick<Entry,'id'|'author'|'requester'>} Named */
 
 const PASSKEY = 'passkey:';
+// The server's own socket: who runs the CLI there is not named.
+const SOCKET = new Set(['cli', 'cli:mcp']);
 
 /** @param {string|undefined} name - Caller
  * @returns {boolean} Whether it is one person of the directory */
@@ -173,23 +175,34 @@ const namesNobody = async (ctx, id) => {
   return role !== 'orchestrator';
 };
 
+/** @param {Job} job - Any job
+ * @returns {string[]} Who queued it over the server's socket, and whoever ran it
+ * again, as they were named then */
+const queuers = ({ createdBy, metadata }) => [
+  ...(SOCKET.has(createdBy) ? [createdBy] : []),
+  ...(Array.isArray(metadata.requeuedBy) ? metadata.requeuedBy : []),
+];
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Job} job - Any job
- * @returns {Promise<{names:(string|undefined)[],unsaid:boolean}>} Who asked for
- * it, and whether a token that did cannot say for whom */
+ * @returns {Promise<{names:(string|undefined)[],queuedBy:string[],unsaid:boolean}>}
+ * Who asked for it, its `queuers`, and whether a token that did cannot say for
+ * whom */
 const askedForJob = async (ctx, job) => {
   if (job.kind === 'review') {
-    return { names: [], unsaid: false };
+    return { names: [], queuedBy: [], unsaid: false };
   }
   const by = await creators(ctx, job);
   const more = await askers(ctx, job.metadata);
   const names = [...by, ...more];
+  const queuedBy = queuers(job);
   const id = tokenPrincipal(String(job.metadata.tokenId ?? ''));
-  if (!id) {
-    return { names, unsaid: false };
+  // Vespiary's own agent stays nobody after its token is pruned.
+  if (!id || job.metadata.byOrchestrator) {
+    return { names, queuedBy, unsaid: false };
   }
   const unsaid = await namesNobody(ctx, id);
-  return { names, unsaid };
+  return { names, queuedBy, unsaid };
 };
 
 /** Everyone who asked for the work or for anything it comes from. Unlike
@@ -197,8 +210,9 @@ const askedForJob = async (ctx, job) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Pick<Lane,'entries'>} lane - Current queue
  * @param {Entry[]} parts - The work and what lands with it
- * @returns {Promise<{names:string[],known:boolean}>} Each person as
- * `person:<id>` and passkeys nobody can place, and whether that is all of them */
+ * @returns {Promise<{names:string[],known:boolean,queuedBy:string[]}>} Each
+ * person as `person:<id>` and passkeys nobody can place, whether that is all of
+ * them, and the `queuers` of those jobs */
 export const askedBy = async (ctx, lane, parts) => {
   /** @type {(string|undefined)[]} */
   const names = [];
@@ -212,6 +226,8 @@ export const askedBy = async (ctx, lane, parts) => {
   /** @type {Set<unknown>} */
   const jobs = new Set(parts.map(part => part.id));
   let known = true;
+  /** @type {string[]} */
+  const queuedBy = [];
   for (const id of jobs) {
     if (typeof id !== 'string') {
       continue;
@@ -223,6 +239,7 @@ export const askedBy = async (ctx, lane, parts) => {
     }
     const asked = await askedForJob(ctx, job);
     names.push(...asked.names);
+    queuedBy.push(...asked.queuedBy);
     known &&= !asked.unsaid;
     for (const source of comesFrom(job)) {
       jobs.add(source);
@@ -231,7 +248,7 @@ export const askedBy = async (ctx, lane, parts) => {
   const people = [...new Set(names)].flatMap(name =>
     name && (isPerson(name) || isUnknown(name)) ? [name] : []
   );
-  return { names: people, known };
+  return { names: people, known, queuedBy };
 };
 
 /** @param {Pick<Entry,'author'|'requester'|'people'>} entry - Queued work

@@ -169,9 +169,9 @@ an owner can; and then it still can't make one.
   a token, and an empty one only reads. Left out are the person's private [notes](memories.md), and
   even their number, and, without "Everything an owner can do", the pages only owners open.
 - **"Everything an owner can do"** is for an owner's CLI on another machine. Of the
-  [sensitive actions](#sensitive-actions) without a "yes" in the table, it can only do one thing:
-  approve a new MCP server or an unsigned skill. It ends
-  for good once its person is no longer an owner.
+  [sensitive actions](#sensitive-actions) without a "yes" in the table, it can only do two things:
+  approve a new MCP server or an unsigned skill, and approve a landing of work its person did not
+  ask for. It ends for good once its person is no longer an owner.
 - **It ends** after 90 days, unless its person chose another time or none, and they are told a week
   before. It also ends when they or an owner revoke it, and when they are removed from People.
 - **It can't approve what its person asked for,** nor what another token of theirs did: two programs
@@ -181,6 +181,8 @@ an owner can; and then it still can't make one.
   has to approve it. When the token that asked is gone, only a person can
   answer. Somebody who holds the tokens of two people can still ask with one and answer with the
   other. An MCP server or a skill that a token saves or installs counts as asked for by that token.
+- **It may approve a landing** of work its person did not ask for
+  ([what it needs](merge-queue.md#approve-with-your-api-token)). Its person is told each time.
 - **Private notes stay out of the work it starts.** A job queued with a token, or for a request
   posted with one, runs without them, since the token could read them in the result.
 - **At most ten approvals** that one token, or the agent of one job, asked for may be open. The next
@@ -556,12 +558,14 @@ show it.
   MCP client, was confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
 - **A person's own token answers a little more.** With "Everything an owner can do", an owner's may
   approve a new MCP server and an unsigned skill. With `approve`
-  for the whole server, anybody's may approve a system upgrade. With `approve` and `manage` in the
+  for the whole server, anybody's may approve a system upgrade, and one that decides approvals may
+  [approve a landing](merge-queue.md#approve-with-your-api-token). With `approve` and `manage` in the
   project, anybody's may [accept a review's open findings](review-convergence.md), which puts the
-  work up for landing without a passkey. A token of nobody may not
-  approve a server or a skill, nor accept findings. No token answers what it asked for itself.
+  work up for landing without a passkey. A token of nobody may not approve a server or a skill, nor
+  accept findings. No token answers what it asked for itself.
 - **The CLI on the server is never asked.** Whoever can open its socket already has the server.
-  A landing and checks an agent proposes still need an owner's own session.
+  A landing still needs a passkey session or a person's own token, and checks an agent proposes an
+  owner's session.
 - **Whoever may talk to the orchestrator** talks to an agent with Vespiary's own rights on the
   server. That its questions about Vespiary itself are for owners stops mistakes and simple tricks.
   It does not make a hostile person harmless.
@@ -961,16 +965,19 @@ Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismis
 
 ### Job pushes and experimental Land
 
-Only an owner with a fresh passkey session can authorize the [merge queue](merge-queue.md).
+Only a fresh passkey session can authorize the [merge queue](merge-queue.md), except that a
+person's own token may also [approve a landing](merge-queue.md#approve-with-your-api-token) of work
+that person did not ask for. So keep a token that decides approvals as you would keep your passkey.
 Fresh means what it does for the other [sensitive actions](#sensitive-actions): one confirmation
 covers every landing, grant and settlement in that browser session for ten minutes. **This loosens
 a default:** 0.3.x asked for one passkey sign-in per landing decision or bulk selection, at most
 five minutes old. Somebody who takes over a session in those ten minutes can now land all that
 waits there. The
-admin socket, bearer tokens, chat and agents cannot approve a landing themselves. That is not yet
-the same as "only a person can": the admin socket, a full-power token from `vespiary tokens create`
-and an owner's session can each create another sign-in for an owner, and that one can approve. For
-now, keep such a token as you would keep an owner's passkey, and set up the
+admin socket, a token of nobody, chat and agents cannot approve a landing themselves. That is not
+yet the same as "only a person can": the admin socket can make a token for anybody, and it, a
+full-power token from `vespiary tokens create` and an owner's session can each create another
+sign-in for an owner, and that one can approve. For now, keep such a token as you would keep an
+owner's passkey, and set up the
 [agent user](#agent-user), so that jobs cannot open the socket.
 
 An approval or grant is tied to the passkey that last confirmed in its owner's session, so removing

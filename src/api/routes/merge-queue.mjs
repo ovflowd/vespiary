@@ -23,6 +23,7 @@ import { policyFor } from '#git/queue/policy.mjs';
 import { grantScope } from '#git/queue/standing-grant.mjs';
 import { laneWithPolicy, readWorkLane } from '#git/queue/state.mjs';
 import { grantChecks } from '#git/required-reader.mjs';
+import { noteTokenLanding } from '#services/token-landings.mjs';
 
 import { batchAudit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
@@ -36,6 +37,7 @@ import {
 import { visibleJob, visibleProject } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 import { landingView } from './landing-view.mjs';
+import { assertTokenMayLand, commandCaller } from './token-landing.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Viewed } from './landing-view.mjs' */
@@ -244,25 +246,24 @@ export const MERGE_ROUTES = [
         await assertLandingConfirmed(ctx, auth, sentence, {
           project: input.action === 'grant' ? undefined : project,
           permission: input.action === 'approve' ? 'land' : 'manage',
+          token: input.action === 'approve',
         });
       }
-      // A program is named as itself. What it adds still counts as the work
-      // of its person (`contributors`), who may not approve landing it.
-      const actor =
-        auth.personId && !isPersonToken(auth)
-          ? `person:${auth.personId}`
-          : auth.actor;
+      const { actor, passkey, byToken } = commandCaller(auth, input.action);
       const inspection = await control(
         ctx,
         {
           ...input,
-          passkey: auth.confirmedWith ?? undefined,
+          passkey,
           batch: batchAudit(request),
           behind: { actorPersonId: auth.personId, tokenId: auth.tokenId },
         },
         actor,
-        owner
+        owner || byToken
       );
+      if (byToken) {
+        await noteTokenLanding(ctx, auth, input.id);
+      }
       return inspection ?? { ok: true };
     },
   },
@@ -346,7 +347,7 @@ async function readRefusals(ctx, queues) {
 /**
  * Throws unless the caller is an owner, or has the permission in the project,
  * in a browser session that confirmed with its passkey in the last ten minutes.
- * Tokens and the CLI socket never pass.
+ * The CLI socket never passes, and a token only to approve (`needs.token`).
  *
  * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Request identity
@@ -356,14 +357,20 @@ async function readRefusals(ctx, queues) {
  * only an owner may
  * @param {'land' | 'manage'} [needs.permission] - The permission there
  * @param {number} [needs.now] - As of `assertConfirmed`
+ * @param {boolean} [needs.token] - Whether it approves one landing, which a
+ * person's own token may too
  * @returns {Promise<void>}
  */
 export async function assertLandingConfirmed(
   ctx,
   auth,
   sentence,
-  { project, permission = 'land', now } = {}
+  { project, permission = 'land', now, token = false } = {}
 ) {
+  if (token && isPersonToken(auth)) {
+    assertTokenMayLand(auth, project);
+    return;
+  }
   const held =
     auth.role === 'admin' ||
     (auth.via === 'web' &&

@@ -155,7 +155,7 @@ it('keeps what belongs to no project from the newer built-in roles', async () =>
 
   // A token an older list made is cut to what it names, as its person is.
   const held = limitTo(admin, ['ask', 'approve']);
-  assert.deepEqual(held.groups[0]?.permissions, ['ask', 'approve']);
+  assert.deepEqual(held.groups[0]?.permissions, ['ask', 'approve', 'land']);
   assert.ok(!can(held, 'job.approve', system));
   assert.ok(can(limitTo(owner, ['approve']), 'job.approve', system));
 });

@@ -102,12 +102,21 @@ const listTokens = async (ctx, request) => {
  */
 const allows = permissions => {
   if (permissions.includes('owner')) {
-    return 'has full access, but cannot give rights, make tokens or land work';
+    return 'has full access and may approve landings, but cannot give rights or make tokens';
   }
 
-  const texts = Object.entries(ACTION_TEXT).flatMap(([action, text]) =>
-    permissions.some(item => item === action) ? [text] : []
+  // Both ways to approve a landing also take a right to answer jobs.
+  const answers = permissions.some(item =>
+    ['steer', 'operate', 'manage'].includes(item)
   );
+  const texts = Object.entries(ACTION_TEXT).flatMap(([action, text]) => {
+    if (!permissions.some(item => item === action)) {
+      return [];
+    }
+    return [
+      action === 'approve' && answers ? `${text}, landings included` : text,
+    ];
+  });
 
   return texts.length > 0 ? `may ${listed(texts)}` : 'only reads';
 };

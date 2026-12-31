@@ -24,7 +24,7 @@ import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
 /** @import { TestBrowser } from '../auth/__tests__/fixtures/browser.mjs' */
 
 /** @typedef {{ status: number, body: any }} Answer */
-/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean }} Case */
+/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean, tokenLands?: boolean }} Case */
 
 /** @type {TestDaemon} */
 let d;
@@ -846,6 +846,7 @@ const cases = () => [
     body: { action: 'approve', id: ids.job, base: 'main' },
     sentence: `Land the tested work of ${ids.job} on main`,
     landing: true,
+    tokenLands: true,
   },
   {
     route: 'POST /api/v1/merge-queue',
@@ -869,6 +870,7 @@ const cases = () => [
     },
     sentence: 'Land the tested work of 2 decisions',
     landing: true,
+    tokenLands: true,
   },
   {
     route: 'POST /api/v1/approvals/bulk-decide',
@@ -893,6 +895,7 @@ const cases = () => [
     body: { option: LAND },
     sentence: `Land the tested work of the decision ${ids.landing}`,
     landing: true,
+    tokenLands: true,
   },
   // Commands that every later job has to pass.
   {
@@ -1361,8 +1364,9 @@ describe('sudo mode: actions on the list', () => {
 
     for (const item of cases()) {
       // One that is nobody's, and an owner's own, which may answer what
-      // `approval-answers.test.mjs` shows.
-      const tokens = item.person ? [adminToken] : [adminToken, ownToken];
+      // `approval-answers.test.mjs` and `token-landing.test.mjs` show.
+      const tokens =
+        item.person || item.tokenLands ? [adminToken] : [adminToken, ownToken];
 
       for (const token of tokens) {
         const earlier = await snapshot();
@@ -1511,7 +1515,7 @@ describe('sudo mode: actions on the list', () => {
     });
     asks(
       late,
-      'Make a token for “late” that has full access, but cannot give rights, make tokens or land work'
+      'Make a token for “late” that has full access and may approve landings, but cannot give rights or make tokens'
     );
   });
 
@@ -1535,17 +1539,9 @@ describe('sudo mode: actions on the list', () => {
       '/merge-queue',
       approveLanding(first.job)
     );
-    const byOwn = await withToken(
-      ownToken,
-      'POST',
-      '/merge-queue',
-      approveLanding(first.job)
-    );
-    for (const answer of [byAdmin, byOwn]) {
-      refusesLanding(answer, '/merge-queue');
-      assert.equal(answer.status, 403);
-      assert.equal(answer.body.error.code, 'E_FORBIDDEN');
-    }
+    refusesLanding(byAdmin, '/merge-queue');
+    assert.equal(byAdmin.status, 403);
+    assert.equal(byAdmin.body.error.code, 'E_FORBIDDEN');
 
     await age(9 * MINUTE_MS);
     const here = inBrowser(browser);

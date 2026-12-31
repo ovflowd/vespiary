@@ -14,6 +14,7 @@ import { contributors, ownPart } from '../contributors.mjs';
 import { ORCHESTRATOR } from './constants.mjs';
 import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { replaced } from './range-approval.mjs';
+import { isTokenProof, tokenStands } from './token-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Person, Approval as Request } from '#services/types.d.ts' */
@@ -203,12 +204,38 @@ export const mayApprove = async (ctx, lane, entry, actor) => {
     : right;
 };
 
+/** @param {Pick<Lane,'entries'>} lane - Current queue
+ * @param {Entry} entry - Its work
+ * @returns {Entry[]} The work and what it continues or repairs */
+export const partsOf = (lane, entry) => {
+  // A removed round is never linked to the next one, but shares its series.
+  const earlier = lane.entries.filter(
+    row => row.series && row.series === entry.series && row.id < entry.id
+  );
+  return [entry, ...replaced(lane, entry), ...earlier];
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Owned} lane - Queue of the entry
+ * @param {Entry} entry - Tested work
+ * @param {Approval} approval - One of its approvals
+ * @returns {Promise<boolean>} Whether the passkey or token it was given with still holds it */
+const proofStands = async (ctx, lane, entry, approval) => {
+  if (isTokenProof(approval.passkey)) {
+    const parts = partsOf(lane, entry);
+    const stands = await tokenStands(ctx, lane, parts, approval);
+    return stands;
+  }
+  const stands = await passkeyStands(ctx, approval);
+  return stands;
+};
+
 /** Every approval that counts now, checked again each time.
  * @param {ModuleContext} ctx - Daemon
  * @param {Owned} lane - Queue of the entry
  * @param {Entry} entry - Tested work
  * @param {Approval[]} [held] - Which of its approvals to judge
- * @returns {Promise<{kept:Approval[],lost:boolean}>} Those that count, and whether one stopped because its giver lost the right or the passkey */
+ * @returns {Promise<{kept:Approval[],lost:boolean}>} Those that count, and whether one stopped because its giver lost the right, the passkey or the token */
 export const countedApprovals = async (
   ctx,
   lane,
@@ -220,7 +247,7 @@ export const countedApprovals = async (
   let lost = false;
   for (const approval of held) {
     const right = await landingRight(ctx, lane, entry, approval.by);
-    const keyed = await passkeyStands(ctx, approval);
+    const keyed = await proofStands(ctx, lane, entry, approval);
     if (!right.denied && keyed) {
       kept.push(approval);
     } else {
@@ -248,17 +275,6 @@ const answerOf = request => {
     held: denied || other || request.dismissed === true,
     no: denied || (decision && other),
   };
-};
-
-/** @param {Judged} lane - Current queue
- * @param {Entry} entry - Its work
- * @returns {Entry[]} The work and what it continues or repairs */
-export const partsOf = (lane, entry) => {
-  // A removed round is never linked to the next one, but shares its series.
-  const earlier = lane.entries.filter(
-    row => row.series && row.series === entry.series && row.id < entry.id
-  );
-  return [entry, ...replaced(lane, entry), ...earlier];
 };
 
 /** @param {Judged} lane - Current queue

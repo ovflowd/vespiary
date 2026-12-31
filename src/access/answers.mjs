@@ -71,7 +71,7 @@ const OPTION = rule('option', NOT_CHAT);
 const DIALOG_OPTION = rule('option', ['passkey', 'session']);
 const UNLISTED_OPTION = rule('owner', ['passkey', 'cli'], 'approvals', false);
 const OPTION_RULES = new Map([
-  ['land', rule('option', ['passkey'], 'landing')],
+  ['land', rule('option', ['passkey', 'token'], 'landing')],
   ['add_checks', rule('option', ['passkey'], 'commands')],
 ]);
 

@@ -450,9 +450,14 @@ for (const driver of DRIVERS) {
       const elsewhere = ['Cancel there', 'Cancel gone'];
       const expected = {
         'sees one project': [],
-        'token for one project': [...steered, 'Extend'],
+        'token for one project': [...steered, 'Extend', 'Land'],
         'lands in one project': [...steered, 'Extend', 'Land'],
-        'narrow token of the owner': [...steered, 'Cancel there', 'Extend'],
+        'narrow token of the owner': [
+          ...steered,
+          'Cancel there',
+          'Extend',
+          'Land',
+        ],
         'manages every project': [...steered, ...elsewhere, 'Extend', 'Land'],
       };
 

@@ -26,7 +26,7 @@ import { Loaded } from '../../components/ui/loaded.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
-import { TOKEN_PERMISSIONS } from '../../lib/constants.mjs';
+import { TOKEN_PERMISSIONS, TOKEN_HINTS } from '../../lib/constants.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin, may } from '../../lib/rights.mjs';
@@ -274,7 +274,7 @@ const AllowsField = ({ value, onChange }) => {
           checked=${full || value.includes(name)}
           disabled=${full && name !== 'owner'}
           onChange=${(/** @type {boolean} */ on) => onChange(on ? [...value, name] : value.filter(item => item !== name))}
-          hint=${name === 'owner' ? 'Except what always needs your passkey: access for others, new tokens, Git accounts, landing, and approving new MCP servers and skills.' : undefined}
+          hint=${TOKEN_HINTS[name]}
         />`
     )}
     <p class="muted small">

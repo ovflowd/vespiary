@@ -9,6 +9,7 @@ import { forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { isCheckRun } from '#executor/integration-job.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { joinRepair } from '../ci-repair-limits.mjs';
@@ -432,6 +433,8 @@ function jobMetadata(data, actor, kept, internal) {
     // The program that asked. Its work counts as its person's own when it
     // lands (`contributors` in the merge queue).
     ...(actor.tokenId && { tokenId: actor.tokenId }),
+    // Its token is revoked and pruned with every setup, and stays nobody's.
+    ...(orchestratorOfScope(actor.principal) && { byOrchestrator: true }),
     ...(actor.askedFor && { askedFor: actor.askedFor }),
   });
 }

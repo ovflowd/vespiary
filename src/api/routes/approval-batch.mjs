@@ -4,9 +4,12 @@ import { can } from '#access/index.mjs';
 import { askerOf } from '#access/principal.mjs';
 import { assertConfirmed, counted, isConfirmed } from '#access/sensitive.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
+import { assertTokenWork } from '#git/queue/landing-approval.mjs';
 import {
   assertMayDismissLanding,
   checkLandingChoice,
+  landingItem,
+  landingWork,
   notePasskey,
 } from '#git/queue/landing-decision.mjs';
 import {
@@ -15,6 +18,7 @@ import {
   opensOwnerDialog,
 } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { noteTokenLanding } from '#services/token-landings.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
@@ -23,6 +27,7 @@ import {
   hasAction,
   holdsEverywhere,
   isPerson,
+  isPersonToken,
   principalOf,
   refusal,
 } from '../auth/rights.mjs';
@@ -31,6 +36,7 @@ import { validate } from '../validation.mjs';
 import { runBatch } from './approval-run.mjs';
 import { optionAction } from './landing-action.mjs';
 import { assertLandingConfirmed } from './merge-queue.mjs';
+import { proofOf } from './token-landing.mjs';
 
 /** @import { Approval, ApprovalDecision, Permission } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -251,6 +257,30 @@ export const bulkApprove = async (ctx, request) => {
   return { batch, approved: decided, skipped };
 };
 
+/** A landing takes a passkey, or a person's token for work they did not ask
+ * for.
+ * @param {RouteContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {Approval} pending - Landing decision
+ * @param {{ actor: string, now?: number }} by - Who approves, and as of when */
+const confirmLanding = async (ctx, auth, pending, { actor, now }) => {
+  const project = await ctx.services.approvals.projectOf(pending);
+  await assertLandingConfirmed(
+    ctx,
+    auth,
+    `Land the tested work of the decision ${pending.ref}`,
+    { project: project ?? undefined, now, token: true }
+  );
+  if (isPersonToken(auth)) {
+    const work = await landingWork(ctx, pending);
+    if (!work) {
+      throw conflict('Tested candidate changed');
+    }
+    await assertTokenWork(ctx, work.lane, work.entry, actor);
+  }
+  await notePasskey(ctx, pending, { by: actor, passkey: proofOf(auth) });
+};
+
 /**
  * @param {RouteContext} ctx - Services
  * @param {Auth} auth - Caller
@@ -264,15 +294,7 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
   // Not on `optionAction`: the CLI on the server is refused a landing too.
   if (landing?.lands) {
-    const project = await ctx.services.approvals.projectOf(pending);
-    await assertLandingConfirmed(
-      ctx,
-      auth,
-      `Land the tested work of the decision ${pending.ref}`,
-      { project: project ?? undefined, now }
-    );
-    const passkey = auth.confirmedWith;
-    await notePasskey(ctx, pending, { by: actor, passkey });
+    await confirmLanding(ctx, auth, pending, { actor, now });
   }
   // The route asked before. What is vouched for below is checked here, in case
   // the decision only became one that needs it since.
@@ -295,6 +317,9 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
       ownLanding: landing?.own,
       ...deciderOf(auth),
     });
+  if (landing?.lands && isPersonToken(auth)) {
+    await noteTokenLanding(ctx, auth, String(landingItem(pending)));
+  }
   return approval;
 }
 

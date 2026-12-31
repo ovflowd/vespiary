@@ -11,7 +11,7 @@ import { retainUsageLease } from '../usage-lease.mjs';
 import { changeAccount } from './account.mjs';
 import { lockForResume } from './continuation.mjs';
 import { releaseHold } from './job-waits.mjs';
-import { unfinishedWork } from './metadata.mjs';
+import { requeuers, unfinishedWork } from './metadata.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import {
   endRank,
@@ -176,6 +176,7 @@ export const resume = async (deps, id, actor, options = {}) => {
       metadata,
       unfinishedWork(row, clock.now(), options.startFresh)
     );
+    metadata.requeuedBy = requeuers(metadata, actor);
 
     await store.run(
       `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, started_at = NULL, finished_at = NULL,
@@ -224,6 +225,7 @@ export const retry = async (deps, id, actor, options = {}) => {
       metadata,
       unfinishedWork(row, clock.now(), options.startFresh)
     );
+    metadata.requeuedBy = requeuers(metadata, actor);
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(

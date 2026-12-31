@@ -166,6 +166,7 @@ export const createFor = (deps, input) => {
  * What a token may do of everything a person may at this moment. Their
  * projects stay as they are: the list limits what is done with the token, not
  * what may be read. Roles would say more than the list, so none is left.
+ * Deciding approvals includes landings, for whoever may approve those.
  *
  * @template {Pick<Person, 'roles' | 'permissions' | 'groups'>} T
  * @param {T} person - The person
@@ -178,6 +179,9 @@ export const limitTo = (person, permissions) => {
   }
 
   const own = person.permissions;
+  const listed = permissions.includes('approve')
+    ? [...permissions, 'land']
+    : permissions;
 
   return {
     ...person,
@@ -189,7 +193,7 @@ export const limitTo = (person, permissions) => {
     groups: person.groups.map(group => ({
       ...group,
       permissions: group.permissions.filter(action =>
-        permissions.some(permission => permission === action)
+        listed.some(permission => permission === action)
       ),
     })),
   };

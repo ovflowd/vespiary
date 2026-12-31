@@ -68,7 +68,8 @@ export const SENSITIVE = Object.freeze({
   tokens: { page: '/#/security', where: 'Security', token: false },
   /**
    * Accepting a review's open findings, and landing: approving it, granting it
-   * for some hours and settling one (`assertLandingConfirmed`).
+   * for some hours and settling one (`assertLandingConfirmed`). A person's own
+   * token may approve one.
    */
   landing: { page: '/#/approvals', where: 'Approvals', token: false },
   /** Approvals only owners may give, many at once, and standing ones. */

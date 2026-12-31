@@ -22,7 +22,7 @@ export const registerMerge = (io, program) => {
   const merge = program
     .command('merge-queue')
     .description(
-      'manage reviewed work (approve or grant with a passkey on the dashboard)'
+      'manage reviewed work (approve on the dashboard or with `approvals choose` and your token, grant with a passkey)'
     );
   registerPolicy(io, merge);
   registerReconcile(io, merge);

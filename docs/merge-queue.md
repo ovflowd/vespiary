@@ -762,9 +762,32 @@ Inspect the two SHAs, review, integration log and check results. Select **Approv
 and verify with an owner passkey, unless you confirmed with it in this browser in the last ten
 minutes. The decision covers the reviewed change: the reviewed commit and its review, under the
 queue's settings, for as long as something [checks it again](#while-work-waits) on a moved target.
-The CLI, agent tools, chat and bearer tokens cannot grant approval themselves;
+Agent tools, chat and the CLI on the server cannot approve a landing;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
+
+### Approve with your API token
+
+Your own [API token](security.md#tokens) approves a landing as you, over the API or with
+`vespiary approvals choose <ref> 'Land tested commit' --url <dashboard> --token <token>`. It needs no
+passkey, so whoever holds it approves as you. It works where all of these hold:
+
+- You may approve landings in the project, and the token's list has **Decide approvals** and
+  **Answer jobs**, or **Everything an owner can do**. A token of an MCP client that signed in, of a
+  job or of the orchestrator, and one with a role, never approves.
+- You did not queue or ask for the work, or for anything it continues, repairs or follows up, in
+  person, through any token of yours or through the orchestrator. Running a job again counts as
+  asking. The settings below don't change this. Work asked for in chat is yours only if the
+  orchestrator noted the request it came from.
+- Vespiary can tell who asked. No token approves work with a removed job, or work queued or run
+  again with the CLI on the server, which names nobody.
+- You did not turn the work down.
+
+The answer is bound to the commit it names, as yours in person is: over `POST /merge-queue`, send
+`expected` (the base) and `candidate`. It counts once, as your one approval. Your notifications tell
+you about each one, and the audit log keeps the token. Revoking the token takes back its approvals of
+work that has not landed; a token that expires keeps them. Standing approvals, withdrawing a
+rejection, settling an unknown landing and looser rules still need your passkey.
 
 Two settings decide how many approvals a landing takes and whose count, under
 **Settings → Git → Landing approvals** for all projects and on a project for its own:

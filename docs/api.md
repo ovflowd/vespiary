@@ -136,9 +136,11 @@ server or an unsigned skill. For anything else on the
 list a token gets `E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never
 asked.
 
-A landing is among them, with a narrower rule: only an owner's passkey session approves one. One
-confirmation covers every landing for ten minutes, and an older session gets `E_CONFIRM`. Any other
-caller, the unix socket included, gets `E_FORBIDDEN`.
+A landing is among them, with a narrower rule: a passkey session of somebody who may approve
+landings there approves one, or a person's own token where
+[the rules allow it](merge-queue.md#approve-with-your-api-token). One confirmation covers every
+landing for ten minutes, and an older session gets `E_CONFIRM`. Any other caller, the unix socket
+included, gets `E_FORBIDDEN`.
 
 ## Conventions
 

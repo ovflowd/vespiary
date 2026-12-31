@@ -3,6 +3,7 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { Actor } from '../types.d.ts' */
 
 /**
  * Only queue operations may supply scheduling history.
@@ -44,11 +45,22 @@ export const initialMetadata = input => {
   delete metadata.finalCommits;
   delete metadata.tokenId;
   delete metadata.askedFor;
+  delete metadata.byOrchestrator;
+  delete metadata.requeuedBy;
   delete metadata.gateChecks;
   delete metadata.checkedOutBase;
   delete metadata.agentTries;
   return metadata;
 };
+
+/** Whoever puts a job back in the queue asked for it too, so no token of
+ * theirs may approve landing it.
+ * @param {Record<string, any>} metadata - The job's
+ * @param {Actor} actor - Who queues it again
+ * @returns {string[]} Everyone who has */
+export const requeuers = ({ requeuedBy = [] }, { by, personId }) => [
+  ...new Set([...requeuedBy, personId ? `person:${personId}` : by]),
+];
 
 /**
  * Older jobs may contain arbitrary client JSON. Preserve valid entries even

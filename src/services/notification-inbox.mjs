@@ -24,6 +24,7 @@ import {
   termsNotices,
   tokenNotices,
 } from './notification-sources.mjs';
+import { tokenLandingNotices } from './token-landings.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
@@ -311,6 +312,7 @@ const otherSources = async (s, scope, now, rows) => {
   if (scope.recipientId) {
     await webNotices(s, scope.recipientId, rows, recovered);
     await tokenNotices(s, scope.recipientId, now, rows);
+    await tokenLandingNotices(s, scope.recipientId, now, rows);
   }
 };
 

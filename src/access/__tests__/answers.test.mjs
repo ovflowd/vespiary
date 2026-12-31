@@ -158,7 +158,7 @@ const TABLE = [
     decision('land'),
     { option: 'Go' },
     'option',
-    'passkey',
+    'passkey token',
     'landing',
   ],
   [
