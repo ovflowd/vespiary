@@ -158,8 +158,8 @@ export async function repairHold(deps, row) {
   if (waits !== undefined) {
     return waits;
   }
-  const { ciRepair, ciBranch } = metadata;
-  if (!ciRepair || !AUTOMATIC.has(row.created_by)) {
+  const { ciRepair, ciEntry, ciBranch } = metadata;
+  if (!(ciRepair || ciEntry) || !AUTOMATIC.has(row.created_by)) {
     return null;
   }
   let project;
@@ -172,7 +172,12 @@ export async function repairHold(deps, row) {
     }
     throw error;
   }
-  if (ENDS_WITH_REPAIR.includes(row.created_by) && !isRepairOn(project)) {
+  // The merge queue's look for a cause (`ciEntry`) is no matter of the switch.
+  if (
+    ciRepair &&
+    ENDS_WITH_REPAIR.includes(row.created_by) &&
+    !isRepairOn(project)
+  ) {
     return 'CI repair is off';
   }
   const paused = await isRepairPaused(deps, project, ciBranch);
@@ -190,7 +195,8 @@ export async function repairUsage({ store, clock }, project, repair) {
     `SELECT COUNT(CASE WHEN (metadata ->> 'ciRepair') = ? THEN 1 END) AS jobs,
        COUNT(CASE WHEN created_at > ? THEN 1 END) AS day,
        COUNT(CASE WHEN created_at > ? AND created_by = ? AND mode = 'ro' THEN 1 END) AS causes
-     FROM jobs WHERE project_id = ? AND (metadata ->> 'ciRepair') IS NOT NULL`,
+     FROM jobs WHERE project_id = ?
+     AND ((metadata ->> 'ciRepair') IS NOT NULL OR (metadata ->> 'ciEntry') IS NOT NULL)`,
     [repair, since, since, CI_REPAIR, project]
   );
   return {
@@ -225,6 +231,7 @@ export async function joinRepair({ store, clock }, project, data, by) {
   }
   delete metadata.ciRepair;
   delete metadata.ciBranch;
+  delete metadata.ciEntry;
   delete metadata.ciSteps;
   delete metadata.ciUnread;
   delete metadata.ciRepairWork;

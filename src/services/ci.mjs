@@ -6,6 +6,7 @@ import { parseRemote } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
+import { causeState } from './ci-cause.mjs';
 import { otherRelease } from './ci-repair-limits.mjs';
 import { leaveSteps, unfinished, withRepairs } from './ci-repair-steps.mjs';
 import { repairPass } from './ci-repair.mjs';
@@ -335,7 +336,9 @@ export async function passing(deps, ids) {
 /**
  * @param {CiDeps} deps - Services
  * @returns {{ repair: (project: string, facts: Parameters<typeof repairPass>[2])
- * => ReturnType<typeof repairPass>, unfinished: () => Promise<Set<string>>, leave: (project: string, steps: string[])
+ * => ReturnType<typeof repairPass>, unfinished: () => Promise<Set<string>>, cause:
+ * (project: Parameters<typeof causeState>[1], failure: Parameters<typeof
+ * causeState>[2]) => ReturnType<typeof causeState>, leave: (project: string, steps: string[])
  * => Promise<void>, schedule: (id: string, sha?: string) => Promise<void>, landed:
  * (id: string, branch: string) => Promise<void>, decorate: (jobs: Job[]) =>
  * ReturnType<typeof decorate>, save: (watch: Watch, next: Snapshot, due: number
@@ -359,6 +362,10 @@ export function createCiService(deps) {
       repairPass(deps, { project, configOf: repairConfig }, facts),
     /** @returns {Promise<Set<string>>} Projects with a repair to end */
     unfinished: () => unfinished(deps),
+    /** @param {Parameters<typeof causeState>[1]} project - Project
+     * @param {Parameters<typeof causeState>[2]} failure - Failed queue entry
+     * @returns {ReturnType<typeof causeState>} What is known about its cause */
+    cause: (project, failure) => causeState(deps, project, failure),
     /** @param {string} project - Project id
      * @param {string[]} steps - Records of red steps
      * @returns {Promise<void>} Settles once nobody hears of them any more */

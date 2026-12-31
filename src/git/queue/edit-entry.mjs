@@ -162,6 +162,7 @@ function retryEntry(entry) {
   const { gate } = entry;
   const next = waitingEntry(entry);
   unapprove(next);
+  delete next.ciRepeated;
   return gate?.of
     ? { ...next, gate: { of: gate.of, chain: gate.chain, attempts: 0 } }
     : { ...next, gate: undefined, solo: undefined };
@@ -206,6 +207,8 @@ export function waitingEntry(entry) {
     reworked: entry.reworked,
     mergeFix: entry.mergeFix,
     ciRepairWork: entry.ciRepairWork,
+    // A rebuild the queue makes itself must not allow another repeat.
+    ciRepeated: entry.ciRepeated,
     selfStarted: entry.selfStarted,
     solo: entry.solo,
     gate: entry.gate,

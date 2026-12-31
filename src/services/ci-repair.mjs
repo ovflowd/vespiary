@@ -44,7 +44,7 @@ import { QUEUE_STATES } from './constants.mjs';
 /** Before other work. */
 const PRIORITY = 100;
 
-/** @param {StepRecord} record - Red step
+/** @param {Pick<StepRecord,'id'|'runId'|'attempt'>} record - Red step
  * @returns {string} The failure that evidence is about */
 export const failureKey = ({ id, runId, attempt }) =>
   `${id}.${runId}.${attempt}`;
@@ -91,7 +91,7 @@ async function start({ queue }, { row }, { title, ...input }, metadata) {
 /** @param {Pick<ServiceDeps,'store'>} deps - Results
  * @param {string} id - Job
  * @returns {Promise<string>} Its report, empty without one */
-async function reportOf({ store }, id) {
+export async function reportOf({ store }, id) {
   const row = await store.get('SELECT text FROM job_results WHERE job_id = ?', [
     id,
   ]);

@@ -97,6 +97,25 @@ export type Entry = {
   fix?: string;
   /** A local check or a required one failed it, so it gets fewer fixes. */
   checkFailed?: boolean;
+  /** A required check failed it, so the queue starts a fix only once the cause
+   * turned out to be the code. `reason` is that of the failure. */
+  ciCause?: {
+    since: number;
+    reason: string;
+    looked?: number;
+    /** The job that looks, once there is one. */
+    job?: string;
+    /** Nothing may be looked for right now. */
+    idle?: boolean;
+    /** Since when a node of another release holds the search back. */
+    blocked?: number;
+    /** It could go on again then, so waiting counts from there. */
+    held?: number;
+    verdict?: 'code' | 'told';
+  };
+  /** The candidate whose checks the queue ran once more by itself, which it
+   * does only once until a person retries. */
+  ciRepeated?: string;
   sourceBranch?: string;
   /** Starting revision of the change inspected by review. */
   reviewedBase?: string;

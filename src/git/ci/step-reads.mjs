@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { failed, jobs, normalize, pages, part } from './github.mjs';
+import { failed, jobs, normalize, pages, part, workflows } from './github.mjs';
 
 /** @import { HostRun } from './github.mjs' */
 /** @import { Cause, CiHost, StepHost, StepJob, StepRun } from './types.d.ts' */
@@ -84,6 +84,27 @@ const verdictOf = (client, item) => {
   ];
 };
 
+/** @param {CiHost['client']} client - GitHub
+ * @param {string} commit - Exact commit
+ * @returns {Promise<StepRun[]|null>} The repository's own runs that a push of it
+ * started and that ended with a verdict, null while one still runs */
+async function runsAt(client, commit) {
+  const items = await part(`Runs of ${commit.slice(0, 7)}`, () =>
+    pages(
+      client,
+      `/actions/runs?head_sha=${commit}&per_page=100`,
+      workflows,
+      page => page.workflow_runs
+    )
+  );
+  const own = items.filter(
+    item => item.head_sha === commit && item.event === 'push' && isOwn(item)
+  );
+  return own.some(item => item.status !== 'completed')
+    ? null
+    : own.flatMap(item => verdictOf(client, item));
+}
+
 /** @param {CiHost} host - Read-only adapter
  * @returns {StepHost} What the records of red steps are made from */
 export const stepReaders = ({ client, recent }) => ({
@@ -97,6 +118,9 @@ export const stepReaders = ({ client, recent }) => ({
       .toSorted((a, b) => b.id - a.id)
       .flatMap(item => verdictOf(client, item));
   },
+  /** @param {string} commit - Exact commit
+   * @returns {ReturnType<StepHost['at']>} Its runs that a push started */
+  at: commit => runsAt(client, commit),
   /** @param {StepRun} item - Finished run
    * @returns {ReturnType<StepHost['jobs']>} Its jobs with a verdict */
   async jobs({ id }) {

@@ -302,6 +302,22 @@ result which no repair wrote is not such a case, and the entry stays for a perso
 required one failed the work, it stops after two, or one if `maxRepairAttempts` is lower. The
 alert for the failed entry names the fix jobs that tried. You can still queue another.
 
+A failed required check of GitHub gets such a fix only if the code is the cause. The queue first asks
+GitHub about the failed job of the candidate. Only runs of this repository that a push started count.
+
+| Cause                                    | What the queue does                                                                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub did not start the job over a bill | Tells you                                                                                                                                                                                  |
+| The runner was lost                      | Runs the checks once more, then tells you                                                                                                                                                  |
+| GitHub does not say                      | A read-only job with a cheap model reads the log and answers `code`, `flaky`, `machine` or `account`. Only `code` starts a fix, `flaky` runs the checks once more, anything else tells you |
+
+Running the checks once more means the queue builds the candidate again. Where the candidate is the
+reviewed commit itself, GitHub does not run again, so the queue tells you. The job that looks gets no
+access to GitHub or Vespiary, and the fix job never sees the log. These jobs count against the daily
+limits of [CI repairs](ci-observe.md), whether or not that switch is on. The queue also tells you when
+it cannot find out within six hours, or when a node of another Vespiary release held the search back
+that long. **Queue fix** and **Retry** stay yours at any time.
+
 A fix starts on the current target and is told where the approved change is and what stopped it.
 It runs with the review settings' fix model if one is set, else with the model of the original job,
 at the priority of that job. Its result needs its own review, like any other work.

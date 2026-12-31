@@ -39,7 +39,7 @@ async function optional(read) {
  * @param {Context} ctx - Daemon
  * @param {Project} project - Project
  * @returns {Promise<Evidence['target']>} Who looks for the cause */
-async function smallModel(ctx, project) {
+export async function smallModel(ctx, project) {
   const policy = await policyFor(ctx, project);
   const { provider, model } = await ctx.services.settings.get('swarm');
   const { models } = await targets(
@@ -57,9 +57,9 @@ async function smallModel(ctx, project) {
 }
 
 /** @param {CiHost} host - Read-only adapter
- * @param {StepRecord[]} steps - Red steps
+ * @param {Pick<StepRecord,'id'|'runId'|'attempt'|'jobId'>[]} steps - Red steps
  * @returns {Promise<Evidence['logs']>} A scrubbed excerpt per step, null without one */
-async function logsOf(host, steps) {
+export async function logsOf(host, steps) {
   const logs = new Map();
   for (const [i, step] of steps.entries()) {
     const log = await optional(async () => {

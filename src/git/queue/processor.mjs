@@ -13,6 +13,7 @@ import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { judgeAlone } from './check-jobs.mjs';
+import { findCauses, markRed } from './ci-cause.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { stopItself } from './edit-entry.mjs';
@@ -191,8 +192,9 @@ export async function processProject(ctx, p, base) {
 
 /** @param {QueuePosition} work - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
- * @param {unknown} error - Cause */
-const park = ({ lane, entry }, policy, error) => {
+ * @param {unknown} error - Cause
+ * @param {number} now - Leader time */
+const park = ({ lane, entry }, policy, error, now) => {
   const reason = failureText(error);
   const unknown = error instanceof UnknownSwap;
   if (
@@ -220,11 +222,7 @@ const park = ({ lane, entry }, policy, error) => {
   unapprove(entry);
   entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
-  // Required CI is read in many places, so its message is what they share.
-  entry.checkFailed =
-    Boolean(failedGate(error)) ||
-    /Required CI failed/.test(reason) ||
-    undefined;
+  markRed(entry, { reason, error, policy, now });
 };
 
 /** @param {ModuleContext} ctx - Leader
@@ -242,6 +240,7 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
+  await findCauses(ctx, p, lane, { policy, stopped });
   const first = await takeNext(ctx, p, lane, policy);
   const { entry, waiting } = selectWork(ctx, lane, first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
@@ -253,6 +252,7 @@ async function processLane(ctx, p, { base, id }) {
   }
   if (entry.inFlight) {
     await recover(ctx, p, { lane, entry, cleanup }, old);
+    await announce(ctx, p, lane, stopped);
     return;
   }
   if (startsLanding(lane, entry)) {
@@ -271,7 +271,7 @@ async function processLane(ctx, p, { base, id }) {
       await announce(ctx, p, lane, stopped);
       return;
     }
-    park({ lane, entry }, policy, error);
+    park({ lane, entry }, policy, error, ctx.clock.now());
   }
   restack(lane);
   // A batch prepares its own followers.

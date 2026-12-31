@@ -42,7 +42,7 @@ const run = detail.extend({
   updated_at: timestamp,
   created_at: timestamp,
 });
-const workflows = z.object({
+export const workflows = z.object({
   workflow_runs: z.array(run),
   total_count: z.int().optional(),
 });
