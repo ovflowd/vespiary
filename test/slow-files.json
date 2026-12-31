@@ -12,6 +12,8 @@
   "src/cli/__tests__/node-provision.test.mjs": 71,
   "src/cli/__tests__/parity.test.mjs": 17,
   "src/cli/__tests__/providers-conform.test.mjs": 11,
+  "src/cli/__tests__/store-killed-restore.test.mjs": 90,
+  "src/cli/__tests__/store-killed.test.mjs": 130,
   "src/cluster/__tests__/forward-job.test.mjs": 49,
   "src/cluster/__tests__/forwards.test.mjs": 78,
   "src/cluster/__tests__/primary-rules.test.mjs": 31,

@@ -39,6 +39,12 @@ export const STORE_STOP_MS = 15_000;
 /** How long the whole stop may take once the database is out of reach. */
 export const FAILED_STOP_MS = 30_000;
 
+/**
+ * The status of a daemon that stops to be started again, as to apply a
+ * restore. A failure, so that `Restart=on-failure` brings it back.
+ */
+export const RESTART_EXIT_CODE = 75;
+
 export const PIDFILE_MODE = 0o600;
 
 /** How long after its lease ended a job's last usage report still counts. */

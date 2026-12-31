@@ -5,14 +5,22 @@ import { chmod, copyFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { pathExistsSync } from '#core/file-entry.mjs';
 import { readSettings } from '#services/restore-settings.mjs';
+import { inspectBackup, keyId, openSealedFile } from '#store/backup-seal.mjs';
 import { checkSource } from '#store/copy-schema.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 
 /** @import { Row, Store } from '#store/types.d.ts' */
+
+/**
+ * @typedef {object} BackupSource
+ * @property {Buffer} [key] - The key of an encrypted backup
+ * @property {boolean} [plain] - The backup is not encrypted, and that is known
+ * @property {string} [sha256] - What the file must still be
+ */
 
 /**
  * @typedef {object} Fresh
@@ -75,15 +83,65 @@ const takeOutForeign = async (store, own) => {
 };
 
 /**
+ * Writes the plain database of a backup, once all of an encrypted one
+ * verified. A plain one, from before backups were encrypted, is taken only
+ * when asked for, as nothing tells whether it was changed.
+ *
+ * @param {string} file - The backup
+ * @param {string} copy - Where its database goes
+ * @param {BackupSource} from - Its key, or that it is plain
+ * @returns {Promise<void>}
+ */
+const unpack = async (file, copy, { key, plain, sha256 }) => {
+  const found = await inspectBackup(file);
+
+  if (plain) {
+    if (!found.plain) {
+      throw invalid(
+        `${file} is not a plain backup: an encrypted one is restored without --plain`
+      );
+    }
+
+    // Its bytes alone, so nothing that appears beside it meanwhile counts
+    // either.
+    await copyFile(file, copy);
+    await chmod(copy, 0o600);
+
+    return;
+  }
+
+  if (!found.header) {
+    throw invalid(
+      found.plain
+        ? `${file} is not encrypted, as backups from before Vespiary 0.3.0. Vespiary cannot check that nobody changed it; to restore it all the same, run this again with --plain.`
+        : `${file} is not a backup of Vespiary`
+    );
+  }
+
+  if (!key || keyId(key) !== found.header.keyId) {
+    throw invalid(
+      `${file} needs the key with id ${found.header.keyId} that it was made with: pass --key-file <file>`
+    );
+  }
+
+  const opened = await openSealedFile(file, { key, dest: copy });
+
+  if (sha256 && opened.sha256 !== sha256) {
+    throw conflict(`${file} is not the backup that was verified`);
+  }
+};
+
+/**
  * Opens a copy of the backup, brought up to this version. The backup itself is
  * only read.
  *
  * @param {string} file - The backup
- * @param {{ folder: string, fresh: Fresh }} at - An empty folder for the
- * copy, and what a new database has
+ * @param {{ folder: string, fresh: Fresh } & BackupSource} at - An empty
+ * folder that only the daemon's user reads, what a new database has, and how
+ * to open the file
  * @returns {Promise<Store>} The copy
  */
-export const openBackup = async (file, { folder, fresh }) => {
+export const openBackup = async (file, { folder, fresh, ...from }) => {
   if (!pathExistsSync(file)) {
     throw invalid(`there is no backup at ${file}`);
   }
@@ -108,9 +166,7 @@ export const openBackup = async (file, { folder, fresh }) => {
   }
 
   const copy = join(folder, 'backup.db');
-  // Its bytes alone, so nothing that appears beside it meanwhile counts either.
-  await copyFile(real, copy);
-  await chmod(copy, 0o600);
+  await unpack(real, copy, from);
   let database;
 
   try {

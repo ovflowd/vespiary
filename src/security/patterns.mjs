@@ -56,6 +56,7 @@ export const SENSITIVE_PATH = new RegExp(
     String.raw`/\.ssh/id_[a-z0-9]+\b(?!\.pub)`,
     String.raw`/lib/vespiary-signer\b`,
     String.raw`vespiary[^\s]*/master\.key`,
+    String.raw`vespiary[^\s]*/(?:backup\.key|restore-pending\.json)`,
     String.raw`vespiary[^\s]*/git/key-`,
     String.raw`vespiary[^\s]*/gate\.json`,
     String.raw`\$\{?VESPIARY_GATE_CONFIG\b`,
@@ -174,6 +175,7 @@ const VESPIARY_ADMIN = [
   'auth',
   // Only with a file, which the command needs: `cp -r vespiary backup` passes.
   String.raw`backup(?=\s+[^\s|;&])`,
+  'backup-key',
   String.raw`restore(?=\s+[^\s|;&])`,
   'store (?:move|undo)',
   'config (?:add|edit|import|remove|reset|set|unset)',

@@ -20,6 +20,9 @@ import { createSecrets } from '#core/secrets.mjs';
 import { forwardAad } from '#services/forwards.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { copyToSqliteFile } from '#store/backup-copy.mjs';
+import { ensureBackupKey, readBackupKey } from '#store/backup-key.mjs';
+import { sealTo } from '#store/backup-library.mjs';
+import { openSealedFile } from '#store/backup-seal.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
@@ -81,6 +84,52 @@ const node = async (env = {}) => {
     config: () => readFile(join(home.dir, 'config.yaml'), 'utf8'),
     [Symbol.asyncDispose]: home.cleanup,
   };
+};
+
+/**
+ * Makes a backup of this node from a plain database, which is removed.
+ *
+ * @param {Awaited<ReturnType<typeof node>>} n - The node
+ * @param {string} plain - The database
+ * @returns {Promise<string>} The backup
+ */
+const sealed = async (n, plain) => {
+  const key = await ensureBackupKey(n.home, Date.now());
+  const file = `${plain}.vbak`;
+  await sealTo(plain, file, { key });
+  await rm(plain);
+
+  return file;
+};
+
+/**
+ * Opens a copy that a move or a restore kept, which must be encrypted.
+ *
+ * @param {Awaited<ReturnType<typeof node>>} n - The node
+ * @param {string} backup - The copy
+ * @returns {Promise<string>} Its database
+ */
+const unsealed = async (n, backup) => {
+  const held = await readBackupKey(n.home);
+  assert.ok(held);
+  const plain = `${backup}.opened`;
+  await rm(plain, { force: true });
+  await openSealedFile(backup, { key: held.key, dest: plain });
+
+  return plain;
+};
+
+/**
+ * @param {Awaited<ReturnType<typeof node>>} n - The node
+ * @param {string} kind - Such as `before-move`
+ * @returns {Promise<string[]>} The paths of the kept copies of that kind
+ */
+const keptCopies = async (n, kind) => {
+  const names = await readdir(join(n.home, 'backups')).catch(() => []);
+
+  return names
+    .filter(name => name.startsWith(`${kind}-2`) && name.endsWith('.vbak'))
+    .map(name => join(n.home, 'backups', name));
 };
 
 /**
@@ -172,7 +221,9 @@ const backupThenRevoke = async n => {
       `INSERT INTO webauthn_credentials (id, user_label, public_key, created_at, person_id) VALUES ('phone', 'Phone', x'01', 2, 'pe_owner')`
     );
   });
-  return file;
+  const backup = await sealed(n, file);
+
+  return backup;
 };
 
 describe('vespiary store move', () => {
@@ -201,13 +252,17 @@ describe('vespiary store move', () => {
       const note = await readFile(n.database, 'utf8');
       const files = await readdir(n.home);
       const [inPostgres] = await values(postgres(schema.url), JOBS);
-      const kept = files.find(name => name.startsWith('vespiary.db.moved-'));
+      const [kept] = await keptCopies(n, 'before-move');
 
       assert.equal(moved.code, 0, moved.stderr);
       assert.match(config, /# my own note/);
       assert.match(config, /driver: postgres\n\s+url: env:TARGET/);
       assert.match(note, /^Vespiary moved this database\./);
       assert.ok(kept, 'the old database is kept');
+      assert.ok(!files.some(name => name.includes('.moved')));
+      const asItWas = await unsealed(n, kept);
+      const [oldJobs] = await values(sqlite(asItWas), JOBS);
+      assert.equal(oldJobs, jobs);
       assert.ok(!config.includes(String(new URL(schema.url).password)));
       await assert.rejects(
         values(sqlite(n.database), JOBS),
@@ -224,7 +279,7 @@ describe('vespiary store move', () => {
       assert.equal(spelled.code, 1);
       assert.match(spelled.stderr, /uses already/);
 
-      const copy = join(n.home, 'from-postgres.db');
+      const copy = join(n.home, 'from-postgres.vbak');
       const daemon = await start(n.env);
       let early;
       let saved;
@@ -236,7 +291,8 @@ describe('vespiary store move', () => {
       } finally {
         await daemon.stop();
       }
-      const [inBackup] = await values(sqlite(copy), JOBS);
+      const plain = await unsealed(n, copy);
+      const [inBackup] = await values(sqlite(plain), JOBS);
 
       assert.equal(early.code, 0, early.stderr);
       assert.equal(saved.code, 0, saved.stderr);
@@ -342,7 +398,11 @@ describe('vespiary store move', () => {
     assert.equal(config, CONFIG);
     assert.ok(!files.includes('other.db'));
     assert.ok(!files.includes('store-move.json'));
-    assert.ok(files.some(name => name.startsWith('other.db.undone-')));
+    const [unused] = await keptCopies(n, 'undone');
+    const moveCopies = await keptCopies(n, 'before-move');
+    assert.ok(unused, 'the unused database is kept, encrypted');
+    assert.deepEqual(moveCopies, []);
+    assert.ok(!files.some(name => name.includes('.undoing')));
     assert.ok(jobs > 0);
 
     const again = await n.run(['store', 'undo']);
@@ -400,7 +460,8 @@ describe('vespiary store move', () => {
     assert.equal(failed.code, 1);
     assert.match(failed.stderr, /EACCES|permission/i);
     assert.ok(!files.some(name => name.startsWith('other.db')));
-    assert.ok(!files.some(name => name.includes('.moved-')));
+    const copies = await keptCopies(n, 'before-move');
+    assert.deepEqual(copies, []);
     assert.ok(jobs > 0);
   });
 
@@ -499,7 +560,8 @@ describe('vespiary restore', () => {
       "SELECT roles FROM people WHERE id = 'pe_owner'",
       'SELECT COUNT(*) FROM standing_approvals WHERE revoked_at IS NULL'
     );
-    const [asItWas] = await values(sqlite(result.kept), BOARD);
+    const plain = await unsealed(n, result.kept);
+    const [asItWas] = await values(sqlite(plain), BOARD);
 
     assert.deepEqual(result.rights.people, ['Renée Ünal']);
     assert.deepEqual(result.rights.passkeys, ['Laptop']);
@@ -537,7 +599,7 @@ describe('vespiary restore', () => {
       );
     });
 
-    const restored = await n.run(['restore', file, '--yes']);
+    const restored = await n.run(['restore', file, '--plain', '--yes']);
     const [name] = await values(
       sqlite(n.database),
       "SELECT name FROM people WHERE id = 'p1'"
@@ -566,6 +628,8 @@ describe('vespiary restore', () => {
     assert.match(wrongKey.stderr, /master key does not open/);
     assert.equal(board, 0);
     assert.ok(!files.some(name => /restoring|before-restore/.test(name)));
+    const copies = await keptCopies(n, 'before-restore');
+    assert.deepEqual(copies, []);
     assert.deepEqual(left, []);
   });
 
@@ -587,6 +651,39 @@ describe('vespiary restore', () => {
     assert.equal(restored.code, 0, restored.stderr);
     assert.match(restored.stdout, /nothing tells what was taken away/);
     assert.equal(board, 1);
+    // What cannot be read is kept too, encrypted.
+    const [damaged] = await keptCopies(n, 'before-restore');
+    const bytes = await unsealed(n, String(damaged));
+    const kept = await readFile(bytes);
+    assert.ok(kept.equals(Buffer.alloc(8192, 7)));
+  });
+
+  it('keeps the log of a database it cannot open, and leaves none behind', async () => {
+    await using n = await node();
+    const file = await backupThenRevoke(n);
+    // Another program holds it, with writes that are in its log only.
+    const holder = new DatabaseSync(n.database);
+    holder.exec('PRAGMA journal_mode = WAL');
+    holder.exec('PRAGMA locking_mode = EXCLUSIVE');
+    holder.exec('UPDATE jobs SET updated_at = updated_at + 1');
+
+    const restored = await n.run([
+      'restore',
+      file,
+      '--discard-current',
+      '--yes',
+    ]);
+    // Before anything opens the new database, which would take it away.
+    const beside = await readdir(n.home);
+    holder.close();
+    const [log] = await keptCopies(n, 'before-restore-wal');
+
+    assert.equal(restored.code, 0, restored.stderr);
+    assert.ok(log, 'the log is kept, encrypted');
+    const bytes = await unsealed(n, log);
+    const kept = await readFile(bytes);
+    assert.ok(kept.length > 32);
+    assert.ok(!beside.includes('vespiary.db-wal'), `${beside}`);
   });
 
   it(
@@ -596,15 +693,16 @@ describe('vespiary restore', () => {
       await using schema = await createTestSchema(String(PG_URL));
       await using n = await node({ TARGET: schema.url });
       const moved = await n.run(['store', 'move', 'env:TARGET', '--yes']);
-      const file = join(n.home, 'saved.db');
+      const plain = join(n.home, 'saved.db');
       await within(postgres(schema.url), async store => {
-        await store.backup(file);
+        await store.backup(plain);
         await store.run("DELETE FROM webauthn_credentials WHERE id = 'laptop'");
         await store.run('DELETE FROM board');
         await store.run(
           "INSERT INTO nodes (id, name, role, version, started_at, last_seen_at) VALUES ('n2', 'second', 'member', '1', 1, 1)"
         );
       });
+      const file = await sealed(n, plain);
 
       const shared = await n.run(['restore', file, '--yes']);
       const restored = await n.run([
@@ -620,7 +718,8 @@ describe('vespiary restore', () => {
       assert.equal(restored.code, 0, restored.stderr);
       const result = restored.json();
       const info = await stat(result.kept);
-      const [asItWas] = await values(sqlite(result.kept), BOARD);
+      const opened = await unsealed(n, result.kept);
+      const [asItWas] = await values(sqlite(opened), BOARD);
       const [board, tokens] = await values(
         postgres(schema.url),
         BOARD,
@@ -727,8 +826,9 @@ const busyBackup = async n => {
 
     return { open, unused, spent, installed, running, queued, retried };
   });
+  const backup = await sealed(n, file);
 
-  return { file, ...ids };
+  return { file: backup, ...ids };
 };
 
 /**
@@ -875,8 +975,9 @@ const editedBackup = async (n, ...statements) => {
       await store.exec(sql);
     }
   });
+  const backup = await sealed(n, file);
 
-  return file;
+  return backup;
 };
 
 /**
@@ -919,12 +1020,12 @@ const EVIL = settingSql('providers', {
  * @returns {Promise<void>}
  */
 const assertSettingsKept = async (n, current) => {
-  const sealed = createSecrets(TEST_KEY).seal('token now', 'secret:sec_now');
+  const stored = createSecrets(TEST_KEY).seal('token now', 'secret:sec_now');
   await within(current, async store => {
     await store.run(
       `INSERT INTO secrets (id, kind, label, nonce, ciphertext, tag, created_at, updated_at)
        VALUES ('sec_now', 'x', 'x', ?, ?, ?, 1, 1)`,
-      [sealed.nonce, sealed.ciphertext, sealed.tag]
+      [stored.nonce, stored.ciphertext, stored.tag]
     );
     await store.exec(
       settingSql('providers', { claude: { command: 'claude-now' } })
@@ -1100,20 +1201,26 @@ describe('a backup that somebody edited', () => {
 
   it('cancels an update of the cluster that was under way', async () => {
     await using n = await node();
+    const insert = 'INSERT INTO kv (namespace, key, value, updated_at) VALUES';
     const file = await editedBackup(
       n,
-      `INSERT INTO kv (namespace, key, value, updated_at)
-       VALUES ('updates', 'rollout', '{"status":"running","nodes":[]}', 1)`
+      `${insert} ('updates', 'rollout', '{"id":"theirs","status":"running","nodes":[]}', 1)`
+    );
+    await within(sqlite(n.database), store =>
+      store.run(
+        `${insert} ('updates', 'rollout', '{"id":"mine","status":"running","nodes":[]}', 1)`
+      )
     );
 
     const restored = await n.run(['restore', file, '--yes']);
     const [plan] = await values(
       sqlite(n.database),
-      "SELECT value ->> 'status' FROM kv WHERE namespace = 'updates' AND key = 'rollout'"
+      "SELECT (value ->> 'id') || ' ' || (value ->> 'status') FROM kv WHERE namespace = 'updates' AND key = 'rollout'"
     );
 
     assert.equal(restored.code, 0, restored.stderr);
-    assert.equal(plan, 'cancelled');
+    // The one in use, and never the backup's.
+    assert.equal(plan, 'mine cancelled');
   });
 
   it('refuses when it cannot read what was taken away since', async () => {
@@ -1190,7 +1297,7 @@ describe('a database from outside, or a second try', () => {
       END`);
     });
 
-    const restored = await n.run(['restore', file, '--yes']);
+    const restored = await n.run(['restore', file, '--plain', '--yes']);
     const [added] = await values(
       sqlite(n.database),
       "SELECT COUNT(*) FROM people WHERE id = 'evil'"
@@ -1211,7 +1318,7 @@ describe('a database from outside, or a second try', () => {
       );
     });
 
-    const restored = await n.run(['restore', file, '--yes']);
+    const restored = await n.run(['restore', file, '--plain', '--yes']);
 
     assert.equal(restored.code, 1);
     assert.match(restored.stderr, /board, which Vespiary does not make/);
@@ -1223,7 +1330,8 @@ describe('a database from outside, or a second try', () => {
 
     const first = await n.run(['restore', file, '--yes', '--json']);
     const second = await n.run(['restore', file, '--yes', '--json']);
-    const [original] = await values(sqlite(first.json().kept), BOARD);
+    const plain = await unsealed(n, first.json().kept);
+    const [original] = await values(sqlite(plain), BOARD);
 
     assert.equal(second.code, 0, second.stderr);
     assert.notEqual(second.json().kept, first.json().kept);
@@ -1251,10 +1359,8 @@ describe('a database from outside, or a second try', () => {
     await using n = await node();
     const other = join(n.home, 'other.db');
     await n.run(['store', 'move', other, '--yes']);
-    const names = await readdir(n.home);
-    const kept = names.find(name => name.startsWith('vespiary.db.moved-'));
-    const gone = join(n.home, String(kept));
-    await rm(gone);
+    const [gone] = await keptCopies(n, 'before-move');
+    await rm(String(gone));
 
     const undone = await n.run(['store', 'undo']);
     const [jobs] = await values(sqlite(other), JOBS);
@@ -1273,10 +1379,10 @@ describe('a database from outside, or a second try', () => {
     await filled.store.backup(n.database);
 
     const undone = await n.run(['store', 'undo']);
-    const names = await readdir(n.home);
+    const copies = await keptCopies(n, 'before-move');
 
     assert.match(undone.stderr, /holds another database/);
-    assert.ok(names.some(name => name.startsWith('vespiary.db.moved-')));
+    assert.equal(copies.length, 1);
   });
 
   it('forgets the last move after a restore', async () => {
@@ -1318,15 +1424,16 @@ describe('a database from outside, or a second try', () => {
     async () => {
       await using schema = await createTestSchema(String(PG_URL));
       await using n = await node({ TARGET: schema.url });
-      const file = join(n.home, 'saved.db');
+      const plain = join(n.home, 'saved.db');
       await n.run(['store', 'move', 'env:TARGET', '--yes']);
       await within(postgres(schema.url), async store => {
-        await store.backup(file);
+        await store.backup(plain);
         await store.run(
           "INSERT INTO nodes (id, name, role, version, started_at, last_seen_at) VALUES ('n2', 'second', 'member', '1', 1, ?)",
           [Date.now()]
         );
       });
+      const file = await sealed(n, plain);
 
       const moved = await n.run([
         'store',
@@ -1405,7 +1512,7 @@ describe('vespiary doctor on the database', () => {
     assert.equal(none, null);
     assert.match(
       check?.detail ?? '',
-      /vespiary\.db\.moved-\d{8}T\d{6}Z \([\d.]+ \w+, \d{4}-\d\d-\d\d\)/
+      /backups\/before-move-\d{8}T\d{6}Z-[0-9a-f]{6}\.vbak \([\d.]+ \w+, \d{4}-\d\d-\d\d\)/
     );
   });
 });

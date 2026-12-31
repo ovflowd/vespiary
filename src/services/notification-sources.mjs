@@ -11,6 +11,7 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { LAST_RESTORE } from './constants.mjs';
 import { pendingReviews } from './terms.mjs';
 
 /** @import { Account } from './models.d.ts' */
@@ -303,6 +304,33 @@ const usageNotices = async (s, now, rows) => {
   }
 };
 /**
+ * Tells owners for a week how a restore from the dashboard ended.
+ * @param {Services} s - Live sources
+ * @param {number} now - Clock
+ * @param {Item[]} rows - Destination
+ * @returns {Promise<void>}
+ */
+const restoreNotice = async (s, now, rows) => {
+  const restore = await s.kv.get(LAST_RESTORE.namespace, LAST_RESTORE.key);
+
+  if (!restore || restore.at <= now - 7 * 24 * hour) {
+    return;
+  }
+
+  rows.push(
+    item('store', `restore-${restore.at}`, [
+      restore.ok ? 'Database restored from a backup' : 'Restore failed',
+      restore.ok
+        ? 'Everyone signs in again. Jobs and merge queues wait for you.'
+        : `The database is as it was: ${restore.error}`,
+      restore.at,
+      '/logs',
+      restore.ok ? 'warning' : 'critical',
+    ])
+  );
+};
+
+/**
  * Store file diagnostics are for administrators.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
@@ -312,6 +340,7 @@ const usageNotices = async (s, now, rows) => {
  */
 export const storeNotices = async (s, scope, now, rows) => {
   if (scope.admin) {
+    await restoreNotice(s, now, rows);
     const failed = s.backup.failedAt;
     if (failed !== null) {
       rows.push(

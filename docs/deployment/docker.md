@@ -198,16 +198,19 @@ inside the container.
 
   On AWS, requiring IMDSv2 with a hop limit of 1 does the same.
 
-- **Back up** with `docker compose exec vespiary vespiary backup /var/lib/vespiary/backup.db`
+- **Back up** with `docker compose exec vespiary vespiary backup /var/lib/vespiary/backup.vbak`
   (`docker exec vespiary ...` with `docker run`), `docker compose cp` the copy out, delete it, and
-  keep a separate copy of the `master.key` in the data volume. The copy is one SQLite file, also with
-  PostgreSQL, whose data is not in that volume. With SQLite you can also copy the volume
+  keep separate copies of the [backup key](bare-metal.md#backups) and of the `master.key` in the data
+  volume. The copy is one encrypted file, also with PostgreSQL, whose data is not in that volume. With SQLite you can also copy the volume
   (`vespiary_vespiary-data` with Compose, `vespiary-data` with `docker run`), only while the
   container is stopped: while it runs, nothing else may open or copy `vespiary.db`. To
   [restore](bare-metal.md#restoring) or to
   [move the database](bare-metal.md#moving-between-sqlite-and-postgresql), stop the container and run
   the command in a new one on the same volume, such as
-  `docker compose run --rm vespiary restore /var/lib/vespiary/backup.db`.
+  `docker compose run --rm vespiary restore /var/lib/vespiary/backup.vbak`.
+- **Jobs can read the backups.** A container has no [agent user](../security.md#agent-user), so jobs
+  run as the daemon's user. They can read `backup.key` and every backup kept in the data volume, as
+  they can the database and `master.key`.
 
 ## Upgrades
 

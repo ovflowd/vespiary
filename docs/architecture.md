@@ -59,7 +59,15 @@ action does the same thing wherever you start it.
 (`store/copy.mjs`), from either database into either, in one transaction of the target: it gets the
 schema there, the rows are compared table by table, and triggers build what is derived, such as the
 search index. The tables and columns are listed in `store/copy-tables.mjs`, which a test holds
-against the migrated schema. A backup of SQLite is made with `VACUUM INTO`.
+against the migrated schema. A backup of SQLite is made with `VACUUM INTO`. Every backup Vespiary
+writes, also the copies a move or a restore keeps, is encrypted and authenticated in chunks
+(`store/backup-seal.mjs`); a restore verifies the whole file before it reads any of it, and what runs,
+reaches or approves stays as it is in use (`services/restore-running.mjs`, and beside it
+`restore-credentials.mjs` for what says where a token goes and `restore-queues.mjs` for what an
+owner refused in a merge queue). A `kv` namespace stays as it is in use
+unless it is listed as coming from the backup. A restore asked for on the
+dashboard waits in `restore-pending.json`, and the daemon applies it as it starts again, before it
+opens the database (`cli/store/pending.mjs`).
 
 No other program may open a live `vespiary.db`; `vespiary backup` copies it through a connection of
 the daemon ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
@@ -810,7 +818,9 @@ The claims are in the store under orchestrator ids, so each orchestrator keeps i
 | `master.key`                 | The key that encrypts secrets. Back it up.                                                            |
 | `vespiary.db`                | The SQLite store                                                                                      |
 | `node-id`                    | This node's id                                                                                        |
-| `run/`                       | The unix socket, the pidfile, and a backup's copy while `vespiary backup` makes it                    |
+| `run/`                       | The unix socket, the pidfile, and the plain copy while a backup is encrypted                          |
+| `backup.key`                 | The key that encrypts backups. Save it somewhere else.                                                |
+| `backups/`                   | Encrypted backups made or uploaded, and the copies moves and restores keep                            |
 | `repos/<project>/`           | Clones                                                                                                |
 | `worktrees/<project>/<job>/` | Job worktrees                                                                                         |
 | `jobs/<job>/`                | `prompt.md`, `output.jsonl`, `stderr.log`, `setup.log`, `result.md`, `status.json`, `pid`, `scratch/` |

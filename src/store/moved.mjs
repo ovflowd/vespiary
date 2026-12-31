@@ -31,7 +31,7 @@ export const writeMovedNote = async (path, { kept, to }) => {
   await writeFileAtomic(
     path,
     `${NOTE_HEAD}
-The data is now in ${to}. The database as it was is in ${kept}.
+The data is now in ${to}. The database as it was is kept, encrypted, in ${kept}.
 Set the new database in config.yaml (store), or see vespiary store undo.
 `,
     { mode: SQLITE_FILE_MODE }

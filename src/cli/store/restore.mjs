@@ -3,14 +3,7 @@
  * node, without bringing back the access taken away since it was made, and
  * without running again what may have run.
  */
-import {
-  chmod,
-  mkdtemp,
-  readdir,
-  realpath,
-  rename,
-  rm,
-} from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { conflict, forbidden, hasErrorCode, invalid } from '#core/errors.mjs';
@@ -21,16 +14,20 @@ import {
   confineUploads,
   endAccess,
   holdWork,
+  keepOwners,
   keepRights,
   readCurrent,
 } from '#services/restore-access.mjs';
+import { pruneSecrets } from '#services/restore-credentials.mjs';
+import { keepRunning } from '#services/restore-running.mjs';
 import { keepSettings, settingsToAsk } from '#services/restore-settings.mjs';
 import {
   liveNodes,
   otherMembers,
   recordStoreAudit,
 } from '#services/store-move.mjs';
-import { copyToSqliteFile } from '#store/backup-copy.mjs';
+import { ensureBackupKey, readBackupKey } from '#store/backup-key.mjs';
+import { newBackup, sealTo } from '#store/backup-library.mjs';
 import { copySnapshot } from '#store/copy.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
@@ -39,10 +36,10 @@ import { isMarkedMoved, readMovedNote } from '#store/moved.mjs';
 import { freshDatabase, openBackup } from './backup-file.mjs';
 import {
   createPrivateFile,
-  freeName,
-  keepAs,
   putInPlace,
   removeDatabase,
+  sealStore,
+  WORK_DIR,
 } from './files.mjs';
 import { assertStopped, openExisting } from './offline.mjs';
 import { removeRecord } from './record.mjs';
@@ -60,9 +57,6 @@ import { verifySealed } from './verify.mjs';
  * there is no database, or it cannot tell and may be discarded
  * @property {string | null} kept - Where the database as it is now stays
  */
-
-/** The folders of copies of a backup, removed with them. */
-const WORK_DIR = 'restore-';
 
 /**
  * Reads the SQLite database in use through a copy of it brought up to this
@@ -103,79 +97,180 @@ const cannotRead = error =>
   );
 
 /**
+ * Notes the restore in the restored database.
+ *
+ * @param {Store} db - It
+ * @param {RestoreOptions} options - Who asked, and of what
+ * @returns {Promise<void>}
+ */
+const noteRestore = async (db, { keepAccess, plain, sha256, dashboard }) => {
+  await recordStoreAudit(
+    db,
+    'store.restore',
+    {
+      keptAccess: Boolean(keepAccess),
+      plain: Boolean(plain),
+      ...(dashboard && { sha256, by: dashboard.personId }),
+    },
+    dashboard && { actor: dashboard.actor, via: 'web' }
+  );
+};
+
+/**
+ * Ends access, and keeps the rights people have now.
+ *
+ * @param {Store} db - The restored database
+ * @param {CurrentState | null} known - What is in use
+ * @param {boolean} inPerson - Whether it was asked for on the dashboard
+ * @returns {Promise<Pick<RestoreResult, 'access' | 'rights'>>} What ended
+ */
+const takeAccess = async (db, known, inPerson) => {
+  const access = await endAccess(db);
+
+  if (!known) {
+    return { access, rights: null };
+  }
+
+  // A backup of somebody else must not lock them out, or let its own in.
+  if (inPerson) {
+    await keepOwners(db, known.owners);
+  }
+
+  const rights = await keepRights(db, known);
+
+  return { access, rights };
+};
+
+/**
+ * Keeps the settings in use, or asks about the backup's where nothing is.
+ *
+ * @param {Store} db - The restored database
+ * @param {{ known: CurrentState | null, fresh: Fresh, options: RestoreOptions }} restore
+ * - What is in use, what a new database has, and who to ask
+ * @returns {Promise<string[]>} The settings that stay, where the backup differed
+ */
+const restoreSettings = async (db, { known, fresh, options }) => {
+  if (known?.inUse) {
+    const kept = await keepSettings(db, known);
+
+    return kept;
+  }
+
+  const names = await settingsToAsk(db, fresh.settings);
+
+  if (names.length > 0) {
+    await options.askSettings(names);
+  }
+
+  return [];
+};
+
+/**
+ * Checks and changes the restored database before it counts.
+ *
+ * @param {OfflineNode} node - The node
+ * @param {Store} db - The database, inside the copy's transaction
+ * @param {{ known: CurrentState | null, fresh: Fresh, options: RestoreOptions }} restore
+ * - What is in use, what a new database has, and what may come back
+ * @returns {Promise<Omit<RestoreResult, 'into' | 'kept' | 'copied'>>} What
+ * was done
+ */
+const settle = async (node, db, { known, fresh, options }) => {
+  await assertKeys(db);
+  const { opened, unreadable } = await verifySealed(
+    db,
+    node.secrets,
+    options.acceptUnreadable
+  );
+  /** @type {Pick<RestoreResult, 'access' | 'rights'>} */
+  let ended = { access: null, rights: null };
+
+  if (!options.keepAccess) {
+    ended = await takeAccess(db, known, Boolean(options.dashboard));
+  }
+
+  const running = await keepRunning(db, known, {
+    accept: options.askRunning,
+    keepAccess: options.keepAccess,
+  });
+  // With the access kept too: what ran or was used since is not known.
+  const held = await holdWork(db, Date.now());
+  await confineUploads(db, webUploadDir(node.paths));
+  const settings = await restoreSettings(db, { known, fresh, options });
+  // Once the settings are final, as they name secrets too.
+  const secrets = await pruneSecrets(db, known?.secrets ?? []);
+  await noteRestore(db, options);
+
+  return {
+    opened,
+    unreadable,
+    ...ended,
+    held,
+    settings,
+    running: { ...running, secrets },
+  };
+};
+
+/**
  * Copies the backup over a store, and ends what must not come back.
  *
  * @param {OfflineNode} node - The node
  * @param {{ source: Store, target: Store, known: CurrentState | null, replace: boolean, fresh: Fresh, options: RestoreOptions }} restore
  * - The backup, the database and what is known of it
- * @returns {Promise<Pick<RestoreResult, 'copied' | 'opened' | 'unreadable' | 'access' | 'held' | 'rights' | 'settings'>>}
- * What was done
+ * @returns {Promise<Omit<RestoreResult, 'into' | 'kept'>>} What was done
  */
 const copyBack = async (node, restore) => {
   const { source, target, known, replace, fresh, options } = restore;
-  let opened = 0;
-  /** @type {string[]} */
-  let unreadable = [];
-  /** @type {RestoreResult['access']} */
-  let access = null;
-  /** @type {RestoreResult['rights']} */
-  let kept = null;
-  /** @type {RestoreResult['held']} */
-  let held = {
-    approvals: 0,
-    standing: 0,
-    jobs: 0,
-    queues: 0,
-    pools: 0,
-    rollouts: 0,
-  };
-  /** @type {string[]} */
-  let settings = [];
 
+  // Jobs that started since it was asked for.
+  if (options.dashboard && known?.running) {
+    throw conflict(`${known.running} job(s) are running`);
+  }
+
+  /** @type {Awaited<ReturnType<typeof settle>> | undefined} */
+  let done;
   /**
-   * Checks and changes the restored database before it counts.
-   *
    * @param {Store} db - The database, inside the copy's transaction
    * @returns {Promise<void>}
    */
   const finish = async db => {
-    await assertKeys(db);
-    const found = await verifySealed(
-      db,
-      node.secrets,
-      options.acceptUnreadable
-    );
-    ({ opened, unreadable } = found);
-
-    if (!options.keepAccess) {
-      access = await endAccess(db);
-
-      if (known) {
-        kept = await keepRights(db, known);
-      }
-    }
-
-    // With the access kept too: what ran or was used since is not known.
-    held = await holdWork(db, Date.now());
-    await confineUploads(db, webUploadDir(node.paths));
-
-    if (known?.inUse) {
-      settings = await keepSettings(db, known);
-    } else {
-      const names = await settingsToAsk(db, fresh.settings);
-
-      if (names.length > 0) {
-        await options.askSettings(names);
-      }
-    }
-
-    await recordStoreAudit(db, 'store.restore', {
-      keptAccess: Boolean(options.keepAccess),
-    });
+    done = await settle(node, db, { known, fresh, options });
   };
   const copied = await copySnapshot(source, target, { replace, finish });
 
-  return { copied, opened, unreadable, access, held, rights: kept, settings };
+  return { copied, .../** @type {NonNullable<typeof done>} */ (done) };
+};
+
+/**
+ * Keeps the SQLite database that a restore replaces, encrypted. One that
+ * cannot be read is kept as its bytes are, with what SQLite holds beside it.
+ *
+ * @param {OfflineNode} node - The node
+ * @param {string} path - The database
+ * @param {Store | null} readable - It, where it can be read
+ * @returns {Promise<string>} The backup
+ */
+const keepFile = async (node, path, readable) => {
+  const { home } = node.config;
+  const { path: kept } = await newBackup(home, 'before-restore');
+
+  if (readable) {
+    await sealStore(node, readable, kept);
+
+    return kept;
+  }
+
+  const key = await ensureBackupKey(home, Date.now());
+  await sealTo(path, kept, { key });
+
+  for (const suffix of ['-wal', '-journal']) {
+    if (pathExistsSync(`${path}${suffix}`)) {
+      const beside = await newBackup(home, `before-restore${suffix}`);
+      await sealTo(`${path}${suffix}`, beside.path, { key });
+    }
+  }
+
+  return kept;
 };
 
 /**
@@ -241,12 +336,12 @@ const restoreSqlite = async (node, source, { folder, fresh, options }) => {
     let kept = null;
 
     if (found) {
-      kept = freeName(stamp => `${path}.before-restore-${stamp}`);
-      await keepAs(path, kept);
-    } else {
-      // What is left beside a database that is gone belongs to no new one.
-      await rm(`${path}-wal`, { force: true });
-      await rm(`${path}-journal`, { force: true });
+      kept = await keepFile(node, path, known ? current : null);
+    }
+
+    // What is beside the old database belongs to no new one.
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+      await rm(`${path}${suffix}`, { force: true });
     }
 
     await putInPlace(building, path);
@@ -286,21 +381,16 @@ const assertAlone = async ({ nodeId }, current, { membersStopped }) => {
 };
 
 /**
- * Keeps the PostgreSQL database as it is now in a SQLite file, before the
- * restore replaces it.
+ * Keeps the PostgreSQL database as it is now in an encrypted backup, before
+ * the restore replaces it.
  *
  * @param {OfflineNode} node - The node
  * @param {Store} current - The database
  * @param {RestoreOptions} options - Whether it may be lost
- * @returns {Promise<Current>} Its rights, and the copy
+ * @returns {Promise<Current>} Its rights, and the backup
  */
 const keepCurrent = async (node, current, options) => {
   const { discardCurrent } = options;
-  const file = freeName(stamp =>
-    join(node.config.home, `before-restore-${stamp}.db`)
-  );
-  // Named so only once it is whole.
-  const part = `${file}.part`;
   /** @type {string | null} */
   let kept = null;
 
@@ -326,18 +416,13 @@ const keepCurrent = async (node, current, options) => {
     // Before anything changes: another node may be on an older version.
     await assertAlone(node, current, options);
     await migrate(current);
-    await rm(part, { force: true });
-    await createPrivateFile(part);
-    await copyToSqliteFile(current, part);
-    await chmod(part, 0o600);
-    await rename(part, file);
-    kept = file;
+    const { path } = await newBackup(node.config.home, 'before-restore');
+    await sealStore(node, current, path);
+    kept = path;
     const known = await readCurrent(current);
 
     return { known, kept };
   } catch (error) {
-    await rm(part, { force: true });
-
     if (hasErrorCode(error, 'E_FORBIDDEN')) {
       throw error;
     }
@@ -420,10 +505,20 @@ export const restoreStore = async (node, options) => {
 
   try {
     const fresh = await freshDatabase();
-    const source = await openBackup(options.file, { folder, fresh });
+    const held = await readBackupKey(config.home);
+    const source = await openBackup(options.file, {
+      folder,
+      fresh,
+      key: options.key ?? held?.key,
+      plain: options.plain,
+      sha256: options.sha256,
+    });
     const restore = { folder, fresh, options };
 
     try {
+      // The database as it is now is kept with it: a damaged key shows here.
+      await ensureBackupKey(config.home, Date.now());
+
       const result = await (driver === 'sqlite'
         ? restoreSqlite(node, source, restore)
         : restorePostgres(node, source, restore));

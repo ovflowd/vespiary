@@ -1248,6 +1248,35 @@ const cases = () => [
     sentence: 'Download a backup with all data',
     token: true,
   },
+  {
+    route: 'GET /api/v1/backups/:id/file',
+    path: '/backups/x/file',
+    sentence: 'Download a backup with all data',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/backups/key/show',
+    sentence: 'Show the key that opens every backup',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/backups/key/change',
+    sentence: 'Change the backup key',
+    token: false,
+  },
+  {
+    route: 'POST /api/v1/backups/upload',
+    sentence: 'Upload a backup to restore',
+    token: false,
+    elsewhere: /only an owner signed in to the dashboard/,
+  },
+  {
+    route: 'POST /api/v1/backups/:id/restore',
+    path: '/backups/x/restore',
+    sentence: 'Restart Vespiary and replace its database with this backup',
+    token: false,
+    elsewhere: /only an owner signed in to the dashboard/,
+  },
 ];
 
 /**

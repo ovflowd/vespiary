@@ -291,6 +291,7 @@ export const IN_LINE_GETS = new Set([
 
   // Everything there is, after a passkey.
   '/api/v1/backup',
+  '/api/v1/backups/:id/file',
 
   // Another process acts on the answer: a node, or the gate.
   '/api/v1/cluster/info',

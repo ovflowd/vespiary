@@ -1,5 +1,3 @@
-import type { FileHandle } from 'node:fs/promises';
-
 import type { Logger } from 'pino';
 
 import type { Settings, SettingsSection } from '#config/types.d.ts';
@@ -16,7 +14,7 @@ import type {
 import type { createAccountsService } from './accounts.mjs';
 import type { createApprovalsService } from './approvals.mjs';
 import type { createAuditService } from './audit.mjs';
-import type { createBackupService } from './backup.mjs';
+import type { BackupService } from './backup-types.d.ts';
 import type { createBoardService } from './board.mjs';
 import type { ApprovalsDeps } from './decision-types.d.ts';
 import type { createEventsLogService } from './events-log.mjs';
@@ -149,7 +147,7 @@ export interface CreateServicesOptions extends TransactorDeps {
 export type AccountsService = ReturnType<typeof createAccountsService>;
 export type ApprovalsService = ReturnType<typeof createApprovalsService>;
 export type AuditService = ReturnType<typeof createAuditService>;
-export type BackupService = ReturnType<typeof createBackupService>;
+export type { BackupService };
 export type BoardService = ReturnType<typeof createBoardService>;
 export type EventsLogService = ReturnType<typeof createEventsLogService>;
 export type JobsService = ReturnType<typeof createJobsService>;
@@ -322,14 +320,6 @@ export interface Services extends ReviewServices, MachineServices {
   backup: BackupService;
 }
 
-/** A copy of the store, deleted from disk and open for reading. */
-export interface StoreBackup {
-  /** The copy; whoever reads it closes it. */
-  handle: FileHandle;
-  size: number;
-  sha256: string;
-}
-
 export interface SettingsDeps extends ServiceDeps {
   secretsService: SecretsService;
   cache: Map<SettingsSection, SettingsEntry>;
@@ -418,14 +408,4 @@ export interface LogEntry {
   /** Who made an audited change, and through what. */
   actor: { name: string; via: string; personId?: string } | null;
   data: Record<string, unknown>;
-}
-
-/** What moves on when a daemon runs on a database. */
-export interface StoreUse {
-  /** The newest heartbeat of a node. */
-  seen: number;
-  /** The newest event. */
-  events: number;
-  /** The newest audit entry. */
-  audit: number;
 }

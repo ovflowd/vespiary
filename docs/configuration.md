@@ -55,9 +55,9 @@ seed: {} # see Seed below
 
 - `store.synchronous` sets SQLite's `PRAGMA synchronous`. `FULL` fsyncs the write-ahead log
   on every commit. `NORMAL` fsyncs only at checkpoints: a crash of the daemon loses nothing, a
-  power cut or OS crash can lose the last commits, and the database is never corrupted. The
-  daemon runs SQLite on its main thread, so on a slow disk each fsync stalls it; a satellite
-  then misses its tunnel pings and drops. Use `NORMAL` there. Restart the daemon after a change.
+  power cut or OS crash can lose the last commits, and the database is never corrupted. SQLite
+  runs on threads of its own, so a slow fsync does not stall the daemon, but each write waits
+  for it: on a slow disk, use `NORMAL`. Restart the daemon after a change.
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
   password. A PostgreSQL on the same machine needs none:
   `postgres:///vespiary?host=/var/run/postgresql&user=vespiary` logs in as the system user

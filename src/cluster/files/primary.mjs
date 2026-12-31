@@ -5,6 +5,7 @@ import { withoutOwner } from '#services/web-chat-uploads.mjs';
 
 import { nodeByRef } from '../node-ref.mjs';
 import { getTunnelHub } from '../tunnel/hub.mjs';
+import { FILES_POLICY_NS } from './constants.mjs';
 import { nodeFileShare } from './node.mjs';
 import { FILE_OP_PARAMS } from './protocol.mjs';
 import { asleep, enqueueDrop } from './queue.mjs';
@@ -28,9 +29,6 @@ import {
  *   Requester,
  * } from './types.d.ts'
  */
-
-/** Where the primary keeps each node's narrowing of what it shares. */
-const FILES_POLICY_NS = 'node-files';
 
 /** @type {FilesPolicy} */
 const DEFAULT_FILES_POLICY = Object.freeze({

@@ -82,6 +82,8 @@ export const SENSITIVE = Object.freeze({
   updates: { token: true },
   /** Backups, which hold everything. */
   backups: { token: true },
+  /** Another backup key, and putting a backup in place of the database. */
+  restores: { page: '/#/system', where: 'System', token: false },
 });
 
 /** @typedef {keyof typeof SENSITIVE} SensitiveLine */

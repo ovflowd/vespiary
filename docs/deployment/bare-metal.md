@@ -544,15 +544,22 @@ agent copying the file while the daemon runs: a copy of the file misses what is 
 that lost its locks, crashes it or deletes the
 write-ahead log under it.
 
+**Every backup is encrypted** with the backup key, a key of its own, and one that was changed or cut
+short is refused. The key is made at the first backup and kept in `backup.key` in the data directory
+(mode 0600). **Save it somewhere else than the backups: without it a backup is lost** when this
+machine is. `vespiary backup` shows it once on a terminal, and `vespiary backup-key show` shows it
+again. `vespiary backup-key change` makes a new one; backups made before still open only with the
+old one, so keep that as long as you keep them.
+
 `vespiary backup` asks the daemon for a copy of the database, checked with `PRAGMA quick_check`,
-and writes it atomically, owner-only (mode 0600). The copy is one SQLite file, whether Vespiary uses
+encrypts it and writes it atomically, owner-only (mode 0600). It is one file, whether Vespiary uses
 SQLite or PostgreSQL, so PostgreSQL needs no programs of its own for it. It refuses to replace a file
 unless you pass `--force`, and each backup is audited as `store.backup`. `vespiary doctor` says how
-old the last one is. As root:
+old the last one is. There is no scheduled backup: run it from a timer of your own. As root:
 
 ```sh
 install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
-sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).db
+sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).vbak
 ```
 
 From another machine, it works over `--url` with a token that can do everything an owner can
@@ -560,19 +567,21 @@ From another machine, it works over `--url` with a token that can do everything 
 
 The daemon keeps working while the copy is made: with SQLite it makes and checks it through a
 connection of its own (`VACUUM INTO`) on a thread of its own. The copy holds the database as it was
-when the copy began.
+when the copy began. The plain copy that is encrypted is in `run/`, which only the daemon's user
+reads, and is removed right after.
 
 The copy holds the data: every table, so people, passkeys, the hashes of tokens and sessions, stored
-secrets and private chats (both encrypted with the master key), prompts, results, events and the
+secrets and private chats (both also encrypted with the master key), prompts, results, events and the
 audit log ([what stays plain](../security.md#private-chats)). It does not hold `master.key`,
-`config.yaml`, files that jobs or chats made, repositories or logs on disk, or anything of a
-PostgreSQL server besides Vespiary's own tables, such as roles. The search index is not in it
+`backup.key`, `config.yaml`, files that jobs or chats made, repositories or logs on disk, or anything
+of a PostgreSQL server besides Vespiary's own tables, such as roles. The search index is not in it
 either: a restore builds it again.
 
 Back up as well:
 
-- `master.key`, or the configured key source. Keep a copy of the key apart from the database
-  backups because it decrypts the secrets in them.
+- the backup key (`vespiary backup-key show`),
+- `master.key`, or the configured key source. Keep it apart from the backups and their key: it
+  decrypts the secrets in them.
 - `config.yaml`.
 
 Clones and worktrees can be fetched again.
@@ -584,22 +593,44 @@ It runs on the server only, as the user of the daemon, while Vespiary is stopped
 
 ```sh
 systemctl stop vespiary.socket vespiary
-sudo -iu vespiary vespiary restore /var/backups/vespiary/vespiary-2026-12-18.db
+sudo -iu vespiary vespiary restore /var/backups/vespiary/vespiary-2026-12-18.vbak
 systemctl start vespiary.socket vespiary
 ```
+
+A backup made with another key, as on another machine, asks for that key. Without a terminal, put
+it in a file that only you read and pass `--key-file <file>`; a key is never given on the command
+line.
+
+A backup from before 0.3.0 is a plain SQLite file. Vespiary cannot check that nobody changed it, so
+it takes one only with `--plain`.
 
 Where nodes share one PostgreSQL database (`member` mode), stop all of them and add
 `--members-stopped`. It refuses while one of them was seen in the last half minute. An interrupted
 restore can be run again.
 
 **Restore only a backup that you made and that nobody else could change.** It is the whole database:
-whoever edits one decides who has which rights and what Vespiary does. A restore guards against the
-worst of it, not against all.
+whoever has its key can edit it, and decides what Vespiary holds. A restore guards against the worst
+of it, not against all.
 
 It needs the master key that the backup was made with, and checks that it opens what is stored
 encrypted. A backup from an older version of Vespiary is brought up to date first. The database as
-it was stays beside the new one (`vespiary.db.before-restore-<time>`, or for PostgreSQL a backup of
-it, `before-restore-<time>.db` in the data directory). A restore that fails changes nothing.
+it was is kept, encrypted, as `before-restore-<time>` in `backups/` in the data directory. A restore
+that fails changes nothing.
+
+#### From the API
+
+An upload is refused where the data directory's disk has too little room for it, and a restore
+where it has less than three times the backup and 256 MiB free. `GET /api/v1/backups/status` says
+afterwards what came back without a credential or switched off.
+
+An owner signed in to the dashboard can restore a kept or uploaded backup, after a passkey
+(`POST /api/v1/backups/:id/restore`); no token can. The daemon verifies the whole file, stops, and
+applies it as its service starts it again, before it opens the database. It waits at most five
+minutes for that start and tries once: a restore that fails leaves the database as it was, and
+owners are told. It refuses while a job runs or another node uses the database. It always ends
+sign-ins and tokens, keeps the owners and their passkeys also against a backup from another server,
+and switches off what only the backup has. A daemon that nothing starts again, such as one run by
+hand, stops and restores when you start it within those minutes.
 
 A backup brings back what was taken away after it was made, and what has been done since is not in
 it. So a restore ends access and holds work, and says what it did:
@@ -617,22 +648,49 @@ it. So a restore ends access and holds work, and says what it did:
 - **An update of the cluster that was under way is cancelled.**
 - **People and passkeys removed since stay removed,** and people keep the rights they have now, with
   the passkeys as they are now. Passkeys registered since still sign in.
+- **Review loops are paused,** every open request waits for you, whoever it waited for, and no
+  reply of then is sent to a chat. The orchestrator takes none of them back. No owner can read a
+  private chat among them, so its sender has to write again. No clean-up of follow-ups queues itself
+  until you have started one.
 - **The settings that run a program, decide who signs in or protect something stay** as they are now:
   those [for owners](../security.md#who-can-do-what), the chat channels and the landing rules, with
-  the secrets they name. `restore` lists those where the backup had others. Other settings are the
-  backup's.
+  the secrets they name. So do the switches: whether the orchestrator and each provider are on, the
+  extra orchestrators, the rules for jobs that agents queue, how many jobs run at once, how often a
+  job is tried, the rounds of review loops and whether they go on by themselves, answering approvals
+  in chat, the dashboard chat and standing answers. `restore` lists what the backup had otherwise.
+  Other settings are the backup's.
+- **Stored credentials and where they are sent stay** as they are now: provider accounts, Git
+  accounts, commit profiles and which of them a project uses, file remotes and runner pools. A token
+  never moves to another address. Ones only the backup has come back without their credential:
+  accounts are off, a profile neither signs nor is a default, a runner pool names no Git account,
+  and you enter the credential again.
+  Stored credentials that only the backup has do not come back.
+- **Projects keep their name, source, default branch, labels, setup command, provider overrides**
+  (with the checks and rules in them), sync settings, and whether they install for reviews and push
+  branches, as they are now. MCP servers and skills of the catalog, what nodes share, which nodes
+  drain, how far the setup got and where the orchestrator may approve stay as they are now. So do,
+  for each merge queue, what was left out of a standing approval and whether work joins it by itself.
+- **What was seen at the Git hosts is read again:** CI results and CI repairs of the backup are not
+  used. The same is true of other records that tell a node what to do or whom to ask, such as
+  messages that wait to be sent and channel sign-ins: those in use stay.
+- **What only the backup has comes back switched off.** A project has its merge queue paused, the
+  orchestrator approves nothing there, and it has no setup command, overrides, review install or
+  pushed branches: `restore` lists those and asks whether to keep them (`--accept-settings` answers;
+  the API never keeps them). MCP servers come back unapproved, skills off, notes for agents
+  archived, and catalog hubs and node file rules not at all.
 
-Where the database holds nothing yet, with no person and no job, there is nothing to keep:
+Where the database holds nothing yet, with no person, job or stored credential, there are no
+settings to keep:
 `restore` lists those settings of the backup and asks. `--yes` does not answer that; look at the
 list, then pass `--accept-settings`. To take the backup's settings over a database in use, move that
-one away first. The backup's projects, with their setup commands, are restored as they are.
+one away first. Its projects then count as ones only the backup has.
 
-Stored credentials that you deleted since are back: delete them again, and revoke them where they
-were made. MCP servers and skills of the catalog that you removed since are back too, so check the
-catalog. `--keep-access` restores the backup's sign-ins, tokens and rights instead; approvals, jobs,
+Accounts and file remotes that you removed since are listed again, without their credential. MCP
+servers and skills of the catalog that you removed since are listed again, unapproved or off. `--keep-access` restores the backup's sign-ins, tokens and rights instead; approvals, jobs,
 merge queues and runner pools are held all the same.
 
 Without the database in place, nothing can tell what was taken away since: `restore` then says so.
+Every account, profile and file remote then comes back without its credential, so enter each again.
 It refuses a database that it cannot read until you pass `--discard-current`, and one that Vespiary
 moved away from. It refuses a backup with a `-wal` or `-journal` file beside it, and keeps the files
 of chat uploads in `files/web/`, whatever the backup says. The folders of jobs newer than the

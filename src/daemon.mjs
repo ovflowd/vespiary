@@ -1,3 +1,4 @@
+import { applyPendingRestore } from '#cli/store/pending.mjs';
 import { clearListenEnv, takeListenFds } from '#core/activation.mjs';
 import { invalid } from '#core/errors.mjs';
 import { endCommands, leadGroups } from '#core/process-group.mjs';
@@ -66,6 +67,8 @@ export const startDaemon = async (options = {}) => {
     throw invalid(placeholder);
   }
 
+  // Asked for on the dashboard: applied while nothing has the database open.
+  const restored = await applyPendingRestore(node);
   const shutdown = new Shutdown(log, () => store.hurry(STORE_STOP_MS));
   const store = openStore({
     driver: config.store.driver,
@@ -109,6 +112,7 @@ export const startDaemon = async (options = {}) => {
 
   try {
     const daemon = await bootNode(node, {
+      restored,
       options: { ...options, exit },
       store,
       shutdown,

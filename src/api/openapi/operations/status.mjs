@@ -242,17 +242,6 @@ export const STATUS_OPERATIONS = [
   },
   {
     method: 'GET',
-    path: `${V1}/backup`,
-    id: 'getBackup',
-    tag: 'Status',
-    summary: "Download a backup of this node's store",
-    description:
-      "A consistent copy of the data as a SQLite file, also of a PostgreSQL store, made through the daemon's own connection and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made). No other program may open a live `vespiary.db`. The text of private chats is in the copy encrypted with the master key; docs/security.md lists under Private chats what stays plain, which includes old chats in a copy made before they were encrypted.",
-    roles: ADMIN,
-    produces: 'binary',
-  },
-  {
-    method: 'GET',
     path: `${V1}/events`,
     id: 'streamEvents',
     tag: 'Events',

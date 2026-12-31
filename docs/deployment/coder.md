@@ -238,7 +238,7 @@ finish, drain first with `vespiary nodes drain <id>`, and stop Vespiary yourself
 
 The store is `/home/vespiary/vespiary.db` on the managed disk. Never open it with `sqlite3` or copy
 it while the daemon runs, not even for an upgrade: back it up with
-`vespiary backup /home/vespiary/vespiary-$(date +%F).db` (the `vespiary` function runs it as
+`vespiary backup /home/vespiary/vespiary-$(date +%F).vbak` (the `vespiary` function runs it as
 `vespiary`, so the copy is that user's, mode 0600) and restore it as in
 [bare-metal.md](bare-metal.md#backups). `vespiary doctor` warns when the daemon holds no lock on
 the database, and fails when a file of it was deleted under it: then restart `vespiary.service`

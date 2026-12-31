@@ -22,7 +22,7 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   catch accidents. A person must approve landing with inherited test failures. Inspect changes
   to tests and the harness before approving.
 - Serve the dashboard over HTTPS, or only on `localhost` through an SSH tunnel.
-- Back up the master key somewhere other than the store's backups.
+- Back up the master key and the backup key somewhere other than the store's backups.
 - Give a role (owner, approver, member or observer) only to people you would give a shell to, and
   the owner role only to people you would give admin to: an owner's passkey is an admin of the
   dashboard.
@@ -538,7 +538,8 @@ its person confirms again, the browser gets a new cookie and the stolen one stop
 | **A node's limits:** [jobs at once, memory and cores](capacity.md#set-a-nodes-limits) set on its card, and clearing them                                                                                                                                                                                                                                                                                                                                            | no                        |
 | **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                       |
 | **Updates** of Vespiary, agent CLIs, system packages and Node.js, and the approval of a system upgrade                                                                                                                                                                                                                                                                                                                                                              | yes                       |
-| **Backups**                                                                                                                                                                                                                                                                                                                                                                                                                                                         | yes                       |
+| **Backups:** downloading one, and reading the backup key                                                                                                                                                                                                                                                                                                                                                                                                            | yes                       |
+| **Another backup key, and restores:** changing the key, which the CLI on the server may too, and uploading or restoring a backup, which only an owner's dashboard session may                                                                                                                                                                                                                                                                                       | no                        |
 
 The dashboard shows what is about to happen, such as "Make Bob an owner", asks for the passkey and
 sends the request again. The server refuses it before anything has happened, and it writes that
@@ -558,7 +559,7 @@ show it.
   dashboard. In chat this means giving somebody more with `/allow`, and approving a system upgrade or
   what is in the two rows about approvals. Denying still works in chat.
 - **A full-power token,** one that can do everything an owner can or an older `admin` sign-in of an
-  MCP client, was confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
+  MCP client, was confirmed when it was made. It may do those marked yes; over MCP, only an `admin` token does.
 - **A person's own token answers a little more.** With "Everything an owner can do", an owner's may
   approve a new MCP server and an unsigned skill. With `approve`
   for the whole server, anybody's may approve a system upgrade, and one that decides approvals may
@@ -1180,8 +1181,14 @@ login. The orchestrator gets its account and its token. Neither is handed the ma
 tokens or other accounts, but the orchestrator can always read them from disk, and jobs can too
 unless you set up an [agent user](#agent-user).
 
-Keep the master key out of the store's backups, or encrypt those backups. Together they are every
-secret Vespiary holds.
+Backups are [encrypted](deployment/bare-metal.md#backups) with a key of their own, `backup.key` in
+the data directory, which jobs under an agent user cannot read and the gate protects. Without an
+agent user, as in Compose and with the chart, a job can read that key and the backups. Keep it, and
+the master key, away from the backups: together they are every secret Vespiary holds. An owner reads
+the backup key with a passkey or a full-access token, or on the server; changing it takes a passkey
+or the server's command, and uploading or restoring a backup on the dashboard takes a passkey.
+Restoring never turns on something that runs, reaches or approves
+([what comes back](deployment/bare-metal.md#restoring)).
 
 ### Keys in the output of an agent
 
@@ -1344,8 +1351,9 @@ The gate checks each Bash, Monitor and PowerShell command, file read and file ed
       and MCP servers
     - settings, stored secrets, tokens, people, sign-ins, signing keys, orchestrators, projects and
       the git account each project uses
-    - `vespiary backup`, which copies the database out of its protected place, and `vespiary
-      restore` and `vespiary store`, which replace or move it
+    - `vespiary backup`, which copies the database out of its protected place, `vespiary
+      backup-key`, which shows or changes its key, and `vespiary restore` and `vespiary store`,
+      which replace or move it
     - `vespiary providers conform`, which spends an account's tokens
     - what lets something in or loosens a rule: a new node, the setup code, how chat answers
       approvals, standing approvals, the Git policy, and what a node does and its shared files allow
@@ -1499,7 +1507,8 @@ jobs and runners and the sandbox of reviews do not see `/run/postgresql`.
 In [Compose](deployment/docker.md#compose) and with the [chart](deployment/kubernetes.md#one-pod)
 the database is in a container of its own, so the login is a random password, made on the first
 start and read from a file. Containers have no agent user: jobs run as the daemon's user and can
-read that file, as they can a SQLite database. The sandbox of reviews hides it.
+read that file, as they can a SQLite database, and `backup.key` and the backups in the data volume.
+The sandbox of reviews hides them.
 
 ## Agent user
 
@@ -2637,7 +2646,8 @@ What this does not protect against:
   it has a terminal.
 - **A sign-in with `gh` or `glab` and a classic token reach all repositories of the person.** A
   fine-grained token for only the repositories concerned, without administration rights, is better.
-- **A restored backup brings back a removed credential.** Delete it at the host as well.
+- **A removed credential still works at its host.** A restore does not bring it back to Vespiary,
+  but `--keep-access` brings back removed sign-ins and tokens of Vespiary. Revoke it at the host.
 - **A credential no host confirmed is not masked** in diffs and issue texts unless its format is known.
   That is a person's SSH key, or their token for a plain Git host: anybody could type any words there
   and hide them from whoever reviews a job.

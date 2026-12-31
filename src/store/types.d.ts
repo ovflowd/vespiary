@@ -267,3 +267,28 @@ export interface MigrationContext {
 export interface MigrateOptions {
   migrations?: Migration[];
 }
+
+/** The clear header of an encrypted backup. */
+export interface BackupHeader {
+  format: 1;
+  keyId: string;
+  salt: string;
+  at: number;
+  version: string;
+}
+
+export interface BackupKey {
+  key: Buffer;
+  id: string;
+  createdAt: number;
+  /** When a person was first shown it, to save it. */
+  shownAt: number | null;
+}
+
+export interface BackupEntry {
+  id: string;
+  at: number;
+  size: number;
+  keyId: string;
+  version: string;
+}

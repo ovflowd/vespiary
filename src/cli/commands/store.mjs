@@ -1,10 +1,14 @@
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
+import { parseKey, readBackupKey } from '#store/backup-key.mjs';
+import { inspectBackup } from '#store/backup-seal.mjs';
 
 import { examples } from '../arguments.mjs';
 import { bind } from '../context.mjs';
-import { formatBytes } from '../format.mjs';
+import { escapeControls, formatBytes } from '../format.mjs';
 import { moveStore } from '../store/move.mjs';
 import { openOffline } from '../store/offline.mjs';
 import { restoreStore } from '../store/restore.mjs';
@@ -112,18 +116,70 @@ const printMove = (ctx, result) => {
 };
 
 /**
+ * What came back switched off, as only the backup had it.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {RestoreResult['running']} running - It
+ * @returns {void}
+ */
+const printRunning = (
+  { out },
+  { projects, left, catalog, bare, memories, secrets }
+) => {
+  if (projects.length > 0) {
+    out.line(
+      `only the backup had these projects, so their merge queues are paused: ${projects.join(', ')}`
+    );
+  }
+
+  if (left.length > 0) {
+    out.line(
+      `switched off, as only the backup had it: ${left.join('; ')}. To keep it, restore again with --accept-settings.`
+    );
+  }
+
+  if (catalog > 0) {
+    out.line(
+      `${catalog} MCP servers and skills that only the backup had stay off until you approve them again`
+    );
+  }
+
+  if (bare.length > 0) {
+    out.line(
+      `only the backup had these, so they are back without their credential: ${bare.join(', ')}. Enter each again, or remove it.`
+    );
+  }
+
+  if (secrets) {
+    out.line(
+      `${secrets} stored credentials that only the backup had did not come back: revoke them where they were made, if you removed them on purpose`
+    );
+  }
+
+  if (memories > 0) {
+    out.line(
+      `${memories} notes for agents that only the backup had are archived`
+    );
+  }
+};
+
+/**
  * @param {CommandContext} ctx - The command context
  * @param {RestoreResult} result - The restore
  * @returns {void}
  */
 const printRestore = (ctx, result) => {
   const { out } = ctx;
-  const { access, held, rights, kept, settings } = result;
+  const { access, held, rights, kept, settings, running } = result;
   printValues(ctx, result);
 
   if (kept) {
-    out.line(`the database as it was is kept in ${kept}`);
+    out.line(
+      `the database as it was is kept, encrypted, in ${kept} (its key: vespiary backup-key show, once Vespiary runs)`
+    );
   }
+
+  printRunning(ctx, running);
 
   out.line(
     `ended ${held.approvals} approvals and ${held.standing} standing approvals. ${held.jobs} jobs and ${held.queues} merge queues wait for you: they may have run or landed since, so look before you resume them`
@@ -131,6 +187,12 @@ const printRestore = (ctx, result) => {
 
   if (held.rollouts > 0) {
     out.line('cancelled the update of the cluster that was under way');
+  }
+
+  if (held.reviews > 0 || held.requests > 0) {
+    out.line(
+      `paused ${held.reviews} review loops, and made ${held.requests} open requests wait for you`
+    );
   }
 
   if (settings.length > 0) {
@@ -170,11 +232,6 @@ const printRestore = (ctx, result) => {
         `passkeys removed since stay removed: ${rights.passkeys.join(', ')} (for a new one: vespiary auth invite)`
       );
     }
-    if (rights.secrets > 0) {
-      out.line(
-        `${rights.secrets} stored credentials deleted since are back: delete them again, and revoke them where they were made`
-      );
-    }
   }
 
   out.success(`restored into ${result.into}. Start Vespiary.`);
@@ -205,6 +262,73 @@ const settingsAsker = ctx => async names => {
   }
 
   await ctx.confirm(`${listed} Restore them?`);
+};
+
+/**
+ * Asks whether the projects that only the backup has keep what they run. They
+ * do not unless somebody accepts it.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {(lines: string[]) => Promise<boolean>} Asks, and tells the answer
+ */
+const runningAsker = ctx => async lines => {
+  const listed = `Only the backup has projects that would run or push this: ${lines.join('; ')}.`;
+
+  if (ctx.opts.acceptSettings) {
+    if (!ctx.out.json) {
+      ctx.out.line(listed);
+    }
+
+    return true;
+  }
+
+  if (ctx.opts.yes || !ctx.interactive) {
+    return false;
+  }
+
+  const kept = await ctx.prompt.confirm({
+    message: escapeControls(`${listed} Keep it? Else it is switched off.`),
+    initialValue: false,
+  });
+
+  return kept === true;
+};
+
+/**
+ * The key to open a backup with: from `--key-file`, else the node's own, else
+ * typed. Never from the command line.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {OfflineNode} node - The node
+ * @param {string} file - The backup
+ * @returns {Promise<Buffer | undefined>} The key, or undefined where the
+ * node's own is to be used
+ */
+const typedKey = async (ctx, node, file) => {
+  const { keyFile, plain } = ctx.opts;
+
+  if (keyFile) {
+    const text = await readFile(resolve(ctx.io.cwd, keyFile), 'utf8');
+
+    return parseKey(text);
+  }
+
+  if (plain || !ctx.interactive || !pathExistsSync(file)) {
+    return undefined;
+  }
+
+  const { header } = await inspectBackup(file);
+  const held = await readBackupKey(node.config.home);
+
+  if (!header || held?.id === header.keyId) {
+    return undefined;
+  }
+
+  const typed = await ctx.prompt.password({
+    message: `The key of this backup (id ${header.keyId})`,
+  });
+
+  return parseKey(String(typed));
 };
 
 /**
@@ -288,6 +412,44 @@ const registerUndo = (io, store) => {
 };
 
 /**
+ * Asks, and restores.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} file - The backup
+ * @returns {Promise<void>}
+ */
+const runRestore = async (ctx, file) => {
+  using node = await offlineNode(ctx);
+  const ends = ctx.opts.keepAccess
+    ? 'Sign-ins and tokens stay as in the backup, also those revoked since.'
+    : 'Every sign-in and every token ends, those of people and other nodes too.';
+  const unchecked = ctx.opts.plain
+    ? ' This file is not encrypted, so Vespiary cannot check that nobody changed it.'
+    : '';
+
+  if (unchecked && ctx.opts.yes && !ctx.out.json) {
+    ctx.out.line(unchecked.trim());
+  }
+
+  await ctx.confirm(
+    `Replace the database of ${node.config.home} with ${file}? What was done since the backup is lost. ${ends} Open and unused approvals and standing approvals end, runner pools stop, and unfinished jobs and merge queues wait for you. Settings, projects and stored credentials in use that run programs, decide who signs in or say where a token goes stay; accounts only the backup has come back without their credential. Restore only a backup that you made and kept to yourself.${unchecked}`
+  );
+
+  const path = resolve(ctx.io.cwd, file);
+  const key = await typedKey(ctx, node, path);
+  const result = await restoreStore(node, {
+    ...ctx.opts,
+    file: path,
+    cwd: ctx.io.cwd,
+    ...(key && { key }),
+    askSettings: settingsAsker(ctx),
+    askRunning: runningAsker(ctx),
+  });
+
+  ctx.out.result(result, data => printRestore(ctx, data));
+};
+
+/**
  * Registers `vespiary restore <file>`.
  *
  * @param {Io} io - The process streams and environment
@@ -298,6 +460,14 @@ const registerRestore = (io, program) => {
   const restore = offlineOptions(program.command('restore'))
     .argument('<file>', 'a backup of vespiary backup')
     .option(
+      '--key-file <file>',
+      'a file with the key of the backup, where it is not this node’s'
+    )
+    .option(
+      '--plain',
+      'restore a backup from before 0.3.0, which is not encrypted and cannot be checked'
+    )
+    .option(
       '--keep-access',
       'keep the sign-ins, tokens and rights of the backup, also those taken away since'
     )
@@ -307,7 +477,7 @@ const registerRestore = (io, program) => {
     )
     .option(
       '--accept-settings',
-      'take the settings of the backup where the database holds nothing yet'
+      'take the settings of the backup where the database holds nothing yet, and what its own projects run'
     )
     .option(
       '--accept-unreadable',
@@ -323,28 +493,11 @@ const registerRestore = (io, program) => {
     );
 
   examples(restore, [
-    'vespiary restore ~/vespiary-backup.db',
-    'vespiary restore /var/backups/vespiary.db --yes',
+    'vespiary restore ~/vespiary-backup.vbak',
+    'vespiary restore /var/backups/vespiary.vbak --key-file ~/backup.key',
   ]);
 
-  bind(io, restore, async (ctx, file) => {
-    using node = await offlineNode(ctx);
-    const ends = ctx.opts.keepAccess
-      ? 'Sign-ins and tokens stay as in the backup, also those revoked since.'
-      : 'Every sign-in and every token ends, those of people and other nodes too.';
-    await ctx.confirm(
-      `Replace the database of ${node.config.home} with ${file}? What was done since the backup is lost. ${ends} Open and unused approvals and standing approvals end, runner pools stop, and unfinished jobs and merge queues wait for you. Settings in use that run programs or decide who signs in stay. Restore only a backup that you made and kept to yourself.`
-    );
-
-    const result = await restoreStore(node, {
-      ...ctx.opts,
-      file: resolve(ctx.io.cwd, file),
-      cwd: ctx.io.cwd,
-      askSettings: settingsAsker(ctx),
-    });
-
-    ctx.out.result(result, data => printRestore(ctx, data));
-  });
+  bind(io, restore, runRestore);
 };
 
 /**

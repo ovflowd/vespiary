@@ -29,8 +29,13 @@ install, not later. Installed again over the volume of a release that used SQLit
 start on the empty database: leave the value out to keep that data.
 
 To [back up](bare-metal.md#backups) either database, run
-`kubectl -n vespiary exec vespiary-0 -- vespiary backup /var/lib/vespiary/backup.db`, copy the file
-out with `kubectl cp` and delete it in the pod. Keep a copy of the master key apart from it.
+`kubectl -n vespiary exec vespiary-0 -- vespiary backup /var/lib/vespiary/backup.vbak`, copy the file
+out with `kubectl cp` and delete it in the pod. Keep copies of the backup key
+(`vespiary backup-key show`) and of the master key apart from it. Without a persistent volume the
+backup key goes with the pod: save it after your first backup.
+
+Jobs run as the daemon's user in the pod, as there is no [agent user](../security.md#agent-user).
+They can read `backup.key` and every backup kept in the volume, as they can `master.key`.
 
 The image has no agent CLIs. Install them into the volume with `vespiary install agents`, or build
 your own image with them and your projects' toolchains ([docker.md](docker.md#agent-clis)).

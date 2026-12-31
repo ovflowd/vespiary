@@ -9,7 +9,7 @@ import { toJson } from '#store/columns.mjs';
 import { ACTIVE_STATES_SQL, LIVE_NODE_MS } from './constants.mjs';
 
 /** @import { Queryable } from '#store/types.d.ts' */
-/** @import { StoreUse } from './types.d.ts' */
+/** @import { StoreUse } from './restore-types.d.ts' */
 
 /**
  * How many jobs run, or are about to.
@@ -85,12 +85,19 @@ export const readUse = async db => {
  * @param {Queryable} db - The database
  * @param {string} action - Such as `store.move`
  * @param {Record<string, unknown>} data - What it was
+ * @param {{ actor: string, via: string }} [by] - Who did it, the server's
+ * command unless named
  * @returns {Promise<void>}
  */
-export const recordStoreAudit = async (db, action, data) => {
+export const recordStoreAudit = async (
+  db,
+  action,
+  data,
+  { actor, via } = { actor: 'cli', via: 'cli' }
+) => {
   await db.run(
     'INSERT INTO audit (id, at, actor, via, action, data) VALUES (?, ?, ?, ?, ?, ?)',
-    [newId(ID_PREFIX.audit), Date.now(), 'cli', 'cli', action, toJson(data)]
+    [newId(ID_PREFIX.audit), Date.now(), actor, via, action, toJson(data)]
   );
 };
 

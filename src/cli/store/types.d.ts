@@ -1,11 +1,13 @@
 import type { BootstrapConfig } from '#config/types.d.ts';
 import type { Paths, Secrets } from '#core/types.d.ts';
+import type { RestoreBy } from '#services/backup-types.d.ts';
 import type {
   AccessEnded,
   RightsKept,
+  RunningKept,
+  StoreUse,
   WorkHeld,
 } from '#services/restore-types.d.ts';
-import type { StoreUse } from '#services/types.d.ts';
 import type { CopyReport } from '#store/types.d.ts';
 
 export interface OfflineOptions {
@@ -42,10 +44,12 @@ export interface MoveRecord {
   at: number;
   from: BootstrapConfig['store']['driver'];
   to: { driver: BootstrapConfig['store']['driver']; written: string | null };
-  /** The old SQLite database under its new name. */
+  /** The old SQLite database, as an encrypted backup. */
   kept: string | null;
   /** The old path of a SQLite database, which holds a note now. */
   path: string | null;
+  /** The old database file, to tell it from another one at its path. */
+  inode: { dev: number; ino: number } | null;
   config: ConfigChange;
   use: StoreUse;
 }
@@ -79,11 +83,23 @@ export interface RestoreOptions {
   discardCurrent?: boolean;
   acceptUnreadable?: boolean;
   membersStopped?: boolean;
+  /** The key of the backup, where it was made with another one. */
+  key?: Buffer;
+  /** A backup from before they were encrypted, which cannot be checked. */
+  plain?: boolean;
+  /** What the file must still be. */
+  sha256?: string;
+  /** Who asked on the dashboard, when the daemon applies it at its start. */
+  dashboard?: RestoreBy;
   /**
    * Asked where the database in use holds nothing yet, with the settings of the
    * backup that run programs or decide who signs in. Rejects to stop.
    */
   askSettings: (names: string[]) => Promise<void>;
+  /**
+   * Asked with what the projects only the backup has would run; true keeps it.
+   */
+  askRunning: (lines: string[]) => Promise<boolean>;
 }
 
 export interface RestoreResult {
@@ -100,4 +116,6 @@ export interface RestoreResult {
   rights: RightsKept | null;
   /** Settings kept as they were in use, where the backup had others. */
   settings: string[];
+  /** What only the backup has, which came back switched off. */
+  running: RunningKept;
 }

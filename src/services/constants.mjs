@@ -459,6 +459,10 @@ export const PRIVATE_DECISION =
 /** Why a request left the orchestrator's queue when it was too slow. */
 export const LATE_NOTE = 'The orchestrator did not answer.';
 
+/** Why something waits after a restore, where a person reads it. A request
+ * with it is not handed back to the orchestrator. */
+export const RESTORED = 'Restored from a backup: check what happened since';
+
 /** What a plain column holds when its text is in the sealed one beside it. */
 export const SEALED_MARKER = '[Encrypted. Update Vespiary to read this.]';
 /** What sealed text reads as under another master key. */
@@ -557,6 +561,10 @@ export const LEASE_TOKEN_BYTES = 24;
  */
 export const BACKUP_DIR_PREFIX = 'backup-';
 export const BACKUP_FILE_NAME = 'vespiary.db';
+/** Left free on the disk of the data directory by an upload or a restore. */
+export const DISK_RESERVE_BYTES = 256 * 1024 ** 2;
+/** An uploaded backup is verified in a folder under `run/` named so. */
+export const UPLOAD_DIR_PREFIX = 'upload-';
 /** A backup holds every secret, encrypted, and every token's hash. */
 export const BACKUP_FILE_MODE = 0o600;
 
@@ -571,6 +579,8 @@ export const CATALOG_NAMESPACE = 'agent-catalog';
 
 /** kv namespace of the answers kept for tools that are asked about once a job. */
 export const CATALOG_DECISIONS = 'catalog-decisions';
+/** kv namespace, per project: its last clean-up of follow-ups. */
+export const FOLLOWUP_CLEAN_UPS = 'followups.clean-up';
 
 /**
  * A node seen this recently still runs: two heartbeats of the cluster.
@@ -581,4 +591,10 @@ export const LIVE_NODE_MS = 30_000;
 export const LAST_BACKUP = Object.freeze({
   namespace: 'store',
   key: 'last-backup',
+});
+
+/** Where the kv table keeps how the last restore from the dashboard ended. */
+export const LAST_RESTORE = Object.freeze({
+  namespace: 'store',
+  key: 'last-restore',
 });

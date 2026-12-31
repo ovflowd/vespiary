@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
+import { besideDaemon } from './beside.mjs';
 
 /**
  * Stores chat settings only a newer version can read, past the settings
@@ -8,24 +8,21 @@ import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
  *
  * @param {string} path - The SQLite file
  * @param {Record<string, unknown>} [extra] - More of the section
- * @returns {string} The stored value
+ * @returns {Promise<string>} The stored value
  */
-export const storeNewerChat = (path, extra = {}) => {
+export const storeNewerChat = async (path, extra = {}) => {
   const value = JSON.stringify({
     channels: [{ id: 'phone', platform: 'carrier-pigeon' }],
     ...extra,
   });
-  // The daemon may be writing.
-  const db = new DatabaseSync(path, { timeout: SQLITE_BUSY_TIMEOUT_MS });
-
-  try {
-    db.prepare(
-      `INSERT INTO settings (key, value, version, updated_at) VALUES ('messaging', ?, 7, 1)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value`
-    ).run(value);
-  } finally {
-    db.close();
-  }
+  await besideDaemon(path, db =>
+    db
+      .prepare(
+        `INSERT INTO settings (key, value, version, updated_at) VALUES ('messaging', ?, 7, 1)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+      )
+      .run(value)
+  );
 
   return value;
 };

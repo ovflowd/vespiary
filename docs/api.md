@@ -229,27 +229,35 @@ so scripts follow the event streams instead.
 
 The instance at a glance, the orchestrator board, usage, the audit log and backups.
 
-| Route                               | Who          | What                                                                      |
-| ----------------------------------- | ------------ | ------------------------------------------------------------------------- |
-| `GET /notifications/push`           | any session  | List your browsers and the public Web Push key                            |
-| `POST /notifications/push`          | any session  | Turn on notifications for this browser with a recent passkey confirmation |
-| `POST /notifications/push/check`    | any session  | Check whether this subscription is yours and link it to this session      |
-| `POST /notifications/push/:id/test` | any session  | Send a test notification to your browser                                  |
-| `DELETE /notifications/push/:id`    | any session  | Stop notifications for your browser                                       |
-| `GET /capacity`                     | read         | Show node memory pools and admission decisions                            |
-| `POST /capacity/reset`              | admin        | Reset learned peak memory estimates                                       |
-| `POST /memories`                    | read, agent  | Search, export, import or manage memories                                 |
-| `GET /notifications`                | read         | List personal notifications and action counts                             |
-| `POST /notifications`               | read         | Manage personal notifications and test delivery                           |
-| `GET /status`                       | read         | Show the instance at a glance                                             |
-| `GET /board`                        | read         | Read the status board and each orchestrator's section                     |
-| `PUT /board`                        | orchestrator | Replace the board's text                                                  |
-| `GET /usage`                        | read         | Report tokens and cost                                                    |
-| `GET /usage/limits`                 | read         | List the usage windows last seen                                          |
-| `GET /audit`                        | admin        | Read the audit log                                                        |
-| `GET /audit/stream`                 | admin        | Follow the audit log                                                      |
-| `GET /logs`                         | read         | Read the log                                                              |
-| `GET /backup`                       | admin        | Download a backup of this node's store                                    |
+| Route                               | Who           | What                                                                      |
+| ----------------------------------- | ------------- | ------------------------------------------------------------------------- |
+| `GET /notifications/push`           | any session   | List your browsers and the public Web Push key                            |
+| `POST /notifications/push`          | any session   | Turn on notifications for this browser with a recent passkey confirmation |
+| `POST /notifications/push/check`    | any session   | Check whether this subscription is yours and link it to this session      |
+| `POST /notifications/push/:id/test` | any session   | Send a test notification to your browser                                  |
+| `DELETE /notifications/push/:id`    | any session   | Stop notifications for your browser                                       |
+| `GET /capacity`                     | read          | Show node memory pools and admission decisions                            |
+| `POST /capacity/reset`              | admin         | Reset learned peak memory estimates                                       |
+| `POST /memories`                    | read, agent   | Search, export, import or manage memories                                 |
+| `GET /notifications`                | read          | List personal notifications and action counts                             |
+| `POST /notifications`               | read          | Manage personal notifications and test delivery                           |
+| `GET /status`                       | read          | Show the instance at a glance                                             |
+| `GET /board`                        | read          | Read the status board and each orchestrator's section                     |
+| `PUT /board`                        | orchestrator  | Replace the board's text                                                  |
+| `GET /usage`                        | read          | Report tokens and cost                                                    |
+| `GET /usage/limits`                 | read          | List the usage windows last seen                                          |
+| `GET /audit`                        | admin         | Read the audit log                                                        |
+| `GET /audit/stream`                 | admin         | Follow the audit log                                                      |
+| `GET /logs`                         | read          | Read the log                                                              |
+| `GET /backup`                       | admin         | Download a new backup of this node's store                                |
+| `GET /backups`                      | admin         | List the backups kept on the server                                       |
+| `GET /backups/status`               | admin         | Read the last backup, the key and the last restore                        |
+| `POST /backups`                     | admin         | Make a backup now and keep it on the server                               |
+| `GET /backups/:id/file`             | admin         | Download a kept backup                                                    |
+| `POST /backups/upload`              | owner session | Upload a backup, verified whole before it is kept                         |
+| `POST /backups/key/show`            | admin         | Read the backup key, to save it                                           |
+| `POST /backups/key/change`          | admin         | Make a new backup key                                                     |
+| `POST /backups/:id/restore`         | owner session | Restart Vespiary and restore a kept backup                                |
 
 ### Events
 

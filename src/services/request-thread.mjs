@@ -6,7 +6,7 @@ import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { LATE_NOTE, PRIVATE_DECISION } from './constants.mjs';
+import { LATE_NOTE, PRIVATE_DECISION, RESTORED } from './constants.mjs';
 import { NOTE_CHOICE } from './decision-input.mjs';
 import { aadOf, sealWhen } from './private-text.mjs';
 import {
@@ -79,7 +79,7 @@ const answersHandOff = (row, { agentOnly }) =>
   agentOnly === false &&
   row.kind !== 'approval' &&
   Boolean(row.escalation_reason) &&
-  ![LATE_NOTE, PRIVATE_DECISION].includes(row.escalation_reason);
+  ![LATE_NOTE, PRIVATE_DECISION, RESTORED].includes(row.escalation_reason);
 
 /**
  * Retain the reply's scope after job pruning. A stale job id fails closed.
@@ -140,9 +140,12 @@ const moveThread = async (store, row, options, { now, own, returned }) => {
       : [now, row.id]
   );
   if (returned) {
+    // A private chat that a restore held waited for a person, so it stays
+    // theirs to decide, as when one is reopened.
+    const held = row.chat_kind === 'dm' && row.escalation_reason === RESTORED;
     await store.run(
-      "UPDATE requests SET waiting_on = 'agent', revision = revision + 1, wake_at = NULL, stale_at = NULL WHERE id = ?",
-      [row.id]
+      "UPDATE requests SET waiting_on = 'agent', revision = revision + 1, wake_at = NULL, stale_at = NULL, escalation_reason = ? WHERE id = ?",
+      [held ? PRIVATE_DECISION : row.escalation_reason, row.id]
     );
   }
 };

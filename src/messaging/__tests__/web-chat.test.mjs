@@ -1384,7 +1384,7 @@ describe('dashboard chat with chat settings of a newer version', () => {
         });
       }
     };
-    storeNewerChat(path, { web: { retentionDays: 3650 } });
+    await storeNewerChat(path, { web: { retentionDays: 3650 } });
     settings.invalidate();
     await chat.hub()?.reconcile();
     const { id: personId } = await people.create({ name: 'Ana' });

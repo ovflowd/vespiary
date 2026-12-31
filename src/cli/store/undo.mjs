@@ -12,6 +12,7 @@ import { pathExistsSync } from '#core/file-entry.mjs';
 import { readFileOrNull } from '#core/fs.mjs';
 import { sameJson } from '#core/same-json.mjs';
 import { readUse } from '#services/store-move.mjs';
+import { newBackup } from '#store/backup-library.mjs';
 import { openStore } from '#store/index.mjs';
 import {
   isMarkedMoved,
@@ -22,9 +23,9 @@ import {
 } from '#store/moved.mjs';
 
 import { restoreConfig } from './config-file.mjs';
-import { freeName, keepAs, putInPlace, removeDatabase } from './files.mjs';
+import { putInPlace, removeDatabase, sealStore, unsealTo } from './files.mjs';
 import { openExisting } from './offline.mjs';
-import { readRecord, removeRecord } from './record.mjs';
+import { readRecord, removeRecord, writeRecord } from './record.mjs';
 import { parseStore, sameStore, storeName } from './target.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
@@ -110,19 +111,18 @@ const storeBefore = async ({ config, env, paths }, { config: change }) => {
  * @param {MoveRecord} record - The move
  * @returns {Promise<void>}
  */
-const assertOldThere = async (old, { kept, path }) => {
+const assertOldThere = async (old, { kept, path, inode }) => {
   let there;
 
   if (kept && path) {
     const held = pathExistsSync(path) && !readMovedNote(path);
     there = pathExistsSync(kept) || held;
 
-    // A move cut short leaves two names of the one old database.
+    // A move cut short leaves the old database and the backup made of it.
     if (held && pathExistsSync(kept)) {
-      const first = await stat(kept);
-      const second = await stat(path);
+      const info = await stat(path);
 
-      if (first.ino !== second.ino || first.dev !== second.dev) {
+      if (info.ino !== inode?.ino || info.dev !== inode.dev) {
         throw conflict(
           `${path} holds another database than the one moved from, which is ${kept}: move it away first`
         );
@@ -166,14 +166,17 @@ const assertNotUsed = async (store, { use }) => {
 };
 
 /**
- * Takes a SQLite database that a move made out of use, and leaves a note.
+ * Takes a SQLite database that a move made out of use: keeps it encrypted,
+ * and leaves a note.
  *
+ * @param {OfflineNode} node - The node
  * @param {StoreSpec} made - The store
- * @param {BootstrapConfig['store']} old - Where the data is from now on
- * @param {MoveRecord} record - The move
- * @returns {Promise<string | null>} Its new name, or null when there is none
+ * @param {{ old: BootstrapConfig['store'], record: MoveRecord }} move - Where
+ * the data is from now on, and the move
+ * @returns {Promise<string | null>} The backup of it, or null when there is
+ * none
  */
-const setAsideFile = async (made, old, record) => {
+const setAsideFile = async (node, made, { old, record }) => {
   const path = String(made.url);
 
   // A move cut short left none, or an earlier run of this put a note there.
@@ -186,14 +189,46 @@ const setAsideFile = async (made, old, record) => {
   try {
     await assertNotUsed(store, record);
     await store.exec('PRAGMA journal_mode = DELETE');
-    const aside = freeName(stamp => `${path}.undone-${stamp}`);
-    await keepAs(path, aside);
+    const { path: aside } = await newBackup(node.config.home, 'undone');
+    await sealStore(node, store, aside);
     await writeMovedNote(path, { kept: aside, to: storeName(old) });
 
     return aside;
   } finally {
     await store.close();
   }
+};
+
+/**
+ * Opens the old database that was kept encrypted, before anything changes. Its
+ * new file is noted first, so that a stop right after it is in place finds it.
+ *
+ * @param {OfflineNode} node - The node
+ * @param {MoveRecord} record - The move
+ * @returns {Promise<string | null>} The plain file, or null where the old
+ * database needs none
+ */
+const openKept = async (node, record) => {
+  const { kept, path } = record;
+
+  if (!kept || !path || !pathExistsSync(kept)) {
+    return null;
+  }
+
+  // Cut short before the note: the old database is still where it was.
+  if (pathExistsSync(path) && !readMovedNote(path)) {
+    return null;
+  }
+
+  const plain = `${path}.undoing`;
+  await unsealTo(node, kept, plain);
+  const info = await stat(plain);
+  await writeRecord(node.config.home, {
+    ...record,
+    inode: { dev: info.dev, ino: info.ino },
+  });
+
+  return plain;
 };
 
 /**
@@ -238,22 +273,17 @@ const markMade = async ({ url }, record) => {
  *
  * @param {BootstrapConfig['store']} old - The old store
  * @param {MoveRecord} record - The move
+ * @param {string | null} plain - The old database, opened from its backup
  * @returns {Promise<void>}
  */
-const bringBack = async (old, { kept, path }) => {
+const bringBack = async (old, { kept, path }, plain) => {
   if (kept && path) {
-    if (!pathExistsSync(kept)) {
-      return;
+    if (plain) {
+      await putInPlace(plain, path);
     }
 
-    if (pathExistsSync(path) && !readMovedNote(path)) {
-      // Cut short before the note: both names are of the old database.
-      await rm(kept);
-
-      return;
-    }
-
-    await putInPlace(kept, path);
+    // It holds nothing that the database now in place does not.
+    await rm(kept, { force: true });
 
     return;
   }
@@ -307,17 +337,18 @@ export const undoMove = async node => {
 
   const old = await storeBefore(node, record);
   await assertOldThere(old, record);
+  const plain = await openKept(node, record);
   // The new one is marked first: from here on, at most the old one starts.
   let aside = null;
   let emptiable = false;
 
   if (made.driver === 'sqlite') {
-    aside = await setAsideFile(made, old, record);
+    aside = await setAsideFile(node, made, { old, record });
   } else {
     emptiable = await markMade(made, record);
   }
 
-  await bringBack(old, record);
+  await bringBack(old, record, plain);
 
   if (written) {
     await restoreConfig(config.configFile, before);

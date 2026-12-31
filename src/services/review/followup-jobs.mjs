@@ -4,7 +4,7 @@ import { fromJson } from '#store/columns.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
-import { ACTIVE_STATES } from '../constants.mjs';
+import { ACTIVE_STATES, FOLLOWUP_CLEAN_UPS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
@@ -59,7 +59,6 @@ import { activeSeries } from './state.mjs';
 
 /** Follow-ups one clean-up job takes. */
 export const BATCH = 20;
-const CLEAN_UPS = 'followups.clean-up';
 
 /** One choice of follow-ups for a job per project at a time: the second waits
  * here and then sees what the first one took. A lock of its own, as the row of
@@ -367,7 +366,7 @@ const makeOverview =
        LEFT JOIN (SELECT f.project_id, COUNT(*) AS total FROM review_followups f
          WHERE ${candidates(deps, by)} ${scope.private ? '' : 'AND f.private_context=0'} GROUP BY f.project_id
        ) open ON open.project_id=p.id
-       LEFT JOIN kv k ON k.namespace='${CLEAN_UPS}' AND k.key=p.id ${where} ORDER BY p.name`,
+       LEFT JOIN kv k ON k.namespace='${FOLLOWUP_CLEAN_UPS}' AND k.key=p.id ${where} ORDER BY p.name`,
       params
     );
     const list = [];
@@ -432,7 +431,7 @@ export const makeCleanUp = (deps, enqueue, find) => {
    * @returns {ReturnType<typeof claim>} The job just queued for the project. */
   const start = async (project, scope, actor, options) => {
     await lockChoice(deps, project.id);
-    const last = await getValue(deps, CLEAN_UPS, project.id);
+    const last = await getValue(deps, FOLLOWUP_CLEAN_UPS, project.id);
     const active = await running(deps, last?.jobId);
     if (active) {
       throw conflict(
@@ -458,7 +457,7 @@ export const makeCleanUp = (deps, enqueue, find) => {
     }
     const queued = await claimRelated(deps, items, actor, options);
     await setValue(deps, {
-      namespace: CLEAN_UPS,
+      namespace: FOLLOWUP_CLEAN_UPS,
       key: project.id,
       value: { jobId: queued.jobId, at: deps.clock.now() },
     });
@@ -488,11 +487,11 @@ export const makeCleanUp = (deps, enqueue, find) => {
     postpone: projectId =>
       deps.tx.run(async () => {
         await lockChoice(deps, projectId);
-        const last = await getValue(deps, CLEAN_UPS, projectId);
+        const last = await getValue(deps, FOLLOWUP_CLEAN_UPS, projectId);
         const active = await running(deps, last?.jobId);
         if (!active) {
           await setValue(deps, {
-            namespace: CLEAN_UPS,
+            namespace: FOLLOWUP_CLEAN_UPS,
             key: projectId,
             value: { at: deps.clock.now() },
           });

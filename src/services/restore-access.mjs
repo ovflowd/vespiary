@@ -9,7 +9,7 @@ import { KV } from '#api/auth/oauth/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { QUEUE_NAMESPACE } from '#git/queue/constants.mjs';
 import { unapprove } from '#git/queue/entry-approvals.mjs';
-import { fromJson, toJson } from '#store/columns.mjs';
+import { asColumn, fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 import { KV_NAMESPACE as UPDATES } from '#updates/constants.mjs';
 
@@ -17,8 +17,12 @@ import {
   CATALOG_DECISIONS,
   CATALOG_NAMESPACE,
   FORWARDS,
+  RESTORED,
 } from './constants.mjs';
+import { holdCleanUps, holdRequests, pauseReviews } from './restore-loops.mjs';
+import { readRunning } from './restore-running.mjs';
 import { readSettings } from './restore-settings.mjs';
+import { runningJobs } from './store-move.mjs';
 
 /** @import { Queryable, Row, Store } from '#store/types.d.ts' */
 /**
@@ -30,9 +34,6 @@ import { readSettings } from './restore-settings.mjs';
  *   WorkHeld,
  * } from './restore-types.d.ts'
  */
-
-/** Why something waits, where a person reads it. */
-const RESTORED = 'Restored from a backup: check what happened since';
 
 /**
  * The rights in a database, to keep over a restore.
@@ -56,18 +57,56 @@ export const readRights = async db => {
  * with no person and no job, has no settings to keep.
  *
  * @param {Queryable} db - The database in use now
- * @returns {Promise<CurrentState>} Its rights and settings
+ * @returns {Promise<CurrentState>} Its rights, settings and what runs
  */
 export const readCurrent = async db => {
   const rights = await readRights(db);
   const settings = await readSettings(db);
   const job = await db.get('SELECT 1 AS found FROM jobs LIMIT 1');
+  const running = await runningJobs(db);
+  const run = await readRunning(db);
+  const people = await db.all('SELECT * FROM people');
 
   return {
     ...rights,
+    ...run,
     settings,
-    inUse: rights.people.length > 0 || Boolean(job),
+    inUse:
+      rights.people.length > 0 || rights.secrets.length > 0 || Boolean(job),
+    running,
+    owners: people.filter(row => fromJson(row.roles, []).includes('owner')),
   };
+};
+
+/**
+ * Makes sure the owners are in the restored database, so that they keep their
+ * passkeys also where the backup is from somewhere else.
+ *
+ * @param {Queryable} db - The restored database, inside a transaction
+ * @param {Row[]} owners - The owners before the restore
+ * @returns {Promise<void>}
+ */
+export const keepOwners = async (db, owners) => {
+  for (const owner of owners) {
+    const there = await db.get('SELECT 1 AS found FROM people WHERE id = ?', [
+      owner.id,
+    ]);
+
+    if (there) {
+      continue;
+    }
+
+    // Somebody else of the same name in the backup keeps no rights anyway.
+    await db.run('UPDATE people SET name = name || ? WHERE name = ?', [
+      ' (from backup)',
+      owner.name,
+    ]);
+    const names = Object.keys(owner);
+    await db.run(
+      `INSERT INTO people (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
+      names.map(name => asColumn(owner[name]))
+    );
+  }
 };
 
 /**
@@ -345,6 +384,9 @@ export const holdWork = async (db, now) => {
   const queues = await holdQueues(db, now);
   const pools = await stopPools(db, now);
   const rollouts = await cancelRollout(db, now);
+  const reviews = await pauseReviews(db, now);
+  const requests = await holdRequests(db, now);
+  await holdCleanUps(db, now);
   await db.run(
     "UPDATE source_writes SET state = 'denied', error = ?, updated_at = ? WHERE state IN ('pending', 'applying')",
     [RESTORED, now]
@@ -367,6 +409,8 @@ export const holdWork = async (db, now) => {
     queues,
     pools,
     rollouts,
+    reviews,
+    requests,
   };
 };
 
@@ -520,12 +564,6 @@ export const keepRights = async (db, now) => {
   const removedKeys = await keepPasskeys(db, now.passkeys, people);
   const removed = await keepPeople(db, now.people, people);
   await keepGroups(db, now.groups);
-  const secrets = new Set(now.secrets.map(row => row.id));
-  const stored = await db.all('SELECT id FROM secrets');
 
-  return {
-    people: removed,
-    passkeys: removedKeys,
-    secrets: stored.filter(row => !secrets.has(row.id)).length,
-  };
+  return { people: removed, passkeys: removedKeys };
 };

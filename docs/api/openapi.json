@@ -1846,34 +1846,6 @@
         "x-vespiary-projects": "scoped"
       }
     },
-    "/api/v1/backup": {
-      "get": {
-        "operationId": "getBackup",
-        "tags": [
-          "Status"
-        ],
-        "summary": "Download a backup of this node's store",
-        "description": "Roles: `admin`.\n\nA consistent copy of the data as a SQLite file, also of a PostgreSQL store, made through the daemon's own connection and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made). No other program may open a live `vespiary.db`. The text of private chats is in the copy encrypted with the master key; docs/security.md lists under Private chats what stays plain, which includes old chats in a copy made before they were encrypted.",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-vespiary-roles": [
-          "admin"
-        ]
-      }
-    },
     "/api/v1/events": {
       "get": {
         "operationId": "streamEvents",
@@ -2107,6 +2079,335 @@
           "operator"
         ],
         "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/backup": {
+      "get": {
+        "operationId": "getBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Download a new backup of this node's store",
+        "description": "Roles: `admin`.\n\nA consistent copy of the data as a SQLite database, also of a PostgreSQL store, made through the daemon's own connection, checked with `PRAGMA quick_check` and encrypted with the backup key, with its SHA-256 in `x-vespiary-sha256`. It is not kept on the server. A dashboard session confirms it with a passkey; an owner's full-access token and the server's command may without. Audited as `store.backup`. One at a time (`409` while another is made). No other program may open a live `vespiary.db`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups": {
+      "get": {
+        "operationId": "listBackups",
+        "tags": [
+          "Status"
+        ],
+        "summary": "List the backups kept on the server",
+        "description": "Roles: `admin`.\n\nNewest first: the ones made or uploaded here, and the copies a move, an undo or a restore kept. `current` is false for one made with another key than the node's. `next` goes into `cursor` until it is null. There is no scheduled backup and nothing removes old ones.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,16}:[a-z0-9-]{1,101}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "createBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Make a backup now and keep it on the server",
+        "description": "Roles: `admin`.\n\nMakes the backup key at the first one. One copy at a time (`409` while another is made). Audited as `store.backup.create`.",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/status": {
+      "get": {
+        "operationId": "getBackupStatus",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Read the last backup, the key and the last restore",
+        "description": "Roles: `admin`.\n\n`key` names the backup key without its bytes, and is null before the first backup; `key.shownAt` is null until somebody read the key, to save it. `restore` says how the last restore asked for on the dashboard ended, and in `restore.report` what came back without its credential or switched off.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/{id}/file": {
+      "get": {
+        "operationId": "downloadBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Download a kept backup",
+        "description": "Roles: `admin`.\n\nThe encrypted file, with its SHA-256 in `x-vespiary-sha256`. A dashboard session confirms it with a passkey; an owner's full-access token and the server's command may without. Audited as `store.backup`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/upload": {
+      "post": {
+        "operationId": "uploadBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Upload a backup, verified whole before it is kept",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nThe `application/octet-stream` body, up to 4 GiB. A file that was changed, cut short or added to, or that is not an encrypted backup, is refused (`400`). Needs a passkey confirmation. One at a time (`409`). Audited as `store.backup.upload`.",
+        "parameters": [
+          {
+            "name": "x-vespiary-backup-key",
+            "in": "header",
+            "required": false,
+            "description": "The key the file was made with, where it is not this node's.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/key/show": {
+      "post": {
+        "operationId": "showBackupKey",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Read the backup key, to save it",
+        "description": "Roles: `admin`.\n\nWithout the key a backup is lost. A dashboard session confirms it with a passkey; an owner's full-access token and the server's command may without. Audited as `store.backup-key.show`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/key/change": {
+      "post": {
+        "operationId": "changeBackupKey",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Make a new backup key",
+        "description": "Roles: `admin`.\n\nBackups made until now open only with the old key. A dashboard session confirms it with a passkey, the server's command may without, and no token may. Audited as `store.backup-key.change`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/{id}/restore": {
+      "post": {
+        "operationId": "restoreBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Restart Vespiary and restore a kept backup",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nVerifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
       }
     },
     "/api/v1/queue": {

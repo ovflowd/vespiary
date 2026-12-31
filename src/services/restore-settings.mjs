@@ -5,12 +5,11 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 
-import { SETTINGS_SECTIONS, secretPaths } from '#config/settings.mjs';
+import { SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
-import { isSecretRef, refToId } from './secrets.mjs';
 import { STORED_SCHEMAS } from './settings-guard.mjs';
-import { protectedSettings } from './settings-owners.mjs';
+import { keptByRestore } from './settings-owners.mjs';
 
 /** @import { SettingsSection } from '#config/types.d.ts' */
 /** @import { Queryable, Row } from '#store/types.d.ts' */
@@ -65,7 +64,7 @@ const differing = (section, before, after) => {
   }
 
   const whole = WHOLE.filter(([name]) => name === section);
-  const paths = protectedSettings(section, before, after).filter(
+  const paths = keptByRestore(section, before, after).filter(
     path => !whole.some(([, key]) => path[1] === key)
   );
 
@@ -105,66 +104,17 @@ const take = (value, from, path) => {
 };
 
 /**
- * @param {Queryable} db - The restored database
- * @param {Row} row - A secret as the database in use holds it
- * @returns {Promise<void>}
- */
-const putSecret = async (db, row) => {
-  await db.run('DELETE FROM secrets WHERE id = ?', [row.id]);
-  await db.run(
-    'INSERT INTO secrets (id, kind, label, nonce, ciphertext, tag, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [
-      row.id,
-      row.kind,
-      row.label,
-      row.nonce,
-      row.ciphertext,
-      row.tag,
-      row.created_at,
-      row.updated_at,
-    ]
-  );
-};
-
-/**
- * Brings the secrets that the kept settings name, such as a chat token.
- *
- * @param {Queryable} db - The restored database
- * @param {Array<[SettingsSection, any]>} sections - The sections written
- * @param {Row[]} secrets - The secrets of the database in use
- * @returns {Promise<void>}
- */
-const keepSecrets = async (db, sections, secrets) => {
-  const rows = new Map(secrets.map(row => [row.id, row]));
-  const refs = sections.flatMap(([section, value]) =>
-    secretPaths(section, value)
-      .map(path => path.reduce((found, key) => found?.[key], value))
-      .filter(ref => isSecretRef(ref))
-  );
-
-  for (const ref of new Set(refs)) {
-    const row = rows.get(refToId(ref));
-
-    if (row) {
-      await putSecret(db, row);
-    }
-  }
-};
-
-/**
  * Gives the restored database the guarded settings of the one in use.
  *
  * @param {Queryable} db - The restored database, inside a transaction
- * @param {{ settings: Map<string, Row>, secrets: Row[] }} now - The settings
- * and secrets of the database in use
+ * @param {{ settings: Map<string, Row> }} now - The settings of the database
+ * in use
  * @returns {Promise<string[]>} The settings where the backup differed, dotted
  */
 export const keepSettings = async (db, now) => {
   const restored = await readSettings(db);
   /** @type {string[]} */
   const names = [];
-  /** @type {Array<[SettingsSection, any]>} */
-  const written = [];
 
   for (const section of SETTINGS_SECTIONS) {
     const current = now.settings.get(section);
@@ -206,11 +156,8 @@ export const keepSettings = async (db, now) => {
         current?.updated_by ?? null,
       ]
     );
-    written.push([section, value]);
     names.push(...paths.map(path => path.join('.')));
   }
-
-  await keepSecrets(db, written, now.secrets);
 
   return names;
 };

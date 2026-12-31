@@ -295,6 +295,8 @@ const NOT_SENSITIVE = {
   ...reasons('reads, and changes nothing', [
     'GET /api/v1/secrets',
     'GET /api/v1/secrets/:id',
+    'GET /api/v1/backups',
+    'GET /api/v1/backups/status',
     'GET /api/v1/mcp-servers',
     'GET /api/v1/merge-queue',
     'GET /api/v1/standing-approvals',
@@ -443,6 +445,9 @@ const NOT_SENSITIVE = {
       'PATCH /api/v1/orchestrators/:id',
     ]
   ),
+  ...reasons('makes a copy that stays on the server; reading it asks', [
+    'POST /api/v1/backups',
+  ]),
   ...reasons('installs one of a fixed list of sign-in tools', [
     'POST /api/v1/login-tools/:id',
   ]),

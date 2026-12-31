@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { AGENT_HIDDEN } from '#cli/constants.mjs';
 import { StoreAway } from '#store/errors.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -32,6 +33,10 @@ describe('security module', () => {
     assert.equal(config.enabled, true);
     assert.equal(config.approvalTimeoutSec, 600);
     assert.ok(config.protectedPaths.includes(join(daemon.home, 'master.key')));
+    assert.ok(config.protectedPaths.includes(join(daemon.home, 'backup.key')));
+    assert.ok(
+      config.protectedPaths.includes(join(daemon.home, 'restore-pending.json'))
+    );
     assert.ok(
       config.protectedPaths.includes(join(daemon.home, 'gate.json')),
       'agents cannot switch the gate off'
@@ -42,6 +47,22 @@ describe('security module', () => {
     );
     const info = await stat(join(daemon.home, 'gate.json'));
     assert.equal(info.mode & 0o777, 0o600);
+  });
+
+  it('hides the backups and their key from the agent user', async () => {
+    const unit = await readFile(
+      new URL(
+        '../../../deploy/systemd/vespiary-agent@.service',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const hidden = new Set(AGENT_HIDDEN.flat());
+
+    for (const name of ['backup.key', 'backups', 'restore-pending.json']) {
+      assert.ok(hidden.has(name), name);
+      assert.ok(unit.includes(`-/var/lib/vespiary/${name} `), name);
+    }
   });
 
   it('rewrites gate.json when the gate or approval settings change', async () => {

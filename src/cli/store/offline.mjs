@@ -86,7 +86,7 @@ const readSecrets = async (source, env) => {
  * @param {string} home - The data directory
  * @returns {() => void} Ends it
  */
-const lockOffline = home => {
+export const lockOffline = home => {
   const lock = new DatabaseSync(join(home, 'offline.lock'));
 
   try {

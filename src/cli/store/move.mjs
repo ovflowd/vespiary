@@ -17,6 +17,7 @@ import {
   recordStoreAudit,
   runningJobs,
 } from '#services/store-move.mjs';
+import { newBackup } from '#store/backup-library.mjs';
 import { SNAPSHOT } from '#store/constants.mjs';
 import { copyStore } from '#store/copy.mjs';
 import { openStore } from '#store/index.mjs';
@@ -30,14 +31,14 @@ import {
 import { sqliteFiles } from '#store/sqlite-files.mjs';
 
 import { planStore, writeStore } from './config-file.mjs';
-import { freeName, keepAs, putInPlace, removeDatabase } from './files.mjs';
+import { putInPlace, removeDatabase, sealStore, unsealTo } from './files.mjs';
 import { openExisting } from './offline.mjs';
 import { readRecord, writeRecord } from './record.mjs';
 import { parseStore, sameStore, storeName } from './target.mjs';
 import { interrupted, undoMove } from './undo.mjs';
 import { verifySealed } from './verify.mjs';
 
-/** @import { StoreUse } from '#services/types.d.ts' */
+/** @import { StoreUse } from '#services/restore-types.d.ts' */
 /** @import { Store } from '#store/types.d.ts' */
 /** @import { MoveOptions, MoveResult, OfflineNode, StoreSpec } from './types.d.ts' */
 
@@ -233,7 +234,7 @@ const assertUnused = async (source, { nodeId, to, options }) => {
  * @property {Target} target - The new one
  * @property {StoreSpec} to - Where the new one is
  * @property {string | null} path - The old SQLite database
- * @property {string | null} kept - Its name from now on
+ * @property {string | null} kept - The encrypted backup it is kept in
  * @property {MoveOptions} options - What may be lost
  * @property {boolean} committed - Whether the new one is in its place
  * @property {boolean} marked - Whether the old one is marked
@@ -285,12 +286,20 @@ const copyInto = async (node, move) => {
     }
 
     const use = await readUse(db);
+    let inode = null;
+
+    if (path !== null) {
+      const { dev, ino } = await stat(path);
+      inode = { dev, ino };
+    }
+
     await writeRecord(config.home, {
       at: Date.now(),
       from: config.store.driver,
       to: { driver: to.driver, written: to.written },
       kept,
       path,
+      inode,
       config: change,
       use,
     });
@@ -314,13 +323,14 @@ const copyInto = async (node, move) => {
 };
 
 /**
- * Gives a moved SQLite database another name, and leaves a note in its place,
- * while this command still holds its lock.
+ * Keeps a moved SQLite database in an encrypted backup, and leaves a note in
+ * its place, while this command still holds its lock.
  *
+ * @param {OfflineNode} node - The node
  * @param {Move} move - The move
- * @returns {Promise<number>} The size of the old database
+ * @returns {Promise<number>} The size of the backup
  */
-const setAside = async ({ source, to, path, kept }) => {
+const setAside = async (node, { source, to, path, kept }) => {
   const file = String(path);
   const name = String(kept);
   // One file, with nothing beside it that could be applied to the note.
@@ -331,7 +341,7 @@ const setAside = async ({ source, to, path, kept }) => {
   }
 
   try {
-    await keepAs(file, name);
+    await sealStore(node, source, name);
     await writeMovedNote(file, { kept: name, to: storeName(to) });
   } catch (error) {
     await rm(name, { force: true });
@@ -347,14 +357,18 @@ const setAside = async ({ source, to, path, kept }) => {
 /**
  * Takes a move back that failed after the new database was in place.
  *
+ * @param {OfflineNode} node - The node
  * @param {Move} move - The move
  * @returns {Promise<void>}
  */
-const takeBack = async move => {
+const takeBack = async (node, move) => {
   const { source, target, path, kept } = move;
 
   if (move.marked && kept) {
-    await putInPlace(kept, String(path));
+    const plain = `${path}.undoing`;
+    await unsealTo(node, kept, plain);
+    await putInPlace(plain, String(path));
+    await rm(kept);
   } else if (move.marked) {
     await source.tx(unmarkMoved);
   }
@@ -387,7 +401,7 @@ const copyAndSwitch = async (node, move) => {
     let keptBytes = null;
 
     if (move.kept) {
-      keptBytes = await setAside(move);
+      keptBytes = await setAside(node, move);
     }
 
     move.marked = true;
@@ -395,7 +409,7 @@ const copyAndSwitch = async (node, move) => {
 
     return { ...result, keptBytes, config: { written, reason } };
   } catch (error) {
-    await takeBack(move);
+    await takeBack(node, move);
 
     throw error;
   }
@@ -479,11 +493,11 @@ export const moveStore = async (node, options) => {
   let done;
 
   try {
-    // A SQLite database keeps its old rows under another name.
+    // A SQLite database keeps its old rows in an encrypted backup.
     if (source.driver === 'sqlite') {
-      const file = await realpath(String(config.store.url));
-      path = file;
-      kept = freeName(stamp => `${file}.moved-${stamp}`);
+      path = await realpath(String(config.store.url));
+      const made = await newBackup(config.home, 'before-move');
+      kept = made.path;
     }
 
     const target = await openTarget(to, { ...options, replaceOld });

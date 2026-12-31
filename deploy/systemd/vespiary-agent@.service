@@ -43,8 +43,8 @@ LockPersonality=yes
 # No job listens on the port of the daemon's API (docs/security.md#the-api-port). A systemd without BPF leaves this out.
 SocketBindDeny=7700
 # The daemon also keeps these closed to its group; this holds even where a file was created group-readable.
-InaccessiblePaths=-/var/lib/vespiary/master.key -/var/lib/vespiary/vespiary.db -/var/lib/vespiary/vespiary.db-wal -/var/lib/vespiary/vespiary.db-shm
-InaccessiblePaths=-/var/lib/vespiary/config.yaml -/var/lib/vespiary/run -/var/lib/vespiary/executor -/var/lib/vespiary/files -/var/lib/vespiary/logs -/var/lib/vespiary/orchestrator -/var/lib/vespiary/accounts
+InaccessiblePaths=-/var/lib/vespiary/master.key -/var/lib/vespiary/backup.key -/var/lib/vespiary/vespiary.db -/var/lib/vespiary/vespiary.db-wal -/var/lib/vespiary/vespiary.db-shm -/var/lib/vespiary/vespiary.db-journal -/var/lib/vespiary/vespiary.db.restoring -/var/lib/vespiary/vespiary.db.moving -/var/lib/vespiary/vespiary.db.undoing -/var/lib/vespiary/store-move.json
+InaccessiblePaths=-/var/lib/vespiary/config.yaml -/var/lib/vespiary/backups -/var/lib/vespiary/restore-pending.json -/var/lib/vespiary/run -/var/lib/vespiary/executor -/var/lib/vespiary/files -/var/lib/vespiary/logs -/var/lib/vespiary/orchestrator -/var/lib/vespiary/accounts
 # The daemon user's own dotfiles: a umask of 0007 creates them group-writable, and the daemon runs what they configure.
 InaccessiblePaths=-/var/lib/vespiary/.claude -/var/lib/vespiary/.claude.json -/var/lib/vespiary/.codex -/var/lib/vespiary/.grok -/var/lib/vespiary/.copilot -/var/lib/vespiary/.config -/var/lib/vespiary/.gitconfig -/var/lib/vespiary/.git-credentials -/var/lib/vespiary/.ssh -/var/lib/vespiary/.gnupg -/var/lib/vespiary/.npmrc -/var/lib/vespiary/.bashrc -/var/lib/vespiary/.profile
 # Only the daemon talks to the launcher, and no job needs the system bus or the machine's PostgreSQL socket, where the

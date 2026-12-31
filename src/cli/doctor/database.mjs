@@ -1,8 +1,9 @@
 import { lstat, readdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
+import { BACKUPS_DIR } from '#store/backup-library.mjs';
 
 import { formatBytes } from '../format.mjs';
 
@@ -12,9 +13,9 @@ import { formatBytes } from '../format.mjs';
 /** A backup older than this is worth a word. */
 const OLD_BACKUP_DAYS = 7;
 
-/** What a move, an undo or a restore leaves beside the database. */
+/** The copies that a move, an undo or a restore keeps among the backups. */
 const COPY =
-  /(?:\.(?:moved|before-restore|undone)-\d{8}T\d{6}Z(?:-\d+)?|^before-restore-\d{8}T\d{6}Z(?:-\d+)?\.db)$/;
+  /^(?:before-move|before-restore(?:-wal|-journal)?|undone)-\d{8}T\d{6}Z-[0-9a-f]{6}\.vbak$/;
 
 /**
  * The database, its version and how old the last backup is. No check from an
@@ -83,24 +84,13 @@ const copiesIn = async folder => {
 
 /**
  * Names the old databases that moves and restores kept. They hold everything
- * the database held, until somebody deletes them.
+ * the database held, encrypted, until somebody deletes them.
  *
  * @param {BootstrapConfig} config - The bootstrap config
  * @returns {Promise<Check | null>} The check, or null without copies
  */
-export const oldDatabasesCheck = async ({ home, store }) => {
-  const folders = new Set([home]);
-
-  if (store.driver === 'sqlite') {
-    folders.add(dirname(String(store.url)));
-  }
-
-  /** @type {string[]} */
-  const copies = [];
-  for (const folder of folders) {
-    const found = await copiesIn(folder);
-    copies.push(...found);
-  }
+export const oldDatabasesCheck = async ({ home }) => {
+  const copies = await copiesIn(join(home, BACKUPS_DIR));
 
   return copies.length === 0
     ? null

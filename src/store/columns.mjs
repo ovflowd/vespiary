@@ -1,3 +1,5 @@
+/** @import { SqlValue } from './types.d.ts' */
+
 /**
  * An escaped NUL (`\u0000` not preceded by an escaping backslash), which
  * postgres JSONB rejects (22P05).
@@ -80,3 +82,15 @@ export const toBuffer = value =>
   Buffer.isBuffer(value)
     ? value
     : Buffer.from(/** @type {Uint8Array} */ (value));
+
+/**
+ * A value read from one database as another takes it: PostgreSQL gives JSON
+ * columns back as objects.
+ *
+ * @param {unknown} value - The column
+ * @returns {SqlValue} It
+ */
+export const asColumn = value =>
+  value !== null && typeof value === 'object' && !ArrayBuffer.isView(value)
+    ? toJson(value)
+    : /** @type {SqlValue} */ (value);

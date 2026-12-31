@@ -156,7 +156,7 @@ export const createServices = options => {
     withNotificationLock: createNotificationLock(deps),
     leases: createLeasesService(deps),
     health: storeHealth(deps.store),
-    backup: createBackupService({ store: deps.store, paths, clock }),
+    backup: createBackupService({ ...deps, paths }),
   };
   return result;
 };

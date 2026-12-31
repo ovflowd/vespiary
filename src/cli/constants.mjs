@@ -230,9 +230,24 @@ export const AGENT_UNIT_DOCS =
  * then the rest.
  */
 export const AGENT_HIDDEN = Object.freeze([
-  ['master.key', 'vespiary.db', 'vespiary.db-wal', 'vespiary.db-shm'],
+  [
+    'master.key',
+    'backup.key',
+    'vespiary.db',
+    'vespiary.db-wal',
+    'vespiary.db-shm',
+    'vespiary.db-journal',
+    // The new database of a restore, a move or an undo, while one is made.
+    'vespiary.db.restoring',
+    'vespiary.db.moving',
+    'vespiary.db.undoing',
+    // What the last move was, with the address of the other database.
+    'store-move.json',
+  ],
   [
     'config.yaml',
+    'backups',
+    'restore-pending.json',
     'run',
     'executor',
     'files',

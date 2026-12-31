@@ -246,6 +246,7 @@ export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-vespiary-key"]',
+  'req.headers["x-vespiary-backup-key"]',
   'req.headers["sec-websocket-protocol"]',
   'res.headers["set-cookie"]',
   'res.headers["x-vespiary-key"]',
@@ -253,6 +254,7 @@ export const REDACT_PATHS = [
   'headers.authorization',
   'headers.cookie',
   'headers["x-vespiary-key"]',
+  'headers["x-vespiary-backup-key"]',
   'token',
   'apiKey',
   'secret',
@@ -270,3 +272,10 @@ export const REDACT_PATHS = [
 
 /** Maximum text length for a notification submission. */
 export const NOTIFICATION_TEXT_LIMIT = 6000;
+
+// Here, as the hook gate protects them and loads little else.
+/** The file in the data directory with the key that encrypts backups. */
+export const BACKUP_KEY_FILE = 'backup.key';
+
+/** The file in the data directory that holds a restore to apply. */
+export const RESTORE_PENDING_FILE = 'restore-pending.json';

@@ -3,7 +3,7 @@ import { conflict } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
 
-import { LATE_NOTE, PRIVATE_DECISION } from './constants.mjs';
+import { LATE_NOTE, PRIVATE_DECISION, RESTORED } from './constants.mjs';
 import { MISSED, missedFollowUp } from './request-follow-up.mjs';
 import { countRequests, readableChats } from './request-query.mjs';
 import { requestTextSchema } from './request-thread.mjs';
@@ -137,7 +137,8 @@ export const handOff = async (deps, id, reason, actor) => {
 };
 
 /** Give the orchestrator back what earlier versions took from it when it was
- * late, so a person's message is still delivered once it recovers.
+ * late, so a person's message is still delivered once it recovers. None of the
+ * three takes what a restore holds (`RESTORED`).
  * @param {ServiceDeps} deps - Store
  * @returns {Promise<number>} How many requests were handed back.
  */
@@ -161,8 +162,8 @@ export const restoreOwed = async ({ store }) => {
   const chats = await store.run(
     `UPDATE requests SET waiting_on = 'agent', escalation_reason = ?
       WHERE status = 'open' AND waiting_on = 'human' AND kind <> 'approval'
-        AND chat_kind = 'dm'`,
-    [PRIVATE_DECISION]
+        AND chat_kind = 'dm' AND COALESCE(escalation_reason, '') <> ?`,
+    [PRIVATE_DECISION, RESTORED]
   );
   return changes + own.changes + chats.changes;
 };
