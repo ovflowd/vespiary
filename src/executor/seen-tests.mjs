@@ -26,7 +26,7 @@ import { vitestReader } from './seen-vitest.mjs';
 /** @import { Read } from './seen-node.mjs' */
 /** @typedef {{cwd:string,mask:(text:string)=>string}} Place Where the check ran, and what hides secrets */
 /** `file` is the one below the check's own folder, if it is known.
- * @typedef {{id:string,path:string,ms:number,file:string,result:'failed'|'passed'}} Known */
+ * @typedef {{id:string,path:string,ms:number,file:string,result:'failed'|'passed',shared?:boolean}} Known */
 
 /** Of one run. */
 const BYTES_MAX = 64 * 1024 * 1024;
@@ -184,7 +184,7 @@ function harmless(text, mask) {
 /** @param {Known} test - What was read
  * @param {Place} place - Of the check
  * @returns {Seen['tests']} It, or nothing if its name cannot be shown */
-function toTest({ id, path, ms, file, result }, { mask }) {
+function toTest({ id, path, ms, file, result, shared }, { mask }) {
   const name = harmless(path, mask);
   const known = file.length <= FILE_MAX && harmless(file, mask) === file;
   if (!name || !known) {
@@ -197,6 +197,7 @@ function toTest({ id, path, ms, file, result }, { mask }) {
       name: truncate(name, NAME_MAX),
       result,
       ...(ms > SLOW_MS && { durationMs: Math.round(ms) }),
+      ...(shared && { shared }),
     },
   ];
 }
@@ -214,7 +215,7 @@ const idOf = (format, file, path) =>
  * @param {Place} place - Of the check
  * @returns {{sums:Omit<Seen,'tests'>,tests:Known[]}} What to keep, before anybody looked at the names */
 function summarize(format, read, code, { cwd }) {
-  const { ran, failed, flaky = 0, slow, untimed } = read;
+  const { ran, failed, flaky = 0, slow, untimed, names } = read;
   requireProof(code === Number(failed.length > 0));
   // A file that cannot load is no test.
   requireProof(
@@ -231,9 +232,9 @@ function summarize(format, read, code, { cwd }) {
       result: /** @type {const} */ ('failed'),
     })),
     ...slow.map(test => ({ ...test, result: /** @type {const} */ ('passed') })),
-  ].flatMap(({ path, ms, file = '', result }) =>
+  ].flatMap(({ path, ms, file = '', result, shared }) =>
     path && path.length <= PATH_MAX
-      ? [{ id: idOf(format, file, path), path, ms, file, result }]
+      ? [{ id: idOf(format, file, path), path, ms, file, result, shared }]
       : []
   );
   const same = Map.groupBy(tests, test => test.id);
@@ -250,6 +251,9 @@ function summarize(format, read, code, { cwd }) {
       failed: failed.length,
       flaky,
       ...(untimed && { untimed }),
+      ...(names && {
+        names: hash('sha256', JSON.stringify(names.toSorted())),
+      }),
     },
     tests: [
       ...alone('failed')

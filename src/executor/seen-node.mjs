@@ -8,20 +8,23 @@ import { SLOW_MS } from './check-evidence.mjs';
 /** `odd` says that nobody knows the name: it has several lines, of which this is
  * only the first, or a test printed a part of it.
  * @typedef {{name:string,odd:boolean}} Titled */
-/** @typedef {Titled & {ms:number,suites:Titled[]}} Result */
+/** `remarked` says that the line of a failure has a remark.
+ * @typedef {Titled & {ms:number,suites:Titled[],remarked?:boolean}} Result */
 /** `names` has a number for each name, `failed` nothing for two equal lines, and
  * `last` is what an unmarked line can still belong to.
- * @typedef {{open:Titled[],results:number,names:number[],failed:Map<string,Result|null>,slow:Result[],last?:Titled}} Tree */
+ * @typedef {{open:Titled[],results:number,names:number[],failed:Map<string,Result|null>,slow:Result[],last?:Titled,ran:Ran,closed:number[],skipped:Set<number>}} Tree */
 /** `folders` are those that its error names the file in.
  * @typedef {{line:string,file:string,folders:Set<string>}} Failure */
 /** @typedef {{file:string,naming:boolean,failures:Failure[]}} Listing The list at the end */
 /** `file` is as the runner sees it from its own folder.
- * @typedef {{path?:string,ms:number,file:string,folders:string[]}} Failed Without a path if nobody can tell its name */
+ * `shared` says that another run with the same names need not have run this test.
+ * @typedef {{path?:string,ms:number,file:string,folders:string[],shared?:boolean}} Failed Without a path if nobody can tell its name */
 /** Not every runner prints the file of a test that passed.
  * @typedef {Pick<Failed,'path'|'ms'> & Partial<Failed>} Slow */
 /** What a run says, if all of it agrees. `flaky` counts what the runner itself repeated,
- * `untimed` says that it prints no times.
- * @typedef {{ran:number,failed:Failed[],flaky?:number,slow:Slow[],untimed?:boolean}} Read */
+ * `untimed` says that it prints no times, `names` has what passed or failed, if
+ * all of it is known.
+ * @typedef {{ran:number,failed:Failed[],flaky?:number,slow:Slow[],untimed?:boolean,names?:string[]}} Read */
 
 /** Characters of a line, and of a name with those of the suites around it. */
 export const LINE_MAX = 4096;
@@ -31,6 +34,9 @@ export const PATH_MAX = 600;
 /** Lines kept of each kind. */
 export const LINES_MAX = 200;
 export const DEPTH_MAX = 32;
+/** Names of one run that are sorted for their digest, and their characters. */
+const NAMES_MAX = 50_000;
+const NAMES_CHARS = 4 * 1024 * 1024;
 
 /** What Node prints after the tree, in this order. */
 const TOTALS = [
@@ -50,6 +56,9 @@ const MARK = /^( *)([✔✖﹣⚠▶]) (.*)$/;
  * before it, without a line end. */
 const SIGN = /[✔✖﹣⚠▶] /;
 const LOCATION = /^test at (.+):\d+:\d+$/;
+/** Behind the time of a result: a todo, an expected failure or the reason that
+ * the project gave. */
+const REMARK = /ms\) # /;
 /** A line of the reporter, also if only its start is known. */
 const REPORTED = /^(?: *[✔✖﹣⚠▶]|ℹ|test at) /;
 
@@ -105,6 +114,65 @@ export function numberOf(text) {
     sum = Math.imul(sum + text.charCodeAt(i) + 1, 16_777_619);
   }
   return sum;
+}
+
+/** What tells which tests a run ran. It is of no use as soon as one name is not
+ * certain.
+ * @typedef {{add:(name:string|undefined)=>void,doubt:()=>void,names:()=>string[]|undefined}} Ran */
+
+/** @returns {Ran} The names of one run */
+export function ranNames() {
+  /** @type {string[]|undefined} */
+  let names = [];
+  let chars = 0;
+  /** No digest comes of this run. */
+  const doubt = () => {
+    names = undefined;
+  };
+  return {
+    doubt,
+    /** @param {string|undefined} name - Whole one, or nothing if it is too long */
+    add: name => {
+      chars += name?.length ?? 0;
+      // Sorting more would take too long.
+      if (
+        name === undefined ||
+        SIGN.test(name) ||
+        chars > NAMES_CHARS ||
+        Number(names?.length) >= NAMES_MAX
+      ) {
+        doubt();
+      }
+      names?.push(alone(name ?? ''));
+    },
+    /** @returns {string[]|undefined} All of them, if each is certain */
+    names: () => names,
+  };
+}
+
+/** Keep what passed or failed, and what else a name can stand for.
+ * @param {Tree} tree - With the suites around it
+ * @param {{mark:string,title:string,closing:boolean}} line - How it went, its name and time, and whether it is a suite
+ * @param {Result} result - Test, or a suite that ends */
+function note(tree, { mark, title, closing }, result) {
+  // Also in a line that is left out below, so that no name there is odd either.
+  if (result.odd || SIGN.test(title)) {
+    tree.ran.doubt();
+  }
+  const path = pathOf([...tree.open, { name: result.name, odd: false }]);
+  if (closing && path !== undefined) {
+    tree.closed.push(numberOf(path));
+  }
+  if (mark === '﹣' && path !== undefined) {
+    tree.skipped.add(numberOf(path));
+  }
+  // A skipped test did not pass, nor did a todo or an expected failure, which
+  // carry a remark. A failure with one failed, but as no other run can tell.
+  const remarked = REMARK.test(title);
+  result.remarked = mark === '✖' && remarked;
+  if (mark === '✖' || (mark === '✔' && !remarked)) {
+    tree.ran.add(path);
+  }
 }
 
 /** @param {string} title - Name and time
@@ -167,6 +235,7 @@ function readTree(tree, line) {
     // The time of a name with several lines comes after the last one.
     if (tree.last && timed(line)) {
       tree.last.odd = true;
+      tree.ran.doubt();
     }
     return;
   }
@@ -191,6 +260,7 @@ function readTree(tree, line) {
   } else {
     addName(tree, result.name);
   }
+  note(tree, { mark, title, closing: Boolean(suite) }, result);
   if (mark === '✖') {
     const key = `✖ ${title}`;
     result.name = alone(result.name);
@@ -250,6 +320,41 @@ const known = result =>
     ? undefined
     : pathOf([...result.suites, result]);
 
+/** @param {number[]} numbers - One for each name
+ * @param {(string|undefined)[]} paths - Some names
+ * @returns {Map<number,number>} How often each of those is there, by its number */
+function countOf(numbers, paths) {
+  const counts = new Map(paths.map(path => [numberOf(path ?? ''), 0]));
+  for (const number of numbers) {
+    const count = counts.get(number);
+    if (count !== undefined) {
+      counts.set(number, count + 1);
+    }
+  }
+  return counts;
+}
+
+/** The names alone tell two runs apart. So a failed test can only be known to
+ * have run in another if nothing else has its name, and no suite around it can
+ * have been left out as a whole.
+ * @param {Tree} tree - All of it
+ * @param {(Result|null)[]} results - Failed ones
+ * @returns {(result:Result)=>boolean} Whether one of them cannot be told apart */
+function sharedIn({ names, closed, skipped }, results) {
+  const paths = results.map(result => (result ? known(result) : undefined));
+  const counts = countOf([...names, ...closed], paths);
+  return result => {
+    const around = result.suites.map((_, i) =>
+      pathOf(result.suites.slice(0, i + 1))
+    );
+    return (
+      Boolean(result.remarked) ||
+      Number(counts.get(numberOf(known(result) ?? ''))) > 1 ||
+      around.some(path => skipped.has(numberOf(path ?? '')))
+    );
+  };
+}
+
 /** Whatever does not add up is no result.
  * @param {Record<string,number>} totals - What Node counted
  * @param {Tree} tree - Lines before that
@@ -264,15 +369,14 @@ function agreed(totals, tree, { failures }) {
   requireProof(failures.length === fail);
   // The tree names no file, so nobody can tell two of one name apart.
   const paths = slow.map(known);
-  const times = new Map(paths.map(path => [numberOf(path ?? ''), 0]));
-  for (const number of names) {
-    const count = times.get(number);
-    if (count !== undefined) {
-      times.set(number, count + 1);
-    }
-  }
+  const times = countOf(names, paths);
+  const shared = sharedIn(
+    tree,
+    failures.map(({ line }) => failed.get(line) ?? null)
+  );
   return {
     ran: tests - skipped,
+    names: tree.ran.names(),
     slow: slow.flatMap(({ ms }, i) => {
       const path = paths[i];
       const only = path !== undefined && times.get(numberOf(path)) === 1;
@@ -286,6 +390,7 @@ function agreed(totals, tree, { failures }) {
         ms: result?.ms ?? 0,
         file,
         folders: [...folders],
+        ...(result && shared(result) && { shared: true }),
       };
     }),
   };
@@ -295,7 +400,16 @@ function agreed(totals, tree, { failures }) {
  * Takes each line, or its start if it is too long. Both throw if there is nothing to say */
 export function nodeReader() {
   /** @type {Tree} */
-  const tree = { open: [], results: 0, names: [], failed: new Map(), slow: [] };
+  const tree = {
+    open: [],
+    results: 0,
+    names: [],
+    failed: new Map(),
+    slow: [],
+    ran: ranNames(),
+    closed: [],
+    skipped: new Set(),
+  };
   /** @type {Listing} */
   const listing = { file: '', naming: false, failures: [] };
   /** @type {Record<string,number>} */

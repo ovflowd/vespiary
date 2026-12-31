@@ -53,6 +53,9 @@ export const seenSchema = z
     flaky: smallCount,
     // The runner printed no times, so nobody knows which tests were slow.
     untimed: z.boolean().optional(),
+    // Of the names of all that passed or failed: another run with the same one
+    // ran the same tests.
+    names: digest.optional(),
     tests: z
       .array(
         z.object({
@@ -62,6 +65,8 @@ export const seenSchema = z
           name: nameSchema,
           result: z.enum(['failed', 'flaky', 'passed']),
           durationMs: z.int().positive().max(DAY_MS).optional(),
+          // Such a run need not have run this one.
+          shared: z.boolean().optional(),
         })
       )
       .max(FAILED_KEPT + SLOW_KEPT),

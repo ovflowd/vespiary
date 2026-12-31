@@ -24342,6 +24342,10 @@
                             "untimed": {
                               "type": "boolean"
                             },
+                            "names": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
                             "tests": {
                               "maxItems": 25,
                               "type": "array",
@@ -24373,6 +24377,9 @@
                                     "type": "integer",
                                     "exclusiveMinimum": 0,
                                     "maximum": 86400000
+                                  },
+                                  "shared": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [

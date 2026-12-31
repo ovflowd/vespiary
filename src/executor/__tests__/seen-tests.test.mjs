@@ -1,6 +1,7 @@
 /** @import { TestContext } from 'node:test' */
 
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
@@ -550,4 +551,126 @@ it('never throws', () => {
   seen.output(Buffer.from(good));
   assert.equal(seen.end(1, { cwd: '/', mask: String }), undefined);
   assert.equal(read(good, 1, { mask: unable }), undefined);
+});
+
+/** @param {string[]} list - What passed or failed
+ * @returns {string} The digest that a run of them gets */
+const digestOf = list => hash('sha256', JSON.stringify(list.toSorted()));
+/** @param {string[]} lines - Tests at the top
+ * @param {{skipped?:number,todo?:number,fail?:string[]}} [more] - Totals
+ * @returns {string|undefined} Digest of their names */
+const digestIn = (lines, more) =>
+  read(output(lines, more), Number(Boolean(more?.fail)))?.names;
+
+it('keeps a SHA-256 of the sorted names of what passed or failed', () => {
+  const lines = ['✔ b (1ms)', '✔ a (1ms)', '✔ b (2ms)'];
+  assert.equal(digestIn(lines), digestOf(['a', 'b', 'b']), 'each is counted');
+  assert.equal(digestIn(lines.toReversed()), digestOf(['a', 'b', 'b']));
+  assert.notEqual(digestIn(lines.slice(1)), digestOf(['a', 'b', 'b']));
+  const failing = ['✔ a (1ms)', '✖ b (1ms)'];
+  assert.equal(digestIn(failing, { fail: [failing[1]] }), digestOf(['a', 'b']));
+  assert.equal(
+    digestIn(
+      ['✔ a (1ms)', '﹣ x (1ms) # SKIP', '⚠ y (1ms) # TODO', '﹣ z (1ms) # no'],
+      { skipped: 2, todo: 1 }
+    ),
+    digestOf(['a']),
+    'a skipped test and a todo that fails did not pass'
+  );
+  const sums = read(output(lines), 0);
+  assert.deepEqual(seenSchema.parse(sums), sums);
+  assert.ok(!seenSchema.safeParse({ ...sums, names: 'a, b' }).success);
+});
+
+for (const version of ['24', '26']) {
+  it(`puts into the digest only what Node ${version} marks as passed or failed`, () => {
+    const seen = read(recorded(`${version}-signs`));
+    // Not the todo that passes, also with a reason of its own, and not the
+    // failure that was expected: each has a remark behind its time.
+    assert.equal(
+      seen?.names,
+      digestOf([
+        'suite all skipped',
+        'parent',
+        'expected failure that passes',
+        'name # TODO in it',
+        'plain',
+        'hooked / e',
+        'hooked',
+      ])
+    );
+    assert.deepEqual(
+      seen?.tests.map(test => [test.name, Boolean(test.shared)]).toSorted(),
+      [
+        ['expected failure that passes', true],
+        ['parent', false],
+      ]
+    );
+  });
+}
+
+it('gives no digest if one name is not certain', () => {
+  const sure = '✔ a (1ms)';
+  assert.ok(digestIn([sure]));
+  for (const [odd, ...more] of [
+    // Several lines: the time comes with the last one.
+    ['✔ b', 'c (1ms)'],
+    ['✔ b (1ms)', ' (0.1ms)'],
+    // No time at all.
+    ['✔ b'],
+    // Printed without a line end, in front of the line of the next test.
+    ['✔ ready✔ pays (1ms)'],
+    [`✔ ${'long '.repeat(121)}(1ms)`],
+  ]) {
+    const text = output([sure, odd]).replace(odd, [odd, ...more].join('\n'));
+    const seen = read(text, 0);
+    assert.ok(seen, odd);
+    assert.equal(seen.names, undefined, odd);
+  }
+  const skipped = ['﹣ b', 'c (1ms) # SKIP'];
+  const text = output([sure, skipped[0]], { skipped: 1 }).replace(
+    skipped[0],
+    skipped.join('\n')
+  );
+  assert.equal(read(text, 0)?.names, undefined, 'also of a skipped one');
+});
+
+/** @param {number} count - Tests
+ * @param {number} [length] - Characters before the number of each name
+ * @returns {string[]} Their result lines */
+const many = (count, length = 0) =>
+  Array.from({ length: count }, (_, n) => `✔ ${'x'.repeat(length)}${n} (1ms)`);
+
+it('gives no digest for more names than it can sort in time', () => {
+  assert.ok(digestIn(many(50_000)));
+  assert.equal(digestIn(many(50_001)), undefined, 'names');
+  assert.equal(digestIn(many(8000, 560)), undefined, 'characters');
+});
+
+it('marks a failed test whose name says too little about another run', () => {
+  const fails = '✖ works (1ms)';
+  /** @param {string[]} lines
+   * @param {{skipped?:number}} [more]
+   * @returns {boolean|undefined} */
+  const shared = (lines, more) =>
+    read(output(lines, { ...more, fail: [fails] }))?.tests[0].shared;
+  assert.equal(shared([fails, '✔ other (1ms)']), undefined);
+  assert.equal(shared([fails, '✔ works (2ms)']), true);
+  assert.equal(shared([fails, '﹣ works (2ms) # SKIP'], { skipped: 1 }), true);
+  // A skipped suite does not say which tests it has.
+  const tree = [
+    '▶ cart',
+    '  ✖ works (1ms)',
+    '✖ cart (2ms)',
+    '﹣ cart (0ms) # SKIP',
+  ];
+  const text = output([tree[1], tree[3]], {
+    fail: ['✖ works (1ms)'],
+    skipped: 1,
+  })
+    .replace([tree[1], tree[3]].join('\n'), tree.join('\n'))
+    .replace('ℹ suites 0', 'ℹ suites 1');
+  assert.equal(read(text)?.tests[0].shared, true);
+  const whole = read(text.replace('﹣ cart (0ms)', '﹣ mail (0ms)'));
+  assert.equal(whole?.tests[0].shared, undefined);
 });
