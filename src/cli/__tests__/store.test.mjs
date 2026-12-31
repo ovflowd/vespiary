@@ -32,6 +32,7 @@ import { createTestServices, TEST_KEY } from '#test/services.mjs';
 import { createTestSchema, PG_URL } from '#test/stores.mjs';
 
 import { databaseCheck, oldDatabasesCheck } from '../doctor/database.mjs';
+import { readRecord } from '../store/record.mjs';
 import { storeName } from '../store/target.mjs';
 import { cli, socketHome } from './fixtures/cli.mjs';
 
@@ -1369,6 +1370,18 @@ describe('a database from outside, or a second try', () => {
     const note = await readFile(n.database, 'utf8');
     assert.ok(jobs > 0);
     assert.match(note, /^Vespiary moved/);
+  });
+
+  it('remembers no file of a database it has removed', async () => {
+    await using n = await node();
+    const other = join(n.home, 'other.db');
+
+    await n.run(['store', 'move', other, '--yes']);
+
+    // Its inode can go to the next file at that path.
+    const record = await readRecord(n.home);
+    assert.ok(record);
+    assert.equal(record.inode, null);
   });
 
   it('undoes nothing over another database at the old path', async () => {

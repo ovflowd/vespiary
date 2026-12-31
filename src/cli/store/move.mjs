@@ -323,6 +323,22 @@ const copyInto = async (node, move) => {
 };
 
 /**
+ * Drops the old file's inode from the record once the file is gone: a file
+ * system may give it to the next file, and another database at that path would
+ * then pass for the old one.
+ *
+ * @param {string} home - The daemon home
+ * @returns {Promise<void>}
+ */
+const forgetInode = async home => {
+  const record = await readRecord(home);
+
+  if (record) {
+    await writeRecord(home, { ...record, inode: null });
+  }
+};
+
+/**
  * Keeps a moved SQLite database in an encrypted backup, and leaves a note in
  * its place, while this command still holds its lock.
  *
@@ -343,6 +359,7 @@ const setAside = async (node, { source, to, path, kept }) => {
   try {
     await sealStore(node, source, name);
     await writeMovedNote(file, { kept: name, to: storeName(to) });
+    await forgetInode(node.config.home);
   } catch (error) {
     await rm(name, { force: true });
 
