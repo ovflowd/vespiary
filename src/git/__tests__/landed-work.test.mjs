@@ -300,6 +300,7 @@ for (const target of [
   'pinned commit matching the parent tip on main',
   'pinned commit with a verified release target',
   'pinned tag',
+  'pinned tag with a parent targeting main',
   'missing branch',
   'explicit branch',
 ]) {
@@ -316,6 +317,7 @@ for (const target of [
       'pinned commit matching the parent tip on main': base,
       'pinned commit with a verified release target': base,
       'pinned tag': 'refs/tags/release',
+      'pinned tag with a parent targeting main': 'refs/tags/release',
       'missing branch': 'missing',
       'explicit branch': 'main',
     }[target];

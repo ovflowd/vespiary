@@ -123,8 +123,15 @@ function lockfileScopes(command) {
     command.match(/(?:[^\s'";&|]+|'[^']*'|"[^"]*")+|[\n;&|]/g) ?? [];
   let flags;
   let manager = '';
-  for (const [index, token] of tokens.entries()) {
+  let directory;
+  for (const [index, token] of [...tokens, ';'].entries()) {
     if (/^[\n;&|]$/.test(token)) {
+      if (directory) {
+        const directories = scopes.get(manager) ?? new Set();
+        directories.add(directory);
+        scopes.set(manager, directories);
+      }
+      directory = undefined;
       flags = undefined;
       continue;
     }
@@ -144,9 +151,8 @@ function lockfileScopes(command) {
         ? tokens[index + 1]?.replaceAll(/['"]/g, '')
         : word.slice(equal + 1);
     if (value && !/^[\n;&|]$/.test(value)) {
-      const directories = scopes.get(manager) ?? new Set();
-      directories.add(normalize(value).replace(/\/$/, ''));
-      scopes.set(manager, directories);
+      // Repeating a directory option changes the scope of this invocation.
+      directory = normalize(value).replace(/\/$/, '');
     }
   }
   return scopes;

@@ -745,6 +745,7 @@ for (const scenario of [
   'setupCommand changes and lockfile repair fails',
   'setupCommand changes and lockfile repair fails before a review finds blockers',
   'setupCommand changes and a manual review is queued',
+  'setupCommand changes then returns to the failed setup',
   'setupCommand stays the same',
 ]) {
   it(`rechecks the failed attempt's setup after ${scenario}`, async () => {
@@ -767,6 +768,11 @@ for (const scenario of [
             await projects.update(project.id, { reviewInstall: true });
           } else if (scenario.includes('changes')) {
             await projects.update(project.id, { setupCommand: 'npm ci' });
+            if (scenario.includes('returns')) {
+              await projects.update(project.id, {
+                setupCommand: project.setupCommand,
+              });
+            }
           }
           // The post-launch PID update must keep the original fingerprint.
           await queue.markRunning(job.id, job.leaseToken, { pid: 123 });
@@ -792,7 +798,7 @@ for (const scenario of [
     await upkeep(t);
     await upkeep(t);
     const queued = await queue.list();
-    if (scenario.endsWith('stays the same')) {
+    if (scenario.endsWith('stays the same') || scenario.includes('returns')) {
       assert.deepEqual(queued, []);
       return;
     }
@@ -910,6 +916,7 @@ for (const outcome of [
 
 for (const scenario of [
   'same commit after a successful merge queue rebuild',
+  'moving branch after a successful merge queue rebuild',
   'failed merge queue rebuild after deleting the original',
   'failed review lockfile writer after deleting the original',
 ]) {
@@ -917,6 +924,7 @@ for (const scenario of [
     await using t = await createTestServices();
     const rebuild = scenario.includes('merge queue rebuild');
     const sameCommit = scenario.startsWith('same commit');
+    const succeeded = scenario.includes('successful');
     const root = await (rebuild
       ? setup(t, { enabled: false })
       : exhaustSetup(t, lockFailure));
@@ -944,7 +952,7 @@ for (const scenario of [
     }
     const job = await queue.lease({ nodeId: 'node' });
     assert.ok(job);
-    if (sameCommit) {
+    if (succeeded) {
       await queue.complete(job.id, job.leaseToken, {
         metadata: { baseCommit: checkout },
       });
@@ -963,7 +971,7 @@ for (const scenario of [
         return { job: queued, approvalRef: null };
       });
     let copy = await repeat(job.id);
-    if (!sameCommit) {
+    if (!succeeded) {
       const attempt = await queue.lease({ nodeId: 'node' });
       assert.equal(attempt?.id, copy.job.id);
       assert.ok(attempt);

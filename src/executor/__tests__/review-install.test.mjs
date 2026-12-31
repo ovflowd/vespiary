@@ -459,6 +459,7 @@ for (const [command, lockfile, directory] of [
   ['npm ci', 'package-lock.json', '.'],
   ['npm --prefix app ci', 'package-lock.json', 'app'],
   ['npm --prefix=app ci', 'package-lock.json', 'app'],
+  ['npm --prefix . --prefix=app ci', 'package-lock.json', 'app'],
   ['npm --prefix="./my app/" ci', 'package-lock.json', 'my app'],
   ['pnpm --dir app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
   ['pnpm --dir=app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
