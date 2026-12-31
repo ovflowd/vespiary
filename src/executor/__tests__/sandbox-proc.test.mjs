@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
-import { reviewSandbox } from '#test/bubblewrap.mjs';
+import { reviewSandbox, reviewSandboxMode } from '#test/bubblewrap.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { restrictWrites, sandboxedCommand } from '../sandbox-probe.mjs';
@@ -50,36 +50,42 @@ describe('the sandbox /proc mount', () => {
     ]);
   });
 
-  it(`reaches no process outside, and ends all of its own`, async t => {
-    const works = await reviewSandbox(t);
-    if (!works) {
-      return;
-    }
-    await using dir = await tempDirectory('vespiary-pids-');
-    const { pid } = process;
-    const script = `kill -0 ${pid} 2>/dev/null && echo reached
-(sleep 0.5; echo late > ${dir.path}/late) &
-if test -e /proc/self; then
+  for (const proc of /** @type {const} */ (['mount', 'empty'])) {
+    it(`reaches no process outside, and ends all of its own (${proc})`, async t => {
+      const works = await reviewSandboxMode(t, proc);
+      if (!works) {
+        return;
+      }
+      await using dir = await tempDirectory('vespiary-pids-');
+      const { pid } = process;
+      const script = `kill -0 ${pid} 2>/dev/null && echo reached
+(sleep 0.5; echo late > "$1/late") &
+if test "$2" = mount; then
   read -r self rest < /proc/self/stat && test "$self" = "$$" && echo ok
   read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"
 else
-  test ! -e /proc/1 && echo ok && echo empty
+  test -d /proc && test ! -e /proc/self && test ! -e /proc/1 && echo ok && echo empty
 fi`;
-    const { command, args } = await sandboxedCommand(
-      [dir.path],
-      { command: 'sh', args: ['-c', script] },
-      process.env
-    );
-    const result = await runCommand(command, args);
-    const [said, group] = result.stdout.trim().split('\n');
-    assert.equal(said, 'ok', result.stderr);
-    // 0 stands for a process group outside. A signal to it would leave.
-    const stat = await readFile('/proc/self/stat', 'utf8');
-    assert.ok(!['0', stat.split(' ')[4]].includes(group), group);
-    await delay(1000);
-    const late = await pathExists(join(dir.path, 'late'));
-    assert.equal(late, false);
-  });
+      const result = await runCommand(
+        'bwrap',
+        restrictWrites(
+          [dir.path],
+          ['/bin/sh', '-c', script, 'test', dir.path, proc],
+          { proc }
+        )
+      );
+      assert.equal(result.code, 0, result.stderr);
+      const [said, group] = result.stdout.trim().split('\n');
+      assert.equal(said, 'ok', result.stderr);
+      assert.match(group, proc === 'mount' ? /^\d+$/ : /^empty$/);
+      // 0 stands for a process group outside. A signal to it would leave.
+      const stat = await readFile('/proc/self/stat', 'utf8');
+      assert.ok(!['0', stat.split(' ')[4]].includes(group), group);
+      await delay(1000);
+      const late = await pathExists(join(dir.path, 'late'));
+      assert.equal(late, false);
+    });
+  }
 
   it("ends all of a review's setup before it reports its end", async t => {
     const works = await reviewSandbox(t);

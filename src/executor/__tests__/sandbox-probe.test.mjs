@@ -10,20 +10,22 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { pathExists } from '#core/file-entry.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { runCommand } from '#core/process.mjs';
+import { reviewSandbox } from '#test/bubblewrap.mjs';
 import { socketPath } from '#test/socket.mjs';
 
 import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
 import { sandboxHint } from '../sandbox-hint.mjs';
 import {
-  detectProcMode,
   probeReviewSandbox,
   probeSandbox,
   sandboxedCommand,
@@ -160,8 +162,6 @@ esac`
       });
       assert.deepEqual(launcherCodex.sandbox, sandbox);
       assert.deepEqual(launcherReview.sandbox, probe);
-      const mode = await detectProcMode(env);
-      assert.equal(mode, requirement ? 'mount' : 'empty');
       const boxed = sandboxedCommand([dir], { command: 'git', args: [] }, env);
       if (requirement) {
         await assert.rejects(boxed, requirement);
@@ -180,6 +180,72 @@ esac`
       }
     });
   }
+
+  it('starts packaged Codex with a denied procfs mount', async t => {
+    const codex = process.env.VESPIARY_TEST_CODEX;
+    if (!codex) {
+      return t.skip(
+        'set VESPIARY_TEST_CODEX to the packaged Codex launcher on a worker that denies fresh procfs'
+      );
+    }
+    const works = await reviewSandbox(t);
+    if (!works) {
+      return;
+    }
+    assert.ok(
+      isAbsolute(codex),
+      'use an absolute path to the packaged Codex launcher'
+    );
+    const home = join(dir, 'codex-home');
+    await mkdir(home);
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      CODEX_HOME: home,
+    };
+    const server = createHttpServer((_request, response) => {
+      response.writeHead(400, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({ error: { message: 'end of startup test' } })
+      );
+    });
+    t.after(() => server.close());
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const args = [
+      '-c',
+      'model_provider="fixture"',
+      '-c',
+      'model_providers.fixture.name="Fixture"',
+      '-c',
+      `model_providers.fixture.base_url="http://127.0.0.1:${address.port}/v1"`,
+      '-c',
+      'model_providers.fixture.wire_api="responses"',
+      '-c',
+      'model_providers.fixture.request_max_retries=0',
+      '-c',
+      'model_providers.fixture.stream_max_retries=0',
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      'startup smoke test',
+    ];
+    const boxed = await sandboxedCommand([dir], { command: codex, args }, env, {
+      tempRoot: dir,
+    });
+    assert.ok(
+      !boxed.args.includes('--proc'),
+      'this smoke test needs a worker that denies fresh procfs'
+    );
+    const result = await runCommand(boxed.command, boxed.args, {
+      cwd: dir,
+      env,
+      timeoutMs: 20_000,
+    });
+    assert.match(result.stdout, /"type":"thread\.started"/, result.stderr);
+  });
 
   it('reports a missing bwrap', async () => {
     const probe = await probeSandbox({ PATH: join(dir, 'empty') });

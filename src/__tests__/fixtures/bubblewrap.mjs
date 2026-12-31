@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { accessSync, constants } from 'node:fs';
 
-import { probeReviewSandbox } from '#executor/sandbox-probe.mjs';
+import { commandFailure, runCommand } from '#core/process.mjs';
+import {
+  probeReviewSandbox,
+  restrictWrites,
+} from '#executor/sandbox-probe.mjs';
 
 /**
  * Names why Bubblewrap cannot run here, so that its tests can be skipped.
@@ -49,4 +53,30 @@ export async function reviewSandbox(t) {
     t.skip(reason);
   }
   return !reason;
+}
+
+/**
+ * @param {TestContext} t - The test needing real isolation
+ * @param {'mount' | 'empty'} proc - The explicit review layout under test
+ * @returns {Promise<boolean>} Whether this machine supports that layout
+ */
+export async function reviewSandboxMode(t, proc) {
+  const ready = await reviewSandbox(t);
+  if (!ready) {
+    return false;
+  }
+  const result = await runCommand(
+    'bwrap',
+    restrictWrites([], ['/bin/true'], { proc }),
+    { timeoutMs: 5000 }
+  );
+  if (result.code !== 0) {
+    const failure = commandFailure(result);
+    if (/mount (?:proc|tmpfs) on \/proc\b|remount \/proc\b/i.test(failure)) {
+      t.skip(`Bubblewrap cannot use the ${proc} layout here: ${failure}`);
+      return false;
+    }
+    assert.equal(result.code, 0, failure);
+  }
+  return true;
 }

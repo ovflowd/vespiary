@@ -27,6 +27,13 @@ const EMPTY_PROC_CHECK = [
   'test -d /proc && test ! -e /proc/self && test ! -e /proc/1',
 ];
 
+/**
+ * @param {Awaited<ReturnType<typeof runCommand>>} result - Namespace probe
+ * @returns {boolean} Whether Bubblewrap specifically failed to mount procfs
+ */
+const procMountDenied = result =>
+  result.code !== 0 && /mount proc\b/i.test(result.error ?? result.stderr);
+
 /** @type {(MountLayout & { path: string | undefined }) | undefined} */
 let checkedIsolation;
 
@@ -139,10 +146,7 @@ const probeIsolation = async (roots, env) => {
       { env: minimalEnv(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
     );
   let result = await probe();
-  if (
-    result.code !== 0 &&
-    /mount proc\b/i.test(result.error ?? result.stderr)
-  ) {
+  if (procMountDenied(result)) {
     proc = 'empty';
     result = await probe();
   }
@@ -266,12 +270,42 @@ export const probeReviewSandbox = async env => {
 };
 
 /**
- * Selects the private proc layout for pre-push hooks. If the probe fails,
- * the hook sandbox still tries a fresh procfs and handles its own errors.
+ * Builds the proc arguments shared by the hook probe and the hook itself.
+ * @param {ProcMode} proc - Hook proc layout
+ * @returns {string[]} Bubblewrap arguments
+ */
+export const hookProcArgs = proc =>
+  proc === 'mount' ? ['--proc', '/proc'] : ['--dir', '/proc'];
+
+/**
+ * Selects proc within the hook's minimal filesystem. If neither layout works,
+ * the hook sandbox tries fresh procfs and reports its own error.
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
+ * @param {string[]} sandbox - The hook filesystem and namespace arguments
  * @returns {Promise<ProcMode>} How to provide /proc in the hook sandbox
  */
-export const detectProcMode = async env => {
-  const { proc, result } = await probeIsolation([], env);
-  return result.code === 0 ? proc : 'mount';
+export const detectProcMode = async (env, sandbox) => {
+  /**
+   * @param {ProcMode} proc - Layout to test
+   * @returns {ReturnType<typeof runCommand>} Result of the hook namespace check
+   */
+  const probeHookLayout = proc =>
+    runCommand(
+      'bwrap',
+      [
+        ...sandbox,
+        ...hookProcArgs(proc),
+        '--',
+        ...(proc === 'mount' ? PROC_CHECK : EMPTY_PROC_CHECK),
+      ],
+      { env: minimalEnv(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
+    );
+  const mounted = await probeHookLayout('mount');
+  if (procMountDenied(mounted)) {
+    const empty = await probeHookLayout('empty');
+    if (empty.code === 0) {
+      return 'empty';
+    }
+  }
+  return 'mount';
 };

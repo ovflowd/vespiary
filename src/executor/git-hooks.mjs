@@ -5,7 +5,7 @@ import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
 import { REAL_OBJECTS } from './constants.mjs';
 import { gitConfigEnv } from './git.mjs';
-import { detectProcMode } from './sandbox-probe.mjs';
+import { detectProcMode, hookProcArgs } from './sandbox-probe.mjs';
 
 /** @import {FileHandle} from 'node:fs/promises' */
 /** @import {ChildExit, LaunchSpec, Supervisor} from './types.d.ts' */
@@ -61,11 +61,7 @@ const hookSandbox = async (spec, path) => {
   if (actualRoot !== root || actualCommon !== commonDir) {
     return null;
   }
-  const procMode = await detectProcMode({ PATH: '/usr/bin:/bin' });
-  // Hooks expose only their own processes. If a fresh procfs is unavailable,
-  // leave /proc empty inside the sandbox.
-  const proc = procMode === 'mount' ? ['--proc', '/proc'] : ['--dir', '/proc'];
-  const sandbox = [...baseSandbox, ...proc, '--bind', root, root];
+  const sandbox = [...baseSandbox, '--bind', root, root];
   if (commonDir) {
     sandbox.push(
       '--ro-bind',
@@ -76,7 +72,6 @@ const hookSandbox = async (spec, path) => {
       join(commonDir, 'config')
     );
   }
-
   const env = {
     PATH: path ?? '/usr/bin:/bin',
     HOME: '/run/home',
@@ -124,6 +119,8 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
     return 'Untrusted hook workspace';
   }
   const { sandbox, root, env } = profile;
+  /** @type {Map<boolean, string[]>} */
+  const layouts = new Map();
   for (const hook of spec.prePush) {
     const [command, ...args] = hook.command;
     const label = JSON.stringify(hook.command);
@@ -132,6 +129,15 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
     /** @type {string|null} */
     let problem = 'its folder is not in the worktree';
     if (cwd && !relative(root, cwd).split('/').includes('..')) {
+      const shareNet = hook.network === true;
+      let layout = layouts.get(shareNet);
+      if (!layout) {
+        layout = [...sandbox, ...(shareNet ? network : [])];
+        // The hook filesystem has no host /proc mount to cover.
+        const proc = await detectProcMode({ PATH: '/usr/bin:/bin' }, layout);
+        layout.push(...hookProcArgs(proc));
+        layouts.set(shareNet, layout);
+      }
       let expired = false;
       const timer = setTimeout(() => {
         expired = true;
@@ -140,15 +146,7 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
       try {
         const result = await supervisor.run(
           '/usr/bin/bwrap',
-          [
-            ...sandbox,
-            ...(hook.network ? network : []),
-            '--chdir',
-            cwd,
-            '--',
-            command,
-            ...args,
-          ],
+          [...layout, '--chdir', cwd, '--', command, ...args],
           {
             cwd,
             env,
