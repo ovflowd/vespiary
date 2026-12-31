@@ -223,6 +223,10 @@ const open =
         return Response.json({ projects: daemon.projects });
       }
 
+      if (url.pathname.endsWith('/tasks/planned')) {
+        return Response.json({ tasks: [], total: 0, offset: 0, open: 0 });
+      }
+
       if (!url.pathname.endsWith('/tasks')) {
         return real(input, init);
       }
@@ -288,12 +292,12 @@ export default {
 };
 
 /**
- * The page opens on what is in progress, with the other states beside it.
+ * The issues in progress, with the other states beside them.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
 export const InProgress = {
-  beforeEach: open(),
+  beforeEach: open('?state=in-progress'),
   play: async ({ canvas }) => {
     const issue = await canvas.findByRole('link', {
       name: /shows the wrong total/,
@@ -301,7 +305,13 @@ export const InProgress = {
     await expect(issue).toHaveAttribute('href', TASKS[0].url);
     await expect(
       canvas.getAllByRole('tab').map(tab => tab.textContent)
-    ).toEqual(['In progress2', 'Needs attention2', 'Finished3', 'All7']);
+    ).toEqual([
+      'Planned',
+      'In progress2',
+      'Needs attention2',
+      'Finished3',
+      'All7',
+    ]);
     await expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
       'In progress'
     );
@@ -367,7 +377,7 @@ export const All = {
 
 /** @type {StoryObj<typeof TasksPage>} */
 export const OtherJobs = {
-  beforeEach: open(),
+  beforeEach: open('?state=in-progress'),
   play: async ({ canvas }) => {
     const more = await canvas.findByRole('button', {
       name: 'Show 6 more jobs',
@@ -572,7 +582,7 @@ export const HostDown = {
  * @type {StoryObj<typeof TasksPage>}
  */
 export const LeavesAndReturns = {
-  beforeEach: open(),
+  beforeEach: open('?state=in-progress'),
   play: async ({ canvas }) => {
     await canvas.findByText(/shows the wrong total/);
     const tasks = [started('1'), started('2'), ...TASKS];
@@ -593,13 +603,12 @@ export const LeavesAndReturns = {
 };
 
 /**
- * An address with a state that does not exist opens the first tab, and a
- * failed read says why and can be tried again.
+ * A failed read says why and can be tried again.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
 export const Failed = {
-  beforeEach: open('?state=nonsense', { down: true }),
+  beforeEach: open('?state=in-progress', { down: true }),
   play: async ({ canvas }) => {
     await expect(
       canvas.findByText(/The database is locked/)
@@ -651,7 +660,7 @@ export const Paged = {
  * @type {StoryObj<typeof TasksPage>}
  */
 export const NoTasks = {
-  beforeEach: open('', { tasks: [] }),
+  beforeEach: open('?state=in-progress', { tasks: [] }),
   play: async ({ canvas }) => {
     await expect(canvas.findByText('No tasks yet')).resolves.toBeVisible();
     await expect(canvas.getByText(/Linked issues/)).toBeVisible();
@@ -670,7 +679,7 @@ export const NoTasks = {
  * @type {StoryObj<typeof TasksPage>}
  */
 export const NoProjects = {
-  beforeEach: open('', { projects: [], tasks: [] }),
+  beforeEach: open('?state=in-progress', { projects: [], tasks: [] }),
   play: async ({ canvas }) => {
     await expect(
       canvas.findByRole('link', { name: 'Projects' })
@@ -685,7 +694,7 @@ export const NoProjects = {
 /** @type {StoryObj<typeof TasksPage>} */
 export const ReadOnly = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
-  beforeEach: open(),
+  beforeEach: open('?state=in-progress'),
   play: async ({ canvas }) => {
     await canvas.findByText(/shows the wrong total/);
     const button = canvas.getByRole('button', { name: 'Queue job' });
@@ -697,7 +706,7 @@ export const ReadOnly = {
 
 /** @type {StoryObj<typeof TasksPage>} */
 export const NothingInProgress = {
-  beforeEach: open('', { tasks: TASKS.slice(2) }),
+  beforeEach: open('?state=in-progress', { tasks: TASKS.slice(2) }),
   play: async ({ canvas }) => {
     await expect(
       canvas.findByText('Nothing is in progress')
@@ -708,7 +717,7 @@ export const NothingInProgress = {
 
 /** @type {StoryObj<typeof TasksPage>} */
 export const LeftOut = {
-  beforeEach: open('', { refused: ['3', '8'] }),
+  beforeEach: open('?state=in-progress', { refused: ['3', '8'] }),
   play: async ({ canvas }) => {
     await expect(
       canvas.findByText('The Git host shows none of these issues')

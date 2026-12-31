@@ -15,6 +15,18 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 /** @import { Shutdown } from './shutdown.mjs' */
 
 /**
+ * Marks tasks done while the jobs that say their work landed are still there.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<void>}
+ */
+const settleTasks = async ({ isLeader, services }) => {
+  if (isLeader()) {
+    await services.tasks.settle();
+  }
+};
+
+/**
  * Starts the tasks of a node that keeps the store: a satellite does not.
  *
  * @param {ModuleContext} ctx - The module context
@@ -107,6 +119,7 @@ export const startTimers = (ctx, core) => {
   periodic('request-maintenance', 60_000, async () => {
     await services.requests.closeObsolete();
     await services.requests.checkStale();
+    await settleTasks(ctx);
   });
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
 

@@ -27,6 +27,7 @@ import { pinReview } from '../merge-policy.mjs';
 import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
+import { keepTask } from '../tasks/lineage.mjs';
 import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
@@ -379,6 +380,7 @@ const madeFrom = (data, rerunId) => {
 async function lineage(deps, data, created, sources) {
   const { id, project, actor, origin } = created;
   await keepSourceBases(deps, project, id, madeFrom(data, origin.rerunId));
+  await keepTask(deps, { id, project: project.id }, data);
   await recordRelations(deps, data, id, {
     project: project.id,
     actor: actor.by,

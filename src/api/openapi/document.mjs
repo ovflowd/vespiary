@@ -235,6 +235,12 @@ export const whoMayCall = op => {
     return `A dashboard session only, whose person may \`${op.action ?? 'ask'}\` or \`request\`; tokens and the socket are refused.`;
   }
 
+  if (op.personOnly) {
+    const who = op.person ?? `may \`${op.action}\` in the project`;
+
+    return `A person who ${who}, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.`;
+  }
+
   if (op.own) {
     return "Role `admin`, or anybody's dashboard session for what is their own.";
   }

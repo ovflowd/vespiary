@@ -21,6 +21,7 @@ import { registerMemoryRoutes } from './memories.mjs';
 import { registerNodeRoutes } from './nodes.mjs';
 import { registerOrchestratorApprovalRoutes } from './orchestrator-approval.mjs';
 import { registerPeopleRoutes } from './people.mjs';
+import { registerPlannedTaskRoutes } from './planned-tasks.mjs';
 import { registerProjectRoutes } from './projects.mjs';
 import { registerQueueRoutes } from './queue.mjs';
 import { registerReferenceRoutes } from './references.mjs';
@@ -55,6 +56,7 @@ const REGISTRARS = [
   registerJobChanges,
   registerJobComments,
   registerTaskRoutes,
+  registerPlannedTaskRoutes,
   registerRequestRoutes,
   registerBoardRoutes,
   registerMemoryRoutes,

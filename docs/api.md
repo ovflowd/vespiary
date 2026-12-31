@@ -320,6 +320,19 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `POST /followups/:id/export`    | admin         | Export a review follow-up to Markdown or the connected git host |
 | `GET /review/metrics`           | read          | Read work item progress and convergence metrics                 |
 
+### Tasks
+
+Work somebody wrote down: a list per project, in order, that a person starts one task at a time.
+
+| Route                           | Who         | What                                 |
+| ------------------------------- | ----------- | ------------------------------------ |
+| `GET /tasks/planned`            | read        | List the tasks written down          |
+| `GET /tasks/planned/:id`        | read        | Read one task                        |
+| `POST /tasks/planned`           | may request | Write a task down                    |
+| `PATCH /tasks/planned/:id`      | may request | Change a task, or close or reopen it |
+| `POST /tasks/planned/:id/move`  | admin       | Move a task in its project’s list    |
+| `POST /tasks/planned/:id/start` | admin       | Start a task                         |
+
 ### Requests
 
 Requests for the orchestrator, from people, agents and remote runners, with their replies.

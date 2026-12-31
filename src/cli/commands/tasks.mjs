@@ -3,6 +3,7 @@ import { TASK_STATES } from '#services/constants.mjs';
 import { choice, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { fetchProjectNames } from '../jobs.mjs';
+import { registerPlannedTaskCommands } from './planned-tasks.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -119,7 +120,7 @@ const listTasks = async ctx => {
 export const registerTaskCommands = (io, program) => {
   const tasks = program
     .command('tasks')
-    .description('the issues that jobs work on');
+    .description('tasks you wrote down, and the issues that jobs work on');
   const ls = tasks
     .command('ls')
     .alias('list')
@@ -140,4 +141,5 @@ export const registerTaskCommands = (io, program) => {
 
   examples(ls, ['vespiary tasks ls --state needs-attention --project web']);
   bind(io, clientOptions(ls), listTasks);
+  registerPlannedTaskCommands(io, tasks);
 };

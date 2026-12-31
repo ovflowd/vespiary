@@ -17,6 +17,7 @@ export const CHANGE_AREAS = Object.freeze([
   'person',
   'project',
   'standing-approval',
+  'task',
   'token',
   'updates',
   'usage',

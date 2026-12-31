@@ -304,6 +304,7 @@ const assertSchemas = (op, checks, answers) => {
       stopped ||
         op.sessionOnly ||
         op.ownerOnly ||
+        op.personOnly ||
         CHECKED_ELSEWHERE.has(op.id) ||
         checks.some(check => sameSchema(check.schema, declared)),
       `the operation declares a ${part} schema the route never checks with`
@@ -350,7 +351,9 @@ describe('who may call each route', () => {
       for (const [role, token] of tokens) {
         const allowed = op.roles.length === 0 || op.roles.includes(role);
 
-        if (!allowed || op.socketOnly || op.sessionOnly || op.ownerOnly) {
+        const byRole = !(op.sessionOnly || op.ownerOnly || op.personOnly);
+
+        if (!allowed || op.socketOnly || !byRole) {
           const status = await call(op, token, request);
 
           assert.equal(status, refused, `${role} was let through`);

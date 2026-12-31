@@ -307,14 +307,17 @@ const insert = async ({ store, clock, nodeId }, data) => {
     ? { ...data.fix, provider: data.fix.provider, effort: null }
     : data;
   const { target, passed, ms } = data.fix ?? {};
+  const jobId = data.jobId ?? null;
   await store.run(
     `INSERT INTO usage (id, job_id, node_id, provider, account_id, model, effort, role, input_tokens, output_tokens,
-       cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at, fix_target,fix_passed,fix_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at, fix_target,fix_passed,fix_ms,
+       task_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+       (SELECT task_id FROM jobs WHERE id = ?))
      ON CONFLICT (id) DO NOTHING`,
     [
       id,
-      data.jobId ?? null,
+      jobId,
       data.nodeId ?? nodeId,
       provider,
       accountId ?? null,
@@ -331,6 +334,7 @@ const insert = async ({ store, clock, nodeId }, data) => {
       target ?? null,
       passed === undefined ? null : Number(passed),
       ms ?? null,
+      jobId,
     ]
   );
 

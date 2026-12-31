@@ -41,6 +41,10 @@
       "description": "Jobs in every state: details, output and logs, results, usage, samples, and deleting finished ones."
     },
     {
+      "name": "Tasks",
+      "description": "Work somebody wrote down: a list per project, in order, that a person starts one task at a time."
+    },
+    {
       "name": "Requests",
       "description": "Requests for the orchestrator, from people, agents and remote runners, with their replies."
     },
@@ -141,6 +145,7 @@
         "Events",
         "Queue",
         "Jobs",
+        "Tasks",
         "Requests",
         "Approvals"
       ]
@@ -5091,6 +5096,409 @@
         "x-vespiary-roles": [
           "admin"
         ]
+      }
+    },
+    "/api/v1/tasks/planned": {
+      "get": {
+        "operationId": "listPlannedTasks",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the tasks written down",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `open` counts the open tasks under the filters, and `total` all of them. `q` looks in titles and texts.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Write a task down",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nIt goes to the end of its project's list, and nothing runs until somebody starts it. `issue` takes a number such as `#12` or the address of an issue of the project, and a project has each issue once. `person` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "issue": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "person": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "project",
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}": {
+      "get": {
+        "operationId": "getPlannedTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read one task",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "patch": {
+        "operationId": "updateTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Change a task, or close or reopen it",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a task that changed since is a 409. `stage` marks it `done`, leaves it out as `dropped`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. Whoever may steer work changes every task; whoever added one changes and leaves it out until it is started; whoever it is assigned to marks it done.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "issue": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "person": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "done",
+                      "dropped"
+                    ]
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}/move": {
+      "post": {
+        "operationId": "moveTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Move a task in its project’s list",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`to` is `top`, `up` or `down`. It takes the right to steer work in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "top",
+                      "up",
+                      "down"
+                    ]
+                  }
+                },
+                "required": [
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}/start": {
+      "post": {
+        "operationId": "startTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Start a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nQueues one job with the task's text, so a second start is a 409. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/followups/job": {

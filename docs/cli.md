@@ -226,7 +226,8 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
-- `tasks`, [the issues jobs work on](issues.md#tasks): `ls` with `--state`, `--project` and `--search`
+- `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`. `ls` lists
+  [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md).

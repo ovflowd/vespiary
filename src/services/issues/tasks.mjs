@@ -16,6 +16,7 @@ import {
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { Entry, Lane } from '#git/queue/merge.mjs' */
 /** @import { Project, ServiceDeps } from '../types.d.ts' */
+/** @typedef {ServiceDeps & Pick<IssueDeps, 'projects' | 'settings'>} QueueReader */
 /** @import { IssueDeps, IssueSummary, Landing, Task, TaskPage, TaskQuery, TaskState } from './types.d.ts' */
 
 /** @typedef {Landing | 'gone' | 'unknown'} Place */
@@ -305,7 +306,7 @@ const entriesOf = async (deps, lanes, current) => {
 /**
  * Where each job stands in a project's merge queues, one per base branch.
  *
- * @param {IssueDeps} deps - The store and settings
+ * @param {QueueReader} deps - The store and settings
  * @param {Project} project - The project
  * @param {Lane[]} lanes - Every stored queue
  * @returns {Promise<Places | null>} The places, or null for a project
@@ -379,11 +380,11 @@ const placesOf = async (deps, project, lanes) => {
 /**
  * Where work stands in the merge queues of the projects some jobs are in.
  *
- * @param {IssueDeps} deps - Projects, settings and the store
+ * @param {QueueReader} deps - Projects, settings and the store
  * @param {Row[]} works - The jobs
  * @returns {Promise<Map<string, Places | null>>} The places by project
  */
-const queuePlaces = async (deps, works) => {
+export const queuePlaces = async (deps, works) => {
   const kv = createKvService(deps);
   const wanted = new Set(works.map(work => work.project_id));
   const projects = await deps.projects.list();
@@ -428,7 +429,7 @@ const unlanded = (work, places) =>
  * @returns {Standing} Its state, where the queue has it, and whether it waits
  * for somebody
  */
-const standingOf = (work, places) => {
+export const standingOf = (work, places) => {
   // Where work was that goes on again, as in a new review, says nothing.
   if (busy.has(work.state) || reviewing.has(work.review_status)) {
     return { state: 'in-progress', landed: null, landing: null };

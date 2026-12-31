@@ -21,6 +21,7 @@ import { ROOT_OPERATIONS } from './root.mjs';
 import { RUNNER_OPERATIONS } from './runners.mjs';
 import { SOURCE_OPERATIONS } from './sources.mjs';
 import { STATUS_OPERATIONS } from './status.mjs';
+import { TASK_OPERATIONS } from './tasks.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -36,6 +37,7 @@ export const OPERATIONS = [
   ...QUEUE_OPERATIONS,
   ...REFERENCE_OPERATIONS,
   ...JOB_OPERATIONS,
+  ...TASK_OPERATIONS,
   ...FOLLOWUP_OPERATIONS,
   ...REQUEST_OPERATIONS,
   ...CONFIG_OPERATIONS,

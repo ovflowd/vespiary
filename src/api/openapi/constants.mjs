@@ -39,6 +39,11 @@ export const TAGS = [
       'Jobs in every state: details, output and logs, results, usage, samples, and deleting finished ones.',
   },
   {
+    name: 'Tasks',
+    description:
+      'Work somebody wrote down: a list per project, in order, that a person starts one task at a time.',
+  },
+  {
     name: 'Requests',
     description:
       'Requests for the orchestrator, from people, agents and remote runners, with their replies.',
@@ -157,7 +162,15 @@ export const TAGS = [
 export const TAG_GROUPS = [
   {
     name: 'Work',
-    tags: ['Status', 'Events', 'Queue', 'Jobs', 'Requests', 'Approvals'],
+    tags: [
+      'Status',
+      'Events',
+      'Queue',
+      'Jobs',
+      'Tasks',
+      'Requests',
+      'Approvals',
+    ],
   },
   {
     name: 'Configuration',

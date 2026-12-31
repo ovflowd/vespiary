@@ -343,17 +343,22 @@ the original log, which may contain credentials that the transcript masks.
 
 ## Tasks
 
-A task is an [issue that at least one job was given](issues.md#tasks). The page opens on **In
-progress**. **Needs attention**, **Finished** and **All** are beside it, each with its count. Each
-row shows the issue with its number and whether it is open or closed, a job and where it stands, the
+The page opens on **Planned**: the [tasks somebody wrote down](tasks.md). **Add task** writes a new
+one. Choose its title to read or change it, **Start** to queue its job, and the menu to mark it done,
+move it or leave it out. You see only what you [may do](tasks.md#who-may-do-what). A row that says
+**Needs you** also says why.
+
+The other tabs show the [issues that at least one job was given](issues.md#tasks). **In progress**,
+**Needs attention**, **Finished** and **All** each have their count. Each row shows the issue with its number and whether it is open or closed, a job and where it stands, the
 project and the last activity. The job is the newest one, unless another one still goes on or waits
 for somebody. The number beside it, such as **+2**, lists the other jobs. When the merge queue holds
 the work up, the row says why, such as **Landing failed** or **Merge queue is paused**. In a project
 with a merge queue, finished work shows **Landed** or **Not landed**. It only says **Finished** if the
 job was read-only, or if [the job that landed was deleted](issues.md#tasks).
 
-Filter by project, or search the issue number, the address and the titles of the jobs. The address
-keeps the tab, the filters and the page.
+Filter by project, or search. Under **Planned** the search looks in titles and texts, and on the other
+tabs in the issue number, the address and the titles of the jobs. The address keeps the tab, the
+filters and the page.
 
 The states update by themselves. Titles, and whether an issue is open, are read from the Git host
 when you open the page, change the tab, a filter or the page number, and for an issue that comes up
@@ -361,8 +366,8 @@ later. A slow host fills them in a few at a time. **Details unavailable** means 
 answer ([reasons](issues.md#tasks)). An issue the project's Git account cannot read is left out: the
 tab still counts it, and a line under the table says how many there are.
 
-**Queue job** opens the form on the Queue page. Find the issue under **Linked issues** to give it
-to the job.
+On the tabs of issues, **Queue job** opens the form on the Queue page. Find the issue under **Linked
+issues** to give it to the job.
 
 ## Orchestrator
 

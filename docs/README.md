@@ -23,6 +23,7 @@ If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to
 
 ### Work with agents
 
+- [Tasks](tasks.md) covers writing down what you want done and starting one.
 - [Issues and chat references](issues.md) links jobs, issues and people, and shows how far the work
   on an issue got.
 - [Dashboard Markdown](markdown.md) shows how to format messages, memories and results.

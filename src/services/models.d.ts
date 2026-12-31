@@ -429,8 +429,11 @@ export interface Actor {
   principal?: string;
   personId?: string | null;
   tokenId?: string;
-  /** The person a program asked for, who gets no private notes for it. */
-  askedFor?: string;
+  /**
+   * The person a program asked for, or everyone who wrote a task's text. They
+   * get no private notes for it.
+   */
+  askedFor?: string | string[];
   /** Nobody asked for the work being queued. Only Vespiary sets it. */
   selfStarted?: boolean;
   /** The job whose own agent asks: refused once that job no longer runs. */

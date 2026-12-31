@@ -157,6 +157,7 @@ export const ID_PREFIX = Object.freeze({
   sourceWrite: 'sw',
   webUpload: 'wu',
   conversation: 'wc',
+  task: 'tk',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

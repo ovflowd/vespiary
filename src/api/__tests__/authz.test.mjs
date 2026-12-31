@@ -188,6 +188,8 @@ const READS = new Set([
   'GET /api/v1/sources/writes/:id/files',
   'GET /api/v1/status',
   'GET /api/v1/tasks',
+  'GET /api/v1/tasks/planned',
+  'GET /api/v1/tasks/planned/:id',
   'GET /api/v1/capacity',
   'GET /api/v1/updates',
   'GET /api/v1/updates/releases/:component',
@@ -230,6 +232,8 @@ const ACTIONS = {
   'POST /api/v1/approvals/:ref/dismiss': 'approve',
   'POST /api/v1/approvals/bulk-decide': 'approve',
   'POST /api/v1/requests': 'request',
+  'POST /api/v1/tasks/planned': 'request',
+  'PATCH /api/v1/tasks/planned/:id': 'request',
   // The dashboard chat: a session's own thread, refused to every token.
   'GET /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/messages': 'ask',
@@ -372,6 +376,8 @@ const NOT_SENSITIVE = {
   ...reasons('handles jobs and requests: it lands nothing', [
     'POST /api/v1/capacity/reset',
     'POST /api/v1/followups/job',
+    'POST /api/v1/tasks/planned/:id/move',
+    'POST /api/v1/tasks/planned/:id/start',
     'POST /api/v1/followups/clean-up',
     'POST /api/v1/followups/:id/dismiss',
     'POST /api/v1/followups/:id/export',

@@ -46,6 +46,7 @@ import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
 import { createSettingsService } from './settings.mjs';
 import { createSourceWritesService } from './source-writes.mjs';
+import { createTasksService } from './tasks/index.mjs';
 import { createTermsService, verifyDecisionTerms } from './terms.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
@@ -92,7 +93,6 @@ const serviceDeps = options => {
 export const createServices = options => {
   const { clock, paths } = options;
   const deps = serviceDeps(options);
-  const { store } = deps;
   const services = createWorkflowServices(deps, options, {
     /** @param {Parameters<ApprovalsDeps['verifyTerms']>} args - Receipt
      * @returns {Promise<boolean>} Whether it applies */
@@ -111,8 +111,8 @@ export const createServices = options => {
     approvals,
     queue,
   } = services;
-  const kv = createKvService(deps);
   const { audit, people } = services;
+  const kv = createKvService(deps);
 
   /**
    * @param {Person} person - Current thread owner
@@ -123,6 +123,7 @@ export const createServices = options => {
   const result = {
     ...services,
     ci: createCiService({ ...deps, settings, projects, queue }),
+    tasks: createTasks(deps, services),
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
     ...createConversations(deps, services, { paths, inbox }),
@@ -154,8 +155,8 @@ export const createServices = options => {
     pushDevices: createPushDevices(deps, kv),
     withNotificationLock: createNotificationLock(deps),
     leases: createLeasesService(deps),
-    health: storeHealth(store),
-    backup: createBackupService({ store, paths, clock }),
+    health: storeHealth(deps.store),
+    backup: createBackupService({ store: deps.store, paths, clock }),
   };
   return result;
 };
@@ -259,6 +260,13 @@ const createConversations = (deps, services, { paths, inbox }) => {
     webChat,
   };
 };
+
+/** The tasks people write down.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @param {ReturnType<typeof createWorkflowServices>} services - What they use
+ * @returns {Services['tasks']} The service */
+const createTasks = (deps, { projects, settings, issues, people, queue }) =>
+  createTasksService({ ...deps, projects, settings, issues, people, queue });
 
 /** What Vespiary measured, for charts and for what it learns.
  * @param {ServiceDeps} deps - Shared service dependencies

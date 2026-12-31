@@ -693,6 +693,20 @@ async function approvalRuleRoutes() {
   assert.equal(denied.skipped[0].id, approval.ref);
 }
 
+/**
+ * Writes a task down and does with it what the Tasks page does. A folder
+ * project lands nothing, so its Start is refused.
+ */
+async function plannedTaskRoutes() {
+  const added = await json(['tasks', 'add', 'Parity', '--project', 'demo']);
+  const { id } = added.task;
+  await run(['tasks', 'planned'], { check: true });
+  await run(['tasks', 'set', id, '--title', 'Parity again'], { check: true });
+  await run(['tasks', 'move', id, 'top'], { check: true });
+  const refused = await run(['tasks', 'start', id]);
+  assert.notEqual(refused.code, 0);
+}
+
 /** Lists and dismisses alerts as their page does. */
 async function alertRoutes() {
   const ids = [];
@@ -943,6 +957,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['jobs', 'diff', job.id]);
       await run(['jobs', 'diff', job.id, 'README.md']);
       await run(['tasks', 'ls'], { check: true });
+      await plannedTaskRoutes();
       await run(['jobs', 'push', job.id]);
       await run(['jobs', 'pause-autopilot', job.id]);
       await run(['jobs', 'dismiss-autopilot', job.id, '--yes'], {

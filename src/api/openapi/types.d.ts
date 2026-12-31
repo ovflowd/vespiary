@@ -73,6 +73,11 @@ export interface Operation {
    */
   sessionOnly?: boolean;
   ownerOnly?: boolean;
+  /**
+   * Answers only somebody who acts as a person, and the unix socket: a token
+   * with a role of its own is refused, an admin's too (`/tasks/planned`).
+   */
+  personOnly?: boolean;
   /** Also for anybody signed in to the dashboard, for what is their own. */
   own?: boolean;
   params?: z.ZodType;

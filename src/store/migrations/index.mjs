@@ -101,6 +101,7 @@ import * as checkHistoryStopped from './105_check_history_stopped.mjs';
 import * as encryptedChats from './106_encrypted_chats.mjs';
 import * as retiredRoleTokens from './107_retired_role_tokens.mjs';
 import * as newInstallGateRepair from './108_new_install_gate_repair.mjs';
+import * as storedTasks from './109_stored_tasks.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -209,4 +210,5 @@ export const MIGRATIONS = [
   encryptedChats,
   retiredRoleTokens,
   newInstallGateRepair,
+  storedTasks,
 ];

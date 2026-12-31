@@ -33,6 +33,9 @@ import type {
   PersonPermissions,
   PersonRole,
 } from './models.d.ts';
+import type { NodeCopiesService } from './node-copy-types.d.ts';
+
+export type * from './node-copy-types.d.ts';
 import type { createNodesService } from './nodes.mjs';
 import type { withAccessFeed } from './people-access.mjs';
 import type { createProjectsService } from './projects.mjs';
@@ -49,6 +52,7 @@ import type {
   SettingsValidator,
 } from './settings-types.d.ts';
 import type { createSourceWritesService } from './source-writes.mjs';
+import type { createTasksService } from './tasks/index.mjs';
 import type { createTokensService } from './tokens.mjs';
 import type { createTunnelSessions } from './tunnel-sessions.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
@@ -252,41 +256,6 @@ export type PersonTarget =
       identities?: Identities;
     };
 
-/** A project in a node's copy of its primary. */
-export interface CopiedProject {
-  id: string;
-  name: string;
-}
-
-/**
- * A job in that copy. One the node neither holds nor ran has no title, times
- * or `here`.
- */
-export interface CopiedJob {
-  id: string;
-  projectId: string;
-  title?: string;
-  kind: string;
-  state: string;
-  priority: number;
-  createdAt?: number;
-  startedAt?: number | null;
-  finishedAt?: number | null;
-  here?: boolean;
-}
-
-export interface NodeCopy {
-  projects: CopiedProject[];
-  jobs: CopiedJob[];
-  /** Whether projects or open jobs were left out. */
-  cut: boolean;
-}
-
-export interface NodeCopiesService {
-  /** What a node may keep of this primary's projects and jobs. */
-  for(node: NodeInfo): Promise<NodeCopy>;
-}
-
 export interface Services extends ReviewServices, MachineServices {
   ci: ReturnType<typeof import('./ci.mjs').createCiService>;
   jobComments: ReturnType<
@@ -316,6 +285,7 @@ export interface Services extends ReviewServices, MachineServices {
     typeof import('./private-history.mjs').createPrivateChatService
   >;
   usage: UsageService;
+  tasks: ReturnType<typeof createTasksService>;
   usageWindows: ReturnType<typeof createUsageWindowsService>;
   samples: SamplesService;
   checkHistory: ReturnType<
