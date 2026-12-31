@@ -703,7 +703,12 @@ number that a message brings along.
   identity in a private chat. When you send a link code from a phone-addressed chat, the bot asks
   WhatsApp for the phone's current LID. If WhatsApp cannot verify it, personal delivery stays
   unconfirmed. Phone-addressed links confirmed by older versions may need a new private link code.
-  A group-bound bot checks current group membership before sending privately.
+  A verified account can belong to one profile. To move it, first remove the old profile's
+  explicit LID and any identities that privately confirmed that account, then link it to the
+  new profile. If an upgrade finds conflicting claims, personal delivery to that account
+  pauses until the conflict is resolved.
+  A group-bound bot checks current group membership before sending privately. Queued
+  replies and unread personal summaries can wait for WhatsApp to recover from an outage.
 - **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert
   that says so. Vespiary asks again after a minute, then less often, up to once an hour. Send the
   message again after that.

@@ -1,3 +1,4 @@
+import { unavailable } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 
 import { askLids } from './whatsapp-lib.mjs';
@@ -118,18 +119,22 @@ export class WhatsAppNumbers {
    * @returns {Promise<Map<string, string>>} Phone digits by currently known LID
    */
   async currentAccounts(phones) {
-    const { socket, timing, log } = this.#deps;
+    const { socket, timing } = this.#deps;
     const connection = socket();
     if (!connection) {
-      return new Map();
+      throw unavailable('WhatsApp disconnected before checking accounts');
     }
-    try {
-      const accounts = await askLids(connection, phones, timing.numberAskMs);
-      return connection === socket() ? accounts : new Map();
-    } catch (error) {
-      log.warn({ err: error }, 'could not verify current WhatsApp accounts');
-      return new Map();
+    const accounts = await askLids(
+      connection,
+      phones,
+      timing.numberAskMs
+    ).catch(error => {
+      throw unavailable('Could not verify current WhatsApp accounts', error);
+    });
+    if (connection !== socket()) {
+      throw unavailable('WhatsApp reconnected while checking accounts');
     }
+    return accounts;
   }
 
   /**

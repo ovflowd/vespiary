@@ -1,3 +1,5 @@
+import { unavailable } from '#core/errors.mjs';
+
 import { isLidJid, isPhoneJid, jidOf, lidOf, userOf } from './whatsapp-jid.mjs';
 
 /** @import { GroupParticipant, WASocket } from '@whiskeysockets/baileys' */
@@ -114,8 +116,11 @@ export class WhatsAppDirectory {
     const { group, cacheMs } = this.#deps;
     const socket = this.#deps.socket();
 
-    if (!socket || !group) {
+    if (!group) {
       return [];
+    }
+    if (!socket) {
+      throw unavailable('WhatsApp is disconnected');
     }
 
     if (
@@ -129,7 +134,7 @@ export class WhatsAppDirectory {
     const revision = this.#revision;
     const metadata = await socket.groupMetadata(group);
     if (revision !== this.#revision || socket !== this.#deps.socket()) {
-      return [];
+      throw unavailable('WhatsApp group membership changed during the check');
     }
     const self = selfOf(socket);
 
@@ -176,9 +181,7 @@ export class WhatsAppDirectory {
     const { numbers } = this.#deps;
     const revision = this.#revision;
     const list = await this.members(fresh);
-    if (revision !== this.#revision) {
-      return false;
-    }
+    this.#requireRevision(revision);
     if (list.some(({ lid, phone }) => lid === id || phone === id)) {
       return true;
     }
@@ -187,18 +190,30 @@ export class WhatsAppDirectory {
       const phones = list.flatMap(({ lid, phone }) =>
         !lid && phone ? [phone] : []
       );
+      if (!phones.length) {
+        return false;
+      }
       const accounts = await numbers.currentAccounts(phones);
-      return revision === this.#revision && accounts.has(id);
+      this.#requireRevision(revision);
+      return accounts.has(id);
     }
     const lidOnly = list.filter(({ lid, phone }) => lid && !phone);
     if (!lidOnly.length) {
       return false;
     }
     const accounts = await numbers.currentAccounts([id]);
-    return (
-      revision === this.#revision &&
-      lidOnly.some(({ lid }) => lid && accounts.get(lid) === id)
-    );
+    this.#requireRevision(revision);
+    return lidOnly.some(({ lid }) => lid && accounts.get(lid) === id);
+  }
+
+  /**
+   * Retry a membership check when its evidence was invalidated in flight.
+   * @param {number} revision - Generation at the start of the check
+   */
+  #requireRevision(revision) {
+    if (revision !== this.#revision) {
+      throw unavailable('WhatsApp group membership changed during the check');
+    }
   }
 
   /**

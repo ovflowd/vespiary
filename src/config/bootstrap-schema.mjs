@@ -8,7 +8,7 @@ import {
 } from '#cluster/files/constants.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
-import { STORE_DRIVERS } from '#store/constants.mjs';
+import { SQLITE_SYNCHRONOUS, STORE_DRIVERS } from '#store/constants.mjs';
 
 import {
   CLUSTER_MODES,
@@ -133,6 +133,9 @@ export const bootstrapFileSchema = z.strictObject({
     .strictObject({
       driver: z.enum(STORE_DRIVERS).optional(),
       url: z.string().min(1).nullable().default(null),
+      // SQLite only. On a slow disk, FULL's fsync per commit blocks the event
+      // loop and a satellite misses its tunnel pings.
+      synchronous: z.enum(SQLITE_SYNCHRONOUS).default('FULL'),
     })
     .prefault({}),
   cluster: clusterSchema,

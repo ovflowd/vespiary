@@ -29,7 +29,12 @@ import {
 } from './people-checks.mjs';
 import { toPeople, withAccess } from './people-read.mjs';
 import { describeRights, may, permissionsSchema } from './permissions.mjs';
-import { endLinkCodes, forgetRemoved, linkCodes } from './private-chats.mjs';
+import {
+  accountAvailable,
+  endLinkCodes,
+  forgetRemoved,
+  linkCodes,
+} from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
@@ -241,6 +246,12 @@ const assertIdentitiesFree = async (deps, identities, selfId) => {
         throw conflict(
           `${platform} identity ${id} already belongs to ${owner.name}`
         );
+      }
+      if (platform === 'whatsapp' && /^[1-9]\d*@lid$/.test(wanted)) {
+        const available = await accountAvailable(deps, wanted, selfId);
+        if (!available) {
+          throw conflict('This WhatsApp account is linked to someone else');
+        }
       }
     }
   }
@@ -611,5 +622,5 @@ export const createPeopleService = deps =>
     learnIdentityName,
     withRoles,
     authorize,
-    ...linkCodes(get, link, findByIdentity),
+    ...linkCodes(get, link),
   });

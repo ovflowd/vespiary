@@ -30,7 +30,7 @@ export const deliveryStatus = async (services, personId, test, hub) => {
   const dmDisabled = [];
   const unconfirmedChats = [];
   const ineligible = [];
-  for (const platform of platforms) {
+  for (const platform of test ? [test.channel] : platforms) {
     const configured = channels.filter(
       c => c.platform === platform && c.enabled
     );
@@ -48,7 +48,7 @@ export const deliveryStatus = async (services, personId, test, hub) => {
     const ready = privateBots[routes.indexOf('connected')];
     if (ready) {
       connected.push(platform);
-      if (test?.channel === platform) {
+      if (test) {
         await queueTest(services, personId, ready.id, test.now);
       }
     } else if (routes.includes('offline')) {

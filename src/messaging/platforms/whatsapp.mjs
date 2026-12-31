@@ -1,5 +1,5 @@
 import { trimOldest } from '#core/collections.mjs';
-import { forbidden, invalid } from '#core/errors.mjs';
+import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 
 import { WHATSAPP_INBOUND_REMEMBERED } from '../constants.mjs';
 import { runAfter, runDetached } from '../task-runners.mjs';
@@ -257,8 +257,15 @@ class WhatsAppPlatform extends PlatformBase {
   async resolveDmAccount(chatId) {
     const phone = userOf(chatId);
     if (isPhoneJid(chatId) && PHONE_NUMBER.test(phone)) {
-      const accounts = await this.#numbers.currentAccounts([phone]);
-      return accounts.keys().next().value;
+      try {
+        const accounts = await this.#numbers.currentAccounts([phone]);
+        return accounts.keys().next().value;
+      } catch (error) {
+        this.#log.warn(
+          { err: error },
+          'could not verify current WhatsApp accounts'
+        );
+      }
     }
   }
 
@@ -297,7 +304,7 @@ class WhatsAppPlatform extends PlatformBase {
         socket !== this.#session.openSocket() ||
         revision !== this.#directory.revision
       ) {
-        throw forbidden(
+        throw unavailable(
           'WhatsApp group membership changed before private delivery'
         );
       }

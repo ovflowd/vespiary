@@ -1,15 +1,15 @@
 import { PLATFORMS } from '#config/constants.mjs';
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { newShortCode } from '#core/ids.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { LINK_CODE_LENGTH, LINK_CODE_TTL_MS } from './constants.mjs';
+import { normalizeId } from './identity-names.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { lockPeople } from './people-basics.mjs';
 
 /** @import { Person, Identities, Platform, ServiceDeps } from './types.d.ts' */
 /** @typedef {{id:string,channelId:string,chatId:string,lid?:string,phoneLid?:string}} PrivateSender */
-/** @typedef {(deps:ServiceDeps,platform:Platform,id:string)=>Promise<Person|null>} FindIdentity */
-/** @typedef {ServiceDeps & {findIdentity:FindIdentity}} PrivateChatDeps */
 
 /**
  * Forget private confirmations when an identity is removed, even if an
@@ -41,7 +41,7 @@ export const endLinkCodes = async ({ store }) => {
 };
 
 /**
- * A refusal that must not undo the redemption: it is thrown after the commit,
+ * An identity refusal that uses up the code: it is thrown after the commit,
  * or the code would work again.
  * @param {unknown} error - Why the identity was not linked
  * @returns {{ conflict: unknown }} The conflict, kept for later
@@ -109,7 +109,6 @@ const issueLinkCode = (get, deps, idOrName, options = {}) =>
  * Keep link redemption and private chat confirmation in one transaction.
  * @param {(deps:ServiceDeps,id:string)=>Promise<Person>} get - Resolve a person
  * @param {(deps:ServiceDeps,id:string,platform:Platform,user:string)=>Promise<Person>} link - Claim an identity
- * @param {FindIdentity} findIdentity - Resolve current identity ownership
  * @returns {{ createLinkCode: (deps: ServiceDeps, idOrName: string, options?: {
  * ttlMs?: number }) => Promise<{ code: string, expiresAt: number, personId:
  * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
@@ -118,7 +117,7 @@ const issueLinkCode = (get, deps, idOrName, options = {}) =>
  * verifiedDm: (deps:ServiceDeps, person:Person, platform:Platform,
  * destination:{channelId:string,id:string|null}) => Promise<string|null> }} Linking and verification
  */
-export const linkCodes = (get, link, findIdentity) => {
+export const linkCodes = (get, link) => {
   /**
    * Consumes a link code and links the identity it was sent from.
    *
@@ -151,11 +150,7 @@ export const linkCodes = (get, link, findIdentity) => {
           ? whatsappDestination(id, sender.chatId, sender)
           : null;
       if (account) {
-        const available = await accountAvailable(
-          { ...deps, findIdentity },
-          account,
-          row.person_id
-        );
+        const available = await accountAvailable(deps, account, row.person_id);
         if (!available) {
           throw conflict('This WhatsApp account is linked to someone else');
         }
@@ -183,16 +178,7 @@ export const linkCodes = (get, link, findIdentity) => {
     createLinkCode: issueLinkCode.bind(null, get),
     redeemLinkCode,
     discardLinkCode,
-    /**
-     * Verify the private destination against the current identity owner.
-     * @param {ServiceDeps} deps - Current store
-     * @param {Person} person - Recipient
-     * @param {Platform} platform - External platform
-     * @param {{channelId:string,id:string|null}} destination - Bot and destination user
-     * @returns {Promise<string|null>} Verified account
-     */
-    verifiedDm: (deps, person, platform, destination) =>
-      verifiedDm({ ...deps, findIdentity }, person, platform, destination),
+    verifiedDm,
   };
 };
 
@@ -221,15 +207,46 @@ const whatsappDestination = (id, chatId, { lid, phoneLid }) => {
 };
 
 /**
- * An account explicitly linked to another person cannot confirm a phone alias.
- * @param {PrivateChatDeps} deps - Current store and identity lookup
+ * Reject a claim if any other profile holds the LID directly or through an
+ * active private confirmation. Conflicting legacy claims all fail closed.
+ * @param {ServiceDeps} deps - Current store (People lock held for writes)
  * @param {string} account - Verified WhatsApp account
- * @param {string} personId - Intended recipient
- * @returns {Promise<boolean>} Whether this person may confirm the account
+ * @param {string | null} personId - Intended recipient, if already registered
+ * @returns {Promise<boolean>} Whether this profile may use the account
  */
-const accountAvailable = async (deps, account, personId) => {
-  const owner = await deps.findIdentity(deps, 'whatsapp', account);
-  return !owner || owner.id === personId;
+export const accountAvailable = async ({ store }, account, personId) => {
+  const people = await store.all(
+    'SELECT id, identities FROM people WHERE id <> ?',
+    [personId ?? '']
+  );
+  const proofs = await store.all(
+    'SELECT key, value FROM kv WHERE namespace = ?',
+    ['private-chat']
+  );
+  const byKey = new Map(proofs.map(({ key, value }) => [key, value]));
+  for (const person of people) {
+    const { whatsapp } = fromJson(
+      person.identities,
+      /** @type {Identities} */ ({})
+    );
+    for (const id of whatsapp ?? []) {
+      if (normalizeId('whatsapp', id) === account) {
+        return false;
+      }
+      const proof = fromJson(
+        byKey.get(`${person.id}:whatsapp:${id}`),
+        /** @type {(PrivateSender & {kind:string}) | null} */ (null)
+      );
+      if (
+        proof?.kind === 'dm' &&
+        typeof proof.chatId === 'string' &&
+        whatsappDestination(id, proof.chatId, proof) === account
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
 };
 
 /**
@@ -266,7 +283,7 @@ const confirmChat = async (
 
 /**
  * Check the bot's proof for the precise identity used by the DM adapter.
- * @param {PrivateChatDeps} deps - Current store and identity lookup
+ * @param {ServiceDeps} deps - Current store
  * @param {Person} person - Recipient
  * @param {Platform} platform - External platform
  * @param {{channelId:string,id:string|null}} destination - Bot and destination user

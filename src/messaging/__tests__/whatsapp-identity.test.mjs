@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 
 import { inbox } from '#api/routes/notifications.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { DIGEST_PENDING } from '#services/notifications.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -825,13 +826,16 @@ for (const admission of ['allowed', 'group only', 'rate limited']) {
   });
 }
 
-for (const action of ['list', 'readAll', 'delivery']) {
+for (const action of ['list', 'readAll', 'delivery', 'web test']) {
   it(`serves the inbox during WhatsApp readiness: ${action}`, async t => {
     const { services, hub, clock, receive, socket } = await setup(t, {
       group: GROUP,
     });
     const { code, personId } = await services.people.createLinkCode('Alice');
     await receive(`/link ${code}`, { from: ALICE_LID });
+    if (action === 'web test') {
+      await services.settings.update('messaging', { web: { enabled: true } });
+    }
     const metadata = await socket().groupMetadata(GROUP);
     socket().ev.emit('groups.update', [{ id: GROUP }]);
     const membership = Promise.withResolvers();
@@ -865,21 +869,33 @@ for (const action of ['list', 'readAll', 'delivery']) {
         await unexpected.promise;
         assert.fail('Inbox performed another live membership check');
       };
+      /** @type {FastifyRequest['body']} */
+      let body = { action };
+      if (action === 'delivery') {
+        body = { action, kinds: ['approval'] };
+      } else if (action === 'web test') {
+        body = { action: 'test', channel: 'web' };
+      }
       const page = await Promise.race([
         action === 'list'
           ? inbox(ctx, request)
           : inbox(ctx, {
               ...request,
               method: 'POST',
-              body:
-                action === 'delivery'
-                  ? { action, kinds: ['approval'] }
-                  : { action },
+              body,
             }),
         unexpectedCheck(),
       ]);
       assert.equal(typeof page.unread, 'number');
-      assert.equal(page.connected, undefined);
+      assert.deepEqual(
+        page.connected,
+        action === 'web test' ? ['web'] : undefined
+      );
+      if (action === 'web test') {
+        await hub.drainOutbox();
+        const messages = await services.webChat.list(personId);
+        assert.match(messages[0]?.text ?? '', /Test notification/);
+      }
       if (action === 'delivery') {
         assert.deepEqual(page.delivery?.kinds, ['approval']);
       }
@@ -895,7 +911,7 @@ const reassignedEvidence = new Set([
   'reassigned phone',
   'former account linked to Carol',
   'current account linked to Carol',
-  'account linked to Carol after confirmation',
+  'legacy conflicting explicit LID after confirmation',
 ]);
 const oldAccountOwned = [
   'cached phone and LID belong to different people',
@@ -978,7 +994,7 @@ for (const [path, from, evidence] of /** @type {const} */ ([
   [
     'unconfirmed',
     jid(PHONES.alice),
-    'account linked to Carol after confirmation',
+    'legacy conflicting explicit LID after confirmation',
   ],
   [
     'unconfirmed',
@@ -992,6 +1008,7 @@ for (const [path, from, evidence] of /** @type {const} */ ([
   it(`uses current WhatsApp account evidence for private linking: ${path} from ${from}, ${evidence}`, async t => {
     const {
       services,
+      store: peopleStore,
       whatsapp,
       reconnect,
       sent,
@@ -1003,14 +1020,18 @@ for (const [path, from, evidence] of /** @type {const} */ ([
       eventsOf,
       personId,
     } = await redeemPrivateLink(t, from, evidence);
-    if (evidence === 'account linked to Carol after confirmation') {
+    if (evidence === 'legacy conflicting explicit LID after confirmation') {
       await deliveryStatus(
         services,
         personId,
         { channel: 'whatsapp', now: clock.now() },
         hub
       );
-      await services.people.link('Carol', 'whatsapp', LID);
+      // A prior version could write the conflicting identity.
+      await peopleStore.run('UPDATE people SET identities = ? WHERE name = ?', [
+        JSON.stringify({ whatsapp: [PHONES.carol, LID] }),
+        'Carol',
+      ]);
       sent.length = 0;
       await hub.drainOutbox();
       assert.deepEqual(sent, []);
@@ -1026,7 +1047,7 @@ for (const [path, from, evidence] of /** @type {const} */ ([
         assert.deepEqual(sent, []);
       } else if (
         evidence !== 'legacy cached proof' &&
-        evidence !== 'account linked to Carol after confirmation'
+        evidence !== 'legacy conflicting explicit LID after confirmation'
       ) {
         assert.match(
           sent.at(-1)?.content.text ?? '',
@@ -1262,5 +1283,180 @@ for (const reason of ['outside the group', 'excluded bot']) {
     );
     await hub.drainOutbox();
     assert.deepEqual(sent, []);
+  });
+}
+
+for (const claim of [
+  'phone confirmation',
+  'profile creation',
+  'profile update',
+  'identity link',
+]) {
+  it(`requires releasing a verified WhatsApp account before reassignment: ${claim}`, async t => {
+    const { services, receive, whatsapp, hub, sent, clock } = await setup(t, {
+      group: GROUP,
+    });
+    const aliceLink = await services.people.createLinkCode('Alice');
+    await receive(`/link ${aliceLink.code}`, { from: jid(PHONES.alice) });
+    whatsapp.accounts[PHONES.carol] = ALICE_LID;
+    const carol = await services.people.get('Carol');
+    const carolLink = await services.people.createLinkCode(carol.id);
+    const sender = {
+      id: PHONES.carol,
+      channelId: 'wa',
+      chatId: jid(PHONES.carol),
+      phoneLid: ALICE_LID,
+    };
+    const identities = { whatsapp: [ALICE_LID] };
+    const acquire = () => {
+      switch (claim) {
+        case 'phone confirmation':
+          return services.people.redeemLinkCode(
+            carolLink.code,
+            'whatsapp',
+            sender
+          );
+        case 'profile creation':
+          return services.people.create({ name: 'Bob', identities });
+        case 'profile update':
+          return services.people.update(carol.id, { identities });
+        default:
+          return services.people.link(carol.id, 'whatsapp', ALICE_LID);
+      }
+    };
+    await assert.rejects(acquire(), /is linked to someone else/);
+    const verified = await deliveryStatus(
+      services,
+      aliceLink.personId,
+      undefined,
+      hub
+    );
+    assert.ok(verified.connected.includes('whatsapp'));
+
+    const test = {
+      channel: /** @type {const} */ ('whatsapp'),
+      now: clock.now(),
+    };
+    await deliveryStatus(services, aliceLink.personId, test, hub);
+    await services.people.unlink(aliceLink.personId, 'whatsapp', PHONES.alice);
+    if (claim === 'phone confirmation') {
+      const linked = await acquire();
+      assert.equal(linked?.id, carol.id);
+      await deliveryStatus(services, carol.id, test, hub);
+    } else {
+      const linked = await acquire();
+      assert.ok(linked?.identities.whatsapp?.includes(ALICE_LID));
+    }
+    sent.length = 0;
+    await hub.drainOutbox();
+    assert.deepEqual(
+      sent.map(message => message.jid),
+      claim === 'phone confirmation' ? [ALICE_LID] : []
+    );
+  });
+}
+
+for (const failure of ['phone-to-LID directory', 'group roster']) {
+  it(`retries a queued WhatsApp reply after failure of the ${failure}`, async t => {
+    const members = [ALICE_LID];
+    const { services, receive, hub, socket, sent } = await setup(t, {
+      group: GROUP,
+      members,
+    });
+    await receive('Please send the update', { from: ALICE_LID });
+    const runtime = hub.runtime('wa');
+    assert.ok(runtime);
+    await runtime.forwards;
+    const [request] = await services.requests.listOpen();
+    assert.ok(request);
+    await services.requests.reply(request.id, 'Private update', {
+      by: 'orchestrator',
+    });
+    sent.length = 0;
+    members[0] = jid(PHONES.alice);
+    const failed = t.mock.method(
+      socket(),
+      failure === 'group roster' ? 'groupMetadata' : 'executeUSyncQuery',
+      async () => {
+        throw new Error('Temporary WhatsApp outage');
+      }
+    );
+    await hub.sweepReplies();
+    assert.equal(sent.length, 0);
+    const waiting = await services.requests.undeliveredReplies();
+    assert.equal(waiting.length, 1);
+
+    failed.mock.restore();
+    await hub.sweepReplies();
+    assert.deepEqual(
+      sent.map(message => message.jid),
+      [ALICE_LID]
+    );
+    assert.match(sent[0].content.text, /Private update/);
+    const remaining = await services.requests.undeliveredReplies();
+    assert.deepEqual(remaining, []);
+  });
+}
+
+for (const failure of ['group roster unavailable', 'bot disconnected']) {
+  it(`retains a daily WhatsApp alert during a transport outage: ${failure}`, async t => {
+    const { services, clock, hub, socket, receive, sent } = await setup(t, {
+      group: GROUP,
+    });
+    const { code, personId } = await services.people.createLinkCode('Alice');
+    await receive(`/link ${code}`, { from: ALICE_LID });
+    const runtime = hub.runtime('wa');
+    const adapter = runtime?.platform;
+    assert.ok(runtime && adapter);
+    const owner = `person:${personId}`;
+    await services.kv.set('notification-delivery', owner, {
+      action: 'delivery',
+      channels: ['whatsapp'],
+      kinds: [],
+      start: 0,
+      end: 0,
+      byChannel: { whatsapp: { kinds: ['alert'], intervalMinutes: 1440 } },
+    });
+    const failed = t.mock.method(socket(), 'groupMetadata', async () => {
+      throw new Error('Temporary WhatsApp outage');
+    });
+    socket().ev.emit('groups.update', [{ id: GROUP }]);
+    await services.eventsLog.append('alert', {
+      data: {
+        kind: 'hooks.failed',
+        level: 'error',
+        text: 'Hook failed during the outage',
+      },
+    });
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    sent.length = 0;
+    try {
+      if (failure === 'bot disconnected') {
+        runtime.platform = null;
+      }
+      await deliverInbox(deps);
+      const pending = await services.kv.get(
+        DIGEST_PENDING,
+        `${owner}:whatsapp`
+      );
+      assert.deepEqual(Object.values(pending ?? {}), [clock.now()]);
+      assert.equal(sent.length, 0);
+    } finally {
+      runtime.platform = adapter;
+      failed.mock.restore();
+    }
+
+    clock.advance(DAY + 1);
+    await deliverInbox(deps);
+    assert.deepEqual(
+      sent.map(message => message.jid),
+      [ALICE_LID]
+    );
+    assert.match(sent[0].content.text, /Hook failed during the outage/);
   });
 }

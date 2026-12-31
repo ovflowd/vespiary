@@ -219,8 +219,12 @@ state=$ci/state/$n
 failed=()
 # The start file: single-use, but nobody needs it after the start.
 rm -rf -- "${CI_START_DIR}/$n.start" "${CI_START_DIR}/$n.register" "$ci/spool/$n" || failed+=(start)
+# The daemon reads the record through the state directory's group, and this
+# runs under the unit's UMask=0077.
 mark() {
-  printf '%s %s %s\\n' "$1" "$(date +%s)" "\${2:-}" >"$state.tmp" && mv -f -- "$state.tmp" "$state"
+  printf '%s %s %s\\n' "$1" "$(date +%s)" "\${2:-}" >"$state.tmp" &&
+    chgrp --reference="$ci/state" -- "$state.tmp" && chmod 0640 -- "$state.tmp" &&
+    mv -f -- "$state.tmp" "$state"
 }
 # Containers, volumes, networks and images of this slot's own rootless dockerd: nobody else's.
 sock=/run/user/$uid/docker.sock

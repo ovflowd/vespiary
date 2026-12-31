@@ -3,30 +3,32 @@ import { isDeepStrictEqual } from 'node:util';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { DECISION_KIND } from '#services/constants.mjs';
 import { DECISION_OVERDUE } from '#services/decision-input.mjs';
-import { recordBatch, savePending } from '#services/notification-digests.mjs';
-import {
-  DIGEST_PENDING,
-  DIGEST_SENT,
-  deliverySchema,
-  digestLine,
-  inboxOf,
-} from '#services/notifications.mjs';
+import { recordBatch } from '#services/notification-digests.mjs';
+import { deliverySchema, digestLine } from '#services/notifications.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
 import { ATTENTION_WARNING_INTERVAL } from '#web/lib/notification-defaults.mjs';
 
 import { decisionTitle } from './approval-notices.mjs';
-import { dmOn, guardDispatch, lookupRecipient } from './direct-message.mjs';
+import {
+  dmOn,
+  guardDispatch,
+  lookupRecipient,
+  permitsPrivateChat,
+} from './direct-message.mjs';
 import { formatDigestBatch } from './notification-digest-format.mjs';
+import { collectPending } from './notification-digest-pending.mjs';
 import { internalNotifySchema } from './outbox.mjs';
 import { privateRuntime } from './personal-channel.mjs';
 import { due, frequencyFor, quiet, silent } from './schedule.mjs';
 import { marked } from './style.mjs';
+import { channelsWithWeb } from './web-chat.mjs';
 
 /** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
 /** @import {DispatchDm} from './direct-message.d.ts' */
 /** @import {deliveryPlatforms} from '#services/notifications.mjs' */
 /** @import {Item} from '#services/notification-sources.mjs' */
+/** @import {DigestGroup} from './notification-digest-pending.mjs' */
 /** @import {Person} from '#services/types.d.ts' */
 
 export { quiet };
@@ -77,9 +79,6 @@ const subscriptionFrequency = (settings, channel, row) => {
       : 'immediate';
   return frequencyFor(settings, { category, fallback }, channel, false);
 };
-
-/** @typedef {Awaited<ReturnType<typeof inboxOf>>['items'][number]} DigestRow */
-/** @typedef {{row:Item, keys:string[], at:number}} DigestGroup */
 
 /**
  * Open each frequency when a notice is due. Put due groups before any fillers
@@ -253,104 +252,52 @@ const sendBatch = async (deps, prepared, prefs, unsent) => {
   return outcome === 'sent' ? pending : [];
 };
 
-/** @param {Item} row - An unread occurrence or its headline
- * @returns {boolean} Whether a summary gives the occurrence its own line */
-const individualActivity = row =>
-  row.activity === 'finished' ||
-  (row.kind === 'activity' && row.initiallyRead !== undefined);
-
-/**
- * Track each eligible occurrence so clearing it also retires its timestamp.
- * @param {DigestRow[]} items - Group headlines in inbox order
- * @param {Map<string,Item[]>} unreadGroups - Unread occurrences by headline
- * @param {{seen:Set<string>, waiting:Record<string,number>|undefined, now:number,
- * eligible:(row:Item)=>boolean}} options - Current channel and saved pending state
- * @returns {{groups:DigestGroup[],queue:Record<string,number>}} Group deadlines and live occurrence timestamps
- */
-const pendingGroups = (
-  items,
-  unreadGroups,
-  { seen, waiting, now, eligible }
-) => {
-  /** @type {Record<string,number>} */
-  const queue = {};
-  /** @type {DigestGroup[]} */
-  const groups = [];
-  for (const row of items) {
-    /** @type {DigestGroup | undefined} */
-    let shared;
-    for (const occurrence of unreadGroups.get(row.key) ?? []) {
-      if (seen.has(occurrence.key) || !eligible(occurrence)) {
-        continue;
-      }
-      const at = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
-      if (individualActivity(occurrence)) {
-        queue[occurrence.key] = at;
-        groups.push({ row: occurrence, keys: [occurrence.key], at });
-        continue;
-      }
-      const headline =
-        shared?.row ?? (individualActivity(row) ? occurrence : row);
-      if (!eligible(headline) || seen.has(headline.key)) {
-        continue;
-      }
-      queue[occurrence.key] = at;
-      if (!shared) {
-        shared = { row: headline, keys: [], at };
-        groups.push(shared);
-      }
-      shared.keys.push(occurrence.key);
-      shared.at = Math.min(shared.at, at);
-    }
-  }
-  return { groups, queue };
-};
-
 /** Send eligible entries and record only the keys actually delivered.
  * @param {HubDeps} deps - Leader messaging
- * @param {Omit<PreparedDigest,"projectIds">} prepared - Destination and authorization snapshot
+ * @param {Pick<PreparedDigest,"person"|"channel"|"preferences">} prepared - Recipient and subscription snapshot
  * @param {ReturnType<typeof deliverySchema.parse>} prefs - Effective filters
  * @param {{id:string,interval:number,now:number}} timing - Channel schedule
  */
 const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
   const { services } = deps;
-  const { person, runtime } = prepared;
-  const [previous, waiting, lastSent] = await Promise.all([
-    services.kv.get(DIGEST_SENT, id),
-    services.kv.get(DIGEST_PENDING, id),
-    services.kv.get('notification-last-sent', id),
-  ]);
-  /** @type {Map<string,Item[]>} */
-  const unreadGroups = new Map();
-  const { items, projectIds } = await inboxOf(services, person, now, {
-    // Apply the channel's batch limit after sorting by the saved deadlines.
-    limit: Infinity,
-    pending: waiting,
-    unreadGroups,
-  });
-  const eligible = deliveryFilter(prefs);
-  const seen = new Set(previous);
+  const { person, channel } = prepared;
   const settings = deps.hub.messagingSettings();
-  const { groups, queue } = pendingGroups(items, unreadGroups, {
-    seen,
-    waiting,
-    now,
-    /** @param {Item} row - An unread occurrence or its group headline
-     * @returns {boolean} Whether channel and category preferences permit it */
-    eligible: row =>
-      eligible(row) &&
-      subscriptionFrequency(settings, runtime.id, row) !== 'never',
-  });
-  if (!isDeepStrictEqual(waiting ?? {}, queue)) {
-    await savePending(services, id, queue);
+  const bots = channelsWithWeb(settings).filter(
+    bot => bot.platform === channel && permitsPrivateChat(person, bot)
+  );
+  if (!bots.length) {
+    return;
   }
-  if (typeof lastSent === 'number' && now - lastSent < interval) {
+  const eligible = deliveryFilter(prefs);
+  const { groups, queue, seen, projectIds, lastSent } = await collectPending(
+    services,
+    person,
+    {
+      id,
+      now,
+      /** @param {Item} row - An unread occurrence or its group headline
+       * @returns {boolean} Whether the subscription and any eligible bot allow it */
+      eligible: row =>
+        eligible(row) &&
+        bots.some(
+          bot => subscriptionFrequency(settings, bot.id, row) !== 'never'
+        ),
+    }
+  );
+  if (
+    !groups.length ||
+    (typeof lastSent === 'number' && now - lastSent < interval)
+  ) {
+    return;
+  }
+  const route = await privateRuntime(deps, person, channel);
+  if (!route) {
     return;
   }
   const audible = deliveryFilter(prefs, now);
   const unsent = scheduled(
     deps,
-    runtime.id,
+    route.runtime.id,
     groups.filter(({ row }) => audible(row)),
     interval
   );
@@ -359,7 +306,7 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
   }
   const sent = await sendBatch(
     deps,
-    { ...prepared, projectIds },
+    { ...prepared, ...route, projectIds },
     prefs,
     unsent
   );
@@ -422,15 +369,11 @@ const deliverPerson = async (deps, personId) => {
     if (!prefs.kinds.length) {
       continue;
     }
-    const route = await privateRuntime(deps, person, channel);
-    if (!route) {
-      continue;
-    }
     const now = deps.clock.now();
     const interval = (subscription?.intervalMinutes ?? 0) * MINUTE_MS;
     await deliverChannel(
       deps,
-      { person, channel, ...route, preferences: current },
+      { person, channel, preferences: current },
       prefs,
       { id, interval, now }
     );

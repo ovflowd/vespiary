@@ -288,6 +288,8 @@ it('reports disabled private messages and finds a confirmed second bot', async t
     lid: ALICE_LID,
   });
   h.sent('wa').length = 0;
+  const readiness = await deliveryStatus(services, person.id, undefined, hub);
+  assert.deepEqual(readiness.dmDisabled, ['slack']);
   const state = await deliveryStatus(
     services,
     person.id,
@@ -297,7 +299,8 @@ it('reports disabled private messages and finds a confirmed second bot', async t
     },
     hub
   );
-  assert.deepEqual(state.dmDisabled, ['slack']);
+  assert.deepEqual(state.connected, ['whatsapp']);
+  assert.deepEqual(state.dmDisabled, []);
   await hub.drainOutbox();
   assert.deepEqual(h.sent('other'), []);
   assert.deepEqual(
