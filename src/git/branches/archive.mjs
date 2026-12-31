@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 import { commitById, git, gitTry } from '#executor/git.mjs';
 import { isolatedEnv } from '#executor/publish.mjs';
@@ -15,6 +16,8 @@ import { digest } from '../queue/policy.mjs';
 export const jobName = /^vespiary\/j_[a-z0-9]{22}(?:-r[1-9]\d*)?$/;
 const prefix = 'refs/vespiary/recovery';
 const flags = [...HARDENED_GIT, '-c', 'http.followRedirects=false'];
+/** Two `git init` of one new folder at once fail on its config's lock. */
+const inits = createKeyedLocks();
 
 /** Keep recovery objects outside worker repositories and their remotes.
  * @param {string} home - Daemon home
@@ -34,7 +37,9 @@ export async function archive(home, project, env) {
     cwd,
     env: isolatedEnv({ PATH: process.env.PATH ?? '/usr/bin', ...env }),
   };
-  await git(['init', '--bare', '--template=', '--quiet'], options);
+  await inits.run(cwd, () =>
+    git(['init', '--bare', '--template=', '--quiet'], options)
+  );
   return options;
 }
 
