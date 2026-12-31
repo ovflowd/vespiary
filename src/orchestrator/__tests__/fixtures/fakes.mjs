@@ -308,16 +308,23 @@ process.stdin.on("end", () => {
 });
 `;
 
+/** The stores of the harnesses that are open. */
+const stores = new Set();
+
 /**
- * Lets pending promise callbacks and event handlers run, one event-loop turn
- * per round.
+ * Lets the work under way go on. A database runs on threads of its own, so a
+ * turn of the event loop alone does not finish a question: each round also
+ * waits for the one asked behind all the others.
  *
- * @param {number} [rounds] - Event-loop turns to yield
+ * @param {number} [rounds] - How many questions in a row may still follow
  * @returns {Promise<void>}
  */
 export async function settle(rounds = 20) {
   for (let round = 0; round < rounds; round += 1) {
     await setImmediate();
+    await Promise.all(
+      Array.from(stores, store => store.get('SELECT 1 AS settled'))
+    );
   }
 }
 
@@ -335,6 +342,7 @@ export async function settle(rounds = 20) {
  */
 export async function createHarness(options = {}) {
   const t = await createTestServices();
+  stores.add(t.store);
   const tmux = createFakeTmux();
   // The harness retains the whole pane, including row zero, across pastes.
   tmux.captureWithCursor = async () => {
@@ -389,6 +397,7 @@ export async function createHarness(options = {}) {
     countOf: type => t.recorded.filter(event => event.type === type).length,
     async close() {
       await orchestrator.stop();
+      stores.delete(t.store);
       await t.cleanup();
     },
   };
