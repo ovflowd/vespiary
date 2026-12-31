@@ -465,6 +465,7 @@ async function gitRoutes() {
   );
   await run(['projects', 'ci', 'imported', '--refresh'], { check: true });
   await run(['projects', 'checks', 'imported'], { check: true });
+  await run(['projects', 'checks', 'imported', '--everything']);
   await run(['projects', 'ci', 'imported', '--fix', 'a'.repeat(40)]);
   await run(['projects', 'ci', 'imported', '--leave', 'step']);
   await run(['projects', 'rm', 'imported', '--yes'], { check: true });
