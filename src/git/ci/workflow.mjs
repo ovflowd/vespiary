@@ -32,20 +32,6 @@ export const scanner =
 const builtInToken =
   /\$\{\{\s*secrets(?:\.GITHUB_TOKEN|\[\s*'GITHUB_TOKEN'\s*\])\s*\}\}/gi;
 
-/** Require explicit token limits when any required context could be posted
- * independently of a job label. OIDC can obtain an external credential.
- * @param {z.infer<typeof permissions>|undefined} access - Effective job permissions
- * @returns {boolean} Whether these permissions rule out posting contexts */
-function cannotPublish(access) {
-  return (
-    access === 'read-all' ||
-    (typeof access === 'object' &&
-      [access.checks, access.statuses, access['id-token']].every(
-        level => level !== 'write'
-      ))
-  );
-}
-
 /** Check the workflow at the displaced SHA for branch-only triggers and jobs
  * that need protection even when they have yet to appear in the jobs list.
  * @param {unknown} raw - GitHub Contents response
@@ -78,19 +64,12 @@ export function optionalWorkflow(raw, required) {
   if (!parsed.success) {
     return false;
   }
+  // The workflow and GITHUB_TOKEN permissions cannot show what credentials a
+  // runner, action or script can use to publish a required check.
   const definitions = Object.entries(parsed.data.jobs);
   return (
+    required.size === 0 &&
     definitions.length > 0 &&
-    definitions.every(([key, job]) => {
-      const label = job.name ?? key;
-      return (
-        !scanner.test(label) &&
-        !required.has(label) &&
-        (!required.size ||
-          (cannotPublish(job.permissions ?? parsed.data.permissions) &&
-            !label.includes('${{') &&
-            ![...required].some(check => check.startsWith(`${label} (`))))
-      );
-    })
+    definitions.every(([key, job]) => !scanner.test(job.name ?? key))
   );
 }

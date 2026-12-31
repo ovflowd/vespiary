@@ -21269,7 +21269,7 @@
           "Git"
         ],
         "summary": "Replace a credential or change GitHub CI write",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nCredential replacement and CI-write opt-in require a recent passkey in browser sessions. Opt-out takes effect immediately.",
         "parameters": [
           {
             "name": "id",

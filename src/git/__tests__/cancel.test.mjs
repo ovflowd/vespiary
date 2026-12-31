@@ -53,24 +53,50 @@ const branchTrigger = 'on: { push: { branches: ["vespiary/**"] } }';
 /** @param {TestServices} t - Temporary primary
  * @param {string} [appSecret] - Use a test GitHub App key
  * @param {'token'|'oauth'} [method] - Non-App login method
+ * @param {string} [host] - GitHub installation host
  * @returns {Promise<{ctx:Parameters<typeof cancelReplaced>[0],project:Project, api: Map<string,unknown>,calls:string[],warnings:unknown[], sweep:(commit?:string)=>Promise<void>}>} Controlled GitHub */
-async function setup(t, appSecret, method = 'token') {
+async function setup(t, appSecret, method = 'token', host = 'github.com') {
   const { services } = t;
   await services.git.createAccount({
     label: 'ci',
-    host: 'github.com',
+    host,
     hostType: 'github',
     ...(appSecret
       ? { method: 'github-app', appId: '123', secret: appSecret }
       : { method, secret: 'fake-account' }),
     isDefault: true,
   });
+  if (host !== 'github.com') {
+    await services.settings.update('security', { gitHostAllowList: [host] });
+    await services.git.updateAccount(
+      'ci',
+      {},
+      {
+        revision: 0,
+        state: {
+          baseUrl: `https://${host}`,
+          auth: 'classic',
+          selection: { ci: 'write' },
+          inspection: {
+            login: 'example',
+            scopes: null,
+            expiresAt: null,
+            verifiedAt: 0,
+            repositories: null,
+            organizations: null,
+            grants: [],
+          },
+          needs: {},
+          requestedAt: null,
+        },
+      }
+    );
+  }
   const project = await services.projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: 'https://github.com/acme/demo.git',
+    source: `https://${host}/acme/demo.git`,
     defaultBranch: 'main',
-    providerOverrides: { mergeQueue: { requiredChecks: ['selected'] } },
   });
   /** @type {string[]} */
   const calls = [];
@@ -82,15 +108,8 @@ async function setup(t, appSecret, method = 'token') {
   api.set('/actions/runs', { total_count: 1, workflow_runs: [run] });
   api.set('/actions/runs/1', run);
   api.set('/actions/runs/1/jobs', { total_count: 1, jobs: [task] });
-  api.set('/branches/main/protection/required_status_checks', {
-    checks: [{ context: 'classic', app_id: null }],
-  });
-  api.set('/rules/branches/main', [
-    {
-      type: 'required_status_checks',
-      parameters: { required_status_checks: [{ context: 'ruleset' }] },
-    },
-  ]);
+  api.set('/branches/main/protection/required_status_checks', { checks: [] });
+  api.set('/rules/branches/main', []);
   api.set(`/commits/${sha}/branches-where-head`, []);
   api.set(`/contents/${run.path}`, {
     encoding: 'base64',
@@ -102,7 +121,7 @@ async function setup(t, appSecret, method = 'token') {
   /** @type {FetchLike} */
   const fetch = async (url, init) => {
     const { pathname, search } = new URL(url);
-    const path = pathname.replace(/^\/repos\/acme\/demo/, '');
+    const path = pathname.replace(/^(?:\/api\/v3)?\/repos\/acme\/demo/, '');
     calls.push(`${init?.method} ${path}${search}`);
     const data = api.get(path);
     if (data instanceof Response) {
@@ -168,7 +187,6 @@ it('records only a confirmed update and cancels only its still queued push', asy
     { name: 'Secret scan' },
     { path: '.github/workflows/gitleaks.yml' },
     { head_repository: { full_name: 'fork/demo' } },
-    { name: 'selected' },
   ];
   api.set('/actions/runs', {
     total_count: others.length + 1,
@@ -388,7 +406,20 @@ for (const [label, qualifier, cancels] of /** @type {const} */ ([
 
 it('keeps the whole workflow on a protected job, scan, incomplete answer or race', async () => {
   await using t = await createTestServices();
-  const { api, calls, sweep } = await setup(t);
+  const { api, calls, project, sweep } = await setup(t);
+  const { projects } = t.services;
+  await projects.update(project.id, {
+    providerOverrides: { mergeQueue: { requiredChecks: ['selected'] } },
+  });
+  api.set('/branches/main/protection/required_status_checks', {
+    checks: [{ context: 'classic', app_id: null }],
+  });
+  api.set('/rules/branches/main', [
+    {
+      type: 'required_status_checks',
+      parameters: { required_status_checks: [{ context: 'ruleset' }] },
+    },
+  ]);
   for (const name of ['classic', 'ruleset', 'selected', 'TruffleHog']) {
     api.set('/actions/runs/1/jobs', {
       total_count: 1,
@@ -396,6 +427,15 @@ it('keeps the whole workflow on a protected job, scan, incomplete answer or race
     });
     await sweep();
   }
+  assert.equal(
+    calls.some(call => call.startsWith('GET /contents/')),
+    false
+  );
+  await projects.update(project.id, {
+    providerOverrides: { mergeQueue: { requiredChecks: [] } },
+  });
+  api.set('/branches/main/protection/required_status_checks', { checks: [] });
+  api.set('/rules/branches/main', []);
   api.set('/actions/runs/1/jobs', { total_count: 2, jobs: [task] });
   await sweep();
   api.set('/actions/runs/1/jobs', { total_count: 1, jobs: [task] });
@@ -497,7 +537,7 @@ for (const [
     'job statuses: read overrides write-all',
     'permissions: write-all',
     'permissions: { statuses: read }',
-    true,
+    false,
   ],
 ])) {
   it(`checks independently published quality-gate with ${label}`, async () => {
@@ -526,16 +566,76 @@ jobs:
   });
 }
 
-for (const [source, evidence, kept] of /** @type {const} */ ([
+for (const [runner, required] of /** @type {const} */ ([
+  ['ubuntu-latest', true],
+  ['self-hosted', true],
+  ['self-hosted', false],
+  ['[self-hosted, linux, x64]', true],
+  ['{ group: private, labels: ubuntu-latest }', true],
+  ['${{ matrix.runner }}', true],
+  ['custom-linux', true],
+])) {
+  it(`checks external quality-gate publishing with runs-on: ${runner}, required=${required}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t);
+    api.set(protection, {
+      checks: required ? [{ context: 'quality-gate', app_id: null }] : [],
+    });
+    api.set(firstFile, {
+      encoding: 'base64',
+      content: Buffer.from(`${branchTrigger}
+permissions: read-all
+jobs:
+  unit:
+    runs-on: ${runner}
+    steps:
+      - run: ./ci/run-unit
+`).toString('base64'),
+    });
+    await sweep();
+    assert.ok(calls.includes(`GET ${firstFile}?ref=${sha}`));
+    assert.equal(calls.includes('POST /actions/runs/1/cancel'), !required);
+  });
+}
+
+for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
   ['ssh://git@ssh.github.com:443/ACME/Demo.git', 'active candidate', true],
   ['https://github.com/acme/demo', 'configured check', true],
   ['https://www.github.com/acme/demo.git', 'release branch check', true],
   ['https://other.invalid/acme/demo.git', 'active candidate', false],
   ['https://github.com/acme/other.git', 'configured check', false],
+  [
+    'ssh://git@github.example.com:2222/acme/demo.git',
+    'active candidate',
+    true,
+    'github.example.com',
+    true,
+  ],
+  [
+    'ssh://git@github.example.com:2222/acme/demo.git',
+    'empty lane',
+    false,
+    'github.example.com',
+    true,
+  ],
+  [
+    'ssh://git@github.example.com:2222/acme/demo.git',
+    'unverified endpoint',
+    true,
+    'github.example.com',
+    false,
+  ],
+  [
+    'ssh://git@github.example.com:2222/acme/other.git',
+    'active candidate',
+    false,
+    'github.example.com',
+    true,
+  ],
 ])) {
   it(`checks repository-wide cancellation for ${source} with ${evidence}`, async () => {
     await using t = await createTestServices();
-    const { api, calls, sweep } = await setup(t);
+    const { api, calls, sweep } = await setup(t, undefined, 'token', host);
     const { kv, projects } = t.services;
     const second = await projects.create({
       name: 'release',
@@ -548,6 +648,16 @@ for (const [source, evidence, kept] of /** @type {const} */ ([
         },
       },
     });
+    if (mapped && host) {
+      const account = await t.services.git.createAccount({
+        label: 'release SSH',
+        host,
+        hostType: 'github',
+        method: 'ssh',
+        secret: 'fake-ssh-key',
+      });
+      await t.services.git.setMapping(second.id, { accountId: account.id });
+    }
     api.set('/branches/release/protection/required_status_checks', {
       checks:
         evidence === 'release branch check'
@@ -555,17 +665,24 @@ for (const [source, evidence, kept] of /** @type {const} */ ([
           : [],
     });
     api.set('/rules/branches/release', []);
-    if (evidence === 'active candidate') {
+    if (evidence === 'active candidate' || evidence === 'empty lane') {
       await kv.set(QUEUE_NAMESPACE, laneKey(second, 'release'), {
         project: second.id,
         base: 'release',
-        entries: [{ state: 'waiting', head: next, candidate: sha }],
+        entries:
+          evidence === 'empty lane'
+            ? []
+            : [{ state: 'waiting', head: next, candidate: sha }],
       });
     }
     await sweep();
     assert.equal(
       calls.some(call => call.startsWith('GET /rules/branches/release?')),
-      kept,
+      (kept && evidence !== 'unverified endpoint') || evidence === 'empty lane',
+      calls.join('\n')
+    );
+    assert.ok(
+      calls.some(call => call.startsWith('GET /actions/runs?')),
       calls.join('\n')
     );
     assert.equal(calls.includes('POST /actions/runs/1/cancel'), !kept);

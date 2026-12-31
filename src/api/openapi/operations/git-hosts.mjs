@@ -64,6 +64,8 @@ export const GIT_HOST_OPERATIONS = [
     id: 'replaceGitHostToken',
     tag: 'Git',
     summary: 'Replace a credential or change GitHub CI write',
+    description:
+      'Credential replacement and CI-write opt-in require a recent passkey in browser sessions. Opt-out takes effect immediately.',
     roles: ADMIN,
     params: idParams,
     body: updatePermissionsBody,

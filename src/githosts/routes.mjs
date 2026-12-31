@@ -6,7 +6,7 @@ import { idParams, validate } from '#api/validation.mjs';
 import { accountView } from '#git/job-tools.mjs';
 import {
   addsAccount,
-  replacesCredential,
+  changesPermissions,
   waysIn,
 } from '#git/sensitive-actions.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
@@ -179,7 +179,7 @@ export const gitHostRoutes = admin => [
     method: 'PATCH',
     url: '/git/accounts/:id/permissions',
     preHandler: admin,
-    sensitive: waysIn(replacesCredential(updatePermissionsBody, 'token')),
+    sensitive: waysIn(changesPermissions(updatePermissionsBody)),
     /**
      * Verify a replacement credential or change CI write for a GitHub connection.
      * @param {GitRouteContext} ctx - Integration services

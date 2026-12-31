@@ -3,13 +3,11 @@ import { z } from 'zod';
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { resolveProject } from '../grant.mjs';
-import { relativeRepository } from '../hosts.mjs';
 import { canAskAgain, HostHttpError } from '../http.mjs';
 import { InstallationGrantDenied } from '../minting.mjs';
 import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
 import { laneBases, policyFor } from '../queue/policy.mjs';
 import { group } from '../queue/summary.mjs';
-import { parseRemote, repositoryHost } from '../remote.mjs';
 import {
   IncompleteResults,
   NoRequiredChecks,
@@ -17,6 +15,7 @@ import {
   resultsFor,
 } from '../required-ci.mjs';
 import { pending, replacement, repositoryKey } from './replaced.mjs';
+import { repositoryProjects } from './repository-projects.mjs';
 import { optionalWorkflow, scanner } from './workflow.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -99,30 +98,6 @@ function eligible(raw, { branch, sha }, repositoryPath) {
       return { ...r, path };
     }
   }
-}
-
-/** Match repository paths inside the same GitHub installation, including
- * projects that use SSH or a different spelling of the repository name.
- * @param {Context} ctx - Leader
- * @param {Client} client - Bound repository
- * @returns {Promise<Project[]>} Projects sharing that repository */
-async function repositoryProjects(ctx, { repo, target }) {
-  const projects = await ctx.services.projects.list();
-  return projects.filter(project => {
-    const remote = project.sourceKind === 'git' && parseRemote(project.source);
-    if (!remote) {
-      return false;
-    }
-    const host =
-      remote.transport === 'ssh'
-        ? remote.host.replace(/:22$/, '')
-        : remote.host;
-    const path = relativeRepository(target.baseUrl, {
-      ...remote,
-      host: repositoryHost(host),
-    });
-    return path?.toLowerCase() === repo.path.toLowerCase();
-  });
 }
 
 /** Collect the union across projects and targets. Only explicit absence means no rule.
@@ -289,10 +264,11 @@ async function cancel(ctx, client, move) {
       continue;
     }
     if (!required) {
-      projects = await repositoryProjects(ctx, client);
-      if (!projects.some(project => project.id === move.project)) {
+      const shared = await repositoryProjects(ctx.services, client);
+      if (!shared?.some(project => project.id === move.project)) {
         return;
       }
+      projects = shared;
       required = await protectedNames(ctx, projects, get);
     }
     const safe = await optional(get, item, required);

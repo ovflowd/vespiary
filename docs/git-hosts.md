@@ -69,9 +69,10 @@ to the repository's installation. When the account lacks access, the leader logs
 for that account and repository and leaves runs alone. After granting access, update the account
 in Vespiary to resume cancellation on future branch changes.
 
-For an existing managed App, choose **Allow CI write** on its account card,
-or run `vespiary git hosts enable-ci-write <id>`. This saves the opt-in with
-the current key even when installations have different grants. Before
+For an existing managed App, choose **Allow CI write** on its account card and
+confirm with a [recent passkey](security.md#sensitive-actions). You can also run
+`vespiary git hosts enable-ci-write <id>` through the CLI on the server.
+This saves the opt-in with the current key even when installations have different grants. Before
 cancelling any runs, Vespiary requests a token with Actions write, Contents
 read and Administration read for the target repository.
 
