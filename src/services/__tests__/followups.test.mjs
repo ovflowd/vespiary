@@ -451,8 +451,20 @@ for (const driver of DRIVERS) {
       '| Check | Result |\n| --- | --- |\n| Regression | Passed |\n',
       ' | Quoted example only |',
     ],
+    'in a one-column table row without edge pipes': [
+      '| Outcome |\n| --- |\n',
+      '',
+    ],
     'directly after a closed details block': [
       '<details>\n<summary>Checks</summary>\n\nRegression passed.\n\n</details>\n',
+      '',
+    ],
+    'directly after a closed details block with an open attribute': [
+      '<details open>\n<summary>Checks</summary>\n\nRegression passed.\n\n</details>\n',
+      '',
+    ],
+    'directly after a closed details block with a same-line summary': [
+      '<details><summary>Checks</summary>\n\nRegression passed.\n\n</details>\n',
       '',
     ],
     'before a dash divider inside fenced code': ['```text\n', '\n---\n```'],
@@ -480,9 +492,7 @@ for (const driver of DRIVERS) {
     ['same fix', 'before a dash divider inside fenced code', true],
     ['same fix', 'before a dash divider inside indented code', true],
     ['same fix', 'before an equals divider inside a lazy block quote', true],
-    ['same fix', 'inside fenced code', true],
     ['same fix', 'inside an indented code block', true],
-    ['same fix', 'inside a lazy block quote in a list', true],
     ['different fix with the same title and note'],
     ['different fix with the same title, note and commit'],
     ['closing fix while another job holds the claim'],
@@ -514,7 +524,18 @@ for (const driver of DRIVERS) {
       source =>
         /** @type {const} */ ([
           [source, 'in an explicit table row without a leading pipe', true],
+          [source, 'in a one-column table row without edge pipes', true],
           [source, 'directly after a closed details block'],
+          [
+            source,
+            'directly after a closed details block with an open attribute',
+          ],
+          [
+            source,
+            'directly after a closed details block with a same-line summary',
+          ],
+          [source, 'inside fenced code', true],
+          [source, 'inside a lazy block quote in a list', true],
         ])
     ),
   ])) {

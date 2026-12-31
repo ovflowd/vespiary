@@ -35,6 +35,29 @@ const blockLine = (state, line) =>
   state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
 
 const DETAILS_TAG = /^<(\/?)details>\s*$/i;
+const HTML_DETAILS_OPEN =
+  /^<details(?=[ \t>])(?:[^"'<>]|"[^"]*"|'[^']*')*>(?:[ \t]*<summary>.*<\/summary>)?[ \t]*$/i;
+const HTML_DETAILS_CLOSE = /^<\/details[ \t]*>[ \t]*$/i;
+const SUMMARY = /^<summary>(.*)<\/summary>\s*$/i;
+
+/** Match disclosure boundaries, including raw HTML in outcome reports.
+ * @param {any} state - Parser block state
+ * @param {string} line - Candidate tag line
+ * @returns {'open'|'close'|undefined} Boundary kind */
+const detailsTag = (state, line) => {
+  const tag = DETAILS_TAG.exec(line);
+  if (tag) {
+    return tag[1] === '/' ? 'close' : 'open';
+  }
+  if (state.env.htmlDetails) {
+    if (HTML_DETAILS_OPEN.test(line)) {
+      return 'open';
+    }
+    if (HTML_DETAILS_CLOSE.test(line)) {
+      return 'close';
+    }
+  }
+};
 
 /**
  * Reads a paragraph without letting disclosure tags interrupt it.
@@ -81,7 +104,7 @@ const codeSpanTags = (state, start, paragraph) => {
   const source = paragraph
     .split('\n')
     .map((line, index) =>
-      DETAILS_TAG.test(line.trim()) ? `\0${start + index}\0${line}` : line
+      detailsTag(state, line.trim()) ? `\0${start + index}\0${line}` : line
     )
     .join('\n');
   /** @type {Token[]} */
@@ -189,6 +212,18 @@ const inCodeSpan = (state, start, end) => {
 const validDetailsIndent = indent => indent >= 0 && indent < 4;
 
 /**
+ * Reads a summary on its own line inside the current container.
+ * @param {any} state - Parser block state
+ * @param {number} line - Candidate summary line
+ * @param {number} end - Container boundary
+ * @returns {RegExpExecArray|null} Summary match
+ */
+const summaryAt = (state, line, end) =>
+  line < end && validDetailsIndent(state.sCount[line] - state.blkIndent)
+    ? SUMMARY.exec(blockLine(state, line))
+    : null;
+
+/**
  * Ends lookahead at the next tag in the current Markdown container.
  * @param {any} state - Parser probe state
  * @param {number} start - Tag line
@@ -202,7 +237,7 @@ const detailsBoundaryRule = (state, start, end, silent) => {
   if (!validDetailsIndent(indent)) {
     return false;
   }
-  const tag = DETAILS_TAG.exec(blockLine(state, start));
+  const tag = detailsTag(state, blockLine(state, start));
   if (!tag) {
     return false;
   }
@@ -215,7 +250,7 @@ const detailsBoundaryRule = (state, start, end, silent) => {
     return false;
   }
   // A second opening tag at this level leaves the initial one unmatched.
-  boundary.close = tag[1] === '/' ? start : -1;
+  boundary.close = tag === 'close' ? start : -1;
   state.line = end;
   return true;
 };
@@ -233,7 +268,7 @@ const findDetailsClose = (state, start, end) => {
   const boundary = { level: state.level, indent: state.blkIndent, close: -1 };
   const probe = Object.assign(Object.create(state), {
     tokens: [],
-    env: {},
+    env: { htmlDetails: state.env.htmlDetails },
     detailsBoundary: boundary,
   });
   state.md.block.tokenize(probe, start, end);
@@ -248,7 +283,7 @@ const findDetailsClose = (state, start, end) => {
 };
 
 /**
- * Recognizes the Markdown details form with a summary on its own line.
+ * Recognizes Markdown disclosures and, in reports, raw HTML disclosures.
  * @param {any} state - Parser block state
  * @param {number} start - Opening line
  * @param {number} end - Container boundary
@@ -266,26 +301,35 @@ export const detailsRule = (state, start, end, silent) => {
   if (!validDetailsIndent(indent)) {
     return false;
   }
-  const summaryIndent = state.sCount[start + 1] - state.blkIndent;
+  const opening = blockLine(state, start);
   if (
-    DETAILS_TAG.exec(blockLine(state, start))?.[1] !== '' ||
-    start + 2 >= end ||
-    !validDetailsIndent(summaryIndent) ||
+    detailsTag(state, opening) !== 'open' ||
     state.level >= state.md.options.maxNesting
   ) {
     return false;
   }
-  const summary = /^<summary>(.*)<\/summary>\s*$/i.exec(
-    blockLine(state, start + 1)
-  );
-  if (!summary || (silent && inCodeSpan(state, start, end))) {
+  const summary = summaryAt(state, start + 1, end);
+  const markdownDetails = DETAILS_TAG.test(opening) && summary;
+  if (
+    (!markdownDetails && !state.env.htmlDetails) ||
+    (silent && inCodeSpan(state, start, end))
+  ) {
     return false;
   }
-  const close = findDetailsClose(state, start + 2, end);
+  const body = start + (summary ? 2 : 1);
+  const close = findDetailsClose(state, body, end);
   if (close === -1) {
     return false;
   }
   if (!silent) {
+    if (!markdownDetails) {
+      // Keep raw details opaque while letting the report resume at the close.
+      const token = state.push('html_block', '', 0);
+      token.map = [start, close + 1];
+      token.content = state.getLines(start, close + 1, state.blkIndent, true);
+      state.line = close + 1;
+      return true;
+    }
     state.push('details_open', 'details', 1);
     state.push('summary_open', 'summary', 1);
     const token = state.push('inline', '', 0);
@@ -294,7 +338,7 @@ export const detailsRule = (state, start, end, silent) => {
     state.push('summary_close', 'summary', -1);
     const lineMax = state.lineMax;
     state.lineMax = close;
-    state.md.block.tokenize(state, start + 2, close);
+    state.md.block.tokenize(state, body, close);
     state.lineMax = lineMax;
     state.push('details_close', 'details', -1);
     state.line = close + 1;

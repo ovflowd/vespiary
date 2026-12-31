@@ -123,9 +123,14 @@ const tableSeparator = /(?:^|[^\\])\|/;
 function* outcomeLines(text) {
   const lines = text.split(/\r\n?|\n/);
   /** @type {{type:string,markup:string,map:[number,number]|null}[]} */
-  const tokens = markdown.parse(text, {});
+  const tokens = markdown.parse(text, { htmlDetails: true });
   let quoteDepth = 0;
+  let columns = 0;
   for (const token of tokens) {
+    if (token.type === 'table_open') {
+      columns = 0;
+    }
+    columns += Number(token.type === 'th_open');
     if (token.type === 'blockquote_open') {
       quoteDepth++;
     }
@@ -144,9 +149,11 @@ function* outcomeLines(text) {
     ) {
       const [start, end] = token.map;
       const source = lines.slice(start, setext ? end - 1 : end);
-      yield* token.type === 'tbody_open'
-        ? source.filter(line => !tableSeparator.test(line))
-        : source;
+      if (token.type !== 'tbody_open') {
+        yield* source;
+      } else if (columns > 1) {
+        yield* source.filter(line => !tableSeparator.test(line));
+      }
     }
   }
 }
