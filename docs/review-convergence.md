@@ -170,7 +170,7 @@ missing tests and findings nobody can reach. A later round can still fix those.
   still count in later approvals of that commit. If Vespiary closed a follow-up
   because its fix landed, an explicit `open` outcome reopens the card when it
   reviews the work and commit saved with the dismissal. Put each outcome on
-  its own line outside code blocks and quotes.
+  its own line outside table cells, code blocks and quotes.
 - A blocker you or triage let through is always filed, with the severity
   triage gave it.
 - A failed check that the change did not cause is never a follow-up. It counts

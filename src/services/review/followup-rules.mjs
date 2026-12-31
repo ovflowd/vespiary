@@ -1,5 +1,6 @@
 import { cutText } from '#core/text.mjs';
 
+import { detailsRule } from '../../../web/js/components/markdown/extensions.mjs';
 import MarkdownIt from '../../../web/vendor/markdown-it/markdown-it.esm.min.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
@@ -111,6 +112,10 @@ export const quotable = `(f.private_context=0 OR EXISTS (
 const outcomeLine =
   /^(?:[-*]\s+)?Follow-up ([a-f0-9]{12}) (fixed|already fixed|needs a person|open): (\S.*)$/;
 const markdown = new MarkdownIt({ html: true }).disable('inline');
+markdown.block.ruler.before('html_block', 'details', detailsRule, {
+  alt: ['paragraph', 'reference', 'blockquote'],
+});
+const tableSeparator = /(?:^|[^\\])\|/;
 
 /** Use block positions to keep quotes and code out of the report protocol.
  * @param {string} text - Report
@@ -128,8 +133,7 @@ function* outcomeLines(text) {
       quoteDepth--;
     }
     // A divider can turn a protocol line into a Setext heading, and a table
-    // can absorb it as a body row. Read the original lines so indentation
-    // and table cell delimiters stay visible to the protocol matcher.
+    // can absorb it as a body row even without a cell separator.
     const setext =
       token.type === 'heading_open' &&
       (token.markup === '-' || token.markup === '=');
@@ -139,7 +143,10 @@ function* outcomeLines(text) {
       (token.type === 'paragraph_open' || token.type === 'tbody_open' || setext)
     ) {
       const [start, end] = token.map;
-      yield* lines.slice(start, setext ? end - 1 : end);
+      const source = lines.slice(start, setext ? end - 1 : end);
+      yield* token.type === 'tbody_open'
+        ? source.filter(line => !tableSeparator.test(line))
+        : source;
     }
   }
 }

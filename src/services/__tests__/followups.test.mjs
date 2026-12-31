@@ -447,6 +447,14 @@ for (const driver of DRIVERS) {
       '| Check | Result |\n| --- | --- |\n| Regression | Passed |\n',
       '\n---',
     ],
+    'in an explicit table row without a leading pipe': [
+      '| Check | Result |\n| --- | --- |\n| Regression | Passed |\n',
+      ' | Quoted example only |',
+    ],
+    'directly after a closed details block': [
+      '<details>\n<summary>Checks</summary>\n\nRegression passed.\n\n</details>\n',
+      '',
+    ],
     'before a dash divider inside fenced code': ['```text\n', '\n---\n```'],
     'before a dash divider inside indented code': ['    ', '\n    ---'],
     'before an equals divider inside a lazy block quote': [
@@ -498,8 +506,26 @@ for (const driver of DRIVERS) {
     ['export in progress'],
     ['different commit'],
     ['legacy dismissal without exact evidence'],
+    ...[
+      'same fix',
+      'agent result read after landing',
+      'agent result saved before landing',
+    ].flatMap(
+      source =>
+        /** @type {const} */ ([
+          [source, 'in an explicit table row without a leading pipe', true],
+          [source, 'directly after a closed details block'],
+        ])
+    ),
   ])) {
     const correctsOwnFix = dismissal === 'same fix' && !ignoresOutcome;
+    const human = dismissal === 'human';
+    const agent = dismissal.startsWith('agent result');
+    const ignoresCleanupResult = agent && ignoresOutcome;
+    const expectedEvidence = ignoresCleanupResult ? null : 'verified';
+    const savesEvidenceBeforeLanding =
+      dismissal === 'agent result saved before landing';
+    const checksClosedEvidence = !agent || savesEvidenceBeforeLanding;
     it(`corrects only its own landed fix in a later manual review (${driver}, ${dismissal}, ${layout})`, async () => {
       await using t = await services();
       const { followups, jobs, reviews } = t.services;
@@ -509,18 +535,17 @@ for (const driver of DRIVERS) {
       const { jobId } = await followups.queueJob(all, [card.id], by);
       const ref = refOf(item.id);
       const fixed = `Follow-up ${ref} fixed: verified`;
-      const agent = dismissal.startsWith('agent result');
       const [prefix, suffix] = outcomeLayouts[layout];
       await finish(t, agent ? `${prefix}${fixed}${suffix}` : 'Done', {
         commit: next,
       });
       await reviews.control(jobId, 'cancel');
       await approveByHand(t, jobId, next, agent ? '' : fixed);
-      if (dismissal === 'agent result saved before landing') {
+      if (savesEvidenceBeforeLanding) {
         await pass(t);
         const waiting = await followups.get(all, card.id);
         assert.equal(waiting.dismissedAt, null);
-        assert.equal(waiting.evidence, 'verified');
+        assert.equal(waiting.evidence, expectedEvidence);
       }
       const { landedId, landedHead } = await dismissalLanding(
         t,
@@ -528,21 +553,24 @@ for (const driver of DRIVERS) {
         jobId,
         fixed
       );
-      if (dismissal === 'human') {
+      if (human) {
         await followups.update(all, card.id, 'owner', { reason: 'Accepted' });
       }
       await land(t, landedId);
       await pass(t);
       const closed = await followups.get(all, card.id);
-      assert.equal(
-        closed.dismissedBy,
-        dismissal === 'human' ? 'owner' : 'vespiary'
-      );
+      if (ignoresCleanupResult) {
+        assert.equal(closed.dismissedAt, null);
+        assert.equal(closed.jobId, null);
+        assert.equal(closed.evidence, null);
+        return;
+      }
+      assert.equal(closed.dismissedBy, human ? 'owner' : 'vespiary');
       assert.equal(closed.jobId, jobId);
-      if (!agent || dismissal === 'agent result saved before landing') {
+      if (checksClosedEvidence) {
         assert.equal(closed.evidence, 'verified');
       }
-      if (dismissal !== 'human') {
+      if (!human) {
         const { title } = await jobs.get(jobId);
         assert.equal(closed.dismissalReason, `Fixed by “${title}”. verified`);
       }
@@ -553,7 +581,7 @@ for (const driver of DRIVERS) {
       assert.ok(saved);
       assert.deepEqual(
         fromJson(saved.dismissal_fix, null),
-        dismissal === 'human' ? null : { workId: landedId, head: landedHead }
+        human ? null : { workId: landedId, head: landedHead }
       );
 
       const { otherClaim, reviewedWork, reviewedHead } =
