@@ -35,6 +35,17 @@ const weekly = {
   resetsAt: Date.now() + 120 * HOUR,
   windowMinutes: 10_080,
 };
+const missingCodex = {
+  tools: [
+    {
+      id: 'codex',
+      installed: false,
+      canInstall: false,
+      command: null,
+      message: 'Fix providers.codex.command on this node or reset it to codex.',
+    },
+  ],
+};
 
 /**
  * The name, the state and the buttons are in view together, with nothing
@@ -52,6 +63,17 @@ const fits = async canvas => {
 export default {
   title: 'Data/AccountRow',
   component: AccountRow,
+  beforeEach: ({ parameters }) => {
+    // LoginTool shares in-flight requests across mounts. Resolve this read
+    // immediately so the next story can use its own fixture.
+    const read = api.get;
+    const get = spyOn(api, 'get').mockImplementation((path, options) =>
+      path === '/login-tools'
+        ? Promise.resolve(parameters.loginTools ?? { tools: [] })
+        : read(path, options)
+    );
+    return () => get.mockRestore();
+  },
   args: {
     account,
     reload: fn(),
@@ -148,21 +170,7 @@ export const WrongProgram = {
     account: { ...account, lastErrorClass: 'auth', lastError: 'Expired' },
     windows: [weekly, { ...weekly, kind: 'session', windowMinutes: 300 }],
   },
-  beforeEach: () => {
-    const get = spyOn(api, 'get').mockResolvedValue({
-      tools: [
-        {
-          id: 'codex',
-          installed: false,
-          canInstall: false,
-          command: null,
-          message:
-            'Fix providers.codex.command on this node or reset it to codex.',
-        },
-      ],
-    });
-    return () => get.mockRestore();
-  },
+  parameters: { loginTools: missingCodex },
   render: args =>
     html`<div class=${layout.overviewFrame}>
       <${RowCards} card caption="Accounts" columns=${ACCOUNT_COLUMNS}>
@@ -172,6 +180,7 @@ export const WrongProgram = {
   play: async ({ canvas, canvasElement }) => {
     const notice = await canvas.findByText('Program not found');
     await expect(notice).toBeVisible();
+    await expect(api.get).toHaveBeenCalledWith('/login-tools');
     await expect(canvas.queryByText(/providers\.codex/)).toBeNull();
     await expect(
       canvas.getByRole('link', { name: 'Change it in Settings' })

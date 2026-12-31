@@ -1,6 +1,6 @@
 # Vespiary documentation
 
-Vespiary 0.2.1 is the current release. It runs coding agents on your machines and is
+Vespiary 0.2.2 is the current release. It runs coding agents on your machines and is
 source-available under the [Business Source License 1.1](../LICENSE).
 If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to-010) by hand.
 

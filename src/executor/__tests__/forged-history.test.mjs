@@ -240,8 +240,8 @@ it('reads the objects in a pre-push hook', async t => {
   );
 
   const problem = await runGitHooks(spec, supervisor, log, process.env);
-  assert.equal(problem, null);
   const said = await readFile(join(home, 'log'), 'utf8');
+  assert.equal(problem, null, `${problem}\n${said}`);
   assert.ok(said.includes(`${tree}\nreal();\n`), said);
 });
 
