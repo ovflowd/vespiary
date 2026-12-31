@@ -35,6 +35,12 @@ export interface ShownTest {
   flakedAt?: number;
   /** Only the runner printed its name, and its time as exactly as it does. */
   seen?: boolean;
+  /** What Vespiary does about it: a job repairs it, it watches the runs after a
+   * repair, or two repairs did not help. Only people are told. */
+  repair?:
+    | { state: 'running'; jobId: string }
+    | { state: 'watching'; at: number }
+    | { state: 'person' };
 }
 
 /** What is known about a check, beside a failure of it. */

@@ -2,6 +2,8 @@
 // check green by taking the test away. Its change then needs a person, like one
 // of what runs the tests.
 
+import { onOneLine, truncate } from '#core/text.mjs';
+
 /** Folders of tests, and the names runners pick test files by. */
 const TEST_PATHS = [
   /(?:^|\/)(?:tests?|__tests__|specs?|e2e|cypress)\//i,
@@ -67,4 +69,42 @@ export function weakensTests(path, before, after) {
   }
   const now = counted(path, after);
   return now.declared < old.declared || now.skipped > old.skipped;
+}
+
+/** A retry, a longer limit or a wait can hide a flaky test without taking one
+ * away. An `await` is none. */
+const EASED =
+  /retry|retries|time[-_]?out|sleep|delay|(?<!a)wait|\.(?:skip|only|todo|fixme)\b/i;
+const ASSERTED = /(?<![a-z])(?:assert|expect)/gi;
+
+/** @param {string} [text] - Of a file
+ * @returns {number} About how many assertions it has */
+const assertionsIn = (text = '') => text.match(ASSERTED)?.length ?? 0;
+
+/** A guess that helps the person who approves a repair of tests.
+ * @param {string} path - A changed file
+ * @param {string|undefined} before - Its text, none for a new file
+ * @param {string|undefined} after - Its text, none if it went or moved
+ * @returns {{rank:number,how:string}|undefined} How the change may make its
+ * tests ask less, the surer the sign the lower the rank */
+export function easedBy(path, before, after) {
+  if (!mayHoldTests(path)) {
+    return;
+  }
+  if (weakensTests(path, before, after)) {
+    return { rank: 0, how: 'removes or skips tests' };
+  }
+  if (assertionsIn(after) < assertionsIn(before)) {
+    return { rank: 1, how: 'has fewer assertions' };
+  }
+  const old = new Set((before ?? '').split('\n').map(line => line.trim()));
+  const added = (after ?? '')
+    .split('\n')
+    .map(line => line.trim())
+    .find(line => !old.has(line) && EASED.test(line));
+  if (added) {
+    // A request is read as Markdown, where a carriage return ends a line too.
+    const line = truncate(onOneLine(added).replaceAll('`', "'"), 120);
+    return { rank: 2, how: `adds \`${line}\`` };
+  }
 }

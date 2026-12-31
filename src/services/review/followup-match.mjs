@@ -5,7 +5,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { workBases } from '../work-base.mjs';
-import { findingJson } from './followup-rules.mjs';
+import { findingJson, openCondition } from './followup-rules.mjs';
 import { workStates } from './followup-work.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
@@ -147,6 +147,23 @@ export async function matchingReport(
   }
 }
 
+/** Areas such as `src/services` hold code that changes together.
+ * @param {string} file - Repository path
+ * @returns {string} The first two path segments. */
+const area = file => file.split('/').slice(0, 2).join('/');
+
+/** @param {Finding} a - First to fix
+ * @param {Finding} b - Candidate
+ * @returns {number} How close they are, 0 for unrelated */
+export const closeness = (
+  { location: a, class: kind },
+  { location: b, class: other }
+) =>
+  Number(a.file === b.file) * 8 +
+  Number(Boolean(a.component) && a.component === b.component) * 4 +
+  Number(area(a.file) === area(b.file)) * 2 +
+  Number(kind === other);
+
 /** @typedef {{project:Project,bases:Map<string,string>}} Targets Project and the known branches of its work */
 
 /** A fix for another branch is no place for a case, even in the same function.
@@ -283,4 +300,22 @@ export async function continuation(deps, root) {
     dependsOn: parent.state === 'succeeded' ? [] : [parentId],
     ...(parent.state !== 'succeeded' && { deferFrom: id }),
   };
+}
+
+/** Give open records to the job that was queued for them.
+ * @param {ServiceDeps} deps - Transaction
+ * @param {Followup[]} items - Records
+ * @param {string} jobId - Their job */
+export async function takeItems({ store }, items, jobId) {
+  for (const item of items) {
+    const result = await store.run(
+      `UPDATE review_followups AS f SET job_id=?, question=NULL, evidence=NULL
+       WHERE f.id=? AND f.seen_at=? AND f.private_context=? AND ${openCondition}`,
+      [jobId, item.id, item.seenAt, Number(item.privateContext)]
+    );
+    // A report meanwhile may have given it other words, or made it private.
+    if (!result.changes) {
+      throw conflict('Finding already handled');
+    }
+  }
 }

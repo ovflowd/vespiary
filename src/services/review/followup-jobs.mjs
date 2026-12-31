@@ -10,13 +10,28 @@ import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { baseFor, workBases } from '../work-base.mjs';
-import { continuation, continueFix, pendingFixes } from './followup-match.mjs';
+import {
+  allowedTests,
+  countTestJob,
+  learnedOf,
+  repairJob,
+  TESTS_AT_A_TIME,
+  testKind,
+} from './followup-learned.mjs';
+import {
+  closeness,
+  continuation,
+  continueFix,
+  pendingFixes,
+  takeItems,
+} from './followup-match.mjs';
 import { markFilers } from './followup-noticed.mjs';
 import { jobPrompt, jobTitle } from './followup-prompt.mjs';
 import {
   audiences,
   JOB_NOTICED,
   KEEPER,
+  LEARNED,
   openCondition,
   quotable,
   severities,
@@ -38,7 +53,8 @@ import { activeSeries } from './state.mjs';
 /** @import {Followup,Scope} from './followups.mjs' */
 /** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
 /** @typedef {(input:Parameters<QueueService['enqueue']>[0],actor:Actor)=>Promise<Job>} Enqueue */
-/** With `include`, what a job noticed is taken only if it is named there.
+/** An agent gives `include`: it takes what a job noticed only if named there,
+ * and no tests to repair.
  * @typedef {{note?:string,enqueue?:Enqueue,append?:boolean,include?:string[]}} JobOptions */
 
 /** Follow-ups one clean-up job takes. */
@@ -93,6 +109,10 @@ async function targetsOf(deps, items) {
   if (project.defaultBranch) {
     bases.set('', project.defaultBranch);
   }
+  // Tests are repaired on the branch that showed them.
+  if (items.every(testKind)) {
+    bases.set('', learnedOf(items[0]).branch);
+  }
   const required =
     project.sourceKind === 'git' || Boolean(project.defaultBranch);
   return { project, bases, required };
@@ -143,7 +163,13 @@ async function claim(
   const baseRef = sharedBase(targets, items);
   await assertQuotable(deps, items);
   const prompt = jobPrompt(items, note);
-  const request = { plan, prompt, actor: append ? actor : undefined };
+  const repair = repairJob(items, actor);
+  const request = {
+    // A repair of tests joins and continues no other fix.
+    plan: repair ? {} : plan,
+    prompt,
+    actor: append ? actor : undefined,
+  };
   const route = await routeFor(deps, items, targets, request);
   const { joined, deferFrom, ...source } = route;
   let job;
@@ -159,12 +185,14 @@ async function claim(
         baseRef: source.parentId ? undefined : baseRef,
         ...source,
         mode: 'rw',
-        metadata: { followups: true },
+        ...repair,
+        metadata: { followups: true, ...repair?.metadata },
       },
       actor
     );
     await markFollowupFix(deps, job.id, deferFrom);
   }
+  await countTestJob(deps, items, actor);
   await markFilers(deps, job.id, items);
   await inheritContext(
     deps,
@@ -175,17 +203,7 @@ async function claim(
       )
     )
   );
-  for (const item of items) {
-    const result = await deps.store.run(
-      `UPDATE review_followups AS f SET job_id=?, question=NULL, evidence=NULL
-       WHERE f.id=? AND f.seen_at=? AND f.private_context=? AND ${openCondition}`,
-      [job.id, item.id, item.seenAt, Number(item.privateContext)]
-    );
-    // A report meanwhile may have given it other words, or made it private.
-    if (!result.changes) {
-      throw conflict('Finding already handled');
-    }
-  }
+  await takeItems(deps, items, job.id);
   await createAuditService(deps).record({
     actor: actor.by,
     via: 'api',
@@ -233,23 +251,6 @@ export const makeQueueJob =
       });
     });
 
-/** Areas such as `src/services` hold code that changes together.
- * @param {string} file - Repository path
- * @returns {string} The first two path segments. */
-const area = file => file.split('/').slice(0, 2).join('/');
-
-/** @param {Finding} a - First to fix
- * @param {Finding} b - Candidate
- * @returns {number} How close they are, 0 for unrelated */
-const closeness = (
-  { location: a, class: kind },
-  { location: b, class: other }
-) =>
-  Number(a.file === b.file) * 8 +
-  Number(Boolean(a.component) && a.component === b.component) * 4 +
-  Number(area(a.file) === area(b.file)) * 2 +
-  Number(kind === other);
-
 /** @param {Followup} item - Candidate
  * @returns {number} Position in the severity list, for sorting. */
 const rank = item => severities.indexOf(item.finding.severity);
@@ -281,12 +282,13 @@ export function related(items, bases, named) {
     .filter(
       item =>
         item.privateContext === first.privateContext &&
+        testKind(item) === testKind(first) &&
         bases?.get(item.workId) === bases?.get(first.workId)
     )
     .map(item => ({ item, near: closeness(first.finding, item.finding) }))
     .filter(({ near }) => near > 0)
     .toSorted((a, b) => b.near - a.near)
-    .slice(0, BATCH)
+    .slice(0, testKind(first) ? TESTS_AT_A_TIME : BATCH)
     .map(({ item }) => item);
 }
 
@@ -324,7 +326,8 @@ const candidates = ({ store }, by) =>
 
 /** What a job noticed may be worded by a page it read. A caller that gives
  * `include` takes it only by id, which `followups_list` shows with the whole
- * text.
+ * text. Such a caller is an agent, and Pause holds only the repairs of tests
+ * that the daemon queues, so it takes none of those.
  * @param {Followup[]} items - Candidates
  * @param {string[]} [include] - Named ones, or nothing where a person asks
  * @returns {Followup[]} What the clean-up may claim */
@@ -332,11 +335,12 @@ function allowed(items, include) {
   if (!include) {
     return items;
   }
-  const missing = include.filter(id => !items.some(item => item.id === id));
+  const open = items.filter(item => item.rule !== LEARNED);
+  const missing = include.filter(id => !open.some(item => item.id === id));
   if (missing.length) {
     throw conflict(`Not open for a clean-up: ${missing.join(', ')}`);
   }
-  return items.filter(
+  return open.filter(
     item => item.rule !== JOB_NOTICED || include.includes(item.id)
   );
 }
@@ -440,12 +444,17 @@ export const makeCleanUp = (deps, enqueue, find) => {
       `${candidates(deps, actor.by)} AND f.project_id=?`,
       [project.id]
     );
-    const items = allowed(found, options.include);
+    const open = allowed(found, options.include);
+    const items = await allowedTests(deps, project.id, open, actor);
     if (!items.length) {
-      const hint = found.length
+      const hint = found.some(item => item.rule === JOB_NOTICED)
         ? '. What jobs filed is taken only when named in include'
         : '';
-      throw conflict(`Nothing to clean up in ${project.name}${hint}`);
+      throw conflict(
+        `Nothing to clean up in ${project.name}${hint}`,
+        // Tests that have to wait are all there is.
+        open.length ? { heldBack: true } : undefined
+      );
     }
     const queued = await claimRelated(deps, items, actor, options);
     await setValue(deps, {

@@ -8,7 +8,7 @@ import { checkedBases, checksAgain } from './carried-approvals.mjs';
 import { waitedFor } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
-import { before } from './grant-cover.mjs';
+import { before, withWarning } from './grant-cover.mjs';
 import { landingWarning } from './grant-reviews.mjs';
 import { choseLanding } from './landing-approval.mjs';
 import { keptFrom } from './orchestrator-approval.mjs';
@@ -443,11 +443,10 @@ export const fileDecision = async (ctx, input, origin) => {
 
       const facts = { key, checked: Boolean(checked.get(base)) };
       const { landing } = await landingFacts(ctx, lane, entry, facts);
-      const approval = await ctx.services.approvals.createDecision(input, {
-        ...origin,
-        key: `land:${key}`,
-        landing: { ...landing, quoted: true },
-      });
+      const approval = await ctx.services.approvals.createDecision(
+        withWarning(input, entry),
+        { ...origin, key: `land:${key}`, landing: { ...landing, quoted: true } }
+      );
       if (entry.decisionRef !== approval.ref) {
         entry.decisionRef = approval.ref;
         await saveLane(ctx, old, lane);

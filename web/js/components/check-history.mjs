@@ -163,6 +163,21 @@ const Stopped = ({ changes, total, flaky }) =>
     </ul>
   </div>`;
 
+/** @param {{repair:NonNullable<ShownTest['repair']>}} props - Of one test
+ * @returns {Markup} What Vespiary does about it */
+export const Repair = ({ repair }) => {
+  if (repair.state === 'running') {
+    return html`<a href=${href(jobPath(repair.jobId))}>Repair job</a>`;
+  }
+  return repair.state === 'watching'
+    ? // The job may also have found nothing to repair.
+      html`<span
+        >Closed <${Time} at=${repair.at} />, Vespiary watches the next
+        runs</span
+      >`
+    : html`<span>Two repairs did not help</span>`;
+};
+
 /** @param {{tests:ShownTest[]}} props - The worst first
  * @returns {Markup} The tests that failed, passed on retry or were slow */
 const Tests = ({ tests }) =>
@@ -181,6 +196,7 @@ const Tests = ({ tests }) =>
             <span class="small muted break-anywhere"
               >${[test.folder, testLine(test)].filter(Boolean).join(' · ')}</span
             >
+            ${test.repair && html`<span class="small muted"><${Repair} repair=${test.repair} /></span>`}
           </li>`
       )}
     </ul>

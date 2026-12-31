@@ -11,6 +11,7 @@ import { policy } from '#services/queue/relations.mjs';
 import { BATCH } from '#services/review/followup-jobs.mjs';
 import {
   JOB_NOTICED,
+  LEARNED,
   NOTICED,
   OUTSIDE,
   refOf,
@@ -158,6 +159,8 @@ function listed({ id, project, rule, finding: f, reports, needsPerson }) {
     // The place is the reporter's words too.
     quoteLines(`In ${place}\n${said}`),
     unread && 'A job filed this: followups_clean_up takes it only in include.',
+    rule === LEARNED &&
+      'Vespiary repairs this test itself: followups_clean_up does not take it.',
     needsPerson && onOneLine(needsPerson),
   ]
     .filter(Boolean)

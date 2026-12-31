@@ -10,7 +10,12 @@ import { groupedRows } from './followup-groups.mjs';
 import { makeCleanUp, makeQueueJob } from './followup-jobs.mjs';
 import { makeAdd } from './followup-noticed.mjs';
 import { followupText } from './followup-prompt.mjs';
-import { audiences, decisionFor, openCondition } from './followup-rules.mjs';
+import {
+  audiences,
+  decisionFor,
+  LEARNED,
+  openCondition,
+} from './followup-rules.mjs';
 import { makeTick } from './followup-upkeep.mjs';
 
 /** @import { GroupQuery } from './followup-groups.mjs' */
@@ -95,7 +100,11 @@ const record = row => ({
  */
 function fileUrl(row) {
   const source = String(row.source);
-  if (row.source_kind !== 'git' || digest(source) !== row.source_digest) {
+  if (
+    row.reason === LEARNED ||
+    row.source_kind !== 'git' ||
+    digest(source) !== row.source_digest
+  ) {
     return null;
   }
   const repo = parseRemote(source);

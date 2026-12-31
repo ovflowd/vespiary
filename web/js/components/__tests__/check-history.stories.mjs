@@ -11,6 +11,7 @@ import {
   CheckNotes,
   JobCheckNotes,
   JobCheckRuns,
+  Repair,
 } from '../check-history.mjs';
 import { KeyValues } from '../key-values.mjs';
 import {
@@ -35,7 +36,13 @@ import { expectTableFits } from './table-fits.mjs';
 export default {
   title: 'Components/CheckHistory',
   component: CheckHistory,
-  subcomponents: { CheckList, CheckNotes, JobCheckNotes, JobCheckRuns },
+  subcomponents: {
+    CheckList,
+    CheckNotes,
+    JobCheckNotes,
+    JobCheckRuns,
+    Repair,
+  },
 };
 
 /** One check, open.
@@ -389,5 +396,23 @@ export const Unreadable = {
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
     const read = await canvas.findByText(healthy.name);
     await expect(read).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
+export const Repairs = {
+  render: () =>
+    html`<ul>
+      <li><${Repair} repair=${{ state: 'running', jobId: 'j_1' }} /></li>
+      <li>
+        <${Repair} repair=${{ state: 'watching', at: 1_798_675_200_000 }} />
+      </li>
+      <li><${Repair} repair=${{ state: 'stuck' }} /></li>
+    </ul>`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('link', { name: 'Repair job' })
+    ).toBeVisible();
+    await expect(canvas.getByText('Two repairs did not help')).toBeVisible();
   },
 };

@@ -14,7 +14,7 @@ import { toJob } from './job-model.mjs';
 /** @import { Job, ServiceDeps } from './types.d.ts' */
 /** @typedef {{job:Job,results:StepResult[]}} Observed A finished check job, and what it says about each step */
 /** @typedef {{step:StepResult,test:TestResult,job:Job}} Flake A test that is known to have passed, and the job in which it failed */
-/** @typedef {{test:string,name:string,folder:string,seen:boolean,sha:string,at:number}} Remembered */
+/** @typedef {{test:string,name:string,folder:string,seen:boolean,sha:string,at:number,node:string,branch:string}} Remembered */
 
 /** Where a run id stands in the rows of a step: no run has this one. */
 export const FLAKE_RUN = 'flake';
@@ -178,6 +178,8 @@ const toRemembered = row => ({
   seen: row.kind === 'seen',
   sha: row.sha,
   at: Number(row.at),
+  node: row.node,
+  branch: row.branch,
 });
 
 /** @param {Pick<ServiceDeps,'store'>} deps - Database
@@ -190,7 +192,7 @@ export async function flakesOf({ store }, project, items, since) {
     return new Map();
   }
   const rows = await store.all(
-    `SELECT item,test,name,folder,kind,sha,at FROM check_history
+    `SELECT item,test,name,folder,kind,sha,at,node,branch FROM check_history
     WHERE project_id=? AND item IN ${sqlList(items)} AND run='${FLAKE_RUN}' AND at>=?
     ORDER BY at DESC,item,test LIMIT ${FLAKES_KEPT}`,
     [project, ...items, since]

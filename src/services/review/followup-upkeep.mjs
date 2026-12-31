@@ -1,5 +1,4 @@
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
-import { isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -7,6 +6,7 @@ import { createAuditService } from '../audit.mjs';
 import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { lockProjects } from '../queue/rows.mjs';
+import { learnTests, notStarted, watched } from './followup-learned.mjs';
 import {
   outcomesOf,
   saveDecision,
@@ -17,6 +17,7 @@ import {
   followupOutcomes,
   KEEPER,
   KNOWN_CHECK,
+  LEARNED,
   mayExpire,
   refOf,
   REOPENED,
@@ -124,7 +125,9 @@ function answered(row, work, answers, now) {
     return { ...release(row, work), seen_at: now };
   }
   // A job queued before jobs answered per follow-up was about all of them.
-  if (work.state === 'ended' || (!outcome && work.followups)) {
+  // For a test, only later runs can tell, so work that may still land keeps it.
+  const silent = !outcome && work.followups && row.reason !== LEARNED;
+  if (work.state === 'ended' || silent) {
     return release(row, work);
   }
   return work.state === 'landed'
@@ -291,7 +294,8 @@ async function sweep(deps, inspect) {
   const { store, clock } = deps;
   const rows = await store.all(
     `SELECT * FROM review_followups WHERE (dismissed_at IS NULL OR unlanded = 1)
-     AND issue_url IS NULL AND checked_at<=? ORDER BY checked_at, id LIMIT ?`,
+     AND issue_url IS NULL AND checked_at<=? AND (job_id IS NOT NULL OR reason<>'${LEARNED}')
+     ORDER BY checked_at, id LIMIT ?`,
     [clock.now() - RECHECK_MS, BATCH]
   );
   if (!rows.length) {
@@ -315,7 +319,8 @@ async function sweep(deps, inspect) {
     }
     if (row.job_id !== null) {
       const work = works.get(row.job_id);
-      return settle(row, work, reports.get(row.job_id), now);
+      const change = settle(row, work, reports.get(row.job_id), now);
+      return row.reason === LEARNED ? watched(row, change) : change;
     }
     const work = settledWork(reportersOf(row), works);
     const place = places.get(String(row.id));
@@ -354,7 +359,8 @@ async function save(deps, rows, { decide, reported }) {
         continue;
       }
       projects.set(row.project_id, row.work_id);
-      if (usedUp(row, change.tries)) {
+      // A repair that landed has not failed yet.
+      if (!change.dismissed_at && usedUp(row, change.tries)) {
         stuck.push({ row, reported: reported(row) });
       }
       if (change.dismissed_at) {
@@ -445,11 +451,7 @@ async function cleanUpDaily(deps, { cleanUp, cleanUps, postpone }) {
         await cleanUp(EVERYTHING, projectId, { by: KEEPER });
       }
     } catch (err) {
-      if (!isVespiaryError(err)) {
-        throw err;
-      }
-      deps.log.warn({ err, projectId }, 'Could not queue a clean-up job');
-      await postpone(projectId);
+      await notStarted(deps, err, { projectId, postpone });
     }
   }
 }
@@ -481,4 +483,6 @@ export const makeTick =
       await announce(deps, person);
     }
     await cleanUpDaily(deps, cleanUps);
+    // Last, so that an error here holds up nothing else.
+    await learnTests(deps);
   };

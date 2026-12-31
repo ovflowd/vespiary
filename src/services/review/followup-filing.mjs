@@ -11,6 +11,7 @@ import { recordOutcomes } from './followup-outcomes.mjs';
 import {
   KEEPER,
   KNOWN_CHECK,
+  LEARNED,
   OUTSIDE,
   refOf,
   REOPENED,
@@ -354,10 +355,10 @@ export async function knownFindings({ deps, root, data, project }) {
   const source = digest(project.source);
   const rows = await deps.store.all(
     `SELECT f.fingerprint,f.finding FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0 AND f.private_context=0
-       AND f.landed=1 AND f.reason NOT IN (?, ?) AND f.dismissed_at IS NULL AND f.issue_url IS NULL
+       AND f.landed=1 AND f.reason NOT IN (?, ?, ?) AND f.dismissed_at IS NULL AND f.issue_url IS NULL
        AND f.export_started_at IS NULL
        ORDER BY f.seen_at DESC, f.id LIMIT 200`,
-    [root.projectId, source, KNOWN_CHECK, OUTSIDE]
+    [root.projectId, source, KNOWN_CHECK, OUTSIDE, LEARNED]
   );
   const own = [];
   for (const { item, round } of leftovers(data.history)) {
