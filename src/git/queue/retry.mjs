@@ -61,13 +61,19 @@ function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
   }
 }
 
-/** @param {QueueWork} work - Stale work
+/** @param {QueueWork & {why?:string}} work - Stale work, and what made it start
+ * over, if nothing moved
  * @param {Policy} policy - Candidate retry settings
  * @param {number} now - Leader time
  * @param {boolean} [candidate] - Integration branch changed */
-export function requeue({ lane, entry: e }, policy, now, candidate = false) {
+export function requeue(
+  { lane, entry: e, why },
+  policy,
+  now,
+  candidate = false
+) {
   if (!policy.requeueOnMovedBase) {
-    throw conflict('Automatic reintegration disabled');
+    throw conflict(why ?? 'Automatic reintegration disabled');
   }
   const counter = candidate ? 'retries' : 'rebases';
   const count = (e[counter] ?? 0) + 1;
@@ -92,9 +98,11 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
     delay,
     limit: limit + 1,
     cause: candidate ? 'candidate' : 'target',
-    reason: candidate
-      ? 'Integration branch changed'
-      : 'Target moved. Rebuilding on the latest tip',
+    reason:
+      why ??
+      (candidate
+        ? 'Integration branch changed'
+        : 'Target moved. Rebuilding on the latest tip'),
   });
 }
 

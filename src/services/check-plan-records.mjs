@@ -22,8 +22,9 @@ import { deleteKey, getValue, setValue } from './kv.mjs';
  * the landing ran it, and `red` the commit it failed on.
  * @typedef {{name:string,items:string[],run:string[],ci?:string,estimated:boolean,end?:'held'|'wrong'|'unknown',on?:string,red?:string}} Recorded */
 /** `job` is the check that runs afterwards what nothing ran, `done` once that
- * one was read, `told` once a person heard that it waits.
- * @typedef {{entry:string,sha:string,at:number,branch:string,folder:string,left:Recorded[],landedAt?:number,job?:string,done?:boolean,told?:boolean}} PlanRecord */
+ * one was read, `told` once a person heard that it waits. `silent` names the
+ * checks of which that run ended without a result.
+ * @typedef {{entry:string,sha:string,at:number,branch:string,folder:string,left:Recorded[],landedAt?:number,job?:string,done?:boolean,told?:boolean,silent?:string[]}} PlanRecord */
 /** @typedef {{item:string,folder:string,at:number,times:number}} Wrong */
 /** `off` says that the queue stopped following plans of the list with that
  * mark, and since when earlier landings no longer count.
@@ -169,7 +170,7 @@ export async function trustedNodes({ store }) {
 /** @param {ServiceDeps} deps - Database
  * @param {string} project - Project id
  * @param {Pick<PlanRecord,'entry'|'sha'>} of - Which plan
- * @param {Pick<PlanRecord,'job'|'done'|'told'>} change - The check that runs the rest, that it was read, or that its wait was told */
+ * @param {Pick<PlanRecord,'job'|'done'|'told'|'silent'>} change - The check that runs the rest, that it was read and what it left unsaid, or that its wait was told */
 export async function planRan(deps, project, { entry, sha }, change) {
   await edit(deps, project, ({ list }) => {
     const record = list.find(one => one.entry === entry && one.sha === sha);
@@ -344,12 +345,14 @@ export async function planFacts(
   }
   const { list, wrong } = await plansOf(deps, project);
   const now = deps.clock.now();
+  // No later result yet: for days, or because the run for it ended without one.
   const late = new Set(
-    list.flatMap(one =>
-      one.landedAt && one.landedAt < now - WAIT_MS
-        ? one.left.filter(item => !item.end).flatMap(item => item.items)
-        : []
-    )
+    list.flatMap(one => {
+      const old = one.landedAt && one.landedAt < now - WAIT_MS;
+      return one.left
+        .filter(item => !item.end && (old || one.silent?.includes(item.name)))
+        .flatMap(item => item.items);
+    })
   );
   const facts = steps.map(step => {
     const ids = itemsOf(step);

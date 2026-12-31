@@ -66,11 +66,12 @@ async function tellWaiting({ services, clock }, p, record) {
 /** Nothing else would say so: a change can make its own check hang.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {PlanRecord} record - Whose later run is over */
+ * @param {PlanRecord} record - Whose later run is over
+ * @returns {Promise<string[]>} The checks that it left without a result */
 async function tellSilent({ services }, p, record) {
   const names = await services.checkHistory.silentChecks(p.id, record);
   if (!names.length) {
-    return;
+    return names;
   }
   await services.eventsLog.append('alert', {
     subject: { kind: 'project', id: p.id },
@@ -82,6 +83,7 @@ async function tellSilent({ services }, p, record) {
       text: `${names.join(', ')} ran after ${record.sha.slice(0, 12)} landed and ended without a result, so nothing says that it passes there.`,
     },
   });
+  return names;
 }
 
 /** A restart can come between saving a landing and noting it, so the queue's
@@ -135,10 +137,11 @@ async function settle(ctx, p, lane, branch) {
     }
     // Its rows are read by the next pass.
     if (job) {
-      await countChecks(ctx, lane, [record.sha], [job.id]);
+      const landing = { ...lane, at: record.landedAt };
+      await countChecks(ctx, landing, [record.sha], [job.id]);
     }
-    await tellSilent(ctx, p, record);
-    await checkHistory.planRan(p.id, record, { done: true });
+    const silent = await tellSilent(ctx, p, record);
+    await checkHistory.planRan(p.id, record, { done: true, silent });
   }
   for (const record of late) {
     await tellWaiting(ctx, p, record);

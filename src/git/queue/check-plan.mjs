@@ -271,6 +271,37 @@ export async function keepPlan(ctx, p, { lane, entry, policy }) {
   }
 }
 
+/** A plan can wait for checks or a person, while a check that it leaves out
+ * fails after another landing. So the history is read again before the push.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{lane:Lane,entry:Entry,policy:Policy}} work - About to be pushed
+ * @returns {Promise<boolean>} Whether a check that it left out has to run now */
+export async function planOutdated(ctx, p, { lane, entry, policy }) {
+  const { plan } = entry;
+  if (!plan?.followed) {
+    return false;
+  }
+  const follow = await followed(ctx, p);
+  if (!follow) {
+    return true;
+  }
+  const { steps } = stepsOf(policy, p);
+  const { facts } = await ctx.services.checkHistory.planFacts(p.id, {
+    steps,
+    folder: plan.folder,
+    branch: qualifiedBranchName(lane.base),
+  });
+  return plan.left.some(item => {
+    const fact = facts[steps.findIndex(step => step.name === item.name)];
+    // The queue ran all of a check of which only some files are needed.
+    return (
+      item.how !== 'only' &&
+      (fact.red || fact.wrongHere || fact.unclear || fact.waiting)
+    );
+  });
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Its list of steps
  * @returns {Promise<boolean>} Whether plans of it still count, told once when

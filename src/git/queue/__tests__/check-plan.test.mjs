@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { localItem } from '#services/check-results.mjs';
@@ -200,6 +201,28 @@ async function after(repo) {
   }
 }
 
+/** @param {any} job - Leased
+ * @returns {boolean} Whether it runs after a landing what `e2e` left out */
+const isLater = job => isDeepStrictEqual(job.metadata.checks, [e2e]);
+
+/** Land work whose run after landing goes on until `release`.
+ * @param {Lab} repo - Queue
+ * @param {string} name - New file
+ * @returns {Promise<string>} The work */
+async function landedWhileRunning(repo, name) {
+  const id = await submit(repo, name);
+  for (let pass = 0; pass < 20; pass++) {
+    await processProject(repo.ctx, repo.p);
+    await repo.serve(undefined, isLater);
+    const stored = await plans(repo);
+    if (stored?.list[0]?.job) {
+      await repo.serve(undefined, isLater);
+      break;
+    }
+  }
+  return id;
+}
+
 /** Another landing moves the target, then a person approves what they were
  * asked about.
  * @param {Lab} repo - Queue
@@ -372,6 +395,93 @@ for (const driver of DRIVERS) {
     const told = await alerts(repo, 'checks.left-out');
     assert.equal(told.length, 1);
     assert.match(told[0], /e2e ran after .* ended without a result/);
+  });
+
+  it(`keeps a check whose run after landing was cancelled (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    const firstId = await submit(repo, 'a');
+    const first = await settled(repo, firstId);
+    assert.equal(first.plan.left.length, 1);
+    const stored = await plans(repo);
+    await t.services.queue.cancel(stored.list[0].job, { by: 'person:owner' });
+    await processProject(repo.ctx, repo.p);
+    const entryId = await submit(repo, 'b');
+    const entry = await settled(repo, entryId);
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.deepEqual(entry.plan.left, []);
+    assert.match(entry.plan.kept[0].why, /no later result/);
+  });
+
+  it(`keeps a check red when an older commit passes it late (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    repo.hooks.check = async (ref, job) => {
+      const checks = /** @type {string[][]} */ (job.metadata.checks);
+      const tree = await repo.run('ls-tree', '-r', '--name-only', ref);
+      const fails = (/** @type {string[]} */ command) =>
+        tree.includes('lib/b') && command[2] === 'e2e';
+      measure(repo, checks, fails);
+      return checks.map(command => (fails(command) ? red : 'ok'));
+    };
+    for (const folder of ['lib', 'docs']) {
+      await mkdir(join(repo.root, folder));
+    }
+    await landedWhileRunning(repo, 'lib/a');
+    t.clock.advance(60_000);
+    // Git removes a folder with its last file.
+    await mkdir(join(repo.root, 'lib'), { recursive: true });
+    const brokeId = await submit(repo, 'lib/b');
+    const broke = await settled(repo, brokeId);
+    assert.equal(broke.plan.left.length, 1);
+    t.clock.advance(60_000);
+    await after(repo);
+    t.clock.advance(60_000);
+    await repo.release();
+    await after(repo);
+    // Another part of the code, so only the red target keeps the check.
+    await mkdir(join(repo.root, 'docs'), { recursive: true });
+    const entryId = await submit(repo, 'docs/c');
+    const entry = await settled(repo, entryId);
+    assert.deepEqual(entry.plan.left, []);
+    assert.match(entry.plan.kept[0].why, /has not passed there since/);
+  });
+
+  it(`runs what failed elsewhere while a candidate waited to land (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    // It fails after the first landing only.
+    repo.hooks.check = async (ref, job) => {
+      const checks = /** @type {string[][]} */ (job.metadata.checks);
+      const later = isLater(job);
+      measure(repo, checks, () => later);
+      return checks.map(() => (later ? red : 'ok'));
+    };
+    await landedWhileRunning(repo, 'a');
+    const id = await submit(repo, 'b');
+    let entry;
+    for (let pass = 0; pass < 20; pass++) {
+      await processProject(repo.ctx, repo.p);
+      const entries = await entriesOf(repo);
+      entry = /** @type {any} */ (entries.get(id));
+      if (entry?.state === 'checking' && entry.plan) {
+        break;
+      }
+      await repo.serve(undefined, isLater);
+    }
+    assert.equal(entry.plan.left.length, 1);
+    await repo.release();
+    // It starts over, after the pause that the queue takes for that.
+    for (let pass = 0; pass < 8; pass++) {
+      await processProject(repo.ctx, repo.p);
+      await repo.serve();
+      t.clock.advance(60_000);
+    }
+    const end = await settled(repo, id);
+    assert.equal(end.state, 'landed', end.reason);
+    assert.deepEqual(end.plan.left, []);
+    const ran = await ranOf(repo, end);
+    assert.deepEqual(ran, [test, e2e]);
   });
 
   it(`leaves a check out and runs it after landing (${driver})`, async () => {

@@ -135,7 +135,9 @@ function noteRan(ran, { state, baseRef, metadata }, commits) {
 /** Remember how the checks of commits on the branch went, also those before a
  * retry. No result is worth stopping the queue for.
  * @param {ModuleContext} ctx - Leader
- * @param {{project:string,base:string}} lane - Where the queue lands
+ * @param {{project:string,base:string,at?:number}} lane - Where the queue lands.
+ * `at` is when the commits landed, for a check that ran after that: ending late
+ * makes it no newer than what a later landing showed.
  * @param {string[]} commits - What is on that branch
  * @param {string[]} own - Check jobs that are known */
 export async function countChecks({ services, log }, lane, commits, own) {
@@ -150,7 +152,8 @@ export async function countChecks({ services, log }, lane, commits, own) {
       // Its record can be deleted.
       const job = await jobs.get(id).catch(() => undefined);
       if (job) {
-        await checkHistory.countLanded(job, branch, commits);
+        const dated = lane.at ? { ...job, finishedAt: lane.at } : job;
+        await checkHistory.countLanded(dated, branch, commits);
         noteRan(ran, job, commits);
       }
     }
