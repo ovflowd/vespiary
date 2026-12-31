@@ -13,8 +13,12 @@ mock.module('#core/process.mjs', {
   namedExports: { ...processTools, runCommand: probe },
 });
 const { runGitHooks } = await import('../git-hooks.mjs');
+const { probeReviewSandbox } = await import('../sandbox-probe.mjs');
 
-for (const mode of ['mount', 'empty']) {
+for (const mode of [
+  'fresh procfs allowed',
+  'fresh procfs and review cover denied',
+]) {
   for (const network of [false, true]) {
     it(`runs a blocking hook with its own proc layout (${mode}, network=${network})`, async () => {
       await using dir = await tempDirectory('pre-push-');
@@ -22,15 +26,29 @@ for (const mode of ['mount', 'empty']) {
       await using log = await open(join(cwd, 'log'), 'w');
       const mounted = ['--proc', '/proc'];
       const empty = ['--dir', '/proc'];
+      const deniesMount = mode === 'fresh procfs and review cover denied';
+      const mountFailure =
+        'Cannot mount proc on /proc: Operation not permitted';
+      const coverFailure =
+        'Cannot mount tmpfs on /proc: Operation not permitted';
       /** @type {string[][]} */
       const attempted = [];
       probe.mock.mockImplementation(async (command, args) => {
         assert.equal(command, 'bwrap');
-        assert.ok(args.includes('--unshare-all'));
-        assert.ok(!args.includes('--symlink'));
         const end = args.indexOf('--');
         const layout = args.slice(0, end);
+        let stderr = '';
+        if (deniesMount && layout.includes('--proc')) {
+          stderr = mountFailure;
+        } else if (deniesMount && layout.includes('--remount-ro')) {
+          stderr = coverFailure;
+        }
+        if (!layout.includes('--unshare-all')) {
+          assert.ok(layout.includes('--unshare-pid'));
+          return { code: stderr ? 1 : 0, stderr, stdout: '' };
+        }
         attempted.push(layout);
+        assert.ok(!layout.includes('--symlink'));
         assert.equal(layout.includes('--share-net'), network);
         const bind = layout.indexOf('--bind');
         assert.deepEqual(layout.slice(bind, bind + 3), ['--bind', cwd, cwd]);
@@ -43,15 +61,12 @@ for (const mode of ['mount', 'empty']) {
         assert.ok(!layout.includes('--remount-ro'));
         const proc = layout.slice(-2);
         assert.deepEqual(proc, attempted.length === 1 ? mounted : empty);
-        const denied = mode === 'empty' && attempted.length === 1;
-        return {
-          code: denied ? 1 : 0,
-          stderr: denied
-            ? 'Cannot mount proc on /proc: Operation not permitted'
-            : '',
-          stdout: '',
-        };
+        return { code: stderr ? 1 : 0, stderr, stdout: '' };
       });
+
+      const review = await probeReviewSandbox({ PATH: '/usr/bin:/bin' });
+      assert.equal(review.stderr, deniesMount ? coverFailure : '');
+      assert.equal(review.code, deniesMount ? 1 : 0);
 
       const spec = /** @type {LaunchSpec} */ ({
         cwd,
@@ -82,7 +97,7 @@ for (const mode of ['mount', 'empty']) {
       const problem = await runGitHooks(spec, supervisor, log, {});
       assert.equal(problem, null);
       assert.equal(run.mock.callCount(), 1);
-      assert.equal(attempted.length, mode === 'empty' ? 2 : 1);
+      assert.equal(attempted.length, deniesMount ? 2 : 1);
     });
   }
 }

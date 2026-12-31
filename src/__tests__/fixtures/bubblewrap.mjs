@@ -61,8 +61,10 @@ export async function reviewSandbox(t) {
  * @returns {Promise<boolean>} Whether this machine supports that layout
  */
 export async function reviewSandboxMode(t, proc) {
-  const ready = await reviewSandbox(t);
-  if (!ready) {
+  const reason = namespaceProblem();
+  if (reason) {
+    assert.notEqual(process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX, '1', reason);
+    t.skip(reason);
     return false;
   }
   const result = await runCommand(
@@ -71,6 +73,11 @@ export async function reviewSandboxMode(t, proc) {
     { timeoutMs: 5000 }
   );
   if (result.code !== 0) {
+    // A supported layout must run even when the worker default fails.
+    const ready = await reviewSandbox(t);
+    if (!ready) {
+      return false;
+    }
     const failure = commandFailure(result);
     if (/mount (?:proc|tmpfs) on \/proc\b|remount \/proc\b/i.test(failure)) {
       t.skip(`Bubblewrap cannot use the ${proc} layout here: ${failure}`);

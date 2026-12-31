@@ -3,10 +3,17 @@ import { z } from 'zod';
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
+import { jobBranch } from '#git/branches/work-target.mjs';
 
 import { DEFAULT_BRANCH_PREFIX, FALLBACK_BRANCH_PREFIX } from './constants.mjs';
 
-/** @import { Project, SettingsService } from './types.d.ts' */
+/** @import { Project, ServiceDeps, SettingsService } from './types.d.ts' */
+
+/** @param {string} branch - Output branch
+ * @returns {boolean} Whether the name belongs to the reserved round namespace
+ */
+export const isRoundBranch = branch =>
+  jobBranch.test(branch) && /-r[1-9]\d*$/.test(branch);
 
 /** @param {string} id - Job or series root
  * @param {string} branch - Proposed output
@@ -15,7 +22,7 @@ import { DEFAULT_BRANCH_PREFIX, FALLBACK_BRANCH_PREFIX } from './constants.mjs';
  */
 export const publishableBranch = (id, branch, recorded) =>
   [DEFAULT_BRANCH_PREFIX + id, FALLBACK_BRANCH_PREFIX + id].includes(branch) ||
-  (branch === recorded && /^vespiary\/j_[a-z0-9]{22}-r[1-9]\d*$/.test(branch));
+  (branch === recorded && isRoundBranch(branch));
 
 /**
  * Whether a branch is named after one of the jobs, as their own or as a later
@@ -29,6 +36,44 @@ export const inSeries = (ids, branch) => {
   const name = branch.replace(/^(vespiary\/j_[a-z0-9]{22})-r[1-9]\d*$/, '$1');
   return ids.some(id => publishableBranch(id, name, null));
 };
+
+/**
+ * Read lineage established by the queue. Rerun and retry metadata can come
+ * from enqueue input. Use the persisted series and resolved fix relations.
+ * @param {Pick<ServiceDeps,'store'>} deps - Job store
+ * @param {string} project - Publication project
+ * @param {string[]} sources - Job or validated continuation sources
+ * @returns {Promise<string[]>} Verified job and series ids
+ */
+export async function publicationLineage({ store }, project, sources) {
+  const lineage = new Set();
+  const pending = new Set(sources);
+  for (const id of pending) {
+    const row = await store.get(
+      'SELECT review_root,review_series_id FROM jobs WHERE id=? AND project_id=?',
+      [id, project]
+    );
+    if (!row) {
+      continue;
+    }
+    lineage.add(id);
+    for (const root of [row.review_root, row.review_series_id]) {
+      if (typeof root === 'string') {
+        lineage.add(root);
+        pending.add(root);
+      }
+    }
+    const parents = await store.all(
+      "SELECT related_id FROM job_relations WHERE job_id=? AND relation='fixOf'",
+      [id]
+    );
+    for (const parent of parents) {
+      lineage.add(String(parent.related_id));
+      pending.add(String(parent.related_id));
+    }
+  }
+  return [...lineage];
+}
 
 export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 

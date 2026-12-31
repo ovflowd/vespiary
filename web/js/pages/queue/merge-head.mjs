@@ -94,27 +94,38 @@ export function MergeHead(props) {
   const grant = hasGrant(lane);
   const enrolls =
     !approvals && lane.automatic !== undefined && laneRights(lane).manages;
+  const controls =
+    !approvals &&
+    html`<div class="row control-row merge-heading-actions" data-size="small">
+      ${enrolls && html`<${Automatic} ...${{ lane, run }} />`}
+      <${Controls} ...${{ lane, run, paused, blocked }} />
+    </div>`;
+  const policies = rules(lane, grant);
   return html`<div class="merge-toolbar merge-head">
-    <div class="merge-heading">
-      <div class="row merge-name">
-        <h2 class="job-line">
-          <${ProjectLink} project=${project} fallback=${lane.name} /> →
-          <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
-        </h2>
-      </div>
-      ${
-        !approvals &&
-        html`<div
-          class="row control-row merge-heading-actions"
-          data-size="small"
-        >
-          ${enrolls && html`<${Automatic} ...${{ lane, run }} />`}
-          <${Controls} ...${{ lane, run, paused, blocked }} />
-        </div>`
-      }
-      ${rules(lane, grant, html`<${Badge} tone=${paused ? 'warn' : tone} detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}>${paused ? 'Paused' : status}<//>`)}
+    <div class="row merge-name">
+      <h2 class="job-line">
+        <${ProjectLink} project=${project} fallback=${lane.name} /> →
+        <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
+      </h2>
+      <${Badge}
+        tone=${paused ? 'warn' : tone}
+        detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
+        >${paused ? 'Paused' : status}<//
+      >
     </div>
-    ${grant && html`<${GrantControls} lane=${lane} reload=${props.reload} more=${props.more} blocked=${blocked} onShow=${approvals ? undefined : props.show} />`}
+    ${
+      grant
+        ? html`<${GrantControls}
+            lane=${lane}
+            reload=${props.reload}
+            more=${props.more}
+            rules=${policies}
+            controls=${controls}
+            blocked=${blocked}
+            onShow=${approvals ? undefined : props.show}
+          />`
+        : html`${policies}${controls}`
+    }
   </div>`;
 }
 
@@ -123,11 +134,10 @@ export function MergeHead(props) {
 function checkCount(lane) {
   const local = lane.checks.length;
   const required = lane.requiredChecks?.length ?? 0;
-  if (!required) {
-    return local ? plural(local, 'local check') : 'No local checks run';
+  if (required && local) {
+    return `${local} local, ${plural(required, 'GitHub check')}`;
   }
-  const github = plural(required, 'GitHub check');
-  return local ? `${local} local, ${github}` : github;
+  return local ? plural(local, 'local check') : 'No local checks run';
 }
 
 /** @param {any} lane - Branch
@@ -145,19 +155,23 @@ function checkList(lane) {
 /** What holds for every landing of this branch, as one quiet line.
  * @param {any} lane - Current grant and required checks
  * @param {boolean} grant - Whether the lane uses grant-based approval
- * @param {Markup} status - What the queue is doing
  * @returns {Markup} The lane's approval and branch protection badges
  */
-function rules(lane, grant, status) {
+function rules(lane, grant) {
   return html`<div class="row merge-rules">
-    ${status}
     ${!grant && html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
     <${Badge}
       plain
       detail=${lane.requireSignature ? 'Unsigned candidates cannot land.' : undefined}
       >${lane.requireSignature ? 'Signature required' : 'Signature optional'}<//
     >
-    <${Badge} plain focusable detail=${checkList(lane)}>${checkCount(lane)}<//>
+    <${Badge}
+      plain
+      focusable=${Boolean(lane.checks.length)}
+      detail=${lane.checks.length ? checkList(lane) : undefined}
+      >${checkCount(lane)}<//
+    >
+    ${!lane.checks.length && lane.requiredChecks?.length > 0 && html`<${Badge} plain detail=${lane.requiredChecks.join(', ')}>${plural(lane.requiredChecks.length, 'GitHub check')}<//>`}
     ${lane.automatic === false && html`<${Badge} plain detail="Reviewed work does not join this queue by itself.">Work added by hand<//>`}
   </div>`;
 }

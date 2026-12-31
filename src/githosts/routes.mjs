@@ -6,7 +6,7 @@ import { idParams, validate } from '#api/validation.mjs';
 import { accountView } from '#git/job-tools.mjs';
 import {
   addsAccount,
-  replacesCredential,
+  changesPermissions,
   waysIn,
 } from '#git/sensitive-actions.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
@@ -18,6 +18,7 @@ import {
   finishBrowserOAuth,
 } from './browser-oauth.mjs';
 import { authKind, selection } from './catalogue.mjs';
+import { setCiWrite } from './ci-write.mjs';
 import {
   connectionTarget,
   hostInput,
@@ -34,11 +35,15 @@ import { discover } from './inspection.mjs';
 
 export const planBody = hostInput.extend({ auth: authKind, selection });
 
-export const replaceBody = z.strictObject({
+const replaceBody = z.strictObject({
   confirmWrites: z.boolean().optional(),
   selection,
   token: z.string().trim().min(1).max(32768),
 });
+export const updatePermissionsBody = z.union([
+  replaceBody,
+  z.strictObject({ enableCiWrite: z.boolean() }),
+]);
 
 /**
  * Bind the OAuth round trip to a single browser or CLI session.
@@ -174,9 +179,9 @@ export const gitHostRoutes = admin => [
     method: 'PATCH',
     url: '/git/accounts/:id/permissions',
     preHandler: admin,
-    sensitive: waysIn(replacesCredential(replaceBody, 'token')),
+    sensitive: waysIn(changesPermissions(updatePermissionsBody)),
     /**
-     * Verify and replace a PAT.
+     * Verify a replacement credential or change CI write for a GitHub connection.
      * @param {GitRouteContext} ctx - Integration services
      * @param {FastifyRequest} request - Account identifier and replacement
      * @returns {Promise<ReturnType<typeof accountView>>}
@@ -184,16 +189,23 @@ export const gitHostRoutes = admin => [
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
-      const body = validate(replaceBody, request.body, 'body');
+      const body = validate(updatePermissionsBody, request.body, 'body');
       const account = await ctx.services.git.getAccount(id, { idOnly: true });
       connectionTarget(account);
-      const updated = await replacePat(ctx, account, body.selection, body);
+      let updated;
+      if ('enableCiWrite' in body) {
+        updated = await setCiWrite(ctx, account, body.enableCiWrite);
+      } else {
+        updated = await replacePat(ctx, account, body.selection, body);
+      }
       await audit(ctx.services, request, {
         action: 'git.account.permissions',
         target: id,
         data: {
           capabilities: updated.connection?.selection,
-          confirmWrites: body.confirmWrites,
+          ...('enableCiWrite' in body
+            ? { enableCiWrite: body.enableCiWrite }
+            : { confirmWrites: body.confirmWrites }),
         },
       });
       return accountView(updated);
