@@ -126,7 +126,8 @@ const sealPage = (deps, kind, { after, limit }) =>
 
 /**
  * @param {ServiceDeps['store']} store - The SQLite store
- * @returns {Promise<void>} Once the file is rewritten and its log empty
+ * @returns {Promise<boolean>} Once the file is rewritten: whether its log could
+ * be emptied, which a page read or a backup that is still running prevents
  */
 const rewriteFile = async store => {
   const emptyLog = 'PRAGMA wal_checkpoint(TRUNCATE)';
@@ -139,9 +140,8 @@ const rewriteFile = async store => {
     throw error;
   }
   const checkpoint = await store.get(emptyLog);
-  if (checkpoint?.busy !== 0) {
-    throw new Error('another program is reading the database');
-  }
+
+  return checkpoint?.busy === 0;
 };
 
 /**
@@ -150,28 +150,35 @@ const rewriteFile = async store => {
  * depend on that, as what was cleared or pruned before left nothing to seal.
  *
  * @param {ServiceDeps} deps - The store and log
- * @returns {Promise<void>} A failure is logged, and the next start tries again
+ * @returns {Promise<boolean>} False when the file was being read, to try again
+ * soon. Any other failure is logged, and the next start tries again.
  */
 const wipeFreed = async deps => {
   const { store, log } = deps;
   const wiped = await getValue(deps, CHAT_KEY.namespace, WIPED);
   if (store.driver !== 'sqlite' || wiped === true) {
-    return;
+    return true;
   }
 
+  const left =
+    'old private chats are encrypted, but their plain text may still be in the database file';
   try {
-    await rewriteFile(store);
+    const emptied = await rewriteFile(store);
+    if (!emptied) {
+      log.warn(`${left}: it is being read, and this is tried again shortly`);
+
+      return false;
+    }
     await setValue(deps, {
       namespace: CHAT_KEY.namespace,
       key: WIPED,
       value: true,
     });
   } catch (error) {
-    log.warn(
-      { err: error },
-      'old private chats are encrypted, but their plain text may still be in the database file: the next start tries again'
-    );
+    log.warn({ err: error }, `${left}: the next start tries again`);
   }
+
+  return true;
 };
 
 /**
@@ -195,9 +202,9 @@ const sealOnce = async (deps, { limit, warned }) => {
       await setImmediate();
     } while (after !== undefined);
   }
-  await wipeFreed(deps);
+  const settled = await wipeFreed(deps);
 
-  return true;
+  return settled;
 };
 
 /**

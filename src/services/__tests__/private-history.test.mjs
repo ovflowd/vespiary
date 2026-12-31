@@ -458,7 +458,7 @@ it('seals and wipes beside pages that read on the threads of a daemon', async ()
   }
 });
 
-it('wipes at the next start what a failed wipe left', async () => {
+it('wipes on the next pass what a reader of the file kept it from', async () => {
   await using t = await plainFiles();
   const reader = new DatabaseSync(String(t.storePath));
   reader.exec('BEGIN');
@@ -467,14 +467,13 @@ it('wipes at the next start what a failed wipe left', async () => {
   const done = await t.services.privateText.sealHistory();
   reader.close();
 
-  assert.equal(done, true);
+  assert.equal(done, false);
   const flag = await wiped(t);
   assert.equal(flag, false);
 
-  const restarted = startedNode(t);
-  await restarted.privateText.claim({ keyCreated: false });
-  await restarted.privateText.sealHistory();
+  const again = await t.services.privateText.sealHistory();
 
+  assert.equal(again, true);
   const left = await filesHoldWords(t);
   assert.equal(left, false);
   const after = await wiped(t);
