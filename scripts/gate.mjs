@@ -7,7 +7,12 @@ import { z } from 'zod';
 
 import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 
-import { command, selection, SUITE_TIMEOUT_MINUTES } from './affected.mjs';
+import {
+  command,
+  quickNote,
+  selection,
+  SUITE_TIMEOUT_MINUTES,
+} from './affected.mjs';
 import { fileSummary, unfinished } from './gate-progress.mjs';
 
 /** @import { SpawnSyncReturns } from 'node:child_process' */
@@ -86,7 +91,7 @@ export function verdict(step, code, data, known) {
  * Keep the full order for any subset.
  * @param {string[]} args - Gate arguments
  * @returns {{chosen: string[], only?: string[], 'skip-storybook'?: boolean,
- * changed?: boolean, json?: boolean}}
+ * changed?: boolean, quick?: boolean, json?: boolean}}
  * Parsed flags and the chosen steps in their execution order.
  */
 export function select(args) {
@@ -96,6 +101,7 @@ export function select(args) {
       only: { type: 'string', multiple: true },
       'skip-storybook': { type: 'boolean' },
       changed: { type: 'boolean' },
+      quick: { type: 'boolean' },
       json: { type: 'boolean' },
     },
   });
@@ -168,7 +174,7 @@ async function run(step, selected, known) {
   }
   if (story) {
     args.push(
-      ...(selected ? [] : ['--']),
+      ...(args.includes('--') ? [] : ['--']),
       '--reporter=default',
       '--reporter=./scripts/gate-stories.mjs'
     );
@@ -254,23 +260,53 @@ async function stepResult(step, child, path, known) {
   };
 }
 
+/**
+ * A run without its slow tests never reads as passed.
+ * @template {{status: string, skipped: {id: string, reason: string}[]}} T
+ * @param {T} result - Outcome of the Node tests that ran
+ * @param {string[]} [leftOut] - Slow tests that did not
+ * @param {string[]} [shared] - Changed files that any test can depend on
+ * @returns {T | T & {leftOut: string[], shared: string[]}} The outcome, which
+ * names them
+ */
+export const withLeftOut = (result, leftOut = [], shared = []) =>
+  leftOut.length
+    ? {
+        ...result,
+        status:
+          result.status === 'passed' ? 'skipped-with-reason' : result.status,
+        skipped: [
+          ...result.skipped,
+          { id: 'slow test files', reason: quickNote(leftOut, shared) },
+        ],
+        leftOut,
+        shared,
+      }
+    : result;
+
 if (import.meta.main) {
   const options = select(process.argv.slice(2));
   const raw = await readFile('test/known-failures.json', 'utf8');
   const known = exceptions.parse(JSON.parse(raw));
-  const selected = options.changed ? selection() : null;
-  if (options.changed && !selected) {
+  const { quick } = options;
+  const narrow = options.changed || quick;
+  const selected = narrow ? selection(quick) : null;
+  if (narrow && !selected) {
     diagnose('Running full suites for shared or uncertain changes');
   }
   const results = [];
   for (const step of options.chosen) {
     diagnose(`Running ${step}`);
     const result = await run(step, selected, known);
-    results.push(result);
+    results.push(
+      step === 'test'
+        ? withLeftOut(result, selected?.leftOut, selected?.shared)
+        : result
+    );
   }
   const ok = results.every(result => result.status !== 'failed');
   if (options.json) {
-    printLine(JSON.stringify({ ok, results }));
+    printLine(JSON.stringify({ ok, quick, results }));
   } else {
     for (const result of results) {
       const { step, status, failures, skipped } = result;

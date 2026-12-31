@@ -12,8 +12,9 @@
 
 ## What to run
 
-- **While working**: `npm run test:changed` picks Node tests from the changed files.
-- **Before handing over**: `npm run gate -- --changed`, once.
+- **While working**: `npm run test:quick` picks Node tests from the changed files and leaves out the
+  slow ones that are not near them. `npm run test:changed` runs those too.
+- **Before handing over**: `npm run gate -- --changed`, once. A quick pass does not replace it.
 - **Everything**: `npm run gate` runs every step. `npm test` runs only the Node tests. The full gate
   must pass before a release.
 
