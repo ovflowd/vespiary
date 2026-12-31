@@ -517,6 +517,25 @@ describe('GitHub runner install', () => {
     }
   });
 
+  it('makes readable what an older version left owner-only', () => {
+    const root = '/srv/runners';
+    const { steps } = planGithubInstall(
+      { maxSlots: 1, arch: 'x64', root },
+      null
+    );
+    const commands = new Set(
+      steps.map(step => (step.kind === 'run' ? step.argv.join(' ') : ''))
+    );
+
+    for (const command of [
+      `find ${join(root, 'ci', 'state')} -maxdepth 1 -type f -exec chgrp vespiary {} + -exec chmod 0640 {} +`,
+      // As the daemon, which owns the cache.
+      `runuser -u vespiary -- env --chdir=/ find ${join(root, 'ci', 'cache')} -maxdepth 1 -type f -name current -exec chmod 0640 {} +`,
+    ]) {
+      assert.ok(commands.has(command), command);
+    }
+  });
+
   it('installs only on a node that runs CI', () => {
     const { manifest } = planGithubInstall({ maxSlots: 1, arch: 'x64' }, null);
     assert.equal(manifest.orchestrator, undefined);

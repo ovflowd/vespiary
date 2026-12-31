@@ -262,11 +262,11 @@ export const installRunner = async (root, download, deps) => {
 
   if (before !== download.version) {
     await writeFileAtomic(current, `${download.version}\n`, { mode: 0o640 });
-    // The daemon's UMask=0077 narrows the mode open() gets, and every slot
-    // reads this file first: set it again so a new runner version does not
-    // take all slots out of service.
-    await chmod(current, 0o640);
   }
+
+  // The daemon's UMask=0077 narrows the mode open() gets, and every slot reads
+  // this file first. Also for an unchanged version: it may be owner-only.
+  await chmod(current, 0o640);
 
   await prune(dir, download.version);
 

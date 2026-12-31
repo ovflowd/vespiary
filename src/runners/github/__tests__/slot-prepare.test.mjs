@@ -48,15 +48,18 @@ describe('slot-prepare', () => {
 
       const bytes = await readFile(archive);
       const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const download = {
+        version,
+        filename,
+        sha256,
+        url: `https://github.com/${filename}`,
+      };
+      const deps = { fetch: async () => new Response(bytes) };
       // As the daemon's unit runs it.
       const umask = process.umask(0o077);
 
       try {
-        await installRunner(
-          root,
-          { version, filename, sha256, url: `https://github.com/${filename}` },
-          { fetch: async () => new Response(bytes) }
-        );
+        await installRunner(root, download, deps);
       } finally {
         process.umask(umask);
       }
@@ -68,8 +71,15 @@ describe('slot-prepare', () => {
         assert.equal(mode & 0o7777, 0o750, path);
       }
 
-      const current = await stat(join(root, 'ci', 'cache', 'current'));
-      assert.equal(current.mode & 0o777, 0o640);
+      const pointer = join(root, 'ci', 'cache', 'current');
+      const written = await stat(pointer);
+      assert.equal(written.mode & 0o777, 0o640);
+
+      // Left owner-only by an earlier version, with this runner cached.
+      await chmod(pointer, 0o600);
+      await installRunner(root, download, deps);
+      const repaired = await stat(pointer);
+      assert.equal(repaired.mode & 0o777, 0o640);
 
       await chmod(join(cached, '.vespiary-sha256'), 0o000);
       await mkdir(join(root, 'ci', 'slots', '1'), { recursive: true });

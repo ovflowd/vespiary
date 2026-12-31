@@ -195,7 +195,7 @@ export const githubInstallChecks = async (manifest, options) => {
     checks.push(
       staleCheck(
         'github job hooks',
-        'the runner refuses hook scripts without an extension, and with them every job: run sudo vespiary install runners --kind github again'
+        'the runner refuses hook scripts without an extension, and with them every job: run sudo vespiary install runners --kind github again with the same --max-slots, --docker, --memory and --cpu'
       )
     );
   }
