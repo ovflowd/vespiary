@@ -91,6 +91,14 @@ const senderOf = async ({ services }, runtime, message) => {
 };
 
 /**
+ * @param {Command | null} command - The parsed command, if any
+ * @param {PlatformMessage} message - What arrived
+ * @returns {boolean} Whether a link command was sent to the group
+ */
+const isGroupLink = (command, message) =>
+  command?.name === 'link' && message.chatKind !== 'dm';
+
+/**
  * Handles a message from someone no person is linked to: only `/link <code>` is
  * read, the rest is dropped unread.
  *
@@ -296,6 +304,13 @@ const handleMessage = async (deps, runtime, raw) => {
 
   const person = await senderOf(deps, runtime, message);
   const command = parseCommand(message.text);
+
+  // Whoever sends it to the group, and whatever they may do there.
+  if (isGroupLink(command, message)) {
+    await linkAccount(deps, { runtime, message }, command?.args[0]);
+
+    return undefined;
+  }
 
   if (!person) {
     await fromStranger(deps, { runtime, message }, command);

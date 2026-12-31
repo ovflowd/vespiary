@@ -7,6 +7,7 @@ import {
   useDialogSubmit,
 } from '../../components/dialog.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
+import { LabelAndWeight } from '../../components/forms/account-form.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
@@ -65,6 +66,48 @@ export const ReplaceSecret = ({ account, onDone, onCancel }) => {
 };
 
 /**
+ * Replaces an account's credential in a dialog.
+ *
+ * @param {{ account: any, onClose: () => void, onDone: () => void }} props
+ * - The account, or nothing when closed, and what is called when the dialog
+ * closes and once the credential is replaced
+ * @returns {Markup} The dialog
+ */
+export const ReplaceSecretDialog = ({ account, onClose, onDone }) =>
+  html`<${Modal}
+    open=${Boolean(account)}
+    title=${`Replace the credential of ${account?.label ?? ''}`}
+    onClose=${onClose}
+  >
+    ${account ? html`<${ReplaceSecret} account=${account} onDone=${onDone} onCancel=${onClose} />` : null}
+  <//>`;
+
+/**
+ * Saves the label, the weight or both as typed.
+ *
+ * @param {any} account - The account
+ * @param {{ label?: string, weight?: string }} edited - What changes
+ * @returns {Promise<any>} The changed account
+ */
+export const saveAccount = (account, { label, weight }) =>
+  api.patch(`/accounts/${encodeURIComponent(account.id)}`, {
+    label: label?.trim(),
+    weight:
+      weight === undefined ? undefined : numberInput(weight, account.weight),
+  });
+
+/**
+ * Enables or disables an account.
+ *
+ * @param {string} id - The account
+ * @param {boolean} enabled - Whether jobs may use it
+ * @returns {Promise<void>}
+ */
+export const enableAccount = async (id, enabled) => {
+  await api.patch(`/accounts/${encodeURIComponent(id)}`, { enabled });
+};
+
+/**
  * Changes the account label and its share of automatic runs.
  *
  * @param {{ account: any, onDone: () => void, onCancel: () => void }} props
@@ -72,13 +115,19 @@ export const ReplaceSecret = ({ account, onDone, onCancel }) => {
  * @returns {Markup} The form
  */
 export const AccountSettings = ({ account, onDone, onCancel }) => {
-  const [label, setLabel] = useState(String(account.label));
-  const [weight, setWeight] = useState(String(account.weight));
+  const [draft, setDraft] = useState({
+    label: String(account.label),
+    weight: String(account.weight),
+  });
+  /** @param {'label'|'weight'} key - The field
+   * @returns {(value: string) => void} Its change handler */
+  const set = key => value =>
+    setDraft(current => ({ ...current, [key]: value }));
   const form = useDialogSubmit(
     () =>
-      api.patch(`/accounts/${encodeURIComponent(account.id)}`, {
-        ...(label.trim() !== account.label && { label: label.trim() }),
-        weight: numberInput(weight, account.weight),
+      saveAccount(account, {
+        ...(draft.label.trim() !== account.label && { label: draft.label }),
+        weight: draft.weight,
       }),
     saved => {
       toast(`Saved settings for ${saved.label}.`, 'ok');
@@ -87,24 +136,7 @@ export const AccountSettings = ({ account, onDone, onCancel }) => {
   );
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${TextField}
-      label="Label"
-      value=${label}
-      onInput=${setLabel}
-      required
-      error=${form.errors.label}
-    />
-    <${TextField}
-      label="Weight"
-      type="number"
-      min=${0}
-      max=${1000}
-      value=${weight}
-      onInput=${setWeight}
-      required=${true}
-      hint="Automatic runs are divided by weight and by the usage each account has left. Use 0 for pinned runs only."
-      error=${form.errors.weight}
-    />
+    <${LabelAndWeight} draft=${draft} set=${set} errors=${form.errors} />
     <${FormFooter}
       busy=${form.busy}
       label="Save"
@@ -152,9 +184,7 @@ export const AccountSettingsDialog = ({ item, close, reload }) => {
 export const AccountToggle = ({ id, label, enabled, reload, denied }) => {
   /** Change only this account. */
   const toggle = async () => {
-    await api.patch(`/accounts/${encodeURIComponent(id)}`, {
-      enabled: !enabled,
-    });
+    await enableAccount(id, !enabled);
     reload();
   };
   return html`<${CardAction}

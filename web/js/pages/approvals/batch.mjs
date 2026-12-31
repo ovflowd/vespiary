@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { NoteDialog } from '../../components/note-dialog.mjs';
@@ -11,6 +12,7 @@ import {
   actionDescription,
   mayChoose,
   needsNote,
+  opensOwnerDialog,
   optionLabel,
 } from '../../lib/decision-options.mjs';
 import { html } from '../../lib/html.mjs';
@@ -22,8 +24,7 @@ import {
   partitionApprovalBatch,
   requestDraft,
 } from '../../lib/request-drafts.mjs';
-import { deniedReason, isAdmin } from '../../lib/rights.mjs';
-import { signIn } from '../../lib/session.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -38,18 +39,42 @@ const options = row => (row.kind === DECISION_KIND ? row.detail.options : []);
 /** @param {any} row - Selected approval
  * @param {Command} command - Shared decision
  * @returns {string|undefined} Why this person cannot take it for this row */
-const refusal = (row, { action, type }) => {
+export const refusal = (row, { action, type, option }) => {
+  if (action === 'approve' && row.approveDenied) {
+    return row.approveDenied;
+  }
+  if (row.may && !allowed(row, { action, option })) {
+    return row.kind === DECISION_KIND && action === 'deny'
+      ? 'Choose one of the decision options'
+      : 'Your roles don’t let you do this';
+  }
+  // What the server says of dismissing has weighed the landing already.
+  if (action === 'dismiss' && row.may) {
+    return;
+  }
   if (action === 'approve') {
     return (
       row.detail?.landing &&
       (row.landingDenied ?? 'Choose Land tested commit for it instead')
     );
   }
-  if (action === 'dismiss' && row.kind === DECISION_KIND && !isAdmin()) {
-    return 'Only owners and admins can answer decisions.';
-  }
   return mayChoose(row.landingDenied, type) ? undefined : row.landingDenied;
 };
+
+/**
+ * @param {any} row - Pending approval with what the server says one `may` do
+ * @param {{action:string, option?:string}} command - Shared decision
+ * @returns {boolean} Whether the viewer may send it for this row
+ */
+function allowed({ may }, { action, option }) {
+  if (action === 'choose') {
+    return may.options.includes(option);
+  }
+  if (action === 'dismiss') {
+    return may.dismiss;
+  }
+  return action === 'deny' ? may.deny : may.approve;
+}
 
 /** @param {any[]} rows - Snapshot across pages
  * @param {Command} command - Shared decision
@@ -67,8 +92,9 @@ function sharedChoices(rows) {
   for (const { label, action } of options(rows[0])) {
     const type = action?.type;
     if (
-      type !== 'reauthorize' &&
-      type !== 'accept_terms' &&
+      !opensOwnerDialog(action) &&
+      // Each project's commands have to be read on their own card.
+      type !== 'add_checks' &&
       rows.every(row =>
         options(row).some(o => o.label === label && o.action?.type === type)
       )
@@ -111,20 +137,21 @@ function eligible(command, selected) {
 /** @param {any[]} rows - Snapshot across pages
  * @returns {Command[]} Only offer a named choice when its effect is shared. */
 function commands(rows) {
-  if (!rows.length || deniedReason('approve')) {
+  if (!rows.length) {
     return [];
   }
-  /** @type {Command[]} */
-  const items = rows.every(row => row.kind === DECISION_KIND)
-    ? []
-    : [{ label: 'Reject selected', action: 'deny' }];
+  /** @param {Command} command - Shared decision
+   * @returns {Command[]} It, when the viewer may send it for some row */
+  const some = command =>
+    rows.some(row => !refusal(row, command)) ? [command] : [];
   const dismiss = offer(rows, { label: 'Dismiss selected', action: 'dismiss' });
-  if (!isAdmin()) {
-    return [...items, ...dismiss];
+  // Approving many at once is an owner's.
+  const items = isAdmin()
+    ? offer(rows, { label: 'Approve selected', action: 'approve' })
+    : [];
+  if (!rows.every(row => row.kind === DECISION_KIND)) {
+    items.push(...some({ label: 'Reject selected', action: 'deny' }));
   }
-  items.unshift(
-    ...offer(rows, { label: 'Approve selected', action: 'approve' })
-  );
   if (rows.every(row => row.kind === 'approval')) {
     for (const [reviewChoice, label] of REVIEW_CHOICES) {
       if (
@@ -133,10 +160,10 @@ function commands(rows) {
           (row.detail?.choices ?? ['another', 'land']).includes(reviewChoice)
         )
       ) {
-        items.push({ action: 'review', reviewChoice, label });
+        items.push(...some({ action: 'review', reviewChoice, label }));
       }
     }
-    items.push({ label: 'Cancel loop', action: 'deny' });
+    items.push(...some({ label: 'Cancel loop', action: 'deny' }));
   }
   return [...items, ...sharedChoices(rows), ...dismiss];
 }
@@ -154,6 +181,21 @@ function effect(row, command) {
     return `${command.action === 'deny' ? 'Cancel loop' : command.label} · ${row.detail.head}`;
   }
   return row.summary;
+}
+
+/** @param {Command} command - Shared decision
+ * @param {boolean} passkey - Whether this decision requires a passkey
+ * @param {string} note - Draft included with the decision
+ * @returns {Markup} Details of the decision
+ */
+function decisionNotes({ action, reviewChoice }, passkey, note) {
+  return html`<div class="bulk-note">
+    Decisions are final, and requests that fail checks stay open.
+    ${action === 'approve' && ' Each request uses its default option.'}
+    ${reviewChoice === 'land' && ' Accept the findings, file follow-ups and queue these exact commits. Required checks and landing approvals still apply.'}
+    ${passkey && ' A passkey is required.'}
+    ${note && html`<p class="data-string">Note: ${note}</p>`}
+  </div>`;
 }
 
 /** @param {Command} command - Shared decision
@@ -208,13 +250,6 @@ function useBatchNote() {
   return { ask, dialog };
 }
 
-/** @param {{command:Command}} props - Shared decision
- * @returns {Markup} What else to know before confirming it */
-const Warnings = ({ command: { action, reviewChoice } }) =>
-  html`${action === 'dismiss' && html`<p>Nothing is approved. Whatever waits on these takes it as no: a held job is cancelled and a review loop stops.</p>`}
-  ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-  ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}`;
-
 /** @param {Command} command - Shared decision
  * @param {any[]} rows - Eligible for submission
  * @param {ReturnType<typeof useBatchNote>['ask']} ask - Opens the note
@@ -226,7 +261,8 @@ const Warnings = ({ command: { action, reviewChoice } }) =>
  */
 async function submit(command, rows, ask) {
   const { action, reviewChoice, option, type, label, withNote } = command;
-  const passkey = action === 'approve' || type === 'land';
+  const passkey =
+    action === 'approve' || type === 'land' || reviewChoice === 'land';
   const noted = Boolean(option) && (withNote || requiresNote(command, rows));
   const ids = rows.map(row => row.id);
   const draft = batchDraftKey(option, ids);
@@ -238,25 +274,26 @@ async function submit(command, rows, ask) {
   }
   const note = noted ? requestDraft(draft).text.trim() : '';
   const confirmed = await confirmAction({
-    title: `${label} (${rows.length})?`,
+    title: `${label}?`,
     danger: true,
-    confirmLabel: passkey ? 'Confirm with passkey' : 'Confirm',
-    body: html`<p>
-        Decisions cannot be undone. Requests that fail checks stay open.
-      </p>
-      <${Warnings} command=${command} />
-      <ul>
-        ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)} ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}</li>`)}
-      </ul>
-      ${note && html`<p class="data-string">Note: ${note}</p>`}`,
+    confirmLabel: `${label} · ${bulkQuantity(rows.length, 'request')}`,
+    bulk: {
+      description:
+        action === 'dismiss'
+          ? 'Dismiss these requests, cancelling held jobs and stopping the review loops that are waiting on them.'
+          : 'Apply these decisions to eligible requests.',
+      items: rows.map(row => ({
+        title: row.title ?? row.ref,
+        detail: html`${effect(row, command)}
+        ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}`,
+      })),
+    },
+    body: decisionNotes(command, passkey, note),
   });
   if (!confirmed) {
     return null;
   }
   const submitted = batchDraft(option, ids);
-  if (passkey) {
-    await signIn();
-  }
   if (action === 'approve') {
     return api.post('/approvals/bulk-approve', { ids });
   }

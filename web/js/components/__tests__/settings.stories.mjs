@@ -7,6 +7,7 @@ import {
   swarmSchema,
 } from '../../../../src/config/sections/agents.mjs';
 import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
+import { landingSchema } from '../../../../src/config/sections/landing.mjs';
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
 import { requestSettingsSchema } from '../../../../src/config/sections/requests.mjs';
@@ -64,6 +65,7 @@ const schemas = {
   gitPolicy: gitPolicySchema,
   instance: instanceSchema,
   janitor: janitorSchema,
+  landing: landingSchema,
   mergeQueue: mergeQueueSchema,
   security: securitySchema,
   messaging: messagingSchema,
@@ -127,6 +129,10 @@ export default {
         url.pathname.endsWith('/settings/executor')
       ) {
         return Response.json({ value: { limits: { memoryMax: null } } });
+      }
+      // The merge queue page shows a project's landing approvals too.
+      if (section !== 'landing' && url.pathname.endsWith('/settings/landing')) {
+        return Response.json({ value: landingSchema.parse(undefined) });
       }
       if (url.pathname.endsWith(`/settings/${section}`)) {
         if (init?.method === 'PATCH') {
@@ -438,6 +444,61 @@ export const PendingProfileHost = {
 export const RunnersSearch = sectionSearch('runners', 'approval');
 
 /**
+ * Checks that a section says what it applies to and links there.
+ *
+ * @param {keyof typeof schemas} section - The section
+ * @param {string} tab - Its open tab
+ * @param {string} text - Its description, link included
+ * @param {string} path - Where the link leads
+ * @returns {StoryObj<typeof SettingsPage>} The story
+ */
+const sharedSettings = (section, tab, text, path) => ({
+  args: { section, tab },
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', { name: /^View / });
+    await expect(link).toHaveAttribute('href', `#${path}`);
+    await expect(link.parentElement).toHaveTextContent(text);
+  },
+});
+
+export const SharedProviders = sharedSettings(
+  'providers',
+  'codex',
+  'For every account of a provider: CLI command, extra arguments and environment. View agent accounts',
+  '/integrations/agents'
+);
+export const SharedMessaging = sharedSettings(
+  'messaging',
+  'progress',
+  'For every chat channel: what reaches it, approvals, attachments, voice notes and rate limits. View chat channels',
+  '/integrations/chat'
+);
+export const SharedRunners = sharedSettings(
+  'runners',
+  'approval',
+  'For every runner pool: health polling, alerts and approval of jobs after a runner request. View runner pools',
+  '/integrations/runners'
+);
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const SearchLink = {
+  args: { section: 'providers', tab: 'codex' },
+  play: async ({ canvas, canvasElement }) => {
+    navigate('/settings/providers/codex?q=sandbox', { replace: true });
+    const tab = await canvas.findByRole('tab', { name: /^OpenAI Codex/ });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() =>
+      expect(
+        [...canvasElement.querySelectorAll('.setting-match')].map(match =>
+          match.getAttribute('data-path')
+        )
+      ).toEqual(['providers.codex.sandbox'])
+    );
+    await expect(location.value.path).toBe('/settings/providers/codex');
+  },
+};
+
+/**
  * Holds each response in the reset flow so the form can be checked during both.
  * @param {'orchestrator' | 'swarm'} section - The section to reset
  * @param {{ label: string, edit: string, defaultValue: string | number }} field - The field to edit, its draft value and its value once reset
@@ -488,7 +549,7 @@ const resetPending = (section, { label, edit, defaultValue }, kept) => {
         name: 'Reset to defaults',
       });
       const [saveButton] = canvas.getAllByRole('button', { name: 'Save' });
-      const discard = canvas.getByRole('button', { name: 'Discard' });
+      const [discard] = canvas.getAllByRole('button', { name: 'Discard' });
       await userEvent.clear(field);
       await userEvent.type(field, edit);
       await expect(saveButton).toBeEnabled();
@@ -732,6 +793,13 @@ export const GitPolicySpacing = sectionSpacing('gitPolicy', 1);
 export const GitPolicyInactive = {
   args: { section: 'gitPolicy', tab: 'general' },
   play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'General' });
+    // Its own group keeps its name, and a narrow window lists it under More.
+    const groups = [
+      ...canvas.queryAllByRole('tab'),
+      ...canvas.queryAllByRole('option'),
+    ].map(item => item.textContent);
+    await expect(groups).toContain('Landing');
     const delivery = await canvas.findByRole('combobox', {
       name: 'Deliver work as',
     });
@@ -743,6 +811,24 @@ export const GitPolicyInactive = {
         /Saved for later\. Vespiary does not run these yet\./
       );
     }
+  },
+};
+
+/** The two settings of who approves a landing, under the section's name.
+ *
+ * @type {StoryObj<typeof SettingsPage>}
+ */
+export const LandingApprovals = {
+  args: { section: 'landing', tab: '' },
+  play: async ({ canvas }) => {
+    const needed = await canvas.findByLabelText('Approvals needed');
+    await expect(needed).toHaveValue(1);
+    await expect(
+      canvas.getByLabelText('Approvals of people who had a part count')
+    ).not.toBeChecked();
+    await expect(
+      canvas.getByRole('heading', { name: 'Landing approvals' })
+    ).toBeVisible();
   },
 };
 
@@ -786,19 +872,22 @@ export const Notifications = {
   },
   async play({ canvasElement }) {
     const canvas = within(canvasElement);
+    const reminders = await canvas.findByRole('spinbutton', {
+      name: 'Decision reminders (minutes)',
+    });
+    await expect(reminders).toHaveValue(0);
+    await userEvent.clear(reminders);
+    await userEvent.type(reminders, '60');
     const target = await canvas.findByLabelText('Send to');
     await expect(
-      canvas.getByRole('option', { name: 'Default · Digest after 60 minutes' })
-    ).toBeInTheDocument();
+      canvas.getAllByRole('option', { name: 'Default · Never' }).length
+    ).toBeGreaterThan(0);
     await expect(canvas.getByLabelText('Daily brief at')).toHaveValue('');
     await expect(
       canvas.getByLabelText('Daily brief at')
     ).toHaveAccessibleDescription(/11:00/);
-    const gap = canvas.getByRole('spinbutton', {
-      name: 'First decision reminder gap (minutes)',
-    });
-    await expect(gap).toHaveValue(240);
-    await expect(gap).toHaveAccessibleDescription(/doubles/);
+    await expect(reminders).toHaveValue(60);
+    await expect(reminders).toHaveAccessibleDescription(/doubles/);
     await userEvent.selectOptions(target, 'wa:dm');
     await userEvent.selectOptions(
       canvas.getByLabelText('Finished jobs'),
@@ -807,7 +896,10 @@ export const Notifications = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
-        notifications: { channels: { wa: { dm: { finished: 'daily' } } } },
+        notifications: {
+          channels: { wa: { dm: { finished: 'daily' } } },
+          reminderMinutes: 60,
+        },
       })
     );
   },

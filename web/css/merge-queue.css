@@ -1,53 +1,142 @@
-/* The head of a queue: what it is, what can be done, and its rules below. */
+/* Keep the grant, the queue switch and their notes on the same reading edge. */
+/* Everything in a lane starts and ends this far from the card's edges. */
+.merge-lane {
+  --lane-inset: 0.8rem;
+}
 .merge-lane > .merge-head {
   display: grid;
-  grid-template: 'name automatic controls' auto 'rules rules rules' auto / minmax(
-      0,
-      1fr
-    ) auto auto;
-  align-items: center;
-  gap: 0.35rem 1rem;
+  gap: var(--lane-inset);
+  padding: var(--lane-inset);
+}
+/* The header's own padding already sets the tabs apart. */
+.merge-lane > .merge-toolbar:not(.merge-head) {
+  padding: 0 var(--lane-inset) var(--lane-inset);
+}
+.merge-lane .bulk-start {
+  padding-inline: var(--lane-inset);
+}
+.merge-lane > .merge-toolbar:not(.merge-head):has(~ .bulk-start) {
+  padding-bottom: 0.25rem;
+}
+/* Over the plainer cell padding of every merge table. */
+.merge-lane .merge-table :is(td, th):not(:where(dialog *)):first-child,
+.merge-lane .merge-table :is(td, th):not(:where(dialog *)):last-child {
+  padding-inline: var(--lane-inset);
 }
 .merge-lane > .merge-head::before {
   content: none;
 }
-.merge-name,
-.merge-rules,
-.merge-controls,
-.merge-automatic {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 .merge-name {
-  grid-area: name;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.65rem;
 }
 .merge-name > h2 {
   min-width: 0;
 }
-.merge-rules {
-  grid-area: rules;
+.merge-grant {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.merge-approval {
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+}
+.merge-header-actions {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-block-start: 0.25rem;
 }
-.merge-controls {
-  grid-area: controls;
+.merge-heading-actions:empty {
+  display: none;
 }
-.merge-head .merge-automatic {
-  grid-area: automatic;
+.merge-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
   margin: 0;
-  font-weight: 400;
-  cursor: pointer;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--muted);
 }
+.merge-note > .icon {
+  flex: none;
+  margin-block-start: 0.15em;
+}
+.merge-note[data-tone='warn'] > .icon,
+.merge-note[data-tone='warn'] strong {
+  color: var(--warn);
+}
+.merge-note[data-tone='ok'] > .icon {
+  color: var(--ok);
+}
+.merge-note > span {
+  max-width: 95ch;
+}
+.merge-note strong {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+.merge-note button.merge-jump {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  margin-inline-start: 0.35em;
+}
+/* Pressed while reviewed work joins the queue by itself. */
+.merge-heading-actions .merge-automatic[aria-pressed='true'] {
+  /* A disc of one size, however large the button is for touch. */
+  background: radial-gradient(
+    circle,
+    var(--accent-soft) 0 1rem,
+    transparent 1.05rem
+  );
+  color: var(--accent);
+}
+@media (forced-colors: active) {
+  .merge-heading-actions .merge-automatic[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+/* What holds for every landing reads under the name, without pills. */
+.merge-rules {
+  align-items: center;
+  gap: 0.3rem 0.75rem;
+}
+.merge-rules .badge.plain {
+  padding-inline: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+/* Stacked as cards, every cell is a line of its own and starts with the rest. */
+@container merge (width < 64rem) {
+  .merge-lane .merge-table :is(td, th):not(:where(dialog *)) {
+    padding-inline: var(--lane-inset);
+  }
+  /* Beside a grip, what is under the title starts where the title does. */
+  .merge-lane .merge-table:has(.merge-grip) tbody tr > .merge-state,
+  .merge-lane .merge-table:has(.merge-grip) tbody tr > .merge-commit {
+    padding-inline-start: calc(
+      var(--lane-inset) + var(--merge-grip-size) + 0.5rem
+    );
+  }
+}
+
 /* Its words start where the title's do. */
 .merge-lane > .disclosure {
   margin-inline: 0.5rem;
 }
-/* On and Off take the same room, so nothing moves with the switch. */
-.merge-automatic > .muted {
-  min-width: 1.6rem;
-}
-
 /* They end the row of chips, or take the line under it when it is narrow. */
 .merge-failed-actions {
   margin-inline-start: auto;
@@ -56,24 +145,31 @@
 .merge-lane tbody th.merge-work {
   font-weight: 400;
 }
-/* The handle stands before the row's words, which all start at one edge. */
-.merge-work > .merge-line {
-  position: relative;
+.merge-table {
+  --merge-grip-size: var(--control-sm);
+}
+/* Give the grip and its outline their own space inside the work cell. */
+.merge-table:has(.merge-grip) .merge-work-layout {
+  display: grid;
+  grid-template-columns: var(--merge-grip-size) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.5rem;
+}
+.merge-work-content {
+  grid-column: 2;
 }
 .merge-lane button.merge-grip {
-  position: absolute;
-  inset-inline-start: -1.2rem;
-  flex: none;
-  width: 1.25rem;
-  min-height: 1.5rem;
-  padding: 0;
-  border: 0;
-  background: none;
+  --icon-height: var(--merge-grip-size);
   color: var(--muted);
   cursor: grab;
 }
 .merge-lane button.merge-grip:hover {
   color: var(--text);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .merge-table {
+    --merge-grip-size: var(--control-touch);
+  }
 }
 
 /* The job behind an entry. */
@@ -95,24 +191,14 @@
 }
 
 @container merge (width < 46rem) {
-  .merge-lane > .merge-head {
-    grid-template:
-      'name controls' auto
-      'automatic automatic' auto
-      'rules rules' auto / minmax(0, 1fr) auto;
-    align-items: start;
-  }
-  .merge-name > h2 {
-    line-height: var(--control-sm);
-  }
   .merge-failed-actions {
     margin-inline-start: 0;
   }
   .merge-lane tbody th.merge-work {
     padding-block: 0.15rem;
   }
-  .merge-lane button.merge-grip {
-    display: none;
+  .merge-lane tbody th.merge-work:has(.merge-grip) {
+    padding-block: 0.35rem;
   }
 }
 
@@ -224,4 +310,86 @@
   .conflict-result .patch {
     --number-width: 2.5rem;
   }
+}
+
+dialog:not(.bulk-confirmation):has(.landing-grant) {
+  width: min(42rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: hidden;
+}
+dialog:not(.bulk-confirmation):has(.landing-grant) > form {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 1.5rem - 2px);
+  gap: 0;
+  padding: 0;
+}
+dialog:not(.bulk-confirmation):has(.landing-grant) > form > header {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+dialog:not(.bulk-confirmation):has(.landing-grant) > form > .actions {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+}
+dialog:not(.bulk-confirmation):has(.landing-grant)
+  > form
+  > :has(> .landing-grant) {
+  display: grid;
+  min-height: 0;
+}
+.landing-grant {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow: auto;
+  padding: 1rem;
+  overscroll-behavior: contain;
+}
+.landing-grant:focus-visible {
+  outline-offset: -3px;
+}
+.landing-grant p,
+.landing-grant pre {
+  margin: 0;
+}
+.grant-target {
+  position: relative;
+  min-block-size: 1.6em;
+  overflow-x: auto;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+.grant-target span {
+  margin-inline: 0.45rem;
+}
+.grant-section h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.875rem;
+}
+.grant-section pre {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grant-section pre code {
+  padding: 0;
+  background: transparent;
+  white-space: inherit;
+}
+.landing-grant .notice {
+  font-size: 0.875rem;
+}
+.landing-grant .notice p + p {
+  margin-top: 0.4rem;
+}
+.bulk-confirmation .landing-grant {
+  max-height: 27dvh;
+  padding: 0.35rem;
+}
+.grant-review-reason {
+  display: block;
 }

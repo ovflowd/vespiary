@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api, ApiError } from '../../lib/api.mjs';
+import { OPEN_KEY, toggleChat } from '../../lib/chat/preferences.mjs';
 import { RESULT_SUMMARY_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { MergeContext } from '../../lib/queue-resource.mjs';
@@ -22,8 +23,10 @@ import {
 } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
+import { ReviewHistory } from '../autopilot.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
+import { Shell } from '../layout.mjs';
 import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { lane, refused } from './merge-fixtures.mjs';
 import { restoreSpies } from './restore-spies.mjs';
@@ -244,6 +247,76 @@ export const Header = {
     await expect(
       canvas.getByRole('button', { name: 'Copy job id' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderWithMergeFailure = {
+  tags: ['touch'],
+  render: () => {
+    const job = {
+      ...JOB,
+      merge: {
+        id: JOB.id,
+        target: 'main',
+        state: 'failed',
+        reason: 'Checks failed',
+      },
+      ci: { state: 'none' },
+      autopilot: { root: JOB.id, round: 1, limit: 7, status: 'approved' },
+    };
+    return html`<${JobHeader} job=${job}>
+        <${JobActions} labelled job=${job} reload=${() => {}} />
+      <//>
+      <${ReviewHistory} job=${job} reload=${() => {}} />`;
+  },
+  play: async ({ canvas }) => {
+    const state = canvas.getByText('Succeeded');
+    const merge = canvas.getByRole('link', { name: 'Merge failed' });
+    const ci = canvas.getByText('No CI checks');
+    const review = canvas.getByRole('button', {
+      name: 'Review loop: round 1/7',
+    });
+    const refresh = canvas.getByRole('button', { name: 'Refresh CI' });
+    const linkedBadge = within(merge).getByText('Merge failed');
+    const badges = [state, linkedBadge, ci, review];
+    const metrics = getComputedStyle(state);
+    const rect = state.getBoundingClientRect();
+    const label = document.createRange();
+    label.selectNode(/** @type {Text} */ (state.lastChild));
+    const labelOffset = label.getBoundingClientRect().top - rect.top;
+    for (const badge of badges.slice(1)) {
+      const box = badge.getBoundingClientRect();
+      const style = getComputedStyle(badge);
+      label.selectNode(/** @type {Text} */ (badge.lastChild));
+      await expect(box.height).toBe(rect.height);
+      await expect(label.getBoundingClientRect().top - box.top).toBe(
+        labelOffset
+      );
+      await expect(style.padding).toBe(metrics.padding);
+      await expect(style.borderRadius).toBe(metrics.borderRadius);
+    }
+    // The link and its badge must occupy the same vertical space on any line.
+    await expect(linkedBadge.getBoundingClientRect().top).toBe(
+      merge.getBoundingClientRect().top
+    );
+    await expect(linkedBadge.getBoundingClientRect().bottom).toBe(
+      merge.getBoundingClientRect().bottom
+    );
+    const boxes = [...badges, refresh].map(item =>
+      item.getBoundingClientRect()
+    );
+    const wide = matchMedia('(min-width: 900px)').matches;
+    for (let i = 1; i < boxes.length; i++) {
+      const previous = boxes[i - 1];
+      const box = boxes[i];
+      // On a phone the row wraps. Items on each line still share a centre.
+      if (wide || box.left >= previous.right) {
+        await expect(box.top + box.height / 2).toBe(
+          previous.top + previous.height / 2
+        );
+      }
+    }
   },
 };
 
@@ -627,6 +700,69 @@ export const TabsResult = {
   render: () => html`<${Files} initial="result" />`,
 };
 
+/** @param {string} endpoint - Request of the page
+ * @returns {Promise<any>} What the API answers for the finished job */
+const readJob = async endpoint => {
+  const path = jobPath(JOB.id);
+  switch (endpoint.split('?')[0]) {
+    case path:
+      return JOB;
+    case `${path}/result`:
+      return RESULT;
+    case `${path}/output`:
+      return { text: 'Finished', next: 8 };
+    case '/approvals':
+      return { approvals: [] };
+    case `/projects/${PROJECT.id}`:
+      return PROJECT;
+    case `${path}/usage`:
+      return { totals: { records: 0 } };
+    case `${path}/samples`:
+      return { samples: [] };
+    default:
+      return [];
+  }
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const NotQueued = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      const answer = await readJob(endpoint);
+      return answer === JOB
+        ? { ...JOB, kind: 'agent', metadata: { ...JOB.metadata, pushed: true } }
+        : answer;
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${MergeContext.Provider}
+      value=${{
+        data: [
+          lane([], {
+            project: PROJECT.id,
+            refused: [{ ...refused[0], id: JOB.id }],
+          }),
+        ],
+        loading: false,
+        error: null,
+        reload: async () => {},
+        replace: () => {},
+      }}
+    >
+      <${JobPage} id=${JOB.id} />
+    <//>`,
+  play: async ({ canvas }) => {
+    const notice = await canvas.findByText(
+      'Approved, but not queued: automatic queuing was off.'
+    );
+    await expect(notice).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Add to merge queue' })
+    ).toBeVisible();
+  },
+};
+
 /** @type {StoryObj<typeof JobHeader>} */
 export const ResultHeadingNavigation = {
   render: () => html`<div data-job></div>`,
@@ -638,26 +774,7 @@ export const ResultHeadingNavigation = {
     const original = window.location.href;
     const originalRoute = location.value;
     const path = jobPath(JOB.id);
-    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
-      switch (endpoint.split('?')[0]) {
-        case path:
-          return JOB;
-        case `${path}/result`:
-          return RESULT;
-        case `${path}/output`:
-          return { text: 'Finished', next: 8 };
-        case '/approvals':
-          return { approvals: [] };
-        case `/projects/${PROJECT.id}`:
-          return PROJECT;
-        case `${path}/usage`:
-          return { totals: { records: 0 } };
-        case `${path}/samples`:
-          return { samples: [] };
-        default:
-          return [];
-      }
-    });
+    const get = spyOn(api, 'get').mockImplementation(readJob);
     const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
     try {
       navigate(path, { replace: true });
@@ -684,63 +801,6 @@ export const ResultHeadingNavigation = {
       post.mockRestore();
       get.mockRestore();
     }
-  },
-};
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const NotQueued = {
-  beforeEach: () => {
-    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
-      switch (endpoint.split('?')[0]) {
-        case jobPath(JOB.id):
-          return {
-            ...JOB,
-            kind: 'agent',
-            metadata: { ...JOB.metadata, pushed: true },
-          };
-        case `${jobPath(JOB.id)}/output`:
-          return { text: 'Finished', next: 8 };
-        case `/projects/${PROJECT.id}`:
-          return PROJECT;
-        case '/approvals':
-          return { approvals: [] };
-        case `${jobPath(JOB.id)}/usage`:
-          return { totals: { records: 0 } };
-        case `${jobPath(JOB.id)}/samples`:
-          return { samples: [] };
-        default:
-          return [];
-      }
-    });
-    return () => get.mockRestore();
-  },
-  render: () =>
-    html`<${MergeContext.Provider}
-      value=${{
-        data: [
-          lane([], {
-            project: PROJECT.id,
-            refused: [{ ...refused[0], id: JOB.id }],
-          }),
-        ],
-        loading: false,
-        error: null,
-        reload: async () => {},
-        replace: () => {},
-      }}
-    >
-      <${JobPage} id=${JOB.id} />
-    <//>`,
-  play: async ({ canvas }) => {
-    const notice = await canvas.findByText(
-      'Approved, but not queued: automatic queuing was off.'
-    );
-    await expect(notice).toBeVisible();
-    // The page reads the output as well, which the mock has to answer.
-    await canvas.findByText('Finished');
-    await expect(
-      canvas.getByRole('button', { name: 'Add to merge queue' })
-    ).toBeVisible();
   },
 };
 
@@ -1107,3 +1167,184 @@ export const AutomaticAccountOnSatellite = {
     await expect(canvas.queryByText('acc_personal')).toBeNull();
   },
 };
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CheckRuns = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{
+        ...JOB,
+        metadata: {
+          checkRuns: [
+            { command: 'npm test', durationMs: 345, code: 1, reason: 'exit' },
+            {
+              command: 'npm test',
+              durationMs: 201,
+              code: 0,
+              reason: 'exit',
+              state: 'flaky',
+            },
+          ],
+        },
+      }}
+      project=${PROJECT}
+    />`,
+  async play({ canvasElement }) {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('flaky')).toBeVisible();
+    await expect(canvas.getByText(/345 ms.*exit.*1/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const DiffReport = {
+  render: () =>
+    html`<${ResultBody}
+      text=${'diff --git a/total.js b/total.js\n--- a/total.js\n+++ b/total.js\n@@ -1 +1 @@\n-round(lines)\n+round(total)'}
+    />`,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      expect(canvasElement.querySelector('.hljs-addition')).toHaveTextContent(
+        '+round(total)'
+      );
+      expect(canvasElement.querySelector('.hljs-deletion')).toHaveTextContent(
+        '-round(lines)'
+      );
+    });
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const DifferentCpuLimits = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{ ...JOB, resources: { cpu: { cores: 3.5, actualCores: 2, affinity: '0-3', actualAffinity: null } } }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('3.5 requested · 2 measured')).toBeVisible();
+    await expect(canvas.getByText('0-3 requested · Unverified')).toBeVisible();
+  },
+};
+
+/**
+ * Opens Chat beside a finished job and clicks its worktree copy button.
+ * @param {number} width - Viewport width in pixels
+ * @returns {StoryObj<typeof JobHeader>} The dashboard story
+ */
+const copyWorktreeWithChat = width => ({
+  parameters: {
+    layout: 'fullscreen',
+    viewport: {
+      options: {
+        job: {
+          name: `${width} px`,
+          styles: { width: `${width}px`, height: '768px' },
+        },
+      },
+    },
+  },
+  globals: { viewport: { value: 'job' } },
+  beforeEach: () => {
+    const previous = status.value;
+    status.value = /** @type {any} */ ({
+      node: { leader: true, name: 'Hive', version: '0.3.0' },
+      jobs: {},
+      requests: {},
+      approvals: {},
+      chat: { enabled: true },
+    });
+    const key = `${OPEN_KEY}.person_story`;
+    const saved = localStorage.getItem(key);
+    toggleChat(false);
+    const path = jobPath(JOB.id);
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      switch (endpoint.split('?')[0]) {
+        case path:
+          return { ...JOB, relations: LONG_TIMELINE_JOB.relations.slice(0, 5) };
+        case `${path}/output`:
+          return { text: 'Finished', next: 8 };
+        case `${path}/usage`:
+          return { totals: { records: 0 } };
+        case `${path}/samples`:
+          return { samples: [] };
+        case `${path}/comments`:
+          return { comments: [] };
+        case `/projects/${PROJECT.id}`:
+          return PROJECT;
+        case `/nodes/${JOB.leaseNode}`:
+          return { name: 'hive-east' };
+        case '/approvals':
+          return { approvals: [] };
+        case '/messaging/web/messages':
+          return { messages: [] };
+        case '/messaging/web/commands':
+          return { commands: [] };
+        default:
+          return [];
+      }
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
+    return () => {
+      status.value = previous;
+      toggleChat(false);
+      if (saved === null) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, saved);
+      }
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () =>
+    html`<div data-motion="reduce">
+      <${Shell}><${JobPage} id=${JOB.id} /><//>
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const write = spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    try {
+      const copy = await canvas.findByRole('button', {
+        name: 'Copy worktree path',
+      });
+      const [details, relations] = canvasElement.querySelectorAll(
+        '.relations-layout > *'
+      );
+      const card = canvas.getByRole('region', { name: 'Relations' });
+      await expect(within(card).getAllByRole('link')).toHaveLength(5);
+      await expect(relations.getBoundingClientRect().top).toBe(
+        details.getBoundingClientRect().top
+      );
+      await userEvent.click(canvas.getByRole('button', { name: 'Chat' }));
+      const panel = await canvas.findByRole('complementary', { name: 'Chat' });
+      const main = canvas.getByRole('main');
+      await waitFor(() =>
+        expect(panel.getBoundingClientRect().right).toBe(
+          main.getBoundingClientRect().left
+        )
+      );
+      await expect(
+        relations.getBoundingClientRect().top
+      ).toBeGreaterThanOrEqual(details.getBoundingClientRect().bottom);
+      copy.scrollIntoView({ block: 'center' });
+      const bounds = copy.getBoundingClientRect();
+      await expect(
+        copy.contains(
+          document.elementFromPoint(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2
+          )
+        )
+      ).toBe(true);
+      await userEvent.click(copy);
+      await expect(write).toHaveBeenCalledWith(JOB.metadata.worktree);
+    } finally {
+      write.mockRestore();
+    }
+  },
+});
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CopyWorktreeWithChat1100 = copyWorktreeWithChat(1100);
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CopyWorktreeWithChat1280 = copyWorktreeWithChat(1280);

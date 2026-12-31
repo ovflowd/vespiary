@@ -1,10 +1,17 @@
 import { jobCapacityText } from '#executor/capacity.mjs';
+import { CHECKS } from '#providers/conformance/checks.mjs';
 
+import { ACCOUNT_REF, accountId } from '../accounts.mjs';
 import { enc } from '../arguments.mjs';
+import { CHECK_MARKS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { tell } from '../output.mjs';
+import { CliExit } from '../prompts.mjs';
+import { parseProviderSpec } from '../values.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Column, Io, Output } from '../types.d.ts' */
+/** @import { CheckResult } from '#providers/conformance/types.d.ts' */
+/** @import { Column, CommandContext, Io, Output } from '../types.d.ts' */
 
 /**
  * Whether a provider can fill a role: its verdict for the role is a problem,
@@ -206,6 +213,91 @@ const printProvider = (out, provider) => {
 };
 
 /**
+ * Prints how one conformance check went.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {CheckResult} result - The check's result
+ * @returns {void}
+ */
+const printCheck = (ctx, { check, ok, detail, ms }) => {
+  const [color, mark] = CHECK_MARKS[ok ? 'ok' : 'fail'];
+  const line =
+    ok === null
+      ? `${ctx.out.style(...CHECK_MARKS.skip)} ${check} not supported`
+      : `${ctx.out.style(color, mark)} ${check} ${(ms / 1000).toFixed(1)} s`;
+  tell(ctx, detail ? `${line}: ${detail}` : line);
+};
+
+/**
+ * Runs every conformance check of a provider, one request each, and a failed
+ * one once more: a model does not follow a prompt every time.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {{ provider: string, model: string | null }} spec - The provider and
+ * its model
+ * @returns {Promise<void>}
+ */
+const conform = async (ctx, { provider, model }) => {
+  const turns = CHECKS.flatMap(check => check.prompts('')).length;
+  const account = ctx.opts.account ?? 'the account a job would get';
+  await ctx.confirm(
+    `This runs ${provider} up to ${turns} times, and a failed check once more. It spends tokens of ${account}, and the model runs as the daemon's user, so choose one you would trust as orchestrator. Go on?`
+  );
+  const client = await ctx.client();
+  let pinned;
+  if (ctx.opts.account) {
+    pinned = await accountId(client, ctx.opts.account);
+  }
+
+  const checks = [];
+  for (const { id } of CHECKS) {
+    const body = { check: id, model: model ?? undefined, accountId: pinned };
+    /** @type {CheckResult} */
+    let result = await client.post(`/providers/${enc(provider)}/conform`, body);
+    let attempts = 1;
+    printCheck(ctx, result);
+    if (result.ok === false) {
+      attempts = 2;
+      result = await client.post(`/providers/${enc(provider)}/conform`, body);
+      printCheck(ctx, result);
+    }
+
+    checks.push({ ...result, attempts });
+  }
+
+  if (ctx.out.json) {
+    ctx.out.result({ provider, model, checks });
+  }
+
+  if (checks.some(result => result.ok === false)) {
+    throw new CliExit(1);
+  }
+};
+
+/**
+ * Registers `vespiary providers conform`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} providers - The `providers` command
+ * @returns {void}
+ */
+const registerConform = (io, providers) => {
+  const command = providers
+    .command('conform')
+    .argument(
+      '<provider[:model]>',
+      'provider id, with a model if you like',
+      parseProviderSpec
+    )
+    .option('--account <account>', `use only this account (${ACCOUNT_REF})`)
+    .description(
+      'check that a provider works with Vespiary: runs it for real and spends tokens'
+    );
+
+  bind(io, clientOptions(command, { yes: true }), conform);
+};
+
+/**
  * Registers `vespiary providers`: which agent CLIs this node has, their login
  * state and the roles each can fill.
  *
@@ -281,4 +373,6 @@ export const registerProviderCommands = (io, program) => {
       ctx.out.table(data.models, MODEL_COLUMNS);
     });
   });
+
+  registerConform(io, providers);
 };

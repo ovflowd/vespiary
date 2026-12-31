@@ -41,8 +41,12 @@ function checkWait({ state, reason, ciWait, checksWait }) {
   ) {
     return checksWait?.since ?? null;
   }
-  if (reason?.startsWith('Waiting for successful GitHub checks')) {
-    return null;
+  if (
+    reason?.startsWith('Waiting for successful GitHub checks') ||
+    reason?.startsWith('Waiting for GitHub check reports on') ||
+    reason?.startsWith('Required check not reported for ')
+  ) {
+    return checksWait?.since ?? null;
   }
 }
 

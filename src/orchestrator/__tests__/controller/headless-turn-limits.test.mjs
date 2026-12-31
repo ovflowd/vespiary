@@ -12,7 +12,7 @@ import {
   HEADLESS_SCRIPT,
 } from '../fixtures/fakes.mjs';
 import { cliWithCommand, commandPid } from '../fixtures/leftover.mjs';
-import { alertsOf, idle } from './helpers.mjs';
+import { MIN, alertsOf, idle } from './helpers.mjs';
 
 /** @import { Harness } from './helpers.mjs' */
 /** @import { TestContext } from 'node:test' */
@@ -31,7 +31,63 @@ describe('orchestrator controller (headless mode)', () => {
     await h.close();
   });
 
-  it('sees the running turn when the account check ends the pass', async () => {
+  it('alerts once per turn that runs for 20 min, and the status shows when it started', async () => {
+    await h.close();
+    h = await createHarness({
+      provider: createFakeProvider({
+        interactive: false,
+        headlessScript: 'setTimeout(() => {}, 30_000)',
+      }),
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    const kind = 'orchestrator.blocked';
+    for (const turn of [1, 2]) {
+      const startedAt = h.clock.now();
+      if (turn === 1) {
+        await h.orchestrator.tick();
+      } else {
+        await h.orchestrator.restart({ by: 'admin' });
+      }
+      await waitUntil(() => h.provider.turns.length === turn, {
+        what: 'the turn',
+      });
+      h.clock.advance(20 * MIN - 1);
+      await h.orchestrator.tick();
+      assert.equal(alertsOf(h, kind).length, turn - 1);
+      h.clock.advance(1);
+      await h.orchestrator.tick();
+      h.clock.advance(20 * MIN);
+      await h.orchestrator.tick();
+      assert.equal(alertsOf(h, kind).length, turn);
+      const status = await h.orchestrator.status();
+      assert.equal(status.turnStartedAt, startedAt);
+      assert.equal(status.busy, true, 'the turn is not stopped');
+    }
+    assert.match(
+      String(alertsOf(h, kind)[0]?.data.text),
+      /main.* running for 20 min/
+    );
+    /** @returns {Promise<number>} How many of these alerts still ask */
+    const open = async () => {
+      const alerts = await h.services.eventsLog.recent({ alerts: 'open' });
+      return alerts.filter(e => e.data.kind === kind).length;
+    };
+    const during = await open();
+    assert.equal(during, 1, 'only the one about the running turn');
+    await h.orchestrator.stopSession({ by: 'admin' });
+    const status = await h.orchestrator.status();
+    assert.equal(status.turnStartedAt, undefined);
+    await waitUntil(
+      async () => {
+        const left = await open();
+        return left === 0;
+      },
+      { what: 'the alert to end with the turn' }
+    );
+  });
+
+  it('alerts about a long turn even when its provider was disabled meanwhile', async () => {
     await h.close();
     h = await createHarness({
       provider: createFakeProvider({
@@ -46,8 +102,11 @@ describe('orchestrator controller (headless mode)', () => {
     await h.services.settings.update('providers', {
       claude: { enabled: false },
     });
+    h.clock.advance(20 * MIN);
+    await h.orchestrator.tick();
     await h.orchestrator.tick();
     assert.equal(h.orchestrator.headless.running, true);
+    assert.equal(alertsOf(h, 'orchestrator.blocked').length, 1);
     const status = await h.orchestrator.status();
     assert.equal(status.busy, true);
   });

@@ -95,6 +95,8 @@ export class WebPlatform extends PlatformBase {
   #events;
   /** @type {{ now(): number }} */
   #clock;
+  /** @type {(() => void) | undefined} */
+  #unfollow;
 
   /**
    * Creates a stopped web chat.
@@ -114,11 +116,18 @@ export class WebPlatform extends PlatformBase {
   }
 
   /**
-   * Connects at once.
+   * Connects at once, and refreshes the panels of someone who writes on their
+   * request from the Requests page: the transcript holds it by then.
    *
    * @returns {Promise<void>}
    */
   async start() {
+    this.#unfollow?.();
+    this.#unfollow = this.#events.on('request.replied', ({ data }) => {
+      if (data.own && typeof data.personId === 'string') {
+        this.announce(data.personId);
+      }
+    });
     this.setStatus('connected');
   }
 
@@ -128,6 +137,7 @@ export class WebPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async stop() {
+    this.#unfollow?.();
     this.setStatus('stopped');
   }
 
@@ -151,6 +161,7 @@ export class WebPlatform extends PlatformBase {
     const stored = await dispatch(() =>
       this.#chat.append({
         personId: message.to,
+        sourceMessageId: message.sourceMessageId,
         direction: 'out',
         kind: webKind(message.kind),
         text:
@@ -257,9 +268,10 @@ export class WebPlatform extends PlatformBase {
    * @param {string} personId - The person
    * @param {number} [messageId] - The changed message, absent for inbox
    * delivery and read marks
+   * @param {string} [conversationId] - The conversation changed as a whole
    * @returns {void}
    */
-  announce(personId, messageId) {
+  announce(personId, messageId, conversationId) {
     this.#events.emit(WEB_CHAT_EVENT, {
       id: /** @type {any} */ (undefined),
       at: this.#clock.now(),
@@ -267,7 +279,11 @@ export class WebPlatform extends PlatformBase {
       nodeId: '',
       subjectKind: null,
       subjectId: null,
-      data: messageId === undefined ? { personId } : { personId, messageId },
+      data: {
+        personId,
+        ...(messageId !== undefined && { messageId }),
+        ...(conversationId && { conversationId }),
+      },
     });
   }
 }

@@ -174,10 +174,12 @@ export const createOutput = (io, options = {}) => {
    * Prints a value as YAML, with readable timestamps.
    *
    * @param {unknown} value - The value
+   * @param {(text: string) => string} [shown] - Changes the text before it is
+   * printed
    * @returns {void}
    */
-  const yaml = value => {
-    io.stdout.write(stringifyYaml(humanTimes(value), { lineWidth: 0 }));
+  const yaml = (value, shown = text => text) => {
+    io.stdout.write(shown(stringifyYaml(humanTimes(value), { lineWidth: 0 })));
   };
 
   /**

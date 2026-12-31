@@ -5,9 +5,10 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { setup, finish, awaitRetry } from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
-it('keeps failed review attempts on one terminal infrastructure alert', async () => {
+it('keeps failed review attempts on one actionable refusal alert', async () => {
   await using t = await createTestServices();
   const work = await setup(t);
+  await t.services.settings.update('swarm', { fallbacks: ['claude', 'grok'] });
   await t.services.reviews.tick();
   for (const delay of [15000, 30000, 0]) {
     await finish(t, 'I cannot review this.');
@@ -23,9 +24,9 @@ it('keeps failed review attempts on one terminal infrastructure alert', async ()
   assert.equal(incident.data.status, 'stuck');
   assert.match(
     String(incident.data.text),
-    /Review infrastructure failed after two retries/
+    /Review report refused after two retries.*final VERDICT.*fresh review/
   );
-  assert.equal(incident.data.cta, 'Review');
+  assert.equal(incident.data.cta, 'Review again');
   assert.equal(incident.data.subjectTitle, work.title);
   assert.equal(Reflect.get(Object(incident.data.details), 'rounds').length, 3);
 });

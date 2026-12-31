@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
-import { resetEntry } from './edit-entry.mjs';
+import { resetCheckWait, resetEntry } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 
 /** @import { Entry, Lane } from './types.d.ts' */
 /** Every member keeps its own candidate, built on the one before it, so the
@@ -134,7 +135,7 @@ export const batchNotice = (lane, entry) => {
   const { batch } = leaderOf(lane, entry);
 
   return batch && batch.ids.length > 1
-    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
+    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')} if each of them is approved, and without whatever still waits if not. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
     : '';
 };
 
@@ -220,7 +221,7 @@ export function failAll(lane, e, reason) {
     delete item.batch;
     delete item.leader;
     delete item.stackedOn;
-    delete item.approved;
+    unapprove(item);
   }
 }
 
@@ -286,8 +287,9 @@ export function settleBatches(lane) {
         opened: batch.opened,
         sealed: batch.sealed,
       };
+      const tip = units.at(-1);
       for (const item of units) {
-        undecide(item);
+        undecide(item, tip);
       }
     }
     for (const item of units) {
@@ -304,19 +306,22 @@ export function settleBatches(lane) {
   }
 }
 
-/** @param {Entry} e - Member whose tested commit changed */
-function undecide(e) {
+/** @param {Entry} e - Member whose tested commit changed
+ * @param {Entry|undefined} tip - New last member of the batch */
+function undecide(e, tip) {
   if (e.state !== 'rebasing') {
     e.state = 'checking';
   }
   e.checks = [];
   delete e.actor;
-  delete e.approved;
-  delete e.approvedBase;
-  delete e.approvedHead;
+  unapprove(e);
+  delete e.aside;
+  delete e.ready;
   delete e.decisionRef;
   // The batch gets another tip, which has checks of its own.
+  resetCheckWait(e, tip?.candidate);
   delete e.hostCiWait;
+  delete e.ciWait;
   delete e.unproven;
   delete e.checkedHead;
   delete e.checkedBase;

@@ -18,6 +18,9 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   sandbox.
 - Grok Build checks and npm scripts execute repository code. Review the project before running
   checks and keep `providers.grok.allowRules` narrow. Those grants also apply during reviews.
+- Project code writes test reports and can forge them. [Test comparisons](merge-queue.md#compare-individual-tests)
+  catch accidents. A person must approve landing with inherited test failures. Inspect changes
+  to tests and the harness before approving.
 - Serve the dashboard over HTTPS, or only on `localhost` through an SSH tunnel.
 - Back up the master key somewhere other than the store's backups.
 - Give a role (owner, approver, member or observer) only to people you would give a shell to, and
@@ -30,14 +33,15 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | Who                         | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                                      |
 | --------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                                       |
-| Dashboard users             | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                                               |
-| API and MCP clients         | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                                 |
-| A person's own MCP client   | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, withdraw its own approvals, never decide one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
+| Dashboard users             | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles, groups or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                                       |
+| Somebody's program          | An API token of theirs                                                                          | What its list allows of what that person may at that moment ([tokens](#tokens)). MCP never approves                                                                                                                                                                                      |
+| Older tokens and agents     | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                                                                                                                                                           |
+| An older MCP client         | An `operator` token or earlier [OAuth](mcp.md#oauth) grant                                      | Over MCP only: steer the queue, answer requests, withdraw its own approvals, never decide one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
 | The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                          |
-| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals                                                                                                                                                                                                                                 |
-| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                                                                                                                                                            |
+| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals, propose checks for its own project                                                                                                                                                                                             |
+| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, read the [rules for its jobs](cluster.md#rules-from-the-primary), take its pending update, and open its own node's tunnel, nothing else                                                                                                          |
 | A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                                       |
-| People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                               |
+| People in chat              | Their platform identity, linked to a person                                                     | What their roles, groups or own permissions allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                               |
 
 A route checks its caller before it reads the body of the request, so nobody it refuses can make the
 daemon hold a large one.
@@ -48,29 +52,97 @@ same base chain and earlier reviews of the same target. Every link must stay in 
 The daemon checks the stored job relationships and uses the same checks for automatic answers.
 This grants no access to those jobs' prompts, logs or other metadata. REST access stays unchanged.
 
-Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
-away with `vespiary tokens revoke <id>`. A `node` token made with **Add node** or
-`vespiary nodes add` is shown once inside the command that joins the machine, which hands it to
-`init` in an environment variable rather than as an argument other users could see in `ps`; it is
-audited like any token, and is not in the logs. It does land in the shell history of the machine
-you paste it into, and it stays that node's credential: start the command with a space where the
-shell skips such lines (bash with `ignorespace`, zsh with `HIST_IGNORE_SPACE`), clear the line
-from the history after, or join with `--token -` and paste the token at the prompt instead.
+**The command that adds a machine works once.** What **Add node** or `vespiary nodes add` puts in it
+is a `node` token that only serves as a code: `init --join` swaps it for the node's own token, and it
+ends when that node first joins, or after 24 hours. The command hands it over in an environment
+variable, not as an argument other users could see in `ps`. It does land in the shell history, where
+it is worthless after the join. Until then, whoever has the command can add a machine of their own
+with it, once, so keep it private. If your machine is then refused, somebody else used it: look for a
+node you do not know and remove it. Making a code and swapping it are audited as `token.create`, the
+swap with the address it came from, and its end as `token.revoke`, never with the code or the token,
+and neither is in the logs. The node's own token is only in its `node-token` file, and works until
+you revoke it or remove the node (`vespiary nodes rm`). A machine with Vespiary 0.3 or older does not
+swap the code but keeps it as its token: clear it from the shell history there.
 
-**An API token ends with the person who made it.** Only owners can make them. Once one is no longer
-an owner, or is removed from People, every token they made is revoked at once, and so is every
-token made with one of those. The audit log has a `token.revoke` entry for each. Making the person
-an owner again does not bring them back. Every node also looks for such tokens when it starts and
-once an hour. These stay until an owner revokes
-them:
+The script of `vespiary nodes add --script` holds such a code too, and a new machine runs it as root.
+A cloud keeps it as the machine's user data, where the cloud's console, Terraform's state and jobs on
+the machine can read it, so the same goes for it: private until the machine joined, worthless after.
+The script prints the code nowhere and gives it to `init` on standard input. It stops before that when
+the release it installed is 0.3 or older, which would keep the code.
 
-- Tokens made with the CLI on the server, which belong to no person.
-- The `node` token of a machine that has joined, as revoking it would take the machine offline. A
-  machine joins when its daemon first starts, not when `init` runs. If the token ended in between,
-  add the node again. A token made with the scope `node:<id>` counts as joined once it was used,
-  and the check `init` makes is a use.
-- Tokens with no recorded maker. **Security → Tokens** marks them **Unknown**, and
-  `vespiary tokens ls` shows `-` under `by`. Revoke the ones nobody needs.
+A [Coder workspace](deployment/coder.md#join-a-vespiary-you-already-run) gets its code through the Coder
+agent, not on a command line or in the machine's user data. Coder keeps it in the build's Terraform
+state, where your Coder admins can read it. Until the workspace has joined, they could add a machine of
+their own with it; after that it is worthless. Here too, the startup script stops before it joins when
+the release is 0.3 or older.
+
+**`vespiary nodes add --ssh` uses your SSH keys, never the daemon's.** It runs `ssh` in your terminal,
+as you. The daemon and the dashboard cannot start it, and get none of your keys. If the machine cannot
+open the primary, the daemon gets [a key of its own](#ssh-connections-to-nodes) that can hold one
+connection and nothing else. The
+code goes over that connection on standard input, so it is in no process list, shell history or log.
+The connection forwards no agent, display or port, whatever your SSH config says. On a node added
+this way, jobs run as the same user as its daemon. They can read its node token, its provider
+sign-ins, the Git login of each project the node works on and everything else that user can, as on
+any node without an [agent user](#agent-user). Use an account on the machine that has nothing else in
+it, and a GitHub App for projects that run on other machines.
+
+### Tokens
+
+**A token acts as its person.** Everybody makes their own, on **Profile → API tokens** and with
+[their passkey](#sensitive-actions), and nobody makes one for somebody else. The CLI on the server
+can, for anybody. No token makes a token, lists the others or ends one, unless it can do everything
+an owner can; and then it still can't make one.
+
+- **What it may do** is its list and what its person may at this moment, whichever is less. The list
+  is written out when the token is made, and what the person can't do is refused there. A group that
+  gives them more later gives the token nothing. One that takes something away takes it from the
+  token at once.
+- **What it reads** is what its person reads, in the same projects. The list limits what is done with
+  a token, and an empty one only reads. Left out are the person's private [notes](memories.md), and
+  even their number, and, without "Everything an owner can do", the pages only owners open.
+- **"Everything an owner can do"** is for an owner's CLI on another machine. The first five
+  [sensitive actions](#sensitive-actions) stay out of its reach. It ends for good once its person is
+  no longer an owner.
+- **It ends** after 90 days, unless its person chose another time or none, and they are told a week
+  before. It also ends when they or an owner revoke it, and when they are removed from People.
+- **It can't approve what its person asked for,** nor what another token of theirs did: two programs
+  of one person could agree with each other. In person, that person can answer their programs. What
+  a token queued for landing counts as the work of its person, so unless the
+  [landing approval rule](merge-queue.md#authorize-landing) counts such approvals, another person
+  has to approve it. When the token that asked is gone, only a person can
+  answer. Somebody who holds the tokens of two people can still ask with one and answer with the
+  other.
+- **Private notes stay out of the work it starts.** A job queued with a token, or for a request
+  posted with one, runs without them, since the token could read them in the result.
+- **At most ten approvals** that one token, or the agent of one job, asked for may be open. The next
+  one is refused: in a flood, somebody allows one by mistake. What Vespiary files itself, such as
+  landings, and what the orchestrator asks don't count. Calls of
+  [MCP server](mcp-servers.md) tools that ask first count apart: while ten of one job wait, the next
+  is refused.
+
+Tokens are stored as hashes and shown once. The audit log keeps the person, the token and the way
+for what is done with one. Search it for the token's id to see all of that. Only entries about review
+follow-ups, and about how an update of one node ended, have just the token's name. End a token right
+away on the dashboard or with `vespiary tokens revoke <id>`.
+
+**Tokens from before 0.2 have a role instead of a person.** They keep working through 0.2 and stop
+with 0.3.0. **Security → API tokens** calls them "Old token". The ones made on the server, and those
+from before 0.3.0-rc.4, belong to **Nobody** there, and `vespiary doctor` warns about them. Make a new
+one for each program, and revoke the old. An MCP client may also [sign in](mcp.md#oauth).
+
+- One that an owner made ends once they are no longer an owner or are removed, with every token made
+  with it. The audit log has a `token.revoke` entry for each. Making the person an owner again does
+  not bring them back. Every node also looks for such tokens when it starts and once an hour.
+- Tokens that are nobody's stay until an owner revokes them.
+- An `admin` token, or one that can do everything an owner can, may add a machine. If it has an end,
+  the machine's token ends then at the latest. If you revoke it, a machine that has not joined yet
+  stays out, but one that has joined keeps working: remove it under Nodes too.
+- The `node` token of a machine that has joined stays, as revoking it would take the machine offline.
+  It ends when an owner removes the node, with a `token.revoke` entry too. A machine joins when its
+  daemon first starts, not when `init` runs: until then, both the command and the token `init` got
+  for it end with the person who made it. If that happens, add the node again. A token made with the
+  scope `node:<id>` counts as joined once it was used, and the check `init` makes is a use.
 
 Tokens of MCP clients that signed in through OAuth follow the person by
 [rules of their own](#the-dashboard).
@@ -80,9 +152,9 @@ Tokens of MCP clients that signed in through OAuth follow the person by
 People's own MCP clients ([mcp.md](mcp.md)) are models acting for a person, so what they may do is
 narrower than the person's own token would allow elsewhere:
 
-- **A confirmation is the client's word.** A destructive tool called by an `operator` or `admin`
+- **A confirmation is the client's word.** A destructive tool called by a personal, `operator` or `admin`
   client asks the person in a form (MCP elicitation), or files an approval when the client cannot
-  ask. Vespiary believes the client's answer to the form: it cannot tell a person who ticked the
+  ask. A personal client is asked only when its person may decide that approval. Vespiary believes the client's answer to the form: it cannot tell a person who ticked the
   box from a model that can read the token, through a shell tool next to a CLI's config file for
   example. An `operator` token held by such a model can cancel, clear and delete jobs, withdraw
   its own approvals, stop runners and turn node capabilities off on its own, and nothing more; keep `admin`
@@ -90,6 +162,21 @@ narrower than the person's own token would allow elsewhere:
 - **Approvals stay with people.** No MCP client approves anything, whatever its role: it may deny
   or withdraw an approval, and a person approves in chat, the dashboard or the CLI
   ([approvals](#approvals)).
+- **They propose a chat channel, an owner connects it.** `propose_channel`, which the orchestrator
+  has too, fills in the channel form and has no field for a credential. Vespiary words the decision
+  itself and shows the agent's label and reason as plain text. Only an owner's dashboard session can
+  accept it, and only once that owner has saved the channel: not the CLI, chat, a token or a bulk
+  action. Never enter a token that an agent gave you. Whoever has the token of a bot can read its
+  messages and write in its name.
+- **`admin` clients propose checks, an owner adds them.** `propose_checks`, which the orchestrator and jobs have
+  too (a job for its own project only), names commands from the instructions of a repository. None of
+  them runs before an owner accepted them with a passkey, on their own card on the dashboard: not
+  over the CLI, chat, a token or a bulk action. Vespiary words the decision itself and shows every
+  command whole. It refuses commands with invisible characters or something that looks like a
+  secret. Where the agent read them and its quote are plain text, and only the agent's word. An
+  accepted setup command runs before every later job, reviews included. Accepting `npm test` means
+  accepting whatever `test` does in the version being checked, which is code that agents write.
+  Checks run as the agent user, without Vespiary's token.
 - **Jobs they queue can be held.** Every job a person's MCP client queues or reruns, whatever its
   role, is held behind a `runner.job` approval while a remote runner's request is open, as the
   orchestrator's are ([remote runners](#remote-runners-are-untrusted)).
@@ -98,9 +185,10 @@ narrower than the person's own token would allow elsewhere:
   `/oauth/revoke`. Registering writes a client record: 10 a minute per address, at most 200
   clients, the oldest one that never got a token evicted to make room and registering refused when
   all have one, and an unused client forgotten after a day. A registered client gets nothing until
-  someone signed in to the dashboard approves it on the consent page and picks its role; the page
-  never offers `admin` first, shows the client's id beside the name it gave itself, and shows any
-  error itself instead of sending the browser to the client. Its tokens
+  someone signed in to the dashboard, whose passkey was used in the last ten minutes
+  ([sensitive actions](#sensitive-actions)), approves it on the consent page and chooses permissions. The
+  page starts with every box unticked, shows the client's id beside the name it gave itself, and shows
+  any error itself instead of sending the browser to the client. Its tokens
   work on `/mcp` only, are audited under its name and id, and a code or refresh token used twice
   revokes every token of that sign-in ([mcp.md](mcp.md#oauth)).
 
@@ -127,18 +215,30 @@ once the first passkey exists. A right code also tells the browser the owners' n
 platforms that have a chat channel, so the wizard can ask who you are.
 
 Each passkey belongs to a person, and goes with them: removing a person removes their passkeys, the
-sessions those started and their open invites, and ends the
-[API tokens they made](#who-can-do-what). The first passkey is the owner's: an owner
+sessions those started, their open invites and the
+[Git accounts they connected](#peoples-own-git-accounts), and ends the
+[API tokens](#tokens). The first passkey is the owner's: an owner
 `vespiary init` added, or one the wizard adds with the name you give, in the same step as the
 passkey. More passkeys come from a signed-in session, for yourself or a person you name, or from an
 invite link for a person, who is added first when they are new. An invite works once, is valid for
 24 hours, or 1 hour to 30 days with `vespiary people invite <name> --ttl`, is shown once, and only
-an admin can create one. Whoever opens it adds a passkey, and its page names whose, so send it
+an admin can create one. One for somebody else stops working once whoever made it is no owner any
+more. Whoever opens it adds a passkey, and its page names whose, so send it
 privately.
 
-**A passkey may do what its person's roles allow.** An owner's passkey is an admin: it can do
+**A passkey that somebody else gives a person removes the
+[Git accounts they connected](#peoples-own-git-accounts),** because whoever holds it can sign in as
+them. It does not matter whether it came through a link, from an owner's session or was moved to them.
+They are told in their notifications, and an account they are just connecting is not stored. It costs
+nothing if they add the passkey in their own session or with a link they made there, or if it was
+given with the CLI on the server. When a passkey is removed or moved to somebody else, the open links
+its person made for themselves are withdrawn, so its holder cannot come back with one. If
+it was used in the last ten minutes, the next [sensitive action](#sensitive-actions) in each session
+of its person asks for a passkey again.
+
+**A passkey may do what its person's roles or groups allow.** An owner's passkey is an admin: it can do
 everything, as owners are the only people who manage people from chat. Anyone else's reads what an
-`observer` token reads, and takes only the actions their roles, or their own permissions, give
+`observer` token reads, and takes only the actions their roles, groups or own permissions give
 them in chat ([messaging.md](messaging.md#permissions)), within the projects those name:
 
 | Action    | Who has it by default | On the dashboard                                                               |
@@ -148,28 +248,43 @@ them in chat ([messaging.md](messaging.md#permissions)), within the projects tho
 | `request` | all but observers     | Message the orchestrator (post a request)                                      |
 | `ask`     | everyone              | Ask questions in [dashboard chat](dashboard.md#chat)                           |
 
-Everything else is an owner's: people, passkeys, invites and sessions, tokens, settings,
-integrations and their credentials, projects and remotes, nodes (adding, draining, removing,
-capabilities, files, housekeeping and updates), runners, the orchestrators' controls and pane,
-signing, clearing the queue and deleting jobs, answering requests and withdrawing approvals, and
-daemon errors and the audit log. The server decides on every request, from the person's roles as
-they are now: a role change applies to sessions already signed in. A stream that stays open, the
+The built-in [roles](messaging.md#groups) add `steer`, `operate`, `manage`, `land` and `own`, for
+operating and administering what they are given for.
+
+Everything else is an owner's: passkeys, invites and sessions, other people's tokens, integrations
+and their credentials, remotes, adding and removing nodes, their capabilities, files and updates,
+backups, signing, daemon errors, and every setting or project field that runs a command or weakens a
+protection. The server decides on every request, from the person's roles as they are now: a role change applies to sessions already signed in. A stream that stays open, the
 live event feed, the orchestrator's live terminal or a followed job log, checks again every 15
-seconds that its session is still signed in, of the same person with the same role and projects, and
-ends once that changes: signing out, `vespiary auth logout-all`, removing the person or their
-passkey, or changing their roles or projects. The browser reconnects under the new ones. A stream
-opened with a token ends the same way once the token is revoked. The dashboard hides or disables
-what the person may not do, and its owner-only pages show that they have no access.
+seconds that its session is still signed in, of the same person with the same rights and projects,
+and ends once that changes: signing out, `vespiary auth logout-all`, removing the person or their
+passkey, or changing their roles, groups or projects, or what one of their groups allows. The
+browser reconnects under the new ones. A stream opened with a token ends the same way, also once the
+token is revoked. The dashboard hides or disables what the person may not do, and its owner-only pages
+show that they have no access. The text that goes with an orchestrator nudge is an owner's too:
+`operate` wakes an orchestrator without one.
+
+**Groups add up, and there is no deny.** Somebody in several [groups](messaging.md#groups) has each
+permission only in the projects of the group that gives it: whoever reads everywhere and may
+`approve` in one project sees the other approvals and cannot decide them. Somebody in no group gets
+403 on every read and action, and Vespiary ignores them in chat. Only owners make groups. Whoever
+has `manage` somewhere chooses who is in them there, and never gives more than they have. An approval
+is decided with the rights the person has at that moment, not with those a page or a chat message was
+loaded with.
+
+A request from a private chat is read only by its sender, owners and the orchestrator. An approval
+that the orchestrator files from such a chat is visible like any approval.
 
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
-name projects, every read of their session is cut to them, with the same helper chat's `/jobs`,
-`/job` and `/queue` use:
+name projects, or all their groups do, every read of their session is cut to them, with the same
+helper chat's `/jobs`, `/job` and `/queue` use:
 
 - The queue and the job history, with their totals, filters and queue positions; job pages and
-  their logs, output, live log, result, usage and load; approvals, pending and decided; usage and
-  cost; the Overview's counters and activity; Projects, their file remotes' users and write-backs;
+  their logs, output, live log, result, changes, usage and load; the tasks, with their counts;
+  approvals, pending and decided;
+  usage and cost; the Overview's counters and activity; Projects, their file remotes' users and write-backs;
   the executor's running jobs; and the event stream, which sends only events about their projects'
-  jobs, approvals and write-backs, their own requests, the nodes and the settings.
+  jobs, approvals, merge queues and write-backs, their own requests, the nodes and the settings.
 - Dashboard chat shows and counts a saved job or queue reply only while the person can read
   every project it covers. Older job replies without project information require access to all
   projects.
@@ -186,18 +301,18 @@ name projects, every read of their session is cut to them, with the same helper 
   token, as from this host), the git overview and project mappings, integrations and people. The
   sidebar leaves the Orchestrator page out for them. `/status` still gives each orchestrator's state
   and session, but not why it failed or stopped (`error`, `reason`).
-- MCP reads every project, so their session can't call `/mcp` (403), and they can't connect an MCP
-  client with OAuth: the consent page refuses them. A client someone connected before an owner
-  limited them is signed out as soon as they are limited.
+- Personal MCP clients follow the same limits, including on lists, searches and resources.
 - Nodes, settings, provider and git accounts, chat channels, the gate and updates name no project,
   and read as they do for anyone. A node still says how many jobs it runs and how many it may
   (`jobCapacity`), and the Overview the load of the orchestrator's process, none of which names a
   project.
 
-Owners, and anyone whose permissions name no project, read everything. Only chat identities (phone
-numbers and account ids) are an owner's to read, as over MCP. API tokens, and MCP clients an owner
-or someone of every project connected, are not people and are not limited by project. The API
-reference marks each read as cut to a person's projects or refused to them.
+Owners, and anyone whose permissions name no project, read everything, with two exceptions: private
+chat requests, as above, and chat identities (phone numbers and account ids), which are an owner's to
+read. That holds for the chat, session and account a request or a message came from too, wherever
+they show; a request keeps them for the orchestrator and for its sender. [A person's tokens](#tokens) are limited
+as they are. Older tokens and OAuth grants with their own role are
+not people and are not limited by project. The API reference marks each read as cut to a person's projects or refused to them.
 
 Some of this differs from chat on purpose, or reaches further:
 
@@ -207,15 +322,10 @@ Some of this differs from chat on purpose, or reaches further:
   owner's, but it may pick the provider, model, mode and priority.
 - A request they post has a priority of at most 0, as in chat.
 - They can view their own People details, chat identities, passkeys and sessions from their
-  profile. Only owners can manage passkeys and sessions or invite them to add another device.
+  profile, and make and revoke [their tokens](#tokens) there. Only owners can manage passkeys and sessions or invite them to add another device.
 
-When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#oauth), it gets
-`observer` only, and a passkey that belongs to nobody on People can't sign one in. A client keeps
-more than `observer` only while whoever authorized it is an owner: once they no longer are, its
-access token is revoked at once and it refreshes into `observer`, and it is signed out at once when
-they are removed from People or limited to some projects, whether that is done from the dashboard,
-chat or the CLI. The API
-tokens the person made end as soon as they are no longer an owner ([above](#who-can-do-what)).
+New [OAuth](mcp.md#oauth) sign-ins use the same permission list as personal tokens. A passkey
+must belong to a person. Older sign-ins keep their previous roles and restrictions until replaced.
 
 Whose passkey it is is what an owner said, not something the passkey proves: an owner can add a
 passkey for any person, or move one to another person, and that person's roles then decide what it
@@ -254,12 +364,34 @@ whenever that browser shows it, even if a link led there. Keep the dashboard in 
 its own, and open such pages in another one. Behind an HTTPS proxy that `listen.trustProxy` names
 and that sends `X-Forwarded-Proto: https`, the cookie travels over HTTPS only, but still to every
 port of that name, so don't serve a job's pages under it. One lasts
-`dashboard.sessionTtlHours` from its last use, and at most 30 days from sign-in. Requests that
-change something must come from an origin in `dashboard.origins`, or from loopback when that list
-is empty. `vespiary auth logout-all` ends every session, and `vespiary auth revoke <id>` removes a
-passkey and its sessions. Adding, changing and removing passkeys, invites and people is audited,
-with the person each passkey belongs to. The log names a dashboard user `passkey:<name>`, so
-renaming or moving a passkey records its old name and person too.
+`dashboard.sessionTtlHours` from its last use, and at most 30 days from when its passkey was last
+used. Requests that change something must come from an origin in `dashboard.origins`, or from
+loopback when that list is empty. `vespiary auth logout-all` ends every session, and
+`vespiary auth revoke <id>` removes a passkey and its sessions. Adding, changing and removing
+passkeys, invites and people is audited, with the person each passkey belongs to. The log names a
+dashboard user `passkey:<name>`, so renaming or moving a passkey records its old name and person
+too.
+
+Browser notifications are off by default. A dashboard session can enroll up to ten browsers per
+person under [Profile → Notifications](dashboard.md#browser-notifications) on the primary.
+Enrollment requires a recent passkey check. Signing out or ending a session removes its subscriptions.
+An expired session leaves them in place. Signing in again with the same account links them to the
+new session. Removing or reassigning the passkey removes its subscriptions. The leader drops a
+person's subscriptions on its next check if they belong to no group. With another master key the
+stored subscriptions cannot be read, so each browser has to be turned on again.
+
+The encrypted message contains only the kind of news and whether other kinds are waiting.
+It includes no names, counts, IDs or links. Anyone who sees the lock screen may see the kind.
+The browser’s push service sees delivery times. Vespiary sends only over HTTPS to
+`fcm.googleapis.com`, `updates.push.services.mozilla.com`, subdomains of `push.apple.com`,
+and `notify.windows.com` and its subdomains. A message already queued for an offline device
+can arrive up to four hours after removal or loss of access.
+
+On sign-out the dashboard stops local delivery and closes visible notifications before
+contacting the server. On a shared browser, the dashboard checks the subscription after
+sign-in and unsubscribes if the server says it does not belong to the signed-in person, or if
+that person is in no group or the passkey is linked to nobody.
+A failed check leaves it in place. The sign-in page also lets anyone stop local delivery.
 
 Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over HTTP.
 Authenticated API responses default to `Cache-Control: no-store`. Event streams also disallow
@@ -270,6 +402,78 @@ Vespiary never compresses routes that can carry a credential, a sign-in code or 
 `/auth`, `/secrets`, `/tokens` and `/settings`, nor any API answer a page of another site asked for
 (`Sec-Fetch-Site`). A proxy in front that compresses by itself does not know these exceptions: turn
 that off for `/api/`.
+
+### The dashboard's live socket
+
+A browser tab carries its live streams (the events, a followed job log, an orchestrator's console
+and the audit log) over one WebSocket at `/api/v1/live`. It opens those four and nothing else, and
+gives no access a stream over HTTP does not:
+
+- **Only a signed-in dashboard page opens it.** Browsers let any website open a WebSocket, so the
+  upgrade needs the session cookie and an `Origin` from `dashboard.origins`, by the same rule as a
+  change. A token gets 403, in the URL it is ignored, and the unix socket takes no upgrade.
+- **Every stream goes through its own route,** as a request of that page: the same sign-in, role and
+  project checks, validation and rate limit, and the same check every 15 seconds.
+- **It ends at once,** with every stream on it, when its session or passkey is revoked or its person
+  is removed or changed (an owner who stays one keeps it). A page that is still signed in opens it
+  again. When that happened on another member of the cluster, each stream the page may no longer
+  read ends with its next check, as over HTTP.
+- **Limits:** 20 sockets per session, 64 streams per socket and 16 KiB per frame from the page.
+  Anything but opening or stopping a stream closes the socket. Only as much is under way to a page
+  as its line carries in about a second, so a large log or a busy console does not hold up its
+  events. At most 4 MiB waits for a slow page: past that the stream with the most waiting ends, and
+  the page asks for it again. A page that answers no ping for five minutes is dropped, whatever else
+  it sends.
+
+### Sensitive actions
+
+Being signed in is not enough for these. They need a passkey of the same person, used **in the last
+ten minutes, in the same browser session**. Signing in counts. After that, every action on the list
+works without another prompt until the ten minutes are over. Using the dashboard does not prolong
+them. A stolen session cookie can therefore do none of this, unless it was taken in those ten
+minutes. When its person confirms again, the browser gets a new cookie and the stolen one stops
+working.
+
+| Actions                                                                                                                                                                                                                                                                                                                                                                                                                                                             | With a full-power token |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| **Who may do what:** adding a person or a group, giving somebody a role, a group, more permissions or more projects, and giving a group more permissions                                                                                                                                                                                                                                                                                                            | no                      |
+| **Ways in, and what speaks in one's name:** passkeys, sign-in links, chat identities and codes that link one, Git accounts and their credentials, signing keys                                                                                                                                                                                                                                                                                                      | no                      |
+| **Turning on browser notifications**                                                                                                                                                                                                                                                                                                                                                                                                                                | no                      |
+| **Tokens and MCP clients**                                                                                                                                                                                                                                                                                                                                                                                                                                          | no                      |
+| **Accepting a review's open findings,** with a passkey used after the request. And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                    | no                      |
+| **Approvals only owners may give:** new MCP servers, unsigned skills and [an agent's questions about changing Vespiary itself](#the-confirmation-gate). Also adding [checks an agent proposes](merge-queue.md#let-agents-propose-checks), approving many requests at once, and standing approvals. One more review round, a write to an issue and [a job's call of an MCP tool](mcp-servers.md#tool-approvals) are not on the list                                  | no                      |
+| **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                     |
+| **Updates** of Vespiary, agent CLIs, system packages and Node.js, and the approval of a system upgrade                                                                                                                                                                                                                                                                                                                                                              | yes                     |
+| **Backups**                                                                                                                                                                                                                                                                                                                                                                                                                                                         | yes                     |
+
+The dashboard shows what is about to happen, such as "Make Bob an owner", asks for the passkey and
+sends the request again. The server refuses it before anything has happened, and it writes that
+sentence itself, from the request it checked. The passkey window of the browser or the phone can't
+show it.
+
+- **Taking something away is not on the list,** because it must be quick: rights, groups, tokens,
+  sessions, passkeys, secrets and connections. So whoever steals a session can still do that, and
+  what the session's person may do without a passkey, jobs included.
+- **What a change gives is compared for each permission and project.** So adding one project to a
+  [group](messaging.md#groups) somebody is in, or one permission to the group, asks, even when they
+  can do that elsewhere already. The dialog names the group and the project: "Let Bob decide
+  approvals in web (group “Reviewers”)".
+- **Every other setting counts as a protection** until somebody decides it is not: the ones that are
+  free are listed in `src/services/settings-owners.mjs`.
+- **Chat and MCP can't ask for a passkey.** There, these actions are refused with a link to the
+  dashboard. In chat this means giving somebody more with `/allow`, and approving a system upgrade or
+  what is in the row about approvals. Denying still works in chat.
+- **A full-power token,** one that can do everything an owner can or an older `admin` token, was
+  confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
+- **The CLI on the server is never asked.** Whoever can open its socket already has the server.
+  A landing and checks an agent proposes still need an owner's own session.
+- **Whoever may talk to the orchestrator** talks to an agent with Vespiary's own rights on the
+  server. That its questions about Vespiary itself are for owners stops mistakes and simple tricks.
+  It does not make a hostile person harmless.
+
+A confirmation renews the session you are in, with a new cookie, and starts no other. It counts once,
+and only in the session that asked for it. The passkey of another person is refused and signs nobody
+in. The audit log has an `auth.confirm` entry for each.
 
 ## The log
 
@@ -299,14 +503,46 @@ The janitor prunes events after `janitor.eventRetentionDays` (30) or beyond `jan
 count against, and the audit log after `janitor.auditRetentionDays` (365).
 A satellite's own alerts and errors stay in its own store. Only that
 [Git cannot run in its sandbox](#git-on-the-work-of-jobs) is raised on the primary too.
+Every dashboard session is also told that something in an area changed, such as the accounts, but not
+what or by whom.
+
+## SSH connections to nodes
+
+A primary connects over SSH to the nodes that [cannot open it](cluster.md#a-primary-that-its-nodes-cannot-open).
+Only an owner can add or move such a machine, as a [sensitive action](#sensitive-actions). It is audited, as `token.create` and `node.forward`, with
+where the machine is.
+
+- **One key for each machine, for this only.** The daemon makes it. The private half is sealed in the
+  store with the master key, and in a private file only while `ssh` signs in. The line in
+  `authorized_keys` lets the key listen on `127.0.0.1:17700` of the machine and start one small script,
+  which ends the connection before it. Commands, files, other ports, addresses and sockets are refused.
+  What OpenSSH does not refuse is making a new, unused socket file as that user.
+- **It ends with the node's token,** and the key is deleted. A line left on the machine then opens
+  nothing.
+- **Only the pinned host key.** `nodes add` reads the machine's ed25519 host key over your own,
+  verified connection. The daemon accepts no other, and sends nothing when it changed. It uses no SSH
+  config, agent or key of yours.
+- **Nobody there counts as local.** What comes from a machine enters through a socket of its own. It
+  gets none of the rights of the admin socket or of `localhost`, `/metrics` asks for a token, and each
+  machine has its own rate limit.
+- **Everybody with an account on the machine can open the primary there,** at `127.0.0.1:17700`, as
+  others can at a public address. They still need a token or a passkey. With `GatewayPorts yes` in the
+  machine's `sshd_config`, its network can too.
+- **Nobody else gets the node's token.** While the connection is down, another user of the machine
+  could listen on that port and pose as the primary. So the node looks up who has the port before each
+  connection, and sends nothing unless that is its own user or root. A job's agent CLI does not look.
+  Its token ends with the job.
+- **Backups of the store hold the sealed keys.** They are useless without the master key.
 
 ## Node tunnels
 
 A satellite keeps one outbound WebSocket to the primary ([cluster.md](cluster.md#the-tunnel)), so
 the primary can reach it without a VPN or an open port on the node. What keeps that narrow:
 
-- **The upgrade path must match exactly.** The primary accepts `/api/v1/cluster/tunnel` with an
-  optional query and rejects absolute URLs and other paths.
+- **The upgrade path must match exactly.** A tunnel opens only at `/api/v1/cluster/tunnel`, with an
+  optional query. The primary takes one other upgrade, the
+  [dashboard's live socket](#the-dashboards-live-socket), and rejects absolute URLs and every other
+  path.
 - **Only a joined node opens its own tunnel.** The upgrade needs a live `node` token that is
   already bound to a registered node, and the node id the satellite names must be that one. Any
   other token, an unbound one, or a bound one naming another node gets 401 or 403. After 30 failed
@@ -331,7 +567,9 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   takes no paths and never touches data, keys or dirty worktrees. A node that hosts
   [GitHub Actions runners](#github-actions-runners) also reports its slots, starts and stops them,
   and fetches the runner version named, only for the slots its root-owned install lists and while
-  the primary leaves its `runners` capability on. To push a commit that a finished job left on the
+  the primary leaves its `runners` capability on. The primary can also sign its own accounts in on
+  the node, with the provider's own CLI and never on an account the node added itself
+  ([provider sign-ins](#provider-sign-ins)). To push a commit that a finished job left on the
   satellite, the primary also reads that commit and its history, only from the project's own clone
   and only while the repository identity and a ref of that job still match, and afterwards has the
   recovery ref of that commit removed. A node
@@ -436,12 +674,13 @@ Samba share. What holds:
   code span, never through it. Every delete is listed, first, and a delete that does not fit in the
   approval is held back, so nothing is deleted that the approver was not shown. Added and changed
   files are listed up to 20, then counted; the Projects page's Write-backs tab and `vespiary
-  projects writes --json` list every one. A chat announcement shows only the first 400 characters,
-  so a write back whose list is longer can be denied from chat but approved only on the dashboard
-  or with `vespiary approvals approve`: a `yes` or a 👍 on it is refused. The approval records the
-  server and folder; a write whose remote or project folder changed afterwards fails unwritten. A
-  denied or expired approval leaves the remote untouched and the job's branch in place, and
-  removing the project denies its pending writes and withdraws their approvals.
+  projects writes --json` list every one. Chat shows neither that list nor any file's contents,
+  and a `yes` or a 👍 there approves the write back all the same: read it on the dashboard first. The
+  approval records the server and folder; a write whose remote or project folder changed afterwards
+  fails unwritten. A denied or expired approval leaves the remote untouched and the job's branch in
+  place, and removing the project denies its pending writes and withdraws their approvals.
+- **A write back is only as trustworthy as the project's jobs.** Approve write backs only in file
+  projects where you trust every job, not only the one that made the change.
 - **No overwrite of someone else's change.** Before writing, the remote is read again, and any of
   these is a conflict, after which nothing is written: a file the job touched that changed there
   since the snapshot; a path at or under a link, device, unsafe name or unreadable file the pull
@@ -511,9 +750,13 @@ group can read the reference. It grants no permission to answer. The approval ex
 `messaging.approvals.timeoutSec` or the timeout the agent asked for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
-(an `owner` or `approver`, or a person given it of their own) in a chat group or in a direct
-message. Identity, role and project are checked in a direct message
-as in a group. Turn `messaging.approvals.inDm` off to accept answers only in the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
+(an `owner` or `approver`, or a person given it of their own or by a group) in a chat group or in a
+direct message. Identity, rights and project are checked in a direct message as in a
+group. Turn `messaging.approvals.inDm` off to accept answers only in the group. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
+their passkey. Dashboard chat cards link to the Approvals page, which requires the same `approve`
+permission for the project. CLI admins may decide through the same service, and so may
+[a token](#tokens) of somebody with that permission, when its list has it.
+the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
 for the project. CLI admins may decide through the same service.
 No MCP tool approves. An `admin` MCP client may deny an approval (`approval_deny`), and an
 `admin` client may withdraw one (`approval_cancel`), which only ever refuses what waits on it. An
@@ -526,18 +769,22 @@ orchestrator, agents and runners never decide an approval.
 own agent tokens. Each token acts under its own ID. Bearer tokens (including admin, OAuth, job
 and orchestrator tokens) and the CLI socket can never approve or deny their own requests.
 All callers on the socket share one CLI principal, even across OS users.
+[A person's token](#tokens) also can't answer what that person or another token of theirs asked
+for. An MCP client that signed in is one asker, however often its token is replaced, and so is each
+orchestrator.
 
-Self-approval is allowed in two cases. An owner who is the only one with a passkey may land work they
-queued or wrote ([merge queue](merge-queue.md#authorize-landing)). It ends as soon as another
-owner has a passkey or an open invite, needs the same fresh passkey sign-in as any landing, and is
-marked in the audit log. An owner who loses the role, the passkey or the account still counts for 24
+Self-approval is allowed in two cases. An owner may land work they queued or wrote where the
+[landing approval rule](merge-queue.md#authorize-landing) counts such approvals, or while they are
+the only one with a passkey. It needs the same passkey confirmation as any landing and is marked in
+the audit log. Where the rule does not count them, it ends as soon as another owner has a passkey or
+an open invite, and an owner who loses the role, the passkey or the account still counts for 24
 hours.
 
 The other case is an owner's own dashboard request to upgrade system packages or Node.js. The owner
-must complete a fresh passkey step-up by signing in again after requesting the upgrade, then confirm
-the approval reference in that passkey session within five minutes of signing in. The audit log marks
-the request as self-approved. Requesters cannot deny their own requests. To withdraw a pending
-upgrade, [dismiss](#dismiss-a-request) it.
+must use their passkey again after requesting the upgrade, however recently they used it before,
+then confirm the approval reference in that session within ten minutes of using it. The audit log marks the
+request as self-approved. Requesters cannot deny their own requests. To withdraw a pending upgrade,
+[dismiss](#dismiss-a-request) it.
 
 The gate denies the CLI and API commands that would let an agent decide one, and
 `vespiary mcp serve`, which would give it an MCP session on the admin socket.
@@ -545,14 +792,49 @@ Text that only looks like an approval, in a request, a file,
 a job's output or a forwarded message, is data. In chat only a bare yes to one approval, or a thumbs-up
 on its message, approves; a sentence that starts with a yes decides nothing
 ([what happens to a message](messaging.md#what-happens-to-a-message)). An approval allows the one
-action it describes, once.
+action it describes, once. The only exception is a tool of an MCP server with the policy `once`,
+where the request says that it also allows every later call in the same job.
+
+**A chat message is a short notice, not the request.** It names the kind of action, the project,
+branch and requester, quotes at most 200 characters of the command, tool, file or the summary's first
+line, and links to the Approvals page. The command or file stands alone only where the summary is the
+[gate](#the-confirmation-gate)'s own wording of it, with reasons of its built-in rules: any agent can
+file such a question, so every other one shows its summary. A token, and a sender that puts a name of
+its own before one, is worded as `the program`. A name or text whose masking would hide the rest of the
+message shows as `(withheld)`. Text written by an agent, job or client is in a code span, so it cannot pass
+for Vespiary's own words. A `yes` or a 👍 approves even what the message cuts or leaves out: a
+file's change, a tool call's arguments, the contents of written files and a held job's prompt can
+all be approved without having been read. The message says so for each of these, and for a
+confirmation whose summary leaves something out. Follow the link first when it matters.
+
+A group post or a digest holds only the kind of action and the ref. On WhatsApp, a reaction or a
+quoted yes or no in the group counts only on a message the bot itself wrote, since a member's message
+can carry the same id.
+
+Only an owner can answer what is for owners, in chat as anywhere. Chat approves none of these, and can
+still reject them (a decision is answered on the dashboard):
+
+- what needs [a passkey](#sensitive-actions)
+- a yes that also allows later calls, as for a tool with the policy `once`
+- a review loop that offers no further round
+- a file edit whose change nobody was shown, which nothing approves
+- an approval announced before this version, which holds no record of its message
+
+No chat or push message holds the value of an argument of a
+[tool call of an MCP server](mcp-servers.md#tool-approvals). Read them on the dashboard or with
+`vespiary approvals show`, which show all of the call, with `�` for each invisible character.
+
+The audit log records who approved or denied in chat, on which channel, and the message sent there.
+Where a group post or a digest only named the approval, it records that line instead.
 
 ### Dismiss a request
 
 **Dismiss** closes a request that is outdated or that you don't care about, without answering it.
 It chooses no option and approves, lands, runs and resumes nothing, also not the default of a
-decision. Whoever may answer a request may dismiss it, except that you can't dismiss a landing
-request about your own work while somebody else has to approve it. The request shows who
+decision. Whoever may answer a request may dismiss it, so a [group](messaging.md#groups) dismisses
+only what it could answer in that project. A person's [token](#tokens) can't dismiss what that person
+asked for, and you can't dismiss a landing request about your own work while somebody else has to
+approve it. The request shows who
 dismissed it, and so does the audit log.
 
 The request ends as cancelled, so whatever waits on it takes it as no:
@@ -582,13 +864,35 @@ Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismis
 ### Job pushes and experimental Land
 
 Only an owner with a fresh passkey session can authorize the [merge queue](merge-queue.md).
-The dashboard requests a passkey for each grant or decision. The server requires a session
-created within five minutes and accepts it for one landing decision, or one bulk selection. The
+Fresh means what it does for the other [sensitive actions](#sensitive-actions): one confirmation
+covers every landing, grant and settlement in that browser session for ten minutes. **This loosens
+a default:** 0.3.x asked for one passkey sign-in per landing decision or bulk selection, at most
+five minutes old. Somebody who takes over a session in those ten minutes can now land all that
+waits there. The
 admin socket, bearer tokens, chat and agents cannot approve a landing themselves. That is not yet
 the same as "only a person can": the admin socket, an `admin` token from `vespiary tokens create`
 and an owner's session can each create another sign-in for an owner, and that one can approve. For
 now, keep such a token as you would keep an owner's passkey, and set up the
 [agent user](#agent-user), so that jobs cannot open the socket.
+
+An approval or grant is tied to the passkey that last confirmed in its owner's session, so removing
+that passkey ends it.
+
+A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
+way of the project or its repository. These need the same passkey confirmation on the dashboard as
+loosening the rule:
+
+- deleting a project that has a value of its own, equal to or stricter than the one for all
+  projects,
+- changing the source of such a project to another repository,
+- adding a project, or changing a project's source, on a repository where another project has a
+  stricter rule than it would have.
+
+Two sources are the same repository when they differ only in transport, login, port, letter case,
+a trailing slash or `.git`. This does **not** cover another host name or SSH alias for the same
+server, a mirror, a fork, or the old address of a renamed repository. Nor does it change projects
+that already share a repository: each keeps its own rule, so set the rule on all of them.
+
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The
 queue builds the address from the project's source and its own commit ids, never from what an agent
@@ -598,7 +902,8 @@ orchestrator says about a landing is quoted or labelled as its words and shown w
 links; the dashboard formats only its `code` and bold. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and requires a review queued by the daemon or a signed-in person.
-Reviews queued by the orchestrator or an `operator` MCP client require an individual landing
+Reviews queued by the orchestrator, an `operator` MCP client or a person's own
+[token](#tokens) or MCP client require an individual landing
 decision. So does a prior request for changes on the same commit or in the same series, even
 after the review is deleted. The grant ends by itself when a setting changes that
 decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
@@ -609,7 +914,8 @@ before changing those. Restrict who can change checks, signing and repository co
 
 Automatic landing extends that trust indefinitely. A malicious job can try to influence a
 reviewer or arrange for a workflow it controls to report success. The daemon accepts a grant
-only from a fresh, single-use owner passkey session. It binds the confirmation to the saved
+only from an owner's browser session with a [fresh passkey](#sensitive-actions). It binds the
+confirmation to the saved
 project, remote, branch and landing rules, including the selected checks. Including older work
 also binds the exact jobs, heads and reviews. A configuration edit, bearer token, MCP call,
 job output or prompt cannot issue the grant or expand its scope. The audit log records
@@ -696,20 +1002,24 @@ with each decision.
 
 The local admin socket can manage rules with `vespiary approvals standing`
 and approve a batch with `vespiary approvals bulk-approve`. Rule creation
-and editing through the socket require an explicit current owner ID. A
-dashboard batch using default approvals requires one fresh owner passkey sign-in. Each approval in
-the batch retains its individual authorization checks and audit entry.
+and editing through the socket require an explicit current owner ID. A rule or a batch on the
+dashboard needs [a fresh passkey](#sensitive-actions). Each approval in the batch retains its
+individual authorization checks and audit entry.
 
 Use `vespiary approvals bulk-decide deny REF1 REF2` to reject requests, or
 replace `deny` with `cancel` to withdraw them, or with `dismiss` to close them unanswered. For review loops use
 `bulk-decide review REF1 REF2 --review-choice another` (also `three`, `sweep`
-or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
+or `land`). Accepting findings with `land` or `approve REF --land-as-is` requires `manage`
+in the project and a passkey session from after the request. Supply it with [the dashboard URL and session](cli.md#merge-queue).
+Acceptance covers only the reviewed commit. The merge queue checks that person’s rights again and
+still requires any separate authorization for the tested candidate. For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
 Add `--note "…"` for a shared note, required for clarification. The
 dashboard skips cards with unsent notes and leaves credential and terms
-dialogs on individual cards. Choosing and withdrawing require admin access.
+dialogs on individual cards. Choosing takes what the option needs, dismissing what answering takes,
+and withdrawing `manage` in the project.
 Rejection uses the same approval rights as a single denial and cancels
-review loops. Landing tested candidates requires one fresh dashboard passkey
-for the selection and checks each candidate separately. The API returns
+review loops. Landing tested candidates requires a fresh dashboard passkey
+and checks each candidate separately. The API returns
 `decided` references and `skipped` entries with an ID and reason.
 
 ## Secrets
@@ -726,7 +1036,13 @@ one another record keeps for itself, such as a Git account's token. A record's n
 reaches anything else that refers to its old one. A stored transcription key or Telegram bot token
 stays with the address it was entered for: a new `baseUrl` or `apiRoot` is refused unless the same
 request gives the credential again. A secret you added yourself has no such address: it goes wherever
-an admin points the setting that refers to it.
+an admin points the setting that refers to it. The server at `apiRoot` is trusted like Telegram: it
+reads every message of the channel and says who sent it, so whoever runs it can answer approvals in
+anyone's name.
+
+Anyone who may read a job may read the diff of what it changed. In it, the values stored here and
+known token formats are replaced by asterisks. Stored values shorter than 8 characters are not,
+since they match ordinary code, and any other secret an agent committed is shown.
 
 A job gets its own provider credential and `agent` token in its environment, plus its account's CLI
 login. The orchestrator gets its account and its token. Neither is handed the master key, chat
@@ -840,6 +1156,33 @@ sign-in answers only the token or web session that started it: another admin get
   The restarted daemon never installs it. Start a new sign-in and remove the abandoned directory
   once the old CLI has exited.
 
+A sign-in [on a satellite](providers.md#signing-in-on-a-satellite) follows the same rules, and each
+side checks what the other sends:
+
+- **The login never leaves the satellite.** Its answers hold a state, a link, a device code and a
+  line of text, and the primary refuses an answer with anything else in it. The code you paste goes
+  through the primary, once it looks like one. The primary sends the account's id, label, weight and
+  switch, and which person accepted the provider's terms and when, but never an API key or a token.
+- **The primary doesn't trust the satellite.** It checks the link against the provider's own hosts
+  and the device code against its shape again, and stops the sign-in if either is wrong. It strips
+  links and control characters from the satellite's messages. It alone decides which node is asked,
+  who may follow the sign-in and when it expires.
+- **The satellite doesn't trust the primary with its own accounts.** The primary can't name a
+  command, a folder or an account added on the satellite, and a login folder that is already there
+  is never adopted. The satellite stores the terms receipt only for the version of the terms it
+  knows itself. It notes which primary each account came from, by an id that primary derives from its
+  master key and sends to its nodes only. After the satellite joins another one, that primary can't sign in, change
+  or delete the first one's accounts. They are switched off.
+- **A login is deleted only on purpose.** That takes an account the primary deleted, or that somebody
+  removed on the satellite. An id the primary merely doesn't know switches the account off and
+  deletes nothing, so a primary restored from an older backup doesn't sign its satellites out. The
+  files go when no job and no sign-in on the satellite can still write them. If the satellite can't
+  tell, or can't delete them, it keeps the account off and tries again.
+- **The primary can switch an account off on a satellite, but not on against its will:** one that
+  somebody disabled there stays off.
+- Both audit logs record the sign-in: the primary's names the person and the node, the satellite's
+  the actor `primary`.
+
 ## The confirmation gate
 
 Claude Code runs, both jobs and the orchestrator, get `vespiary gate` as a `PreToolUse` hook.
@@ -867,24 +1210,55 @@ The gate checks each Bash, Monitor and PowerShell command, file read and file ed
     - settings, stored secrets, tokens, people, sign-ins, signing keys, orchestrators, projects and
       the git account each project uses
     - `vespiary backup`, which copies the database out of its protected place
+    - `vespiary providers conform`, which spends an account's tokens
     - what lets something in or loosens a rule: a new node, the setup code, how chat answers
       approvals, standing approvals, the Git policy, and what a node does and its shared files allow
   - edits of agent, SSH, sudo, systemd or git configuration files, and of the orchestrator's
     `CLAUDE.md` and `AGENTS.md`
-- **Your own rules**: `security.gate.extraDeny` and `extraAsk` add regular expressions.
+- **Your own rules**: `security.gate.extraDeny` and `extraAsk` add regular expressions. Those of the
+  primary [hold on its satellites](cluster.md#rules-from-the-primary) too.
 
 Each command of a line is checked on its own, so `ls; cat ~/.git-credentials` is denied, and so is
 a Grep or Glob over a folder that holds `master.key`. Local branch and tag deletes, rebases and
 resets are not gated.
 
 An `ask` becomes an [approval](#approvals) that names every rule the command matches and carries the
-whole command. The dashboard shows all of it. Chat shows the first 300 characters, and a command it
-cuts or masks can be denied there but not approved. An invisible or control character appears as
-`�`. For a file edit, the approval names the tool and the file, not the change.
+whole command. The dashboard shows all of it. Chat shows at most 200 characters and says how much
+it cut, and can approve the command all the same. An invisible or control character appears as `�`.
 
-Only an owner answers one about Vespiary administration, or one of the orchestrator about a security
-or system configuration file, in chat, on the dashboard, on the CLI and over the API. Otherwise
-somebody who only approves could have the orchestrator make them an owner.
+For a file edit, the approval shows the tool, the file and the change: the old and the new text, the
+whole new content, or the source of a notebook cell. It comes from the tool call alone. The file
+itself is not read, so for a tool that writes the whole file the approval does not say what the file
+held before. The dashboard says when an edit has Windows line endings, and marks them where they
+differ. No chat message holds the change: chat names the file, says that the change is not shown,
+and can approve the edit all the same. Masking of commands, which chat does show, is best effort and
+does not know every form a secret can take.
+
+The gate denies a file edit without asking, and tells the agent why, in these cases. The primary
+checks the size and the masking again:
+
+- The change takes more than 16,000 characters, where a line break or a quote counts as two and a
+  Windows line break as four. Smaller edits, one after the other, can be approved.
+- Vespiary masks anything in it, as listed below for commands, except for the references below.
+- The path would be shown differently from what it is, because of several blanks in a row, a line
+  break or an invisible character.
+- The call holds an argument that Vespiary does not know, or lacks a text.
+
+An edit may refer to a secret. The value of a name such as `API_KEY` is shown if it is only one of
+these, and if the next line is another name with its value or a section:
+
+- `${{ secrets.NAME }}`, `${{ env.NAME }}`, `${NAME}`, `$NAME` or `{env:NAME}`, with the name in
+  capitals, or `${{ github.token }}`
+- the name of an environment variable, such as `OPENAI_API_KEY`
+- a path that starts with `~/`
+- `true`, `false`, `read`, `write` or `none`
+- a number, if the name ends in `tokens` or `token_limit`
+
+The word `basic` is fine in a line of plain words, if that is a heading or has at least four words.
+Some harmless edits are still refused, such as a link with a query. A person has to make those.
+
+A request for a file edit that does not show its change can only be denied, by anybody and
+everywhere. It was asked by a node that ran an older release.
 
 The gate denies a command without asking if an approver could not read all of it:
 
@@ -899,6 +1273,11 @@ The agent is told what an approver would have seen and what to leave out. A `cur
 API with an `Authorization` header is therefore always denied, and one that reads its headers or
 login from a file asks. An approval requested over MCP or the API is refused the same way if
 Vespiary would mask a part of its `detail.command`, or if that is not one string.
+
+Only an owner answers one about Vespiary administration, or one of the orchestrator about a security
+or system configuration file, in chat, on the dashboard, on the CLI and over the API, and approving
+it needs [their passkey](#sensitive-actions). Otherwise somebody who only approves could have the
+orchestrator make them an owner.
 
 Gated jobs and orchestrators require Claude Code 2.1.295 or later. Vespiary refuses to launch
 them if it cannot verify that version. Claude Code blocks the call if the hook cannot start,
@@ -936,7 +1315,7 @@ can't do that, so its entry is lost.
 
 `vespiary config set security.gate.enabled false` turns the gate off for jobs that start after the
 change. Running jobs keep the gate they started with. The orchestrator starts a new session on its
-next tick.
+next tick. On a satellite the gate stays on as long as either the satellite or its primary has it on.
 
 Agents and repositories can't turn it off. The hook never reads `enabled` from `gate.json`, which an
 agent can write, and `gate.json` can only tighten the built-in rules. Claude Code jobs never load
@@ -976,18 +1355,18 @@ Beyond the gate:
 ## Agent user
 
 The system job pool controller listens on `/run/vespiary-agent/memory.sock`. Only the daemon's user
-may connect. Its root-owned systemd unit writes memory limits and freezer state only within
+may connect. Its root-owned systemd unit writes memory limits, CPU quotas, affinity and freezer state only within
 `vespiary-agents.slice`. It accepts fixed controller operations and never runs a job or loads the
 daemon's code as root.
 
 The socket service and transient systemd user units bound each job's process tree with
-`MemoryMax`, `TasksMax` and optionally `CPUQuota` ([configuration](configuration.md#executor)).
+`MemoryMax`, `TasksMax` and optionally `CPUQuota` and CPU affinity ([configuration](configuration.md#executor)).
 The defaults are 6 GiB and 2,048 tasks including threads. Reinstall the socket service on upgrade
 and after changing the settings. The unprivileged daemon cannot rewrite the system unit.
 On cgroup v2, Vespiary checks for OOM kills and refused forks when a job fails. A task limit
 refuses new threads and processes, so a program that handles the refusal can still succeed.
 
-Detached jobs, including the fallback when the user service manager is unavailable, have memory
+Detached jobs, including the fallback when the user service manager is unavailable, have CPU and memory
 admission only. The limits require the corresponding systemd controllers and cover processes
 inside the unit. Work started by a separate daemon such as Docker can run outside that unit.
 
@@ -1021,6 +1400,10 @@ homes, the logs, the orchestrator's directory or the daemon user's dotfiles, or,
 user has no service manager running, start processes outside their own unit. Every job runs as the
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
+
+A hostile job can make the review and the **Changes** tab show other text than the pushed commit
+holds. Look at the change on the Git host before you approve work of a job that read text from
+strangers, and use no standing or automatic approval for such projects.
 
 Jobs can write the branches and tags in a shared clone. So before each job the daemon asks the
 project's host where its branches are, starts and compares work from that answer, and copies it into
@@ -1062,7 +1445,9 @@ you don't trust had jobs on this node, do this as the daemon's user:
    files and the settings of the agent CLIs, and remove what you don't know.
 
 Every Git that Vespiary, a job or a review starts shows the real commits of a clone, not
-[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there.
+[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there. Nor does
+it trust the commit-graph or multi-pack-index of a clone, except that the Git of a job that writes,
+and the maintenance of a clone, use the multi-pack-index to keep it true to the packs.
 
 When the daemon deletes a job's scratch, account copy or worktree, it removes links but never what
 they lead to, also while a job still changes the files. It leaves a folder that something is mounted
@@ -1083,8 +1468,9 @@ unit, and an old one protects the jobs on that node less well from each other. A
 names both commands. The installer can leave a running daemon alone, and the alert closes only when
 the daemon starts again. `vespiary doctor` warns too, until the unit is renewed.
 
-Jobs on one node are not fully kept apart. Don't run work you distrust on a node whose reviews land
-without a person. Setting `kernel.yama.ptrace_scope=1` or higher keeps them apart better.
+Jobs on one node are not fully kept apart, and no setting changes that: a job can influence a review
+that runs beside it. Don't run work you distrust on a node whose reviews land without a person. Setting
+`kernel.yama.ptrace_scope=1` protects other jobs better, but not reviews.
 
 A job has ended once no process is left in its unit's control group, which the daemon reads from the
 kernel. `status.json` only says how it ended. Until then the daemon doesn't save, change or delete
@@ -1152,17 +1538,26 @@ can read `master.key`, the store and the admin socket. User installs (`vespiary-
 have no second user, so their jobs rely on the provider sandboxes and the container's limits. The
 Coder Azure VM template sets up the agent user like the system unit.
 
+[`vespiary providers conform`](providers.md#checking-a-provider-for-real) also runs the provider as
+the daemon's user, even when jobs have an agent user. Its prompts are fixed, but one check reads the
+live status, which has job titles and summaries that others wrote. Claude Code gets the gate, unless
+you turned it off. No other provider has one. Codex has its sandbox, which limits what it writes, not
+what it reads. Ollama, MLX, OpenCode, Perplexity and Copilot have no sandbox, and Grok Build only its
+permission modes. So a check can reach what a job of the agent user cannot: `master.key`, the store,
+the admin socket and the account homes. Only check a model you would accept as orchestrator.
+
 A Mac with `agents` has no agent user either: it runs local-model jobs, which have no sandbox
 anywhere, as the daemon's user ([cluster.md](cluster.md#capabilities)). Such a job acts with the
 node's identity: it can read the node token, and with it lease any job the primary lets that node
 run and ask for those jobs' git grants. The primary holds a Mac to `ollama` and `mlx` jobs by the
 platform its token's first join reported, which comes before any job runs there, never by what the
-node asks for later, and refuses a join through that token that reports another platform. So a prompt-injected local-model job reaches other local-model jobs, their projects and
-their git credentials, but never another provider's job, such as Claude's or Codex's. On a Mac that
-runs as a standalone node or a member (a primary is one of them), the job can also read `master.key`
-and the store, which is the whole instance. Turn `agents` on only on a Mac that holds nothing else
-those jobs must not reach, and give the projects its local models work on git accounts limited to
-them.
+node asks for later, and refuses a join through that token that reports another platform. Removing
+the node ends the token. So a prompt-injected local-model job reaches other local-model jobs, their
+projects and their git credentials, but never another provider's job, such as Claude's or Codex's.
+On a Mac that runs as a standalone node or a member (a primary is one of them), the job can also
+read `master.key` and the store, which is the whole instance. Turn `agents` on only on a Mac that
+holds nothing else those jobs must not reach, and give the projects its local models work on git
+accounts limited to them.
 
 ### Git on the work of jobs
 
@@ -1355,6 +1750,8 @@ Vespiary can prevent it, nor anywhere else in `169.254.0.0/16`:
   effect.
 - **The Coder Azure template** also has a [firewall rule](deployment/coder.md#azure-vm-template) for
   every user but the system's and the workspace owner's.
+- **The [node script](deployment/cloud.md)** also adds a firewall rule for `vespiary`,
+  `vespiary-agent` and the user ids of their containers.
 - **Kubernetes.** The chart's NetworkPolicy, on a CNI that enforces it.
 
 User units, Docker, Compose, macOS and Windows have no such limit from Vespiary. On a cloud machine,
@@ -1588,8 +1985,9 @@ nodejs.org release folder with a newer release of its major line
   an older release. A Node.js release key that leaks is the Node.js project's to revoke,
   and Vespiary's to drop from the vendored keys (`scripts/vendor-node-release-keys.mjs`).
 - **Who decides.** Every run needs an `updates.system` approval, which names the node and every
-  package with its versions; a person decides it like any other approval, and the request, the
-  approval and the outcome are audited. The approval gate is in the daemon, though: anything that
+  package with its versions; a person approves it on the dashboard with
+  [their passkey](#sensitive-actions) or with the CLI, not in chat, and the request, the approval and
+  the outcome are audited. The approval gate is in the daemon, though: anything that
   runs as the daemon's user can write a request and start the unit with whatever allowlisted
   packages it likes, without one. That includes the orchestrator, always, and agent jobs unless an
   [agent user](#agent-user) runs them, so a prompt-injected agent could trigger an upgrade, though
@@ -1875,14 +2273,18 @@ Who sees what:
   daemon starts and when their account is removed; while any `cli` account's record cannot be
   read, the daemon removes none. `vespiary install tools` installs a release archive only when it
   matches the SHA-256 the release lists, fetched over https on every redirect.
-- **Signing**: `ssh` and `gpg` profiles keep their private key in the store. A job's git runs
-  `vespiary git-sign`, which sends the commit to `POST /api/v1/git/sign` with the job's own token
-  and gets the signature back. Only a read-write job that is leased or running can sign; a
-  read-only or ended job is refused. Like the [signer](#commit-signing), this lets a running job
-  sign anything with that key while it runs (each signature is audited), never take the key away. In
-  `isolated: false` setups the agents run as the daemon's user and could read the master key, and
-  with it every secret; use the agent user, or the `signer` kind, whose key no Vespiary process can
-  read.
+- **Signing**: `ssh` and `gpg` profiles keep their private key in the store. For jobs on a node with
+  the store, only Vespiary itself signs: when a job has ended, it writes
+  [the final commits](architecture.md#final-commits) and signs them itself. The job gets no signing
+  setup, and `POST /api/v1/git/sign` refuses it. In `isolated: false` setups the agents run as the
+  daemon's user and could read the master key, and with it every secret; use the agent user, or the
+  `signer` kind, whose key no Vespiary process can read.
+- **Signing on satellites**: there a job's git runs `vespiary git-sign`, which sends the commit to
+  `POST /api/v1/git/sign` with the job's own token and gets the signature back. So does a job that
+  was already running when its node was updated to 0.2. Only a read-write job that is leased or
+  running can sign; a read-only or ended job is refused. Like the [signer](#commit-signing), this
+  lets a running job sign anything with that key while it runs (each signature is audited), never
+  take the key away.
 - **Satellites** ask the primary for a grant per job, fenced by the job's lease. They get App and
   GitLab job tokens as above, but a `token`, `oauth` or `ssh` account has no short-lived form, so
   its credential is sent to the satellite's daemon for that job (never to its agent).
@@ -1910,8 +2312,8 @@ Who sees what:
   - Its author line and its message are compared byte for byte with what the executor writes, and
     there is one form for each commit. A rebase, a kept merge, and a squash while conflict repair is
     on copy a reviewed commit: its author line, with its time, and its message as `git commit`
-    stores it. A squash while conflict repair is off has the profile as author and exactly the
-    message the executor composes: the approved title, or `Job changes` if the title cannot be
+    stores it. A squash with conflict repair off keeps the reviewed author line and uses the
+    message the executor composes from the approved title, or `Job changes` if the title cannot be
     used, then `Vespiary-Job` and the project's configured trailers, in order. No other trailer and
     no other text is signed. A reviewed commit with an `encoding` header is never copied for
     another node.
@@ -1965,9 +2367,9 @@ Who sees what:
 
   The lent signature says that a commit is the reviewed change on the target the queue saw. It does
   not say that the checks passed or that the landing was approved, because a candidate is signed
-  before both. The committer's time is the building node's and is not compared with a clock, and
-  neither is the author's time of a squash the executor writes. On the Git host, a rule that only
-  asks for signed commits does not replace required reviews or status checks.
+  before both. The committer's time is the building node's and is not compared with a clock. On the
+  Git host, a rule that only asks for signed commits does not replace required reviews or status
+  checks.
 
 Hosts verify a signature only when the key is registered on an account and the committer email is
 a verified email of that account. `vespiary git profiles check` looks the key up in the host's
@@ -1975,13 +2377,80 @@ public listing for that user, without a token, so it cannot see the account's em
 noreply address shows whose it is. `vespiary doctor` warns when commits would carry the default
 `vespiary@localhost`, and about tokens that expire within 14 days.
 
+### People's own Git accounts
+
+Everybody who can sign in to the dashboard can connect Git accounts of their own and add the names
+they commit as, at `#/profile/git`. The page is not in the menu yet: no job uses these accounts so
+far, all of them go on using Vespiary's own.
+
+- **Only the person can connect, change or use one,** in their own dashboard session. A new account
+  or token also needs [their passkey](#sensitive-actions). Owners, API tokens, agents, MCP clients and
+  the CLI on the server can't, and no route takes a person's ID for it.
+- **Owners see the host and the login,** on the person's page under People, and can remove an account
+  there. That needs the dashboard: the CLI has no command for it yet. They don't see its label, address
+  or token, and the list of secrets leaves it out. Everybody else sees nothing. Removing the person
+  removes everything they stored.
+- **A person's account is never used for a project,** as a default, in a mapping, for a runner pool or
+  for an import. `vespiary doctor`, `git_overview` and `config export` leave it out.
+- **The hosts are GitHub, GitLab and those Vespiary itself has a Git account for.** Their type and API
+  address come from there, so nobody can have a server of their own confirm an address.
+- **An address to commit with has to be one the host confirmed.** One from github.com or gitlab.com
+  counts everywhere, one from any other host only there. A plain Git host can't be asked, so an address
+  for it is typed and counts only there. An address of somebody else here is refused, and one that was
+  typed is not used any more once a host confirms it for somebody else.
+- **Only the person can put an address of theirs into one of Vespiary's commit profiles.** Profiles
+  that have it already keep it.
+
+Before pushing a job branch, a node with the store checks the commits that no branch on the host
+has yet. It refuses to name another connected person as author, committer or co-author, using
+the addresses their host confirmed. Case does not matter. GitHub private addresses match by user
+number or, for older addresses, by login. A connected person's `Signed-off-by` is refused on any
+such commit, even for their own job. Only the person can make that promise. An example of one in the
+text is fine: a sign-off counts where Git reads it as a trailer, and a co-author on any line that is
+not indented.
+
+- **Allowed** are the address of the project's commit profile and the person who asked for the job in
+  their own session. Without a profile, `executor.gitUser.email` takes its place. Like a profile, it
+  takes a person's address only from that person in the dashboard, and keeps one it already has.
+- **When an agent asks on someone's behalf,** that person's address is allowed only if nobody else
+  can start work or talk to the orchestrator and no request without a person is open or changed
+  within `runners.approval.windowMin`.
+- **After a refusal** the commit stays saved. If the person made it, they can push it to the
+  repository on a branch of their own. **Push** then works, because the host has the commit. The same
+  goes for commits from a fork or an upstream repository, and for those only in a pull request or
+  below a tag. Otherwise run the job again without the name.
+- **The [merge queue](merge-queue.md) may carry forward** the identities on each entry's reviewed
+  commits, a `Signed-off-by` included. The leader checks for others before it lands a candidate, also
+  one that another node built.
+- **A satellite pushes the branches of its jobs unchecked,** because it does not know the addresses,
+  and so does a node that is not updated yet. What it pushed counts as reviewed once a review approves it.
+  **Push** on the primary checks work that a satellite only saved.
+
+What this does not protect against:
+
+- **Jobs on one machine are not walled off from each other.** They run as one user and share the
+  project's clone. Whoever may start work there could change the files of somebody else's running job.
+  The review of the exact commit is what catches it.
+- **Whoever has the server has the credentials.** They are encrypted, but Vespiary must be able to
+  read them, and so can the administrator of each machine with the database, and the orchestrator if
+  it has a terminal.
+- **A sign-in with `gh` or `glab` and a classic token reach all repositories of the person.** A
+  fine-grained token for only the repositories concerned, without administration rights, is better.
+- **A restored backup brings back a removed credential.** Delete it at the host as well.
+- **A credential no host confirmed is not masked** in diffs and issue texts unless its format is known.
+  That is a person's SSH key, or their token for a plain Git host: anybody could type any words there
+  and hide them from whoever reviews a job.
+
 ## Commit signing
 
 With `executor.signing.enabled`, Vespiary signs the commits it makes for jobs. Use the signer to
 keep the key away from the agents: a separate system user holds the SSH key and serves signatures
-over a socket, and the gate denies reading its folder. Read-write jobs also get the signing
-configuration for their own commits. The signer serves every job on its node, read-only ones too, and
-Vespiary keeps no record of what it signs for them. Use it only where you trust the jobs.
+over a socket, and the gate denies reading its folder. On a node with the store, Vespiary has the
+signer sign the job's [final commits](architecture.md#final-commits), and the job gets no signing
+configuration. The socket still answers every member of the daemon's group, and the agent user is
+one, so a running job can still ask it for a signature, a read-only one too, and Vespiary keeps no
+record of what it signs for them. Use it only where you trust the jobs. Read-write jobs on
+satellites get the signing configuration for their own commits.
 
 `vespiary signer status` shows whether the daemon reaches the signer, as does the dashboard under
 Integrations → Git → Commit signing, beside the commit profiles that use it.
@@ -2062,8 +2531,7 @@ ignore rules or disclose data even when the dashboard shows no warning.
 Only add HTTPS indexes the daemon should contact. Refresh runs from the
 daemon and rejects redirects. Skills require a trusted signing key by default. An owner
 with a passkey session can [allow unsigned skills](skills.md#trusting-a-skill)
-per hub. This is audited and requires owner approval for each unsigned pin. An admin API
-credential can approve servers. Protect it like the owner session.
+per hub. This is audited and requires owner approval for each unsigned pin.
 
 The tool filter controls discovery and calls through the bridge. Sandbox
 policy still governs direct commands and network requests. Call reports

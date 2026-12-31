@@ -36,6 +36,12 @@ export const freshHome = async ({ spec, env, files }) => {
   }
   const home = await mkdtemp(join(files.scratch, 'home-'));
   env.HOME = home;
+  // Codex needs its helper directory outside the temporary directory.
+  // Both the fresh home and a staged login stay inside this attempt.
+  if (spec.provider === 'codex') {
+    const temp = await mkdtemp(join(files.scratch, 'tmp-'));
+    Object.assign(env, { TMPDIR: temp, TMP: temp, TEMP: temp });
+  }
   // The sandbox hides the one it names.
   delete env.XDG_RUNTIME_DIR;
   // Git's settings can hide lines from a diff, and checks can write a file of

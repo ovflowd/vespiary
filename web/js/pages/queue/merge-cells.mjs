@@ -8,9 +8,10 @@ import { Badge } from '../../components/ui/badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import * as format from '../../lib/format.mjs';
-import { html } from '../../lib/html.mjs';
+import { classes, html } from '../../lib/html.mjs';
 import {
   approval,
+  approvalCount,
   company,
   entryLink,
   mostlyLanded,
@@ -20,6 +21,7 @@ import {
 } from '../../lib/merge-queue.mjs';
 import {
   bareReason,
+  lastMissingGrantCheck,
   plainReason,
   reasonSummary,
   retirement,
@@ -48,37 +50,45 @@ export function workCell(props) {
       ? `Reviewed · ${format.dateTime(e.reviewedAt)}`
       : undefined;
   return html`<th scope="row" class="merge-work">
-    <div class="merge-line">
+    <div class="merge-work-layout">
       ${index >= 0 && html`<${Grip} ...${props} />`}
-      <${IntegrationIcon}
-        kind=${project ? sourceIcon(project) : 'git'}
-        size="small"
-      />
-      <${JobTitle} job=${e} href=${href(jobPath(e.id))} />
-    </div>
-    <div class="merge-line merge-meta small muted">
-      ${e.position && html`<span>#${e.position}</span>`}
-      <${PriorityBadge} priority=${e.priority} />
-      ${typeof at === 'number' && html`<span class="merge-time">${reviewed && 'Reviewed '}<${Time} at=${at} event=${event} detail=${review} /></span>`}
-      ${
-        e.parentId &&
-        html`<${Tooltip} content=${`Parent job ${e.parentId}`}
-          ><a href=${href(jobPath(e.parentId))}><${Badge} plain>Child<//></a><//
-        >`
-      }
+      <div class="merge-work-content">
+        <div class="merge-line">
+          <${IntegrationIcon}
+            kind=${project ? sourceIcon(project) : 'git'}
+            size="small"
+          />
+          <${JobTitle} job=${e} href=${href(jobPath(e.id))} />
+        </div>
+        <div class="merge-line merge-meta small muted">
+          ${e.position && html`<span>#${e.position}</span>`}
+          <${PriorityBadge} priority=${e.priority} />
+          ${typeof at === 'number' && html`<span class="merge-time">${reviewed && 'Reviewed '}<${Time} at=${at} event=${event} detail=${review} /></span>`}
+          ${
+            e.parentId &&
+            html`<${Tooltip} content=${`Parent job ${e.parentId}`}
+              ><a href=${href(jobPath(e.parentId))}
+                ><${Badge} plain>Child<//></a
+              ><//
+            >`
+          }
+        </div>
+      </div>
     </div>
   </th>`;
 }
 
-/** The stored message stays available where the row shows plainer words.
+/** Use historical wording for a saved check result. Keep other stored messages
+ * available where the row shows plainer words.
  * @param {any} e - Queue entry
  * @returns {(string|false|undefined)[]} Failure lines */
 const failureLines = e => {
   const text = bareReason(e.reason);
   const plain = plainReason(e.reason);
-  const original = text !== plain && `Original message: ${text}`;
+  const savedCheck = lastMissingGrantCheck(e.reason);
+  const original = !savedCheck && text !== plain && `Original message: ${text}`;
   if (e.category !== 'Retired') {
-    return [original];
+    return [savedCheck ?? original];
   }
   // Every other retirement replaces the failure with its own reason.
   return e.state === 'removed' && text
@@ -117,20 +127,23 @@ function Work({ work }) {
   </div>`;
 }
 
-/** Keeps the status compact and gives the full text room to be read and selected.
- * @param {{text:string,summary?:string}} props - Full reason and optional brief wording
+/** Keeps the status compact and gives the full text room to be read and
+ * selected. What a person has to act on shows in full.
+ * @param {{text:string,summary?:string,whole?:boolean}} props - Full reason,
+ * optional brief wording and whether to show all of it
  * @returns {Markup} The reason and its tooltip
  */
-function Reason({ text, summary = text }) {
-  const [ref, cut] = useTruncated(summary);
-  const explained = cut || summary !== text;
+function Reason({ text, summary = text, whole = false }) {
+  const shown = whole ? text : summary;
+  const [ref, cut] = useTruncated(shown);
+  const explained = !whole && (cut || summary !== text);
   return html`<${Tooltip} content=${explained && text} focusable selectable
     ><span
       ref=${ref}
-      class="merge-reason small truncate"
+      class=${classes('merge-reason small', !whole && 'truncate')}
       data-explained=${explained}
       tabindex=${explained ? 0 : undefined}
-      >${summary}</span
+      >${shown}</span
     ><//
   >`;
 }
@@ -182,7 +195,7 @@ function statusDetails(entry, byId) {
     );
   const recovery = conflict?.[1]?.match(/\. (?=[A-Z])(.*)/u)?.[1];
   return html`
-    ${reason && !conflict && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
+    ${reason && !conflict && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} whole=${Boolean(entry.needsPerson || entry.landingDenied)} />`}
     ${repair && html`<${RepairDetails} repair=${repair} target=${conflict ? target : undefined} reason=${reason} />`}
     ${recovery && html`<div class="small">${recovery}</div>`}
   `;
@@ -194,19 +207,23 @@ const tones = /** @type {Record<string,string>} */ ({
   approved: 'ok',
 });
 
+/** @param {any} e - Queue entry
+ * @returns {boolean} Whether it cannot go on by itself */
+const isBlocked = e =>
+  needsReconciliation(e) ||
+  e.state === 'needs decision' ||
+  (e.state === 'waiting' && e.status?.startsWith('Blocked'));
+
 /**
  * @param {RowProps & {active:boolean}} props - Entry and whether it runs now
  * @returns {Markup} The merge state cell with its badge and details
  */
 export function statusCell({ e, active, byId }) {
-  const blocked =
-    needsReconciliation(e) ||
-    e.state === 'needs decision' ||
-    (e.state === 'waiting' && e.status?.startsWith('Blocked'));
   const visible = queued(e) ? 'waiting' : e.state;
-  const status = blocked ? 'blocked' : visible;
+  const status = isBlocked(e) ? 'blocked' : visible;
   const link = reasonLink(e);
   const tries = triesText(e, Date.now());
+  const approvals = approvalCount(e);
   const notes = [mostlyLanded(e), company(e)].filter(Boolean);
   return html`<td class="merge-state">
     <div class="merge-line merge-meta small muted">
@@ -218,7 +235,9 @@ export function statusCell({ e, active, byId }) {
       ${tries && html`<span>${tries}</span>`}
     </div>
     ${e.branchWarning && html`<strong>${e.branchWarning}</strong>`}
-    ${statusDetails(e, byId)} ${link && html`<div class="small">${link}</div>`}
+    ${statusDetails(e, byId)}
+    ${approvals && html`<div class="small muted">${approvals}</div>`}
+    ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
     ${notes.map(note => html`<div class="small muted">${note}</div>`)}
   </td>`;

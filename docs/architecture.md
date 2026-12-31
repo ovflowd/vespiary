@@ -19,14 +19,16 @@ orchestrator agent and starts one process per job.
   says that people reach it some other way. Then, and from anywhere else, it needs a read token.
   The dashboard has no build step. At start the daemon reads its files and serves them below
   `/assets/<digest>/`, named after their content, so browsers keep them for a year. `index.html` is
-  checked on every visit. It carries the import map, allowed by hash in the
+  checked on every visit. The notification worker, manifest and icons use stable URLs under
+  `/push/` and are revalidated on use. The worker’s scope excludes the dashboard. The page carries the import map, allowed by hash in the
   Content-Security-Policy, and a preload link for every module `main.mjs` imports.
 - **A unix socket** at `$VESPIARY_HOME/run/vespiary.sock`, mode 0600, for the local CLI. Whoever can
   open it is the admin, with no password or token.
 
 The daemon starts the modules below in order and stops them in reverse. A module that fails to
 start is logged and left stopped, and the rest keep running. The orchestrator and messaging run
-only on the cluster leader, so each orchestrator runs once and each chat bot has one connection.
+only on the cluster leader, so each orchestrator runs once and each chat bot has one connection. Only
+the leader holds the SSH connections to nodes, too.
 
 | Module       | What it does                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,7 +36,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer                                                |
 | auth         | Passkeys (each a person's), the setup code, invites and web sessions                                                                      |
 | mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through                                                  |
-| cluster      | Leader election, node health and the routes satellites use                                                                                |
+| cluster      | Leader election, node health, the routes satellites use and the SSH connections to nodes that cannot open the primary                     |
 | git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get                                                     |
 | metrics      | Host and per-job CPU, memory and disk, how late the daemon responds, and `/metrics`                                                       |
 | alerts       | Closes [alerts](dashboard.md#alerts) that are no longer true and expires old ones, once per store                                         |
@@ -73,17 +75,37 @@ Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/mas
 A trusted satellite daemon holding a job lease can receive the Git transport credential for that
 job ([Git accounts and signing](security.md#git-accounts-and-signing)).
 
-Every state change writes a row to `events` in the same transaction. The dashboard follows events
-over SSE (`GET /api/v1/events`, which replays from an id and then streams), and chat progress
-messages subscribe to them. On PostgreSQL, each member polls the table every second to see events
+The leader checks Web Push subscriptions every minute, separately from chat. Each browser gets
+only the kind of unread notice and whether other kinds are waiting. The same access rules,
+personal categories and quiet hours apply as for chat, and so do the instance's quiet hours and
+its [schedule for all channels](messaging.md#notification-settings). The bell has the details.
+Google, Mozilla, Apple or Microsoft can see delivery times and hold a message for up to four
+hours, even if access changes in the meantime. The server seals subscriptions with the master key and derives its
+Web Push signing key from it, so leaders share the same identity.
+
+Most state changes write a row to `events` in the same transaction. The dashboard follows them on
+`GET /api/v1/events`, which replays from an id and then streams, and chat progress messages
+subscribe to them. On PostgreSQL, each member polls the table every second to see events
 from other nodes. Events carry ids, never secrets.
+
+What has no event of its own, such as an account or a project, sends `data.changed` once the
+change is committed, and an open page reads its data again. The signal names only the area and the
+node. Dashboard sessions alone get it, and it is not stored: on PostgreSQL, `kv` keeps the last one
+per area, which the other members find with the same poll. Running jobs report token usage all the
+time, so that area is signalled at once and then at most every five seconds.
+
+A page of the dashboard opens that stream and its others (a job's log, an orchestrator's console,
+the audit log) over [one WebSocket](security.md#the-dashboards-live-socket). As server-sent events
+each would hold one of the six connections a browser opens to a host over HTTP/1.1. A socket that
+drops opens again by itself, and the streams that have event ids go on after the last one the page
+got. Where it cannot open at all, the page follows the same routes as server-sent events.
 
 ## The queue
 
 ```mermaid
 stateDiagram-v2
   [*] --> queued: enqueue
-  queued --> leased: lease (node, token, 60 s)
+  queued --> leased: lease (node, token, 5 min)
   leased --> running: agent started
   running --> succeeded
   running --> failed: not retryable
@@ -118,8 +140,14 @@ lost connection uses up the attempt of its jobs. The review loop does not replac
 up its free retries.
 
 The token stops a node that lost its lease from writing, and the executor stops it from running the
-job. When it cannot renew a lease for 47 seconds, it stops the agent, before the 60-second lease
-runs out. On start, it stops anything left from jobs this node no longer holds. With [reattaching
+job. The primary waits one full lease period after startup before reclaiming overdue jobs.
+A satellite that misses a lease reply can repeat its request during the original five minutes.
+Each successful replay grants a full five minutes, but the deadline for retries stays fixed.
+After that deadline only a node that received the lease can renew it with a heartbeat.
+Each lease and renewal carries its duration. The executor counts from when it sent the request
+and starts stopping the agent 13 seconds before the five minutes run out. With an older primary
+that sends no duration, it assumes 60 seconds. Older nodes still stop after 47 seconds.
+On start, the executor stops anything left from jobs this node no longer holds. With [reattaching
 after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 
 ## Jobs
@@ -158,10 +186,32 @@ For each job, the executor:
    `usage.json`, using the matching session log for Codex. The executor replaces the current
    attempt’s usage with each snapshot and reconciles it with the final report.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
-   lines of `result.md` as the summary, pushes the branch if the project says so, completes or
-   fails the job, and revokes its token. A commit or push that fails does not fail the job: the job
-   succeeds with `pushError` saying which node has the work, why and what to do, and an alert. If the queue is unreachable, it retries the
-   result for up to about a minute and a half while it holds the lease.
+   lines of `result.md` as the summary, writes the [final commits](#final-commits), pushes the
+   branch if the project says so, completes or fails the job, and revokes its token. A push that
+   fails does not fail the job: the job succeeds with `pushError` saying which node has the work, why and what to do, and an alert. If its
+   work cannot be committed or signed, the job fails, and the work stays on the node. If the queue
+   is unreachable, it retries the result for up to about a minute and a half while it holds the
+   lease.
+
+When a writing job times out, is cancelled or loses its connection, its node tries to save
+its work so far as a private Git tree snapshot in the job folder: its commits and uncommitted
+changes, without what it merged from the target. The snapshot excludes ignored files. It has no
+branch, commit or check result, and leaves with the job folder or when the job runs again there.
+An unresolved merge stays in the worktree until the agent resolves it. A snapshot cannot
+represent the conflicting versions. Cancelling stops the job until someone explicitly runs it again.
+
+A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
+online. Existing node pins and the rule after two connection losses take precedence. An attempt
+that ends before its agent runs changes neither that node nor a request to start fresh.
+On that node a retry reuses the worktree as it is, with its ignored files. A rerun restores the
+snapshot to a clean checkout. On a fresh start or a return from another node the executor archives
+the previous working files, ignored ones too, and the index before it rebuilds the checkout. A clean
+checkout is not archived. Commits of earlier attempts stay on the job's branch. These
+archives stay in `jobs/<id>/retained-*/` until the job folder is removed.
+If the node is gone, the snapshot is missing or it no longer applies, the prompt says the job
+starts clean, or that only earlier commits are there. Snapshots stay local. The prompt marks
+recovered work as unchecked and gives the reason the attempt stopped. Checks and review still
+cover the whole change.
 
 A job waiting for a Git credential before starting goes back to the queue for 30 seconds
 without spending an attempt. After the agent finishes, a job with no changes completes
@@ -240,7 +290,11 @@ and the primary only answers what the job waits for.
 ### Commit messages
 
 For uncommitted changes, write a subject of 1–100 characters and an optional body to
-`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the job title.
+`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the work title.
+A fix or base refresh inherits the previous work's subject. Queue labels such as
+`Fix` and `Integrate` stay out of fallback subjects. When the last ten non-merge
+commits of the target (or all available in a shorter history) use Conventional Commits, Vespiary
+adds `fix:` to plain subjects.
 Vespiary appends `Vespiary-Job` and the project's `providerOverrides.commitTrailers`. For example,
 to set the overrides on a new project (include any existing overrides you want to keep), run
 
@@ -253,6 +307,40 @@ The model comes from reported usage, then the selected model, then `default`.
 The executor rejects forged approval, sign-off and attribution trailers in agent input.
 An unsafe title falls back to `Job changes`. The final message including trailers is limited
 to 65,536 bytes. Invalid trailer expansions or an oversized result stop the commit.
+
+### Final commits
+
+The commits an agent makes are drafts. When a job on a node with the store has ended, the executor
+commits what is left and writes every commit the job added again: the same files, message, author
+and dates, with the job's profile as committer and its signature. The job's branch then points to
+these commits, so the commit ids an agent names in its report are not the final ones.
+
+What the branch started from stays as it is, and so do the commits of a newer target that an agent
+merged by itself. The executor tells them apart with the branches it has just fetched from the Git
+host. In a `path` project, or while the host does not answer, it only has the names in the
+repository, which agents can write. It then trusts them only for commits that somebody else
+committed or that are signed. An unsigned commit under the profile's own name counts as the job's
+then. If the agent merged it from the target, it exists twice afterwards.
+
+In a `path` project, the executor also notes what the other local branches have before the agent
+starts. That stays as it is, so the drafts of a failed job stay unsigned when another job merges its
+branch without continuing it. A retry, and a job that continues a failed one, keep the first note.
+What somebody commits to those branches after the note stays only if it is on the target. Otherwise
+it counts as the job's own once an agent merges it.
+
+Everything else counts as the job's own, also commits that are on no branch of the Git host, such as
+the history of another repository or a pull request from a fork that an agent merged. They get new
+ids, the profile as committer and Vespiary's signature in place of any other. The executor writes at
+most 1,000 commits per job, and none with a message above 512 KiB. Otherwise the job fails, and its
+work stays on the node as the agent left it.
+
+A job that continues one that failed also writes that one's drafts again, and everything committed on
+top of them. Before the push, the job's `metadata.finalCommits` notes the newest final commit. After
+a crash, the executor goes on from there instead of writing other ones.
+
+Without a [git profile](cli.md#git) and with `executor.signing` off there is nothing to add, and the
+drafts are the final commits. On a satellite, jobs still sign their own commits, and nothing is
+written again.
 
 The [merge queue](merge-queue.md) runs on the leader. Database leases serialize processing
 and landing. The executor fleet builds and checks candidates. Only the leader updates a base.
@@ -294,6 +382,12 @@ receive the keys.
 If the nudge remains after recovery, the guard raises one `orchestrator.nudge_pending`
 alert. Successful recovery stops stale alerts for those waiting items. An ambiguous
 delivery keeps the cooldown and approval decisions and does not count toward a restart.
+
+A queued message is different: it is held in the queue under another key before its first
+keystroke and is never cleared or typed again, across restarts and leader changes. Only Enter is
+repeated, while the input still holds it. It leaves the queue once the transcript shows its turn,
+whoever pressed Enter. Otherwise the guard raises `orchestrator.delivery_uncertain` and an admin
+[drops it](cli.md#orchestrators).
 
 If the agent stays idle after confirmed nudges, the guard restarts it with
 its session continued. An idle orchestrator with nothing to do gets periodic heartbeats. The
@@ -395,8 +489,32 @@ AskUserQuestion dialog shows, since its preview or question can quote either.
 | `orchestrator.prompt`         | warn  | The orchestrator waits 2 min on a select prompt (never answered) |
 | `orchestrator.prompt_cleared` | info  | That select prompt is gone                                       |
 
+### Headless turns
+
 With `orchestrator.mode: headless` there is no tmux. Each wake runs one non-interactive turn with
-the batched events, resuming the same session.
+the batched events, resuming the same session. While one runs, the status shows when it started
+(`turnStartedAt`), and new events and messages wait for it.
+
+There is no terminal to attach to. The console in the dashboard and `vespiary orchestrator pane` show
+what the agent says and the names of the tools it calls while the turn runs, masked like a terminal.
+They keep the last 50,000 characters. The text of a turn stays until the next one says something, and
+is gone after a daemon restart. To write to the orchestrator, use `vespiary orchestrator nudge` or a
+chat.
+
+- A turn that runs for 20 minutes raises one `orchestrator.blocked` alert. It is not stopped. If it is
+  stuck, `vespiary orchestrator restart` ends it. After 60 minutes Vespiary stops it.
+- The CLI runs in a process group of its own. A restart, a stop, a daemon shutdown and the time limit
+  end the CLI and the commands it started: SIGTERM to the group, then SIGKILL after 5 seconds.
+- A command that left the group can outlive that and keep the CLI's output open. The turn then ends
+  2 seconds after SIGKILL, and an `orchestrator.probe_indeterminate` alert ("old session not
+  confirmed dead") names the node to look at.
+- When the CLI ends its turn by itself while a command still holds its output, the turn ends after
+  2 seconds and the daemon log has a warning. Vespiary does not stop the command, but closes that
+  output, so the command usually ends the next time it writes to it. Send the output of a command
+  that has to go on, such as a dev server, to a file.
+- If you run `vespiary daemon` in a plain terminal and close that terminal, the daemon ends without
+  stopping the turn, and the CLI can go on for a while. Press Ctrl-C first, or run the daemon as a
+  service.
 
 ### Usage limits
 
@@ -444,7 +562,8 @@ that ended because every provider waits counts as paused until the first limit r
 A job that fails on a usage limit puts its account on a cooldown until the reset, or for an hour
 when the notice gives no reset. The job goes back to the queue without using up an attempt; after
 20 such requeues they count like any other failure, so a job whose own output mentions a usage
-limit cannot loop. The next attempt goes to another account of the provider by
+limit cannot loop. An unpinned job, including a review, can switch providers in
+`swarm.fallbacks` order. Otherwise the next attempt goes to another account of the provider by
 [weight](providers.md#account-weights). While all of them are cooling down, the queue holds that
 provider's jobs (and jobs pinned to a cooling account) instead of running them to fail. The queue
 page and `vespiary status` say when the first limit resets, the job page and `vespiary queue show`

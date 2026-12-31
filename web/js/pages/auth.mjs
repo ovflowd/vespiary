@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import { SubmitButton } from '../components/buttons/submit-button.mjs';
 import { Disclosure } from '../components/disclosure.mjs';
 import { TextField } from '../components/fields/text-field.mjs';
@@ -11,6 +12,7 @@ import { FormError } from '../components/ui/form-error.mjs';
 import { Spinner } from '../components/ui/spinner.mjs';
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { hasPush, stopPushOrWarn } from '../lib/push.mjs';
 import { href, navigate } from '../lib/router.mjs';
 import {
   describePasskeyError,
@@ -62,6 +64,22 @@ export const SupportNotice = () => {
  */
 export const LoginPage = () => {
   const { busy, error, start, unsupported } = usePasskeyLogin();
+  const [subscribed, setSubscribed] = useState(false);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const on = await hasPush();
+        setSubscribed(on);
+      } catch {
+        // Private windows can deny access to service workers.
+      }
+    })();
+  }, []);
+  /** Stop on a shared browser without needing the previous person's passkey. */
+  const stop = async () => {
+    const stopped = await stopPushOrWarn();
+    setSubscribed(!stopped);
+  };
 
   return html`<${AuthCard} title="Sign in">
     <p class="muted">
@@ -79,6 +97,7 @@ export const LoginPage = () => {
     >
       ${busy ? html`<${Spinner} />` : keyIcon()} Sign in with a passkey
     </button>
+    ${subscribed && html`<${ActionButton} class="wrap-label" onClick=${stop}>Stop notifications on this browser<//>`}
     <${Disclosure} icon="info" label="No passkey for this dashboard?">
       <p class="small">
         Ask an owner for an invite link (People → Invite), or create one on the

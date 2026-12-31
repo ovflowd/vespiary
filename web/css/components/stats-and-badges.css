@@ -102,12 +102,14 @@ a.stat:hover {
 
 .meter {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
 }
 .meter-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.15rem 0.5rem;
   font-size: 0.85rem;
 }
 .meter progress,
@@ -156,13 +158,15 @@ a.stat:hover {
 
 .badge {
   display: inline-flex;
-  align-items: center;
+  /* The label supplies the badge's baseline, including in baseline rows. */
+  align-items: baseline;
   gap: 0.3rem;
   padding: 0.05rem 0.5rem;
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.5;
+  vertical-align: middle;
   background: var(--neutral-soft);
   color: var(--text);
   white-space: nowrap;
@@ -171,14 +175,26 @@ a.stat:hover {
      space comes from here. */
   margin-inline-end: 0.4rem;
 }
+/* Give the link the badge's box without an extra line box around it. */
+a:has(> .badge:only-child) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
 /* Flex rows space their badges with gap already, and in a right-aligned cell
    the margin would push the badge off the column's edge. (:last-child cannot
    do this: it ignores the text nodes that follow a badge.) */
-.row > .badge,
+:is(.row, .control-row) > .badge,
+:is(.row, .control-row) > a > .badge:only-child,
 .card > :is(header, .approval-header, .merge-toolbar) .badge,
 td.actions-cell > .badge,
 td.num > .badge {
   margin-inline-end: 0;
+}
+.badge::before,
+.badge > :is(svg.icon, .live-indicator) {
+  align-self: center;
+  flex-shrink: 0;
 }
 .badge::before {
   content: '';

@@ -8,8 +8,14 @@ import { sentenceCase } from './format.mjs';
 export const HINTS = /** @type {Record<string, string>} */ ({
   'providers.grok.allowRules':
     'Add one Grok Build rule at a time. Bash(cargo test) allows that prefix across all projects, including reviews.',
+  'landing.minApprovals':
+    'Different people who have to approve the same tested commit.',
+  'landing.countOwnApprovals':
+    'Off: whoever queued or wrote the work does not approve it, unless nobody else can.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
+  'mergeQueue.firstFixModel':
+    'Enter provider:model for one fresh attempt when job checks fail. Leave empty to use the job’s own model.',
   'mergeQueue.jobChecks':
     'Jobs run these instead, but only if their work can land through this queue alone. The queue always runs its own checks. Leave it empty to run those in jobs too.',
   'mergeQueue.baseBranches':
@@ -33,7 +39,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'mergeQueue.historyDays':
     'Finished entries then leave the queue. The audit log keeps their events.',
   'mergeQueue.queueReviewedWork':
-    'What you add or take out by hand stays that way.',
+    'Work that review autopilot approves joins unless you turn this off for the project or its review settings keep it out.',
   'gitPolicy.deleteMerged':
     'Delete GitHub job branches once their work is on the target branch.',
   'gitPolicy.ownershipMaxAgeMinutes':
@@ -112,7 +118,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'messaging.approvals.timeoutSec':
     'An approval nobody answers in time counts as no.',
   'messaging.progress.dailyBrief':
-    'HH:MM in the instance time zone. Leave empty to turn the overview off and keep daily digests at 11:00.',
+    'HH:MM in the instance time zone. Under Needs attention only, the overview also needs a Daily brief rule. Leave empty to turn it off and keep daily digests at 11:00.',
   'messaging.approvals.inDm':
     'Approvals arrive as direct messages. When this is off, answer them in the group or on the Approvals page.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',
@@ -125,7 +131,9 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'With systemd, Vespiary can limit and measure each job, and jobs survive a restart.',
   'executor.limits.memoryMax': 'A size such as 6G. Leave empty for no limit.',
   'executor.limits.cpuQuota':
-    '150% is one and a half cores. Leave empty for no limit.',
+    'The node caps project and job requests at this value. Leave blank for no configured ceiling.',
+  'executor.limits.cpuCores':
+    'Defaults to the maximum. With 2 cores, node --test may run one file at a time.',
   'security.gitHostAllowList': 'Exact host names or address ranges.',
   'security.gate.extraAsk': 'Extra command patterns that need an approval.',
   'security.gate.extraDeny': 'Extra command patterns that are always refused.',
@@ -163,25 +171,37 @@ export const HINTS = /** @type {Record<string, string>} */ ({
 export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   mergeQueue:
     'How reviewed work lands, for every project that sets nothing else.',
+  landing:
+    'Who has to approve a landing, for every project that sets nothing else. Loosening this asks for your passkey.',
   instance: 'Name, public address and time zone.',
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',
   swarm: 'Worker agents: provider, concurrency, retries and review.',
-  providers: 'How Vespiary runs each agent’s program.',
+  providers:
+    'For every account of a provider: CLI command, extra arguments and environment.',
   messaging:
-    'Choose what reaches chat and manage approvals, attachments, voice notes and rate limits.',
+    'For every chat channel: what reaches it, approvals, attachments, voice notes and rate limits.',
   dashboard: 'Passkeys, the addresses it is opened from and sessions.',
   executor: 'How jobs are launched and how their commits are authored.',
   gitPolicy: 'How work is delivered and landed, branch retention and hooks.',
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events, samples and memories.',
   runners:
-    'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
+    'For every runner pool: health polling, alerts and approval of jobs after a runner request.',
   updates:
     "Security advisory lookups for this node's installed versions. Each satellite has its own setting.",
   cluster:
     'Set satellite tunnel timings for pings, call timeouts and reconnects. Members use the primary’s settings. Each satellite uses its own.',
 });
+
+/** The page of what a settings section applies to, linked after its description. */
+export const SECTION_LINKS =
+  /** @type {Record<string, { label: string, path: string }>} */ ({
+    providers: { label: 'View agent accounts', path: '/integrations/agents' },
+    messaging: { label: 'View chat channels', path: '/integrations/chat' },
+    runners: { label: 'View runner pools', path: '/integrations/runners' },
+    cluster: { label: 'View Tunnel', path: '/tunnel' },
+  });
 
 /** Fields with their own dedicated editor. */
 export const MANAGED_ELSEWHERE =
@@ -200,6 +220,7 @@ const LABELS = /** @type {Record<string, string>} */ ({
   providers: 'Agents',
   allowRules: 'Allowed commands',
   mergeQueue: 'Merge queue',
+  landing: 'Landing approvals',
   fallbackRows: 'Fallbacks',
   queueReviewedWork: 'Add reviewed work automatically',
   autoCleanUp: 'Clean up follow-ups automatically',

@@ -128,7 +128,8 @@ const DecisionRow = ({ entry, names }) =>
 export const RecentDecisions = () => {
   const audit = useResource(
     signal => api.get('/security/gate/audit?tail=200', { signal }),
-    []
+    [],
+    { intervalMs: 60_000 }
   );
   /** @type {any[]} */
   const entries = (audit.data?.entries ?? []).toReversed();
@@ -188,7 +189,11 @@ const BuiltInRules = ({ rules }) => {
  * @returns {Markup} The panel
  */
 export const GatePanel = () => {
-  const gate = useResource(signal => api.get('/security/gate', { signal }), []);
+  const gate = useResource(
+    signal => api.get('/security/gate', { signal }),
+    [],
+    { events: ['settings.changed'], intervalMs: 60_000 }
+  );
 
   return html`<div class="stack">
     <${TryCommand} />

@@ -1,10 +1,13 @@
 import { useState } from 'preact/hooks';
-import { expect, fn, spyOn, within, userEvent, waitFor } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { location as route, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
+import { QueuePage } from '../../pages/queue.mjs';
 import { DraftProvider } from '../draft-status.mjs';
+import { CpuFields, NodeFields } from '../forms/cpu-fields.mjs';
 import { EnqueueForm } from '../forms/enqueue-form.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -15,6 +18,7 @@ const enqueue = fn();
 export default {
   title: 'Forms/EnqueueDraft',
   component: EnqueueForm,
+  subcomponents: { CpuFields, NodeFields },
   beforeEach: () => {
     const fetch = globalThis.fetch;
     const session = authState.peek();
@@ -190,6 +194,71 @@ export const RestoredProject = {
         })
       )
     );
+  },
+};
+
+/**
+ * Another page can link to the form: the address opens and closes it.
+ *
+ * @type {StoryObj<typeof EnqueueForm>}
+ */
+export const OpenedByALink = {
+  beforeEach: () => {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, config) => {
+      const { pathname } = new URL(String(input), window.location.href);
+      if (pathname.endsWith('/projects')) {
+        return Response.json({ projects: [{ id: 'p_demo', name: 'demo' }] });
+      }
+      if (pathname.endsWith('/queue') && config?.method !== 'POST') {
+        return Response.json({ jobs: [], total: 0, waiting: 0, next: null });
+      }
+      return fetch(input, config);
+    };
+    navigate('/queue?enqueue=1', { replace: true });
+    return () => {
+      globalThis.fetch = fetch;
+      navigate('/', { replace: true });
+    };
+  },
+  render: () =>
+    html`<${DraftProvider} scope="enqueue-link-story"><${QueuePage} /><//>`,
+  play: async ({ canvas }) => {
+    const form = await canvas.findByRole('dialog', { name: 'Queue a job' });
+    await expect(within(form).getByLabelText('Linked issues')).toBeVisible();
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(form).not.toBeVisible());
+    await expect(route.value.query.has('enqueue')).toBe(false);
+    await userEvent.click(canvas.getByRole('button', { name: 'Queue job' }));
+    await waitFor(() => expect(form).toBeVisible());
+    await userEvent.type(within(form).getByLabelText(/Prompt/), 'Do the work');
+    await userEvent.click(
+      within(form).getByRole('button', { name: 'Queue job' })
+    );
+    await waitFor(() => expect(form).not.toBeVisible());
+    await expect(enqueue).toHaveBeenCalled();
+    await expect(route.value.query.has('enqueue')).toBe(false);
+  },
+};
+
+/** @type {StoryObj<typeof EnqueueForm>} */
+export const ProjectCpu = {
+  render: () =>
+    html`<${CpuFields}
+      draft=${{ cpuCores: '1.5', checkCores: '4', cpuAffinity: '0-3,6' }}
+      set=${() => fn()}
+      project
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('spinbutton', { name: 'CPU cores per job' })
+    ).toHaveValue(1.5);
+    await expect(
+      canvas.getByRole('spinbutton', { name: 'CPU cores for check jobs' })
+    ).toHaveValue(4);
+    await expect(
+      canvas.getByRole('textbox', { name: 'CPU affinity' })
+    ).toHaveValue('0-3,6');
   },
 };
 

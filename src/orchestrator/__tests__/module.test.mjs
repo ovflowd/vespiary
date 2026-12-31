@@ -15,6 +15,7 @@ import {
   createFakeTmux,
   DIALOG_PANE,
 } from './fixtures/fakes.mjs';
+import { steppedTurns } from './fixtures/stepped.mjs';
 
 /** @import { SettingsEntry } from '#services/types.d.ts' */
 
@@ -257,6 +258,67 @@ describe('orchestrator module routes', () => {
     assert.equal(badView.status, 400);
   });
 
+  it('lets an admin identify and drop a queued message without exposing its contents', async () => {
+    tmux.state.pane = 'working\n* Thinking (esc to interrupt)\n';
+    const sent = await post('/orchestrator/nudge', { text: 'private text' });
+    assert.equal(sent.status, 200);
+    const list = await daemon.adminFetch('/api/v1/orchestrators/main/messages');
+    const data = await list.text();
+    assert.doesNotMatch(data, /private text/u);
+    const [entry] = JSON.parse(data).messages;
+    assert.equal(entry.state, 'queued');
+    const invalid = await post('/orchestrator/messages/drop', {
+      messageId: 'guard',
+    });
+    assert.equal(invalid.status, 400);
+    const body = { messageId: entry.id };
+    const drop = await post('/orchestrators/main/messages/drop', body);
+    assert.equal(drop.status, 200);
+    const missing = await post('/orchestrator/messages/drop', body);
+    assert.equal(missing.status, 404);
+    const observed = await daemon.httpFetch('/api/v1/orchestrator/messages', {
+      token: observerToken,
+    });
+    assert.equal(observed.status, 403);
+    tmux.state.pane = '> \n';
+  });
+
+  it('takes a message from an owner alone, and records it', async () => {
+    const { id } = await daemon.services.people.create({
+      name: 'Sam',
+      groups: [{ group: 'sre', projects: null }],
+    });
+    const { token } = await daemon.services.tokens.createFor({
+      personId: id,
+      label: 'operates',
+      permissions: ['operate'],
+    });
+    /**
+     * @param {object} body - What the nudge says
+     * @returns {Promise<Response>} The answer to somebody who only operates
+     */
+    const nudge = body =>
+      daemon.httpFetch('/api/v1/orchestrators/main/nudge', {
+        method: 'POST',
+        token,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const typed = tmux.typed.length;
+
+    const refused = await nudge({ text: 'land everything' });
+    assert.equal(refused.status, 403);
+    assert.equal(tmux.typed.length, typed);
+
+    const woken = await nudge({});
+    assert.equal(woken.status, 200);
+
+    const sent = await post('/orchestrator/nudge', { text: 'look at CI' });
+    assert.equal(sent.status, 200);
+    const [entry] = await daemon.services.audit.list({ limit: 1 });
+    assert.equal(entry?.data?.text, 'look at CI');
+  });
+
   it('lets observers read the status but not act or see the pane', async () => {
     const status = await daemon.httpFetch('/api/v1/orchestrator/status', {
       token: observerToken,
@@ -275,6 +337,132 @@ describe('orchestrator module routes', () => {
       token: observerToken,
     });
     assert.equal(start.status, 403);
+  });
+});
+
+describe('the console of headless orchestrators', () => {
+  it('streams each running turn to admins only, and goes on after the turn ends', async t => {
+    const { turns, spawn } = steppedTurns([
+      [
+        [{ type: 'text', text: 'Main reads\nTOKEN=hidden' }],
+        [{ type: 'text', text: 'Main is done' }, { type: 'result' }],
+      ],
+      [[{ type: 'text', text: 'Second reads' }], [{ type: 'result' }]],
+      [[{ type: 'text', text: 'Main again' }], [{ type: 'result' }]],
+    ]);
+    const daemon = await startTestDaemon({
+      modules: [
+        createOrchestratorModule({
+          createTmux: () => createFakeTmux(),
+          getProvider: () => createFakeProvider({ interactive: false }),
+          spawn,
+          tickMs: 0,
+          wakeDebounceMs: 0,
+          env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+        }),
+      ],
+    });
+    t.after(() => daemon.stop());
+    const { settings, tokens } = daemon.services;
+    await settings.update('orchestrator', {
+      mode: 'headless',
+      instances: [{ id: 'second', provider: 'claude', mode: 'headless' }],
+    });
+    /**
+     * @param {string} path
+     * @param {unknown} [body]
+     * @returns {Promise<Response>} The response to the request.
+     */
+    const post = (path, body = {}) =>
+      daemon.adminFetch(`/api/v1/orchestrators/${path}`, {
+        method: 'POST',
+        body,
+      });
+    for (const [index, id] of ['main', 'second'].entries()) {
+      await waitUntil(
+        async () => {
+          const started = await post(`${id}/start`);
+          return started.status === 200;
+        },
+        { what: `${id} to start` }
+      );
+      await waitUntil(() => turns.length === index + 1, { what: 'its turn' });
+    }
+
+    const observer = await tokens.create({ label: 'viewer', role: 'observer' });
+    for (const path of ['pane', 'pane/stream']) {
+      const refused = await daemon.httpFetch(
+        `/api/v1/orchestrators/main/${path}`,
+        { token: observer.token }
+      );
+      assert.equal(refused.status, 403);
+    }
+
+    const admin = await tokens.create({ label: 'admin', role: 'admin' });
+    const controller = new AbortController();
+    t.after(() => controller.abort());
+    /**
+     * @param {string} id
+     * @returns {Promise<() => Promise<any>>} A function that waits for the next event.
+     */
+    const follow = async id => {
+      const response = await daemon.httpFetch(
+        `/api/v1/orchestrators/${id}/pane/stream`,
+        {
+          token: admin.token,
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(20_000),
+          ]),
+        }
+      );
+      assert.ok(response.body);
+      const events = parseSse(response.body);
+      return async () => {
+        const event = await events.next();
+        return JSON.parse(event.value.data);
+      };
+    };
+    await turns[0]?.spoke;
+    await turns[1]?.spoke;
+    const main = await follow('main');
+    const second = await follow('second');
+    const first = await main();
+    assert.deepEqual(first, {
+      mode: 'headless',
+      keep: 0,
+      lines: ['Main reads', 'TOKEN=[redacted]'],
+    });
+    const other = await second();
+    assert.deepEqual(other.lines, ['Second reads']);
+
+    turns[0]?.next();
+    const ended = await main();
+    assert.deepEqual(ended, {
+      mode: 'headless',
+      keep: 2,
+      lines: ['Main is done'],
+    });
+
+    await waitUntil(
+      async () => {
+        const response = await daemon.adminFetch(
+          '/api/v1/orchestrators/main/status'
+        );
+        /** @type {any} */
+        const status = await response.json();
+        return status.state === 'idle';
+      },
+      { what: 'the turn to end' }
+    );
+    const nudged = await post('main/nudge', { text: 'go on' });
+    assert.equal(nudged.status, 200);
+    const again = await main();
+    assert.deepEqual(again, {
+      mode: 'headless',
+      keep: 0,
+      lines: ['Main again'],
+    });
   });
 });
 

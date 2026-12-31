@@ -9,6 +9,7 @@ import { registerConfigCommands } from './config.mjs';
 import { registerEventCommands } from './events.mjs';
 import { registerFollowupCommands } from './followups.mjs';
 import { registerGitCommands } from './git.mjs';
+import { registerGroupCommands } from './groups.mjs';
 import { registerInitCommand } from './init.mjs';
 import { registerIntegrationCommands } from './integrations.mjs';
 import { registerJanitorCommands } from './janitor.mjs';
@@ -35,6 +36,7 @@ import { registerSecurityCommands } from './security.mjs';
 import { registerSignerCommands } from './signer.mjs';
 import { registerSwarmCommands } from './swarm.mjs';
 import { registerSystemCommands } from './system.mjs';
+import { registerTaskCommands } from './tasks.mjs';
 import { registerTokenCommands } from './tokens.mjs';
 import { registerUpdatesCommands } from './updates.mjs';
 
@@ -52,6 +54,7 @@ const COMMAND_GROUPS = [
   registerSwarmCommands,
   registerQueueCommands,
   registerJobCommands,
+  registerTaskCommands,
   registerFollowupCommands,
   registerReferenceCommands,
   registerRequestCommands,
@@ -64,6 +67,7 @@ const COMMAND_GROUPS = [
   registerProjectCommands,
   registerGitCommands,
   registerPeopleCommands,
+  registerGroupCommands,
   registerMessagingCommands,
   registerNodeCommands,
   registerNodeRuntimeCommands,

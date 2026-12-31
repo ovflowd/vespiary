@@ -1,9 +1,6 @@
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import {
-  ATTENTION_REMINDER_MINUTES,
-  ATTENTION_WARNING_INTERVAL,
   DAILY_NOTIFICATION_TIME,
-  LEGACY_REMINDER_MINUTES,
   REMINDER_BACKOFF_CAP_MINUTES,
 } from '#web/lib/notification-defaults.mjs';
 
@@ -12,9 +9,9 @@ import { OUTBOX_RETRY_MS } from './constants.mjs';
 import { retryAt } from './notification-budget.mjs';
 
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
-/** @import { Person } from '#services/types.d.ts' */
+/** @import { Approval, Person } from '#services/types.d.ts' */
 
-/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
+/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, decision?:Approval, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
 
 /** @typedef {{items:Pending[],createdAt:number,held?:boolean}} Batch */
 
@@ -71,19 +68,18 @@ export const frequencyFor = (
   );
 };
 
+/** What asks a person to act or is addressed to them. */
+const ASKED = new Set(['approvals', 'questions', 'messages']);
+
 /** @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
  * @param {MessagingSettings['progress']['level']} level - Base schedule
  * @returns {string} The frequency before overrides
  */
 const presetFrequency = (message, level) => {
-  const attention = level === 'attention';
-  if (message.category === 'brief') {
-    return attention ? 'never' : 'daily';
+  if (level === 'attention') {
+    return ASKED.has(message.category ?? '') ? 'immediate' : 'never';
   }
-  if (message.category === 'warnings' && attention) {
-    return ATTENTION_WARNING_INTERVAL;
-  }
-  return routine(message, level);
+  return message.category === 'brief' ? 'daily' : routine(message, level);
 };
 
 /** @param {HubDeps} deps - Current time and instance zone
@@ -131,7 +127,16 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
 };
 
 export const REMINDERS = 'messaging-reminders';
-export const REMINDER_BACKOFF = 'messaging-reminder-backoff';
+const REMINDER_BACKOFF = 'messaging-reminder-backoff';
+
+/** Forgets when old requests were last reminded about.
+ * @param {HubDeps['services']['kv']} kv - Store of the reminders
+ * @param {number} before - Older than this
+ * @returns {Promise<void>} */
+export const pruneReminders = async (kv, before) => {
+  await kv.prune(REMINDERS, before);
+  await kv.prune(REMINDER_BACKOFF, before);
+};
 
 /** @param {OutboundMessage} message - Notice
  * @param {string} target - Private recipient or group
@@ -161,9 +166,9 @@ const reminderRecord = async (kv, key) => {
  * @param {HubDeps} deps - Leader
  * @param {OutboundMessage} message - Notice
  * @param {string} target - Audience
- * @returns {Promise<boolean>} True if a recent notice covers this reminder
+ * @returns {Promise<boolean>} True if a recent delivery covers this notice
  */
-export const repeated = async ({ hub, clock, services }, message, target) => {
+const repeated = async ({ hub, clock, services }, message, target) => {
   const key = reminderKey(message, target);
   if (!key) {
     return false;
@@ -174,9 +179,7 @@ export const repeated = async ({ hub, clock, services }, message, target) => {
   }
   const { notifications, progress } = hub.messagingSettings();
   const attention = progress.level === 'attention';
-  const base =
-    notifications?.reminderMinutes ??
-    (attention ? ATTENTION_REMINDER_MINUTES : LEGACY_REMINDER_MINUTES);
+  const base = notifications?.reminderMinutes ?? 0;
   const gap = attention
     ? Math.min(
         base * 2 ** record.count,
@@ -219,6 +222,13 @@ export const schedule = async (deps, batch, item) => {
   );
   if (frequency === 'never') {
     return 'skip';
+  }
+  if (
+    message.reminder &&
+    !deps.hub.messagingSettings().notifications?.reminderMinutes
+  ) {
+    done.add(target);
+    return 'queued';
   }
   const duplicate = await repeated(deps, message, target);
   if (duplicate) {

@@ -1,8 +1,24 @@
 import { isVendorUrl } from '#core/net.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { LOGIN_URL_MAX_LENGTH } from './constants.mjs';
 
-/** @import { LoginFlow, LoginOutput, LoginSessionView } from './types.d.ts' */
+/**
+ * @import {
+ *   LoginFlow,
+ *   LoginOutput,
+ *   LoginSessionView,
+ *   LoginState,
+ * } from './types.d.ts'
+ */
+/** @import { LoginSession } from './login-sessions.mjs' */
+/** @import { LoginAnswer } from './primary-logins.mjs' */
+
+/** States a sign-in does not leave. */
+export const FINAL_STATES = new Set(['done', 'failed', 'expired', 'cancelled']);
+
+/** How long the CLI may take to exit after it said it succeeded. */
+const SUCCESS_EXIT_GRACE_MS = 5_000;
 
 /**
  * Keep terminal strings private across reads, including split ESC pairs.
@@ -169,7 +185,95 @@ export const readLoginOutput = (flow, raw) => {
   };
 };
 
-/** @import { LoginSession } from './login-sessions.mjs' */
+/**
+ * Why a CLI that exited without succeeding failed.
+ *
+ * @param {{ code: number | null }} exit - How it exited
+ * @returns {string} The reason
+ */
+export const exitDetail = exit =>
+  exit.code === null
+    ? 'the CLI could not start or was killed'
+    : `the CLI exited with code ${exit.code} before the sign-in finished`;
+
+/**
+ * What a session that shows its link waits for. A device link shows even
+ * before its code is read: device links often carry the code, and a code
+ * printed in an unexpected shape must not hide the link for the whole
+ * sign-in. A flow that takes a pasted code waits for it only once the CLI
+ * asks for it, since a code typed before its input field is drawn is lost;
+ * until then the person can already open the link.
+ *
+ * @param {LoginFlow} flow - The flow
+ * @param {LoginOutput} output - What the CLI showed
+ * @returns {LoginState} `waiting_for_user` or `waiting_for_code`
+ */
+const waitingState = (flow, output) => {
+  if (flow.kind === 'device' || (flow.pastePrompt && !output.wantsCode)) {
+    return 'waiting_for_user';
+  }
+
+  return 'waiting_for_code';
+};
+
+/**
+ * Moves a waiting session on with what the CLI showed. Once it waits for a
+ * code it keeps waiting: each tick reads only the screen as drawn now, and a
+ * redraw or a partly captured frame can hide the CLI's prompt for a moment.
+ *
+ * @param {LoginSession} session - The session
+ * @param {LoginOutput} output - What it showed
+ * @returns {void}
+ */
+export const advance = (session, output) => {
+  session.url = output.url ?? session.url;
+  session.userCode = output.userCode ?? session.userCode;
+
+  if (
+    session.codeSent ||
+    !session.url ||
+    session.state === 'waiting_for_code'
+  ) {
+    return;
+  }
+
+  session.state = waitingState(session.flow, output);
+};
+
+/**
+ * Whether the CLI is through: it said it succeeded (a `token` flow: printed
+ * its token) and exited, or had a moment to exit, since it may still be
+ * writing its login when it prints success.
+ *
+ * @param {LoginSession} session - The session
+ * @param {LoginOutput} output - What it showed
+ * @param {{ now: number, exited: boolean }} at - The time, and whether the
+ * CLI exited
+ * @returns {boolean} True when the sign-in can be checked
+ */
+export const settled = (session, output, { now, exited }) => {
+  session.token = output.token ?? session.token;
+  const succeeded =
+    session.flow.kind === 'token' ? Boolean(session.token) : output.succeeded;
+
+  if (succeeded && session.succeededAt === null) {
+    session.succeededAt = now;
+  }
+
+  return (
+    session.succeededAt !== null &&
+    (exited || now - session.succeededAt >= SUCCESS_EXIT_GRACE_MS)
+  );
+};
+
+/**
+ * Whether a sign-in waits for the person, so its link and code show.
+ *
+ * @param {LoginState} state - Where the sign-in is
+ * @returns {boolean} True while it waits
+ */
+export const isWaiting = state =>
+  state === 'waiting_for_user' || state === 'waiting_for_code';
 
 /**
  * The session as its owner reads it. The link and code show only while the
@@ -179,9 +283,7 @@ export const readLoginOutput = (flow, raw) => {
  * @returns {LoginSessionView} The view
  */
 export const viewOf = session => {
-  const waiting =
-    session.state === 'waiting_for_user' ||
-    session.state === 'waiting_for_code';
+  const waiting = isWaiting(session.state);
 
   return {
     id: session.id,
@@ -196,4 +298,52 @@ export const viewOf = session => {
     expiresAt: session.expiresAt,
     detail: session.detail,
   };
+};
+
+/** Longest text of a node shown to a person. */
+const NODE_TEXT_MAX = 500;
+
+/**
+ * What a node says about a sign-in, as text a terminal or a page can show:
+ * no control characters, and no link, since a person signing in expects one.
+ *
+ * @param {string} text - The node's words
+ * @returns {string} The text
+ */
+export const safeText = text =>
+  scrubText(
+    plainText(text)
+      // Invisible characters could hide a link or turn the text around.
+      .replaceAll(/\p{Cf}/gu, '')
+      .replaceAll(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '[link removed]')
+      .replaceAll(/\s+/g, ' ')
+      .trim(),
+    NODE_TEXT_MAX
+  );
+
+/**
+ * Why an answer of a node is not shown: a person would follow its link or
+ * type its code, so both must be what this provider's sign-in gives.
+ *
+ * @param {LoginFlow} flow - The flow the node was asked to run
+ * @param {LoginAnswer} answer - What it answered
+ * @returns {string | null} The reason, or null when it is fine
+ */
+export const objection = (flow, { state, url, userCode }) => {
+  const link = url === null ? null : URL.parse(url);
+
+  if (
+    url !== null &&
+    !(link && isVendorUrl(link, flow.urlHosts, { exact: flow.exactHost }))
+  ) {
+    return `sent a sign-in link that is not on ${flow.urlHosts.join(' or ')}`;
+  }
+
+  if (userCode !== null && flow.userCode?.exec(userCode)?.[0] !== userCode) {
+    return 'sent a code of an unexpected shape';
+  }
+
+  return state === 'waiting_for_code' && !flow.pasteCode
+    ? 'asked for a code this sign-in does not use'
+    : null;
 };

@@ -11,9 +11,10 @@ to reach it, sign in and follow its conventions, and lists every route; the
 a `status`, a `queuedBehind` count and `unchanged`, which is true if a retry can only repeat the
 last failure. During parallel preparation, `stackedOn` identifies the previous job. A `direct`
 candidate keeps the reviewed SHA. A queue that paused itself because the base fails has a
-`pauseReason`. Optional `history` records preparation details. `overlap` counts the `files` of a
-change and how many the target already holds (`contained`). `failedAt` and `leftAt` say when an
-entry failed or left. `batchWith` lists the other members of a batch, and
+`pauseReason`. `refused` lists approved jobs that the queue did not take, each with its `id`,
+`title`, `reason` and the time in `at`. Optional `history` records preparation details. `overlap`
+counts the `files` of a change and how many the target already holds (`contained`). `failedAt` and
+`leftAt` say when an entry failed or left. `batchWith` lists the other members of a batch, and
 `gate` holds the attempts, jobs and last result of a check repair. See
 [merge queue](merge-queue.md).
 
@@ -59,7 +60,8 @@ The [MCP server](mcp.md) at `/mcp` has its own reference: its tools are listed t
 ## Destructive operations
 
 Use the resolved project or person ID for `DELETE /projects/:id`, `DELETE /people/:id` and
-`DELETE /people/:id/identities/:platform/:platformId`. The optional `project` field of
+`DELETE /people/:id/identities/:platform/:platformId`, and both IDs for
+`DELETE /people/:id/git/:item`. The optional `project` field of
 `POST /queue/clear` and `POST /jobs/delete` also requires an ID. These routes no longer
 accept names. Git account, profile and mapping deletion also require the account, profile
 and project ID respectively, as does `POST /git/profiles/:id/check` for the profile.
@@ -75,7 +77,7 @@ operation fails with HTTP 409 (`E_CONFLICT`). Preview again before asking for co
 | Via             | How                                           | Role                                                          |
 | --------------- | --------------------------------------------- | ------------------------------------------------------------- |
 | Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | admin                                                         |
-| Token           | `Authorization: Bearer vsp_...`               | The token's role                                              |
+| Token           | `Authorization: Bearer vsp_...`               | What its list allows of what its person may, or its role      |
 | Passkey session | The dashboard's cookie                        | admin for an owner's passkey, else observer and their actions |
 
 ```sh
@@ -83,9 +85,10 @@ curl --unix-socket ~/.local/share/vespiary/run/vespiary.sock http://localhost/ap
 curl -H "Authorization: Bearer $VESPIARY_TOKEN" https://vespiary.example.com/api/v1/queue
 ```
 
-Create a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown
-once ([cli.md](cli.md#local-and-remote)). An MCP client can also get one by signing in with
-[OAuth](mcp.md#oauth), and that token works on `/mcp` only.
+Everybody makes [tokens](security.md#tokens) for themselves on the dashboard, under
+**Profile → API tokens**. On the server, `vespiary tokens create --for <name> --allow <permissions>`
+makes one ([cli.md](cli.md#local-and-remote)). It is shown once. An MCP client can also get one by
+signing in with [OAuth](mcp.md#oauth), and that token works on `/mcp` only.
 
 A passkey session must also send an `Origin` from [`dashboard.origins`](configuration.md#dashboard)
 on every change. With none set, changes are accepted only from loopback, with the page's own origin.
@@ -94,31 +97,49 @@ on every change. With none set, changes are accepted only from loopback, with th
 
 Each route says who may call it. In the [routes](#routes) below, **read** means the read roles:
 `admin`, `operator`, `orchestrator` and `observer`. An admin may call every route but the cluster
-protocol's.
+protocol's, but a full-power token, one with the role `admin` or a person's with `owner`, not every
+[sensitive action](#sensitive-actions).
 
 A passkey session acts as its person ([security.md](security.md#the-dashboard)): an owner's as
 `admin`, anyone else's as `observer`, which also calls the routes marked **may queue**,
-**may approve** or **may request** when the person's roles or own permissions give that action,
-in their projects only. Refused, a session gets 403; without one, a route answers 401.
+**may approve** or **may request** when the person's roles, groups or own permissions give that
+action, in their projects only. A token of theirs may as well, when its list has the action too.
+Refused, a caller gets 403; without a session or a token, a route answers 401.
 `GET /auth/state` returns what the signed-in person may do as `user.rights`.
 
-| Role           | Who holds it                                        | What it may do                                                                                      |
-| -------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `admin`        | The unix socket, an owner's passkey, an admin token | Everything but the cluster protocol                                                                 |
-| `orchestrator` | The orchestrator agents                             | Read, queue and rerun jobs, answer requests, ask for approvals, write the board, send chat messages |
-| `operator`     | A person's own [MCP client](mcp.md#roles)           | Read; its control of the day-to-day work goes through MCP                                           |
-| `observer`     | Dashboards and scripts that only look               | Read                                                                                                |
-| `agent`        | One job, for as long as it runs                     | Read its own job, ask requests and approvals, report gate decisions, sign its commits               |
-| `node`         | A [satellite](cluster.md#satellites)                | The cluster protocol only                                                                           |
-| `runner`       | A [remote runner](runners.md) session               | The MCP server only                                                                                 |
+| Role           | Who holds it                                            | What it may do                                                                                      |
+| -------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `admin`        | The unix socket, an owner's passkey, a full-power token | Everything but the cluster protocol; a token not every [sensitive action](#sensitive-actions)       |
+| `orchestrator` | The orchestrator agents                                 | Read, queue and rerun jobs, answer requests, ask for approvals, write the board, send chat messages |
+| `operator`     | A person's own [MCP client](mcp.md#roles)               | Read; its control of the day-to-day work goes through MCP                                           |
+| `observer`     | Dashboards and scripts that only look                   | Read                                                                                                |
+| `agent`        | One job, for as long as it runs                         | Read its own job, ask requests and approvals, report gate decisions, sign commits on satellites     |
+| `node`         | A [satellite](cluster.md#satellites)                    | The cluster protocol only                                                                           |
+| `runner`       | A [remote runner](runners.md) session                   | The MCP server only                                                                                 |
+
+### Sensitive actions
+
+[Some actions](security.md#sensitive-actions) need more than being signed in. A passkey session gets
+`E_CONFIRM` (403) for them unless its passkey was used in the last ten minutes. The message says what
+would happen, and nothing has happened yet. Confirm with `POST /auth/login/options` and
+`POST /auth/login/verify`, both with `"confirm": true`, then send the request again with the new
+session cookie of that answer. The old one stops working. It must be a passkey of the same person.
+
+A token can't confirm. An `admin` token, or a person's with `owner` in its list, may change commands
+and protections, start updates and download backups. For anything else on the list it gets
+`E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never asked.
+
+A landing is among them, with a narrower rule: only an owner's passkey session approves one. One
+confirmation covers every landing for ten minutes, and an older session gets `E_CONFIRM`. Any other
+caller, the unix socket included, gets `E_FORBIDDEN`.
 
 ## Conventions
 
 **Errors** look like `{ "error": { "code": "E_NOT_FOUND", "message": "..." } }`, with the HTTP
-status of the code: `E_INVALID` 400, `E_UNAUTHENTICATED` 401, `E_FORBIDDEN` 403, `E_NOT_FOUND` 404,
-`E_CONFLICT` 409, `E_RATE_LIMITED` 429, `E_INTERNAL` 500 and `E_UNAVAILABLE` 503, which says in
-`Retry-After` when to ask again. A body or query that fails its schema is an `E_INVALID` with the
-issues in `details`.
+status of the code: `E_INVALID` 400, `E_UNAUTHENTICATED` 401, `E_FORBIDDEN` and `E_CONFIRM` 403,
+`E_NOT_FOUND` 404, `E_CONFLICT` 409, `E_RATE_LIMITED` 429, `E_INTERNAL` 500 and `E_UNAVAILABLE` 503,
+which says in `Retry-After` when to ask again. A body or query that fails its schema is an
+`E_INVALID` with the issues in `details`.
 
 **Limits.** TCP clients may make 600 requests a minute per address. The socket has no limit. A JSON
 body may be up to 1 MiB.
@@ -189,7 +210,9 @@ Paths are under `/api/v1` unless they start elsewhere. Outside `/api/v1` are the
 this reference at `/api/docs`, the [MCP server](mcp.md) at `/mcp`, its [OAuth](mcp.md#oauth)
 endpoints under `/oauth/` and `/.well-known/`, the health checks and the Prometheus metrics. A
 satellite's [tunnel](cluster.md#the-tunnel) is a WebSocket upgrade of `GET /api/v1/cluster/tunnel`,
-outside the reference.
+outside the reference. `GET /api/v1/live` is the dashboard's own
+[live socket](security.md#the-dashboards-live-socket): it takes no token and changes without notice,
+so scripts follow the event streams instead.
 
 <!-- routes:start (node --run docs:api writes this part) -->
 
@@ -197,32 +220,38 @@ outside the reference.
 
 The instance at a glance, the orchestrator board, usage, the audit log and backups.
 
-| Route                  | Who          | What                                                  |
-| ---------------------- | ------------ | ----------------------------------------------------- |
-| `GET /capacity`        | read         | Show node memory pools and admission decisions        |
-| `POST /capacity/reset` | admin        | Reset learned peak memory estimates                   |
-| `POST /memories`       | read, agent  | Search, export, import or manage memories             |
-| `GET /notifications`   | read         | List personal notifications and action counts         |
-| `POST /notifications`  | read         | Manage personal notifications and test delivery       |
-| `GET /status`          | read         | Show the instance at a glance                         |
-| `GET /board`           | read         | Read the status board and each orchestrator's section |
-| `PUT /board`           | orchestrator | Replace the board's text                              |
-| `GET /usage`           | read         | Report tokens and cost                                |
-| `GET /usage/limits`    | read         | List the usage windows last seen                      |
-| `GET /audit`           | admin        | Read the audit log                                    |
-| `GET /audit/stream`    | admin        | Follow the audit log                                  |
-| `GET /logs`            | read         | Read the log                                          |
-| `GET /backup`          | admin        | Download a backup of this node's SQLite store         |
+| Route                               | Who          | What                                                                      |
+| ----------------------------------- | ------------ | ------------------------------------------------------------------------- |
+| `GET /notifications/push`           | any session  | List your browsers and the public Web Push key                            |
+| `POST /notifications/push`          | any session  | Turn on notifications for this browser with a recent passkey confirmation |
+| `POST /notifications/push/check`    | any session  | Check whether this subscription is yours and link it to this session      |
+| `POST /notifications/push/:id/test` | any session  | Send a test notification to your browser                                  |
+| `DELETE /notifications/push/:id`    | any session  | Stop notifications for your browser                                       |
+| `GET /capacity`                     | read         | Show node memory pools and admission decisions                            |
+| `POST /capacity/reset`              | admin        | Reset learned peak memory estimates                                       |
+| `POST /memories`                    | read, agent  | Search, export, import or manage memories                                 |
+| `GET /notifications`                | read         | List personal notifications and action counts                             |
+| `POST /notifications`               | read         | Manage personal notifications and test delivery                           |
+| `GET /status`                       | read         | Show the instance at a glance                                             |
+| `GET /board`                        | read         | Read the status board and each orchestrator's section                     |
+| `PUT /board`                        | orchestrator | Replace the board's text                                                  |
+| `GET /usage`                        | read         | Report tokens and cost                                                    |
+| `GET /usage/limits`                 | read         | List the usage windows last seen                                          |
+| `GET /audit`                        | admin        | Read the audit log                                                        |
+| `GET /audit/stream`                 | admin        | Follow the audit log                                                      |
+| `GET /logs`                         | read         | Read the log                                                              |
+| `GET /backup`                       | admin        | Download a backup of this node's SQLite store                             |
 
 ### Events
 
 Every state change, as a server-sent event stream that replays from an id.
 
-| Route                  | Who   | What                        |
-| ---------------------- | ----- | --------------------------- |
-| `GET /events`          | read  | Follow the events           |
-| `POST /alerts/dismiss` | admin | Dismiss alerts for everyone |
-| `GET /events/recent`   | read  | List the newest events      |
+| Route                  | Who         | What                             |
+| ---------------------- | ----------- | -------------------------------- |
+| `GET /events`          | read        | Follow the events                |
+| `POST /alerts/dismiss` | admin       | Dismiss alerts for everyone      |
+| `GET /live`            | any session | Open the dashboard's live socket |
+| `GET /events/recent`   | read        | List the newest events           |
 
 ### Queue
 
@@ -261,11 +290,14 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `GET /merge-queue`              | admin         | List merge queues and standing approvals                        |
 | `POST /merge-queue`             | admin         | Manage reviewed work and landing grants                         |
 | `GET /jobs`                     | read          | List jobs in every state                                        |
+| `GET /tasks`                    | read          | List the issues jobs work on                                    |
 | `GET /jobs/:id`                 | read, agent   | Read a job                                                      |
 | `GET /jobs/:id/output`          | read, agent   | Read a job's output                                             |
 | `GET /jobs/:id/log`             | read, agent   | Read a job's stderr log                                         |
 | `GET /jobs/:id/setup`           | read, agent   | Read a job's setup log                                          |
 | `GET /jobs/:id/result`          | read, agent   | Read a job's result report                                      |
+| `GET /jobs/:id/changes`         | read          | List the commits and files a job changed                        |
+| `GET /jobs/:id/diff`            | read          | Read the diff of one file a job changed                         |
 | `GET /jobs/:id/usage`           | read, agent   | Report a job's token usage                                      |
 | `GET /jobs/:id/samples`         | read, agent   | Read a job's CPU and memory samples                             |
 | `POST /jobs/:id/push`           | admin         | Push a finished job's branch                                    |
@@ -352,6 +384,7 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 | `GET /providers`                | read  | List the providers                       |
 | `GET /providers/:id`            | read  | Read a provider                          |
 | `GET /providers/:id/models`     | read  | List known and preferred provider models |
+| `POST /providers/:id/conform`   | admin | Run one conformance check                |
 | `GET /models/catalogue`         | read  | Search the local model catalogue         |
 | `GET /models`                   | read  | List the nodes' local models             |
 | `POST /models/pull`             | admin | Pull a local model onto a node           |
@@ -379,6 +412,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `GET /projects`                      | read                    | List projects                                            |
 | `GET /projects/:id`                  | read                    | Read a project                                           |
 | `POST /projects`                     | admin                   | Add a project                                            |
+| `GET /projects/:id/members`          | admin                   | List who is in which group in a project                  |
 | `PATCH /projects/:id`                | admin                   | Change a project                                         |
 | `DELETE /projects/:id`               | admin                   | Remove a project by ID                                   |
 | `POST /projects/:id/ci/refresh`      | admin                   | Refresh default branch CI or a published job commit      |
@@ -411,91 +445,102 @@ SFTP, SCP and Samba servers that file projects come from, their pinned host keys
 
 ### People
 
-Who Vespiary knows: roles, permissions and chat identities.
+Who Vespiary knows: groups, roles, permissions and chat identities.
 
-| Route                                                 | Who   | What                                     |
-| ----------------------------------------------------- | ----- | ---------------------------------------- |
-| `GET /people`                                         | read  | List people                              |
-| `GET /people/:id`                                     | read  | Read a person                            |
-| `POST /people`                                        | admin | Add a person                             |
-| `PATCH /people/:id`                                   | admin | Change a person                          |
-| `DELETE /people/:id`                                  | admin | Remove a person                          |
-| `POST /people/:id/identities`                         | admin | Link a chat identity to a person         |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID      |
-| `POST /people/:id/link-code`                          | admin | Create a link code                       |
-| `POST /people/identity-names`                         | admin | Look up the names behind chat identities |
+| Route                                                 | Who   | What                                                      |
+| ----------------------------------------------------- | ----- | --------------------------------------------------------- |
+| `GET /people`                                         | read  | List people                                               |
+| `GET /people/:id`                                     | read  | Read a person                                             |
+| `POST /people`                                        | admin | Add a person                                              |
+| `PATCH /people/:id`                                   | admin | Change a person                                           |
+| `PUT /people/:id/groups`                              | admin | Set a person's groups in one project, or in every project |
+| `DELETE /people/:id`                                  | admin | Remove a person                                           |
+| `DELETE /people/:id/git/:item`                        | admin | Remove a person's own Git account                         |
+| `POST /people/:id/identities`                         | admin | Link a chat identity to a person                          |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID                       |
+| `POST /people/:id/link-code`                          | admin | Create a link code                                        |
+| `GET /groups`                                         | read  | List groups                                               |
+| `POST /groups`                                        | admin | Make a group                                              |
+| `PATCH /groups/:id`                                   | admin | Change a group                                            |
+| `DELETE /groups/:id`                                  | admin | Delete a group                                            |
+| `POST /people/identity-names`                         | admin | Look up the names behind chat identities                  |
 
 ### Tokens
 
-API tokens. A token has one role and, for jobs and runners, a scope.
+API tokens. One acts as its person, with what its list allows; older ones and those of machines have a role instead.
 
-| Route                | Who   | What                |
-| -------------------- | ----- | ------------------- |
-| `GET /tokens`        | admin | List API tokens     |
-| `POST /tokens`       | admin | Create an API token |
-| `DELETE /tokens/:id` | admin | Revoke an API token |
+| Route                | Who                            | What                |
+| -------------------- | ------------------------------ | ------------------- |
+| `GET /tokens`        | admin, any session for its own | List API tokens     |
+| `POST /tokens`       | admin, any session for its own | Create an API token |
+| `DELETE /tokens/:id` | admin, any session for its own | Revoke an API token |
 
 ### Orchestrators
 
 The orchestrator agents: their state, tmux panes and sessions, and the list of them.
 
-| Route                                | Who   | What                                                         |
-| ------------------------------------ | ----- | ------------------------------------------------------------ |
-| `GET /orchestrator/status`           | read  | Read the state of the `main` orchestrator                    |
-| `GET /orchestrator/doctor`           | read  | Read the automatic recovery state of the `main` orchestrator |
-| `GET /orchestrator/pane`             | admin | Read the tmux pane of the `main` orchestrator                |
-| `GET /orchestrator/pane/stream`      | admin | Follow the terminal of the `main` orchestrator               |
-| `POST /orchestrator/start`           | admin | Start the orchestrator session                               |
-| `POST /orchestrator/stop`            | admin | Stop the orchestrator session                                |
-| `POST /orchestrator/restart`         | admin | Restart the orchestrator session                             |
-| `POST /orchestrator/nudge`           | admin | Nudge the `main` orchestrator                                |
-| `GET /orchestrators`                 | read  | List the orchestrators                                       |
-| `POST /orchestrators`                | admin | Add an orchestrator                                          |
-| `PATCH /orchestrators/:id`           | admin | Change an orchestrator                                       |
-| `DELETE /orchestrators/:id`          | admin | Remove an orchestrator                                       |
-| `GET /orchestrators/:id/status`      | read  | Read the state of an orchestrator                            |
-| `GET /orchestrators/:id/doctor`      | read  | Read the automatic recovery state of an orchestrator         |
-| `GET /orchestrators/:id/pane`        | admin | Read the tmux pane of an orchestrator                        |
-| `GET /orchestrators/:id/pane/stream` | admin | Follow the terminal of an orchestrator                       |
-| `POST /orchestrators/:id/start`      | admin | Start an orchestrator session                                |
-| `POST /orchestrators/:id/stop`       | admin | Stop an orchestrator session                                 |
-| `POST /orchestrators/:id/restart`    | admin | Restart an orchestrator session                              |
-| `POST /orchestrators/:id/nudge`      | admin | Nudge an orchestrator                                        |
+| Route                                   | Who   | What                                                         |
+| --------------------------------------- | ----- | ------------------------------------------------------------ |
+| `GET /orchestrator/status`              | read  | Read the state of the `main` orchestrator                    |
+| `GET /orchestrator/doctor`              | read  | Read the automatic recovery state of the `main` orchestrator |
+| `GET /orchestrator/pane`                | admin | Read the tmux pane of the `main` orchestrator                |
+| `GET /orchestrator/pane/stream`         | admin | Follow the terminal of the `main` orchestrator               |
+| `POST /orchestrator/start`              | admin | Start the orchestrator session                               |
+| `POST /orchestrator/stop`               | admin | Stop the orchestrator session                                |
+| `POST /orchestrator/restart`            | admin | Restart the orchestrator session                             |
+| `GET /orchestrator/messages`            | admin | List queued messages for the `main` orchestrator             |
+| `POST /orchestrator/messages/drop`      | admin | Drop one queued message for the `main` orchestrator          |
+| `POST /orchestrator/nudge`              | admin | Nudge the `main` orchestrator                                |
+| `GET /orchestrators`                    | read  | List the orchestrators                                       |
+| `POST /orchestrators`                   | admin | Add an orchestrator                                          |
+| `PATCH /orchestrators/:id`              | admin | Change an orchestrator                                       |
+| `DELETE /orchestrators/:id`             | admin | Remove an orchestrator                                       |
+| `GET /orchestrators/:id/status`         | read  | Read the state of an orchestrator                            |
+| `GET /orchestrators/:id/doctor`         | read  | Read the automatic recovery state of an orchestrator         |
+| `GET /orchestrators/:id/pane`           | admin | Read the tmux pane of an orchestrator                        |
+| `GET /orchestrators/:id/pane/stream`    | admin | Follow the terminal of an orchestrator                       |
+| `POST /orchestrators/:id/start`         | admin | Start an orchestrator session                                |
+| `POST /orchestrators/:id/stop`          | admin | Stop an orchestrator session                                 |
+| `POST /orchestrators/:id/restart`       | admin | Restart an orchestrator session                              |
+| `GET /orchestrators/:id/messages`       | admin | List queued messages for an orchestrator                     |
+| `POST /orchestrators/:id/messages/drop` | admin | Drop one queued message for an orchestrator                  |
+| `POST /orchestrators/:id/nudge`         | admin | Nudge an orchestrator                                        |
 
 ### Chat
 
 Chat channels on Telegram, Discord, Slack and WhatsApp: setup, pairing, messages and the daily brief.
 
-| Route                                     | Who                | What                                         |
-| ----------------------------------------- | ------------------ | -------------------------------------------- |
-| `GET /references/resolve`                 | observer, operator | Resolve a reference                          |
-| `GET /references/search`                  | observer, operator | Search for references                        |
-| `GET /messaging/platforms`                | read               | List the chat platforms                      |
-| `GET /messaging/channels`                 | read               | List chat channels                           |
-| `POST /messaging/channels`                | admin              | Add a chat channel                           |
-| `GET /messaging/channels/:id`             | read               | Read a chat channel                          |
-| `PATCH /messaging/channels/:id`           | admin              | Change a chat channel                        |
-| `DELETE /messaging/channels/:id`          | admin              | Remove a chat channel                        |
-| `GET /messaging/channels/:id/status`      | read               | Read a channel's connection status           |
-| `POST /messaging/channels/:id/group`      | admin              | Point a channel at a group                   |
-| `POST /messaging/channels/:id/test`       | admin              | Send a test message to a channel's group     |
-| `POST /messaging/channels/:id/pair`       | admin              | Open a pairing window                        |
-| `GET /messaging/channels/:id/qr`          | admin              | Read the current pairing QR code             |
-| `GET /messaging/channels/:id/groups`      | admin              | List the groups the bot can post in          |
-| `GET /messaging/channels/:id/members`     | admin              | List the members of a channel's group        |
-| `POST /messaging/channels/:id/connect`    | admin              | Connect a channel                            |
-| `POST /messaging/channels/:id/disconnect` | admin              | Disconnect a channel                         |
-| `POST /messaging/channels/:id/logout`     | admin              | Log a channel out                            |
-| `POST /messaging/notify`                  | orchestrator       | Send a message                               |
-| `GET /messaging/brief`                    | read               | Preview the daily brief                      |
-| `POST /messaging/brief`                   | admin              | Send the daily brief now                     |
-| `GET /messaging/web/messages`             | may ask            | Read your dashboard chat                     |
-| `POST /messaging/web/messages`            | may ask            | Write to the orchestrator from the dashboard |
-| `POST /messaging/web/read`                | may ask            | Mark your dashboard chat read                |
-| `GET /messaging/web/commands`             | may ask            | List the chat commands you may run           |
-| `PUT /messaging/web/uploads`              | may ask            | Attach a file to your next message           |
-| `GET /messaging/web/uploads/:id`          | may ask            | Download a file of your dashboard chat       |
-| `DELETE /messaging/web/uploads/:id`       | may ask            | Take a file off before sending it            |
+| Route                                     | Who                | What                                                        |
+| ----------------------------------------- | ------------------ | ----------------------------------------------------------- |
+| `GET /references/resolve`                 | observer, operator | Resolve a reference                                         |
+| `GET /references/search`                  | observer, operator | Search for references                                       |
+| `GET /messaging/platforms`                | read               | List the chat platforms                                     |
+| `GET /messaging/channels`                 | read               | List chat channels                                          |
+| `POST /messaging/channels`                | admin              | Add a chat channel                                          |
+| `GET /messaging/channels/:id`             | read               | Read a chat channel                                         |
+| `PATCH /messaging/channels/:id`           | admin              | Change a chat channel                                       |
+| `DELETE /messaging/channels/:id`          | admin              | Remove a chat channel                                       |
+| `GET /messaging/channels/:id/status`      | read               | Read a channel's connection status                          |
+| `POST /messaging/channels/:id/group`      | admin              | Point a channel at a group                                  |
+| `POST /messaging/channels/:id/test`       | admin              | Send a test message to a channel's group                    |
+| `POST /messaging/channels/:id/pair`       | admin              | Open a pairing window                                       |
+| `GET /messaging/channels/:id/qr`          | admin              | Read the current pairing QR code                            |
+| `GET /messaging/channels/:id/groups`      | admin              | List the groups the bot can post in                         |
+| `GET /messaging/channels/:id/members`     | admin              | List the members of a channel's group                       |
+| `POST /messaging/channels/:id/connect`    | admin              | Connect a channel                                           |
+| `POST /messaging/channels/:id/disconnect` | admin              | Disconnect a channel                                        |
+| `POST /messaging/channels/:id/logout`     | admin              | Log a channel out                                           |
+| `POST /messaging/notify`                  | orchestrator       | Send a message                                              |
+| `GET /messaging/brief`                    | read               | Preview the daily brief                                     |
+| `POST /messaging/brief`                   | admin              | Send the daily brief now                                    |
+| `POST /messaging/web/conversations`       | may ask            | Create, rename, clear or delete your dashboard conversation |
+| `GET /messaging/web/messages`             | may ask            | Read your dashboard chat                                    |
+| `POST /messaging/web/messages`            | may ask            | Write to the orchestrator from the dashboard                |
+| `POST /messaging/web/read`                | may ask            | Mark your dashboard chat read                               |
+| `GET /messaging/web/commands`             | may ask            | List the chat commands you may run                          |
+| `PUT /messaging/web/uploads`              | may ask            | Attach a file to your next message                          |
+| `GET /messaging/web/uploads/:id`          | may ask            | Download a file of your dashboard chat                      |
+| `DELETE /messaging/web/uploads/:id`       | may ask            | Take a file off before sending it                           |
 
 ### Integrations
 
@@ -503,7 +548,7 @@ Everything Vespiary connects to, in one list: provider accounts, Git accounts, f
 
 | Route                                | Who   | What                                       |
 | ------------------------------------ | ----- | ------------------------------------------ |
-| `POST /integrations/terms/challenge` | admin | Request a single-use terms challenge       |
+| `POST /integrations/terms/challenge` | read  | Request a single-use terms challenge       |
 | `POST /integrations/terms/install`   | admin | Accept terms for a standalone installation |
 | `POST /integrations/:id/terms`       | admin | Accept current integration terms           |
 | `GET /integrations`                  | read  | List every integration                     |
@@ -544,7 +589,7 @@ Git accounts, commit profiles and signing keys, per-project mappings, and signin
 | `POST /git/hosts/discover`             | admin | Check a git host before sign-in                |
 | `POST /git/hosts/permissions`          | admin | Prepare git host permissions                   |
 | `POST /git/accounts/:id/verify-grants` | admin | Refresh git host grants                        |
-| `PATCH /git/accounts/:id/permissions`  | admin | Verify and replace a git host token            |
+| `PATCH /git/accounts/:id/permissions`  | admin | Replace a credential or change GitHub CI write |
 
 ### Nodes
 
@@ -553,6 +598,8 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | Route                           | Who   | What                                                 |
 | ------------------------------- | ----- | ---------------------------------------------------- |
 | `GET /nodes`                    | read  | List the nodes                                       |
+| `GET /nodes/forwards`           | admin | List the SSH connections to nodes                    |
+| `PATCH /nodes/:id/forward`      | admin | Move or end the SSH connection to a node             |
 | `GET /nodes/:id`                | read  | Read a node                                          |
 | `GET /nodes/:id/samples`        | read  | Read a node's resource samples                       |
 | `GET /nodes/:id/live`           | read  | Ask a node how it is                                 |
@@ -560,7 +607,7 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | `POST /nodes/:id/drain`         | admin | Drain a node                                         |
 | `POST /nodes/:id/undrain`       | admin | Undrain a node                                       |
 | `PATCH /nodes/:id/capabilities` | admin | Switch a node's capabilities on or off               |
-| `DELETE /nodes/:id`             | admin | Forget a node                                        |
+| `DELETE /nodes/:id`             | admin | Remove a node                                        |
 | `POST /nodes/join-tokens`       | admin | Create a token for a new node, with its join command |
 | `GET /executor`                 | read  | Read this node's executor                            |
 | `GET /janitor/report`           | read  | Read a node's last disk report                       |
@@ -599,6 +646,7 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `GET /cluster/info`            | read, node | Read this instance                             |
 | `GET /cluster/tunnel/sessions` | admin      | List local tunnel sessions                     |
 | `GET /cluster/tunnel`          | admin      | Read the local tunnel endpoint                 |
+| `POST /cluster/node-token`     | node       | Swap a join code for the node's token          |
 | `POST /cluster/join`           | node       | Join as a satellite                            |
 | `POST /cluster/node`           | node       | Report a satellite's stats                     |
 | `POST /cluster/lease`          | node       | Lease a job                                    |
@@ -660,28 +708,40 @@ The confirmation gate, its audit log and the commit signer.
 
 Passkey sign-in, the setup code, invites, passkeys and web sessions.
 
-| Route                            | Who    | What                                             |
-| -------------------------------- | ------ | ------------------------------------------------ |
-| `GET /auth/profile`              | read   | Read your People profile, passkeys and sessions  |
-| `GET /auth/state`                | anyone | Read the sign-in state                           |
-| `POST /auth/setup/check`         | anyone | Check a setup code                               |
-| `POST /auth/invites/check`       | anyone | Check an invite code                             |
-| `POST /auth/login/options`       | anyone | Start a passkey sign-in                          |
-| `POST /auth/login/verify`        | anyone | Finish a passkey sign-in                         |
-| `POST /auth/logout`              | anyone | Sign out                                         |
-| `POST /auth/register/options`    | anyone | Start adding a passkey                           |
-| `POST /auth/register/verify`     | anyone | Finish adding a passkey                          |
-| `POST /auth/wizard`              | admin  | Save setup progress, finish or reopen the wizard |
-| `POST /auth/setup-code`          | admin  | Create a fresh setup code                        |
-| `GET /auth/invites`              | admin  | List open invites                                |
-| `POST /auth/invites`             | admin  | Create an invite                                 |
-| `DELETE /auth/invites/:id`       | admin  | Revoke an invite                                 |
-| `GET /auth/passkeys`             | admin  | List passkeys                                    |
-| `PATCH /auth/passkeys/:id`       | admin  | Rename or move a passkey                         |
-| `DELETE /auth/passkeys/:id`      | admin  | Remove a passkey                                 |
-| `GET /auth/sessions`             | admin  | List web sessions                                |
-| `DELETE /auth/sessions/:id`      | admin  | Revoke a web session                             |
-| `POST /auth/sessions/revoke-all` | admin  | Revoke every web session                         |
+| Route                                      | Who         | What                                             |
+| ------------------------------------------ | ----------- | ------------------------------------------------ |
+| `GET /auth/profile`                        | read        | Read your People profile, passkeys and sessions  |
+| `GET /auth/state`                          | anyone      | Read the sign-in state                           |
+| `POST /auth/setup/check`                   | anyone      | Check a setup code                               |
+| `POST /auth/invites/check`                 | anyone      | Check an invite code                             |
+| `POST /auth/login/options`                 | anyone      | Start a passkey sign-in                          |
+| `POST /auth/login/verify`                  | anyone      | Finish a passkey sign-in                         |
+| `POST /auth/logout`                        | anyone      | Sign out                                         |
+| `POST /auth/register/options`              | anyone      | Start adding a passkey                           |
+| `POST /auth/register/verify`               | anyone      | Finish adding a passkey                          |
+| `POST /auth/wizard`                        | admin       | Save setup progress, finish or reopen the wizard |
+| `POST /auth/setup-code`                    | admin       | Create a fresh setup code                        |
+| `GET /auth/invites`                        | admin       | List open invites                                |
+| `POST /auth/invites`                       | admin       | Create an invite                                 |
+| `DELETE /auth/invites/:id`                 | admin       | Revoke an invite                                 |
+| `GET /auth/passkeys`                       | admin       | List passkeys                                    |
+| `PATCH /auth/passkeys/:id`                 | admin       | Rename or move a passkey                         |
+| `DELETE /auth/passkeys/:id`                | admin       | Remove a passkey                                 |
+| `GET /auth/sessions`                       | admin       | List web sessions                                |
+| `DELETE /auth/sessions/:id`                | admin       | Revoke a web session                             |
+| `POST /auth/sessions/revoke-all`           | admin       | Revoke every web session                         |
+| `GET /auth/profile/git`                    | any session | Read your own Git accounts and names             |
+| `POST /auth/profile/git/accounts`          | any session | Connect a Git account of your own                |
+| `PATCH /auth/profile/git/accounts/:id`     | any session | Renew a token, or make an account your default   |
+| `DELETE /auth/profile/git/accounts/:id`    | any session | Remove a Git account of your own                 |
+| `POST /auth/profile/git/accounts/:id/test` | any session | Ask the host about a Git account of your own     |
+| `POST /auth/profile/git/device`            | any session | Sign in to a Git account of your own with a code |
+| `POST /auth/profile/git/device/:id/poll`   | any session | Poll your sign-in once                           |
+| `GET /auth/profile/git/device/:id/qr`      | any session | Draw your sign-in's link as a QR code            |
+| `DELETE /auth/profile/git/device/:id`      | any session | Cancel your sign-in                              |
+| `POST /auth/profile/git/profiles`          | any session | Add a name you commit as                         |
+| `PATCH /auth/profile/git/profiles/:id`     | any session | Make a name the one you commit as                |
+| `DELETE /auth/profile/git/profiles/:id`    | any session | Remove a name you commit as                      |
 
 ### Health
 

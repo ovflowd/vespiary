@@ -150,6 +150,11 @@ unattended installs. On every start, the daemon adds only what is missing: setti
 has written yet, and projects and people that do not exist. It never overwrites later changes. To
 apply a seed over what exists, run `vespiary config import <file> --force`.
 
+Administrator exports put an inactive pre-CI project override in the project's `legacyCi` field.
+If an older export still has a known legacy value under `providerOverrides.ci`, move the value to
+`legacyCi` alongside `providerOverrides` before using the seed. Use `providerOverrides.ci` for
+active settings. A project seed can specify only one of these fields.
+
 The daemon does not add accounts from a seed; `init` and `config import` do. An account is found by
 its provider and label. If you rename or remove one, change the seed too: until then, every start
 logs a warning that names it, and applying the seed again adds it again.
@@ -179,6 +184,11 @@ Secrets in a seed (account secrets, channel secrets, the voice API key) take `en
 an `env:VESPIARY_...` placeholder, so the file imports on another instance. `--with-secret-refs`
 keeps this instance's `secret:<id>` references instead. Projects with a file remote are left out and
 named in a warning: add their remote and the projects on the other instance before the import.
+[Groups](messaging.md#groups) are not in the file yet. The export names everybody whose groups it
+leaves out.
+
+Administrator seed restores preserve legacy project CI overrides for re-export. Projects with
+legacy overrides use the current CI defaults.
 
 ## Settings
 
@@ -265,7 +275,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.memorySuggestionModels`     | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs) |
 | `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                              |
 | `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
-| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails                                                                         |
+| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                 |
 | `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never       |
 | `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                         |
 | `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
@@ -330,7 +340,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.notifications.channels`        | none                                                                            | Channel id, then `dm` or `group`, then category                                          |
 | `messaging.notifications.quietStart`      | `00:00`                                                                         | First quiet minute in `instance.timezone`                                                |
 | `messaging.notifications.quietEnd`        | `00:00`                                                                         | First audible minute. Equal times disable quiet hours                                    |
-| `messaging.notifications.reminderMinutes` | `240` in attention, `60` otherwise                                              | Starting reminder gap per decision and destination, 1–43200 minutes                      |
+| `messaging.notifications.reminderMinutes` | `0` (off)                                                                       | Minutes before repeating a pending decision (1–43200). `0` is off.                       |
 | `messaging.approvals.timeoutSec`          | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
 | `messaging.approvals.inDm`                | `true`                                                                          | Accept approval answers in direct messages, where approvals arrive                       |
 | `messaging.approvals.reactions`           | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
@@ -346,9 +356,13 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.web.enabled`                   | `true`                                                                          | The dashboard's own chat                                                                 |
 | `messaging.web.retentionDays`             | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
-When the overview is off, other daily items go out at 11:00. In attention mode, the gap
-between decision reminders doubles after each reminder up to 24 hours. An explicitly set
-starting gap longer than 24 hours stays fixed.
+`messaging.approvals.timeoutSec` holds [on satellites](cluster.md#rules-from-the-primary) too.
+
+Under `attention`, the daily overview also needs a `brief` rule; see
+[notification settings](messaging.md#notification-settings).
+When the overview is off, other daily items go out at 11:00. When decision reminders are on,
+attention mode doubles the gap between them after each reminder, up to 24 hours. A starting gap
+longer than 24 hours stays fixed.
 
 The rate limit counts progress and other messages separately. Extra messages wait for a free slot;
 immediate alerts and approvals are exempt from the hourly limit.
@@ -383,9 +397,11 @@ the daily brief on this channel.
 | `dashboard.origins`                 | `[]`       | Origins the dashboard is served from, like `https://vespiary.example.com`                                |
 | `dashboard.paneStreamsPerPrincipal` | `3`        | Maximum live consoles per person, API token or local socket principal                                    |
 | `dashboard.paneStreamsTotal`        | `20`       | Maximum live consoles on this server                                                                     |
-| `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after sign-in at the latest                      |
+| `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after its passkey was last used at the latest    |
 
 With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
+Passkeys then also need that origin to be on Vespiary's own port, so a tunnel or local proxy on
+another port has to be listed.
 Behind a reverse proxy, a Kubernetes ingress or Docker's port mapping, connections don't come from
 loopback, so set `dashboard.origins`. The Helm chart and the Compose files set it for you. Passkeys
 need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
@@ -397,10 +413,11 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | `executor.launcher`          | `auto`                           | `systemd` (a transient user unit per job, with cgroup accounting), `detached` (a process group) or `auto` (systemd if a user manager answers) |
 | `executor.limits.memoryMax`  | `null`                           | Optional hard ceiling per job in MiB (`M`) or GiB (`G`)                                                                                       |
 | `executor.limits.tasksMax`   | `2048`                           | Maximum tasks per job, including threads                                                                                                      |
-| `executor.limits.cpuQuota`   | `null`                           | Optional CPU time cap, such as `150%` for one and a half cores                                                                                |
-| `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes, when no [git profile](cli.md#git) applies                              |
+| `executor.limits.cpuCores`   | unset                            | Default cores per job on this node. Falls back to its CPU time cap.                                                                           |
+| `executor.limits.cpuQuota`   | `null`                           | Per-job ceiling, such as `150%` for 1.5 cores. The dashboard uses cores.                                                                      |
+| `executor.gitUser.name`      | `Vespiary`                       | When no [git profile](cli.md#git) applies: author of a job's leftovers and, if signing (not on satellites), committer of all its commits      |
 | `executor.gitUser.email`     | `null`                           | Its email; `null` uses `vespiary@localhost`, which no forge verifies: set a verified one when signing is on                                   |
-| `executor.signing.enabled`   | `false`                          | Sign those commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                           |
+| `executor.signing.enabled`   | `false`                          | Sign a job's commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                         |
 | `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket. Jobs never see the key.                                                                                             |
 | `executor.signing.publicKey` | `null`                           | The signer's public key, printed by `vespiary signer setup`; required when signing is on                                                      |
 
@@ -447,7 +464,8 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
 - `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
   Pre-push hooks require Bubblewrap with user namespaces. Each gets an empty home and scratch
   directory. Only configured commands can opt into network access with `network: true`.
-  `gitPolicy.repoPrePush` defaults off. Landing hooks are inactive.
+  `gitPolicy.repoPrePush` defaults off. Pre-push hooks hold
+  [on satellites](cluster.md#rules-from-the-primary) too. Landing hooks are inactive.
 
 See [issue settings](issues.md#issue-writes) for per-project forge writes and lifecycle updates.
 
@@ -460,9 +478,11 @@ base.
 Set `mergeQueue.preparationConcurrency` from 1 to 16 (default 2) to control how many
 candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
+- A change of its checks, merge method, signature or approval settings
+  [starts unsettled work over](merge-queue.md#change-the-settings).
 - `mergeQueue.approvalMode` accepts `per-entry` (default), `standing` for a window of
-  `approvalHours` (1–168, default 1), or `automatic` until revoked. Only a fresh owner passkey
-  can activate a grant per project branch. A configuration change alone cannot do it.
+  `approvalHours` (1–168, default 1), or `automatic` until revoked. Only an owner’s passkey
+  confirmation can activate a grant per project branch. A configuration change alone cannot do it.
 - `mergeQueue.requiredChecks` lists up to 100 exact GitHub check or status names.
   Set `[]` for no additional checks. Standing and automatic grants always require named
   checks from classic protection or GitHub rulesets.
@@ -471,7 +491,19 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
 - Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
   `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
-  and `mergeQueue.pauseOnRedBase`.
+  and `mergeQueue.pauseOnRedBase`. The checks hold
+  [on satellites](cluster.md#rules-from-the-primary) too.
+- `mergeQueue.checkReaders` optionally pairs an exact `command` argument array with a `reader`
+  (`node` or `junit`) for [test comparisons](merge-queue.md#compare-individual-tests). It adds
+  no commands to either check list. Upgrade all nodes before configuring it.
+- `mergeQueue.firstFixModel` selects a `provider:model` for the first failed job check.
+  Set it under **Merge queue → Checks** for a project or as the instance default.
+  From the CLI, use
+  `vespiary merge-queue settings --project ID '{"firstFixModel":"provider:model"}'`.
+  Omit `--project ID` to set the instance default.
+  An empty string uses the job's model, even when the instance names another one.
+  Upgrade all nodes before configuring it.
+  See [completion checks](review-convergence.md#completion-checks-and-moving-bases).
 - `mergeQueue.jobChecks` (not set by default) is a [shorter list of
   checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
   `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.
@@ -498,6 +530,19 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   least one entry in `mergeQueue.checks`. The review gets the reviewed change and the result of
   every file that [differs or had a conflict](merge-queue.md#what-may-land).
 
+### landing
+
+Who has to approve a landing. A project's own values are in `providerOverrides.rules`. Only an owner
+changes them; loosening one, or giving a project a value of its own, takes a passkey on the dashboard
+([merge queue](merge-queue.md#authorize-landing)).
+
+| Key                         | Default | Meaning                                                           |
+| --------------------------- | ------- | ----------------------------------------------------------------- |
+| `landing.minApprovals`      | `1`     | 1–5: how many different people approve a tested commit.           |
+| `landing.countOwnApprovals` | `false` | Whether approvals of people who had a part in the work count too. |
+
+A new installation starts with `landing.countOwnApprovals` on.
+
 ### security
 
 | Key                         | Default | Meaning                                                                                  |
@@ -506,6 +551,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 | `security.gate.extraAsk`    | `[]`    | Extra regular expressions on commands that need a human's approval                       |
 | `security.gate.extraDeny`   | `[]`    | Extra regular expressions on commands that are always refused                            |
 | `security.gitHostAllowList` | `[]`    | Exact hostnames or CIDRs for on-premises [git host connections](git-hosts.md)            |
+
+The primary's gate settings [hold on its satellites](cluster.md#rules-from-the-primary) too, next to
+the satellite's own.
 
 ### janitor
 
@@ -546,8 +594,10 @@ next full pass. That includes jobs newer than a restored database backup, or eve
 store reset: copy `jobs/` aside before restoring an older backup if you want to keep those
 results. Satellites, whose store knows none of their jobs, only drop logs after the retention.
 
-A worktree with a submodule checked out stays too, since something in there could be uncommitted.
-When you no longer need it, delete its folder yourself, without running Git in it
+A worktree with a submodule checked out stays too, since something in there could be uncommitted,
+and Vespiary cannot look without running Git in a folder that the job controls. `vespiary janitor
+run` (a dry run) and `janitor report` list each one with its size and the note "kept: a submodule
+may have uncommitted changes". When you no longer need it, delete its folder yourself, without running Git in it
 ([why](security.md#your-own-commands-where-jobs-write)). Vespiary drops a deleted worktree from its
 repository before the project's next job.
 

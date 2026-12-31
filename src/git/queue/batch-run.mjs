@@ -1,3 +1,5 @@
+import { approver } from './approvals.mjs';
+import { allowLanding, askFor, stepOut } from './aside.mjs';
 import {
   candidateFor,
   dissolve,
@@ -8,15 +10,16 @@ import {
   truncate,
 } from './batch.mjs';
 import { judge, startChecks } from './check-jobs.mjs';
+import { resetCheckWait } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
 import { holdRequiredCI } from './host-ci.mjs';
 import { enqueueChecks } from './integration.mjs';
 import { UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
-import { requestLanding } from './landing-decision.mjs';
 import { transient } from './retry.mjs';
-import { approver, holdGranted } from './standing-grant.mjs';
+import { holdGranted } from './standing-grant.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged } from './terms.mjs';
 import { prepare } from './train.mjs';
@@ -24,7 +27,7 @@ import { prepare } from './train.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import {Entry} from './merge.mjs' */
+/** @import {Entry,Lane} from './merge.mjs' */
 /** @import {Batch} from './batch.mjs' */
 /** @import {Policy} from './retry.mjs' */
 /** @typedef {QueueWork & {batch:Batch}} BatchWork */
@@ -112,7 +115,7 @@ export function failBatch({ lane, entry: e }, policy, error) {
  * @param {Policy} policy - Batch limits */
 async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const now = ctx.clock.now();
-  const granted = approver(lane, e, now, policy);
+  const apart = await unlikeLeader(ctx, lane, { leader: e, policy });
   /** Work that needs its own decision must not hold back work that does not.
    * @param {Entry} item - Waiting work
    * @returns {boolean}
@@ -121,7 +124,7 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&
-    (!granted || Boolean(approver(lane, item, now, policy)));
+    !apart.has(item);
   for (;;) {
     const units = landingUnits(lane, e);
     const last = /** @type {Entry} */ (units.at(-1));
@@ -164,6 +167,26 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   batch.sealed = true;
 }
 
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {{leader:Entry,policy:Policy}} batch - Its first member and limits
+ * @returns {Promise<Set<Entry>>} Waiting work that needs a person where the
+ * leader does not, or the other way round */
+async function unlikeLeader(ctx, lane, { leader, policy }) {
+  /** @type {Set<Entry>} */
+  const found = new Set();
+  const approved = await approver(ctx, lane, leader, policy);
+  for (const item of lane.entries) {
+    if (item.state === 'waiting') {
+      const who = await approver(ctx, lane, item, policy);
+      if (Boolean(who) !== Boolean(approved)) {
+        found.add(item);
+      }
+    }
+  }
+  return found;
+}
+
 /** Test the whole batch once. After a failure, test shorter prefixes until one
  * member is known to break the commit below it.
  * @param {ModuleContext} ctx - Leader
@@ -183,6 +206,8 @@ async function probe(ctx, p, work, inputs) {
     const done = await verdict(ctx, p, { lane, view, items }, inputs);
     if (!done) {
       e.checks = view.checks;
+      e.checksWait = view.checksWait;
+      e.reason = view.reason;
       return false;
     }
     batch.good = size;
@@ -231,6 +256,12 @@ const tested = (e, tip) => ({
  * @param {Policy} policy - Checks */
 async function test(ctx, p, { lane, entry: e, batch, size }, policy) {
   const { candidate } = landingUnits(lane, e)[size - 1];
+  resetCheckWait(e, candidate);
+  for (const item of landingUnits(lane, e)) {
+    if (item.hostCiWait?.candidate !== candidate) {
+      delete item.hostCiWait;
+    }
+  }
   if (policy.checks.length) {
     // Every prefix has the same target, so one run on it is enough.
     e.checks = batch.probe ? e.checks?.slice(0, -1) : [];
@@ -250,6 +281,9 @@ async function verdict(ctx, p, { lane, view, items }, { policy }) {
     return false;
   }
   if (!policy.waitForRequiredCI) {
+    for (const item of items) {
+      delete item.hostCiWait;
+    }
     return true;
   }
   const held = await holdRequiredCI(ctx, p, lane, { entry: view, items });
@@ -304,20 +338,26 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
  * @param {Policy} policy - Approval mode */
 async function decide(ctx, p, { lane, entry: e }, policy) {
   const units = landingUnits(lane, e);
-  const now = ctx.clock.now();
   const held = await holdGranted(ctx, p, { lane, entry: e }, policy);
-  /** @type {(string|undefined)[]} */
-  const actors = [];
-  for (const entry of units) {
-    // The required CI of the tested commit already passed.
-    await requestLanding(ctx, { lane, entry, held }, policy);
-    actors.push(approver(lane, entry, now, policy));
-  }
-  if (held || !actors.every(Boolean)) {
+  const actors = await askFor(ctx, { lane, units, held }, policy);
+  if (!actors.every(Boolean)) {
+    stepOut(lane, units, actors);
     return;
   }
-  for (const [index, item] of units.entries()) {
-    item.actor = actors[index];
-    item.state = 'landing';
+  if (!held) {
+    allowLanding(e, units, /** @type {string[]} */ (actors));
+  }
+}
+
+/** One push carries a whole batch, so its outcome is unknown for every member.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader or single entry
+ * @param {string} reason - What was observed */
+export function doubt(lane, entry, reason) {
+  lane.paused = true;
+  for (const item of landingUnits(lane, entry)) {
+    item.state = 'unknown: verify';
+    item.reason = reason;
+    unapprove(item);
   }
 }

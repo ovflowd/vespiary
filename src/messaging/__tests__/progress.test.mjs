@@ -99,7 +99,7 @@ describe('progress reporter', () => {
   });
 
   it('reports the gate summary with a link to the stored output', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     await h.services.settings.update('instance', {
       publicUrl: 'https://hive.example',
     });
@@ -170,7 +170,7 @@ describe('progress reporter', () => {
   });
 
   it('reports orchestrator state changes once', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'quiet' } } });
     await emit(h, 'orchestrator.state', { state: 'stale' });
     await emit(h, 'orchestrator.state', { state: 'stale' });
     await h.hub.progress.idle();
@@ -253,7 +253,9 @@ describe('progress reporter', () => {
   });
 
   it('sends alerts by level to owners privately', async () => {
-    h = await createHarness();
+    h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+    });
     await emit(h, 'alert', {
       level: 'error',
       kind: 'disk',
@@ -443,6 +445,34 @@ describe('progress reporter', () => {
     assert.match(notices[0]?.text ?? '', /From Bob/);
     assert.doesNotMatch(notices[0]?.text ?? '', /Mine/);
   });
+
+  it('reminds an owner of what a program of theirs asked with their token', async () => {
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
+    const { requests } = h.services;
+    const people = await h.services.people.list();
+    const alice = people.find(person => person.name === 'Alice');
+    assert.ok(alice);
+    const { id } = await requests.post({
+      title: 'Which branch?',
+      text: 'Pick one',
+      source: 'cli',
+      personId: alice.id,
+      fromLabel: 'token:n8n',
+    });
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    assert.deepEqual(privateNotices(h), [], 'the orchestrator still has it');
+
+    await requests.handOff(id, 'Needs human', { by: 'orch' });
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    const notices = privateNotices(h);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]?.to, PHONES.alice);
+    assert.match(notices[0]?.text ?? '', /Which branch\?/);
+  });
 });
 
 describe('daily brief', () => {
@@ -513,6 +543,11 @@ describe('daily brief', () => {
     await h.services.nodes.heartbeat('n2', {
       stats: { dataDisk: { mount: '/', pct: 40 } },
     });
+    await h.services.approvals.create({
+      kind: 'command',
+      summary: 'Pending command',
+      requestedBy: 'orchestrator',
+    });
     const text = await buildBrief(h.services, {
       now: h.clock.now(),
       timezone: 'UTC',
@@ -523,6 +558,7 @@ describe('daily brief', () => {
     );
     assert.match(text, /\*\*Orchestrator\*\* working/);
     assert.match(text, /0 running, 1 queued, 0 parked/);
+    assert.doesNotMatch(text, /Approvals|Pending command/);
     assert.match(text, /\*\*Alerts \(24 h\)\*\* close to the limit x1/);
     assert.match(text, /Working on the release/);
   });

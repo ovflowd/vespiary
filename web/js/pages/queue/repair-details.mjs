@@ -126,6 +126,14 @@ const ConflictEvidence = ({ diff, files, byPath }) =>
   html`<${ConflictFiles} files=${files} byPath=${byPath} />
     ${diff && html`<${Result} diff=${diff} />`}
     ${!files.length && !diff && html`<p>No conflicting lines were recorded.</p>`}`;
+/** @param {any[]} attempts - Agents that worked on the conflict
+ * @returns {string} Who wrote answers that an earlier build got, if any */
+function reusedFrom(attempts) {
+  const writers = attempts.filter(a => a.status === 'recalled');
+  return writers.length
+    ? `Reused answers of ${writers.map(a => a.target).join(', ')}`
+    : '';
+}
 
 /**
  * @param {{repair:any,target?:string,reason?:string}} props - Stored repair evidence of a queue entry
@@ -171,6 +179,7 @@ export const RepairDetails = ({ repair, target, reason }) => {
           ${repair.approved && html`<${Badge} tone="ok">Approved<//>`}
           ${automatic ? 'Resolved by queue rules' : null}
           ${proposal && `Proposed by ${proposal.target}`}
+          ${reusedFrom(attempts)}
         </div>
         ${reason && html`<p>${reason}</p>`}
         ${attempts.map((/** @type {any} */ a) => html`<p class="small muted">${a.target} · ${a.status} · ${compact(a.tokens ?? 0)} tokens · ${duration(a.duration ?? 0)}</p>`)}

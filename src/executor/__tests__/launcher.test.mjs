@@ -107,7 +107,11 @@ describe('job git configuration', () => {
           code: 'ENOENT',
         });
       }
-      assert.equal(env.GIT_CONFIG_COUNT, '9');
+      assert.equal(env.GIT_CONFIG_COUNT, '11');
+      assert.equal(env.GIT_CONFIG_KEY_9, 'core.commitGraph');
+      assert.equal(env.GIT_CONFIG_VALUE_9, 'false');
+      assert.equal(env.GIT_CONFIG_KEY_10, 'core.multiPackIndex');
+      assert.equal(env.GIT_CONFIG_VALUE_10, 'false');
       assert.equal(env.GIT_CONFIG_KEY_8, 'rerere.enabled');
       assert.equal(env.GIT_CONFIG_VALUE_8, 'false');
       assert.equal(env.GIT_CONFIG_KEY_7, 'core.hooksPath');
@@ -119,6 +123,10 @@ describe('job git configuration', () => {
       assert.equal(env.GIT_CONFIG_VALUE_5, '');
       assert.equal(env.GIT_CONFIG_KEY_6, 'safe.directory');
       assert.equal(env.GIT_CONFIG_VALUE_6, root);
+
+      const writing = await agentEnv(runtime, { ...input, writes: true });
+      assert.equal(writing.GIT_CONFIG_COUNT, '10');
+      assert.equal(writing.GIT_CONFIG_KEY_9, 'core.commitGraph');
 
       /** @type {Record<string, string>[]} */
       const malformed = [

@@ -1,15 +1,14 @@
 import { useState } from 'preact/hooks';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { z } from 'zod';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
-import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
-import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
+import { api } from '../../lib/api.mjs';
 import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { saveWithoutEnter } from './pending-chip.mjs';
+import { policySettings } from './policy-settings.mjs';
 
 /** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -95,25 +94,9 @@ export default {
       if (url.pathname.endsWith('/projects') && queueStory) {
         return Response.json({ projects: [remote, ...others] });
       }
-      if (url.pathname.endsWith('/settings/schema')) {
-        return Response.json({
-          sections: {
-            gitPolicy: z.toJSONSchema(gitPolicySchema, {
-              io: 'input',
-              unrepresentable: 'any',
-            }),
-            mergeQueue: z.toJSONSchema(mergeQueueSchema, {
-              io: 'input',
-              unrepresentable: 'any',
-            }),
-          },
-        });
-      }
-      if (url.pathname.endsWith('/settings/gitPolicy')) {
-        return Response.json({ value: gitPolicySchema.parse(undefined) });
-      }
-      if (url.pathname.endsWith('/settings/mergeQueue')) {
-        return Response.json({ value: mergeQueueSchema.parse(undefined) });
+      const policy = policySettings(url.pathname);
+      if (policy) {
+        return policy;
       }
       if (url.pathname.endsWith('/projects/p1') && config?.method !== 'PATCH') {
         return Response.json({ ...remote, installCommand: ['npm', 'ci'] });
@@ -156,6 +139,46 @@ export default {
         onDone=${() => {}}
         onCancel=${() => {}}
     /><//>`,
+};
+
+/** @type {StoryObj<typeof EditProject>} */
+export const CleanupFilterKeepsDraft = {
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValueOnce({
+      remove: [],
+      keep: [
+        { name: 'jobs/alpha', reason: 'retention period' },
+        { name: 'jobs/beta', reason: 'retention period' },
+      ],
+    });
+    return () => {
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const branch = await canvas.findByLabelText('Default branch');
+    await userEvent.clear(branch);
+    await userEvent.type(branch, 'trunk');
+    const save = canvas.getByRole('button', { name: /^Save$/ });
+    await expect(save).toBeEnabled();
+
+    const preview = await canvas.findByRole('button', {
+      name: 'Preview cleanup',
+    });
+    await userEvent.click(preview);
+    const modal = await canvas.findByRole('dialog', {
+      name: 'Preview cleanup',
+    });
+    const dialog = within(modal);
+    await userEvent.click(dialog.getByText('Kept (2)'));
+    const filter = dialog.getByRole('searchbox', { name: 'Filter branches' });
+    await userEvent.type(filter, 'alpha{Enter}');
+    await waitFor(() => expect(dialog.queryByText('jobs/beta')).toBeNull());
+    await expect(patch).not.toHaveBeenCalled();
+    await expect(dialog.getByText('jobs/alpha')).toBeVisible();
+    await expect(branch).toHaveValue('trunk');
+    await expect(save).toBeEnabled();
+  },
 };
 
 /** @type {StoryObj<typeof EditProject>} */
@@ -333,6 +356,28 @@ export const JobBranchPatterns = {
   play: async ({ canvas }) => {
     await expect(canvas.getByLabelText('Job branch patterns')).toHaveValue(
       'feat/ui-*, fix/api-*'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof EditProject>} */
+export const SaveCpuDefaults = {
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByLabelText('CPU cores per job'), '1.5');
+    await userEvent.type(
+      canvas.getByLabelText('CPU cores for check jobs'),
+      '3'
+    );
+    await userEvent.type(canvas.getByLabelText('CPU affinity'), '0-3');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerOverrides: expect.objectContaining({
+            cpu: { cores: 1.5, checkCores: 3, affinity: '0-3' },
+          }),
+        })
+      )
     );
   },
 };

@@ -16,3 +16,14 @@ export const FormLock = ({ busy, children }) =>
   >
     ${children}
   </fieldset>`;
+
+/**
+ * Shows fields the viewer may read but not change.
+ *
+ * @param {{ locked: boolean, children: Markup }} props - Whether they are locked
+ * @returns {Markup} The fields, disabled when locked
+ */
+export const Locked = ({ locked, children }) =>
+  locked
+    ? html`<fieldset class="form-lock" disabled>${children}</fieldset>`
+    : children;

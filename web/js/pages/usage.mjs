@@ -19,17 +19,19 @@ import { api } from '../lib/api.mjs';
 import { USAGE_GROUPS } from '../lib/constants.mjs';
 import {
   compact,
+  duration,
   num,
   percentOf,
   providerLabel,
   totalTokens,
 } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { useLimits } from '../lib/resources.mjs';
 import { isProjectLimited } from '../lib/rights.mjs';
 import { href, jobPath, location, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { Markup, ResourceOptions } from '../types.d.ts' */
 
 const RANGES = [
   { value: '24h', label: 'Last 24 hours' },
@@ -44,6 +46,7 @@ const GROUP_LABELS = /** @type {Record<string, string>} */ ({
   model: 'Model',
   effort: 'Effort',
   day: 'Day',
+  fix: 'First fix model',
   job: 'Job',
   node: 'Node',
   role: 'Role',
@@ -57,6 +60,20 @@ const NUMBER_COLUMNS = [
   { label: 'Total', class: 'num' },
   { label: 'Cost', class: 'num' },
 ];
+
+/**
+ * How a period is kept fresh. Running jobs report usage all the time, and each
+ * reload adds up the whole period: a long one, which that hardly changes,
+ * follows once a minute only.
+ *
+ * @param {string} since - The period
+ * @returns {ResourceOptions} What reloads it
+ */
+const freshness = since => ({
+  events: ['24h', '7d'].includes(since) ? ['changed.usage'] : [],
+  whenShown: true,
+  intervalMs: 60_000,
+});
 
 /**
  * Token and cost totals of the period.
@@ -92,7 +109,8 @@ const CACHE = 'Cache read';
 const PerDay = ({ since }) => {
   const daily = useResource(
     signal => api.get(`/usage?by=day&since=${since}`, { signal }),
-    [since]
+    [since],
+    freshness(since)
   );
   const [hidden, setHidden] = useState([CACHE]);
   /**
@@ -153,11 +171,7 @@ const PerDay = ({ since }) => {
  * @returns {Markup} The card
  */
 const Limits = () => {
-  const limits = useResource(
-    signal => api.get('/usage/limits', { signal }),
-    [],
-    { intervalMs: 15_000 }
-  );
+  const limits = useLimits();
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];
 
@@ -218,9 +232,17 @@ const UsageRow = ({ row, by, total }) => {
   const name = by === 'provider' ? providerLabel(key) : key;
   return html`<tr>
     <th scope="row">
-      <${TruncatedText} text=${name}>
-        ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${name}</a>` : html`<span>${name}</span>`}
-      <//>
+      ${
+        by === 'fix'
+          ? html`${name}
+              <div class="usage-fix muted small">
+                ${row.passed} of ${row.attempts} passed on the first try ·
+                ${' '}${duration(row.durationMs)} with fallback
+              </div>`
+          : html`<${TruncatedText} text=${name}>
+              ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${name}</a>` : html`<span>${name}</span>`}
+            <//>`
+      }
     </th>
     <td data-label="Share">
       <${ShareBar}
@@ -279,7 +301,8 @@ export const UsagePage = () => {
     : '7d';
   const grouped = useResource(
     signal => api.get(`/usage?by=${by}&since=${since}`, { signal }),
-    [by, since]
+    [by, since],
+    freshness(since)
   );
   /** @type {any[]} */
   const rows = grouped.data?.rows ?? [];

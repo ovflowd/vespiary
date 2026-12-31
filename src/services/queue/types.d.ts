@@ -8,10 +8,14 @@ export interface LeaseRequest {
    * candidate that only it may sign.
    */
   signedOnly?: boolean;
+  cpu?: import('zod').output<
+    typeof import('#config/sections/capacity.mjs').cpuOfferSchema
+  >;
   memory?: import('zod').output<
     typeof import('#config/sections/capacity.mjs').memoryOfferSchema
   >;
   memoryBlocked?: (estimate: number) => void;
+  cpuBlocked?: () => void;
   /** GPU jobs at once; unset means no limit. */
   gpuCapacity?: number | null;
   labels?: string[];
@@ -37,7 +41,10 @@ export interface LeaseRequest {
    * snapshots need the remote's credentials, stay for nodes with the store.
    */
   noFileProjects?: boolean;
-  /** The node has no agent user, which Git hooks need. */
+  /**
+   * Set for a node without an agent user, which cannot run Git hooks: writing
+   * jobs of projects that have them stay for a node that can.
+   */
   noGitHooks?: boolean;
 }
 
@@ -50,6 +57,7 @@ export interface JobFailure {
   baseMoved?: boolean;
   modelRejected?: boolean;
   error: string;
+  checkRuns?: import('#executor/check-report.mjs').CheckRun[];
   gateFailureSummary?: string;
   retryable?: boolean;
   exitCode?: number | null;

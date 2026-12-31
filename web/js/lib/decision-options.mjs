@@ -1,7 +1,16 @@
 import { NOTE_CHOICE } from './constants.mjs';
 
-/** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}}}} DecisionOption */
+/** @import { Proposal } from '../components/channels/channel-proposal.mjs' */
+/** @import { ProposedChecks } from '../components/checks-proposal.mjs' */
+/** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}} & Proposal & ProposedChecks}} DecisionOption */
 /** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean,withdrawn?:string,landing?:object}} DecisionDetail */
+
+/** @param {DecisionOption['action']} action - Action behind a choice
+ * @returns {boolean} Whether it opens a dialog that has to be finished first */
+export const opensOwnerDialog = action =>
+  ['reauthorize', 'accept_terms', 'connect_channel'].includes(
+    action?.type ?? ''
+  );
 
 /**
  * @param {DecisionOption['action']} action - Daemon action behind a choice

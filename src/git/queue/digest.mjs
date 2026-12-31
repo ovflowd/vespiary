@@ -139,6 +139,7 @@ export function stamp(lane, now) {
       delete e.failedAtEstimated;
     }
     if (group(e) === 'Retired') {
+      delete e.accepted;
       if (e.leftAt === undefined) {
         e.leftAt = e.finishedAt ?? now;
         if (e.finishedAt === undefined) {

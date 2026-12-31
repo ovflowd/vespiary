@@ -19,7 +19,7 @@ import { enrollment } from './merge-helpers.mjs';
  * @returns {Promise<any[]>} The queues as owners read them */
 const shown = async ctx => {
   const list = /** @type {any} */ (MERGE_ROUTES[0]).handler;
-  return list(ctx);
+  return list(ctx, { auth: { role: 'admin' } });
 };
 
 /** Reviews one piece of work in any order. Its queue starts out manual.
@@ -70,7 +70,7 @@ async function reviewing(t) {
   /** @returns {Promise<string>} A second round */
   const round = async () => {
     const fix = await queue.enqueue(
-      { ...input, branch: `vespiary/${work.id}-r1` },
+      { ...input, parentId: work.id, branch: `vespiary/${work.id}-r1` },
       actor
     );
     await finish('Done', { commit: next, pushed: true });
@@ -106,7 +106,7 @@ const refusals = {
     await act('automatic', p.id);
     await approve();
     await t.services.queue.enqueue(
-      { ...input, branch: `vespiary/${work.id}-r1` },
+      { ...input, parentId: work.id, branch: `vespiary/${work.id}-r1` },
       actor
     );
     return [[work.id, 'Superseded by another fix round']];
@@ -233,7 +233,7 @@ const refusals = {
   },
   'merged on the host': async ({ work, approve }, t) => {
     await approve();
-    await t.services.jobs.recordPullState(work.id, 1, 'merged');
+    await t.services.jobs.recordPullState(work.id, 1, { state: 'merged' });
     return [];
   },
   ...Object.fromEntries(

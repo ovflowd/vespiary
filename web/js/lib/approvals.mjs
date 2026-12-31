@@ -1,6 +1,7 @@
 import { textOfMarkdown } from '../components/markdown/parse.mjs';
 import { actorOf, actorText } from './actors.mjs';
 import { SYSTEM_APPROVAL_KINDS } from './constants.mjs';
+import { isGateEdit } from './file-edits.mjs';
 import { plural, platformLabel, sentenceCase } from './format.mjs';
 
 /** @import { NoticeTone } from '../types.d.ts' */
@@ -330,16 +331,24 @@ const packageNames = packages => {
 
 /**
  * What to judge a request by that Vespiary cannot check: a summary can cut
- * the command it is about, and a list leaves a long one out of the detail.
+ * the command it is about and names no change of a file edit, and a list leaves
+ * a long one out of the detail.
  *
- * @param {{ detail?: Record<string, any>, omitted?: string[] }} approval - The
- * approval
+ * @param {{ kind: string, detail?: Record<string, any>, omitted?: string[] }}
+ * approval - The approval
  * @returns {string} What to do before deciding
  */
-const whatToRead = ({ detail, omitted }) =>
-  typeof detail?.command === 'string' || omitted?.includes('command')
-    ? 'read the whole command under Details'
+const whatToRead = approval => {
+  const { detail, omitted } = approval;
+
+  if (isGateEdit(approval)) {
+    return 'read the whole change in its details';
+  }
+
+  return typeof detail?.command === 'string' || omitted?.includes('command')
+    ? 'read the whole command in its details'
     : 'judge it by the summary';
+};
 
 /**
  * What approving an approval does, as far as Vespiary knows: for its own

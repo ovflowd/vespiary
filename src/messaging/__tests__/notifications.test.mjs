@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { createECDH, hash } from 'node:crypto';
 import { describe, it } from 'node:test';
 
+import { testSession } from '#api/auth/__tests__/session-case.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { deliverySchema, notifications } from '#services/notifications.mjs';
@@ -11,6 +13,7 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { deliverInbox } from '../notification-delivery.mjs';
 import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
+import { deliverPush } from '../push/delivery.mjs';
 import { cleanupHarness, dms, groups, notify } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
@@ -569,7 +572,9 @@ describe('notifications', () => {
   });
 
   it('sends addressed and system notifications to their eligible people only', async () => {
-    h = await createHarness();
+    h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+    });
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });
     await notify(h, { kind: 'alert', text: 'disk almost full' });
     assert.deepEqual(
@@ -672,7 +677,12 @@ describe('notifications', () => {
   });
 
   it('retries private delivery once the route recovers', async () => {
-    h = await createHarness({ messaging: { web: { enabled: false } } });
+    h = await createHarness({
+      messaging: {
+        notifications: { defaults: { errors: 'immediate' } },
+        web: { enabled: false },
+      },
+    });
     h.platform().memory.failSends(1);
     await notify(h, { kind: 'alert', text: 'first' });
     assert.equal(dms(h).length, 0);
@@ -926,4 +936,64 @@ describe('channel supervision', () => {
     assert.equal(h.platform(), stopped);
     assert.equal(h.hub.describe('wa').status, 'stopped');
   });
+});
+
+it('a hanging push submission leaves the chat digest free to run', async () => {
+  h = await createHarness({ messaging: { web: { enabled: true } } });
+  h.setLeader(true);
+  const { services, clock, hub } = h;
+  const owner = await services.people.get('Alice');
+  const { sessionId } = await testSession(services, {
+    personId: owner.id,
+    credentialId: 'push',
+    userLabel: 'desk',
+  });
+  await services.pushDevices.enroll(owner.id, hash('sha256', sessionId), {
+    endpoint: 'https://fcm.googleapis.com/wp/private',
+    label: 'desk',
+    unread: [],
+    keys: {
+      auth: Buffer.alloc(16).toString('base64url'),
+      p256dh: createECDH('prime256v1').generateKeys().toString('base64url'),
+    },
+  });
+  await services.kv.set('notification-delivery', `person:${owner.id}`, {
+    action: 'delivery',
+    kinds: ['request'],
+    channels: ['web'],
+    start: 0,
+    end: 0,
+  });
+  await services.requests.post({
+    fromLabel: 'test',
+    source: 'cli',
+    text: 'May I have the access token?',
+  });
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const pushing = deliverPush({
+    services,
+    clock,
+    hub,
+    log: createLogger({ level: 'silent' }),
+    fetch: async () => {
+      started.resolve(undefined);
+      await pending.promise;
+      return new Response();
+    },
+  });
+  await started.promise;
+  try {
+    await deliverInbox({
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    });
+    const messages = await services.webChat.list(owner.id);
+    assert.equal(messages.length, 1);
+  } finally {
+    pending.resolve(undefined);
+    await pushing;
+  }
 });

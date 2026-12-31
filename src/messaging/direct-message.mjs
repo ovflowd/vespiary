@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 
-import { can, matchesRoles } from '#access/index.mjs';
+import { isGranted } from '#access/groups.mjs';
+import { can, matchesRoles, projectResource } from '#access/index.mjs';
 import { forbidden, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
+import { mayChangeJobs } from './command-access.mjs';
 import { identityOn } from './model.mjs';
 import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
 
@@ -174,13 +176,39 @@ const canReceiveReply = (person, visibility, deferred) => {
   if (requiredPermission === 'queue') {
     return may(person, 'queue');
   }
+  if (requiredPermission === 'operate') {
+    return mayChangeJobs(person);
+  }
   if (requiredPermission === 'job.approve' && !visibility.projectId) {
-    return can(person, requiredPermission, { scope: 'system' });
+    return (
+      can(person, requiredPermission, { scope: 'system' }) ||
+      isGranted(person, 'manage', null)
+    );
   }
   if (requiredPermission) {
     return can(person, requiredPermission);
   }
   return !deferred || can(person, 'chat.ask') || may(person, 'request');
+};
+
+/**
+ * Whether a person has what a reply needs in one project it is about. Having
+ * it in another one does not count.
+ * @param {Person} person - Current recipient
+ * @param {NotificationVisibility['requiredPermission']} permission - Required grant
+ * @param {{id:string,name:string}} project - The project
+ * @returns {boolean} Whether the person has the permission there.
+ */
+const holdsIn = (person, permission, project) => {
+  if (!permission) {
+    return true;
+  }
+  if (permission === 'operate') {
+    return mayChangeJobs(person, { project });
+  }
+  return permission === 'queue'
+    ? may(person, 'queue', { project })
+    : can(person, permission, projectResource(project));
 };
 
 /**
@@ -216,8 +244,12 @@ export const guardReply = (
       }
       const projects = await readableProjects(services.projects, latest);
       for (const id of projectIds) {
-        const exists = await services.projects.find(id, { idOnly: true });
-        if (!exists || !seesProject(projects, id)) {
+        const project = await services.projects.find(id, { idOnly: true });
+        if (
+          !project ||
+          !seesProject(projects, id) ||
+          !holdsIn(latest, visibility.requiredPermission, project)
+        ) {
           return;
         }
       }
@@ -294,6 +326,7 @@ export const submitChatReply = async (
     dispatch,
     to,
     chatId: direct ? message.chatId : null,
+    sourceMessageId: message.messageId,
     text: body,
   });
 };

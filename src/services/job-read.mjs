@@ -1,12 +1,15 @@
-import { notFound } from '#core/errors.mjs';
+import { hasErrorCode, notFound } from '#core/errors.mjs';
 import { readTailOrGzipped } from '#core/file-tail.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
+import { checkNote } from '#executor/check-report.mjs';
 import { named } from '#executor/landing-rule.mjs';
+import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
+import { get as getApproval } from './approval-read.mjs';
 import { JOB_STATES, OUTPUT_TAIL_LINES, SHORTER_CHECKS } from './constants.mjs';
 import { toJob } from './job-model.mjs';
 import { annotate, relationFilter } from './job-relations.mjs';
@@ -24,7 +27,8 @@ import { seriesSummary } from './review/metrics.mjs';
  * @param {string} id - The job id
  * @returns {Promise<Job>} The job
  */
-export const get = async ({ store }, id) => {
+export const get = async (deps, id) => {
+  const { store } = deps;
   const row = await store.get('SELECT * FROM jobs WHERE id = ?', [id]);
 
   if (!row) {
@@ -44,6 +48,18 @@ export const get = async ({ store }, id) => {
         ...(root.review_status === 'approved' &&
           data.reason && { reason: data.reason }),
       });
+    }
+  }
+  const pilot = job.autopilot;
+  if (pilot?.ownerDecision) {
+    try {
+      const decision = await getApproval(deps, pilot.ownerDecision);
+      pilot.ownerAcceptanceConfirmed = passkeyAcceptance(decision, job.id);
+    } catch (error) {
+      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+        throw error;
+      }
+      pilot.ownerAcceptanceConfirmed = false;
     }
   }
   await annotate({ store }, [job], true);
@@ -314,6 +330,7 @@ export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
   const { gateChecks, targetConflicts } = job.metadata;
   const note = [
+    checkNote(job.metadata.checkRuns),
     gateChecks === 'jobChecks' && `${SHORTER_CHECKS}\n\n`,
     job.pushSkipped &&
       "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n",

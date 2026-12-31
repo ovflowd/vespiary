@@ -16,6 +16,7 @@ import { restrictPipe } from '#core/windows-pipe.mjs';
 
 /** @import { RequestListener, Server } from 'node:http' */
 /** @import { Socket } from 'node:net' */
+/** @import { UpgradeHandler } from './types.d.ts' */
 
 /**
  * Removes a stale socket file left by a crashed daemon; refuses when a live
@@ -69,6 +70,30 @@ const removeSocketFile = async path => {
 };
 
 /**
+ * Gives every caller the name of the machine they are on as their address, so
+ * that nobody counts as local, and each machine has a rate limit of its own.
+ *
+ * @param {Server} server - The machine's entrance
+ * @param {{ name: string, onUpgrade: UpgradeHandler }} machine - Its name, and
+ * who takes its upgrades
+ * @returns {void}
+ */
+const nameCallers = (server, { name, onUpgrade }) => {
+  server.prependListener('connection', socket => {
+    Object.defineProperty(socket, 'remoteAddress', { value: name });
+  });
+
+  for (const event of ['request', 'upgrade']) {
+    server.prependListener(event, req => {
+      // No proxy is in between, so this would be a caller with another name.
+      delete req.headers['x-forwarded-for'];
+    });
+  }
+
+  server.on('upgrade', onUpgrade);
+};
+
+/**
  * Listens on a unix socket that is owner-only from the start: whoever connects
  * stays connected when the mode changes later. So the socket is made in a
  * folder only the owner can enter, and moved to its path once its mode is set.
@@ -89,16 +114,20 @@ const listenPrivately = async (server, path) => {
 };
 
 /**
- * The unix socket listener: an HTTP server sharing the TCP server's request
+ * A unix socket listener: an HTTP server sharing the TCP server's request
  * handler, which remembers its connections so requests can be told apart.
  *
- * @param {{ path: string, handler: () => RequestListener }} options - The
- * socket path, and the handler (available once Fastify is ready)
+ * With `machine` it is the entrance of another machine, for the SSH connection
+ * to it.
+ *
+ * @param {{ path: string, handler: () => RequestListener, machine?: { name: string, onUpgrade: UpgradeHandler } }}
+ * options - The socket path, the handler (available once Fastify is ready), and
+ * the machine with who takes its upgrades
  * @returns
  * {{ isSocket: (socket: Socket) => boolean, listen: () => Promise<void>, close: () => Promise<void> }}
  * The socket server
  */
-export const createSocketServer = ({ path, handler }) => {
+export const createSocketServer = ({ path, handler, machine }) => {
   /** @type {WeakSet<Socket>} */
   const connections = new WeakSet();
   const server = createServer((req, res) => {
@@ -117,6 +146,9 @@ export const createSocketServer = ({ path, handler }) => {
     }
     connections.add(socket);
   });
+  if (machine) {
+    nameCallers(server, machine);
+  }
 
   return {
     /**

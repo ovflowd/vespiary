@@ -2,6 +2,7 @@ import { fromJson } from '#store/columns.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 import { actionsReading } from '#web/lib/audit-actions.mjs';
 
+import { auditWithoutChatIdentities } from '../chat-identities.mjs';
 import { LOG_LEVELS, levelName } from '../log-levels.mjs';
 import { afterCursor } from './cursor.mjs';
 import { containing, jsonText, like } from './query.mjs';
@@ -114,5 +115,12 @@ export const readAudit = async ({ store }, query, cursor, limit) => {
     [...params, limit]
   );
 
-  return rows.map(fromAudit);
+  const entries = rows.map(fromAudit);
+
+  return query.hideChats
+    ? entries.map(entry => ({
+        ...entry,
+        data: auditWithoutChatIdentities(entry.type, entry.data),
+      }))
+    : entries;
 };

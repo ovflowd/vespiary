@@ -6,11 +6,13 @@ import { CONFIG_OPERATIONS } from './config.mjs';
 import { FOLLOWUP_OPERATIONS } from './followups.mjs';
 import { GIT_HOST_OPERATIONS } from './git-hosts.mjs';
 import { GIT_OPERATIONS } from './git.mjs';
+import { GROUP_OPERATIONS } from './groups.mjs';
 import { INTEGRATION_OPERATIONS } from './integrations.mjs';
 import { JOB_OPERATIONS } from './jobs.mjs';
 import { MCP_OPERATIONS } from './mcp.mjs';
 import { NODE_OPERATIONS } from './nodes.mjs';
 import { ORCHESTRATOR_OPERATIONS } from './orchestrators.mjs';
+import { OWN_GIT_OPERATIONS } from './own-git.mjs';
 import { PROVIDER_OPERATIONS } from './providers.mjs';
 import { QUEUE_OPERATIONS } from './queue.mjs';
 import { REFERENCE_OPERATIONS } from './references.mjs';
@@ -37,6 +39,7 @@ export const OPERATIONS = [
   ...FOLLOWUP_OPERATIONS,
   ...REQUEST_OPERATIONS,
   ...CONFIG_OPERATIONS,
+  ...GROUP_OPERATIONS,
   ...CATALOG_OPERATIONS,
   ...SOURCE_OPERATIONS,
   ...PROVIDER_OPERATIONS,
@@ -49,6 +52,7 @@ export const OPERATIONS = [
   ...CLUSTER_OPERATIONS,
   ...RUNNER_OPERATIONS,
   ...ACCESS_OPERATIONS,
+  ...OWN_GIT_OPERATIONS,
   ...ROOT_OPERATIONS,
   ...MCP_OPERATIONS,
 ];

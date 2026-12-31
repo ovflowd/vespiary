@@ -22,6 +22,28 @@ export type Enrollment = {
   autopilot?: boolean;
 };
 
+/** One person's approval of the reviewed change of an entry, given on one tested
+ * version of it. Up to 0.1.0 an entry held one, in `approved`, without a time or
+ * passkey. */
+export type Approval = {
+  by: string;
+  /** Milliseconds since the Unix epoch. */
+  at?: number;
+  /** Id of the passkey it was confirmed with. */
+  passkey?: string;
+  base?: string;
+  candidate?: string;
+  review?: string;
+  head?: string;
+  commitOnly?: boolean;
+  /** Start of the reviewed range. */
+  fork?: string;
+  /** Settings of the queue it was given under. */
+  terms?: string;
+  /** Commit of the target below the candidate. */
+  target?: string;
+};
+
 export type Entry = {
   id: string;
   head: string;
@@ -52,6 +74,20 @@ export type Entry = {
   inFlight?: string;
   requester?: string;
   people?: string[];
+  approvals?: Approval[];
+  /** It waits for a person, so the rest of its branch lands first. */
+  aside?: boolean;
+  /** When the host was last asked about approved work that stood aside, and how
+   * many approvals it had then. */
+  asidePoll?: { at: number; given: number };
+  /** Enough people approved work that was rebuilt since, so the next pass
+   * lands it. Up to then it reads as undecided to an earlier release. */
+  ready?: boolean;
+  /** Commit of the target that the candidate was built on, below any others. */
+  under?: string;
+  /** When a person, or with `*` an owner, took back a rejection. */
+  lifted?: Record<string, number>;
+  /** Set once enough people approved. */
   approved?: string;
   /** Target revision paired with the approved candidate. */
   approvedBase?: string;
@@ -81,9 +117,13 @@ export type Entry = {
   series?: string;
   supersededBy?: string;
   history?: string[];
+  subjects?: Record<string, string>;
+  messageRetry?: boolean;
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
+  accepted?: { policy: string; head: string; fork: string; pairs: Pair[] };
+  plain?: string;
   /** Set on work of a fix job that the queue started for a failed entry. */
   mergeFix?: 'independent' | 'unconfirmed';
   /** Failed conflict repair attempts of earlier builds of this entry. */
@@ -98,10 +138,17 @@ export type Entry = {
   leader?: string;
   solo?: boolean;
   unproven?: string;
-  checksWait?: { candidate: string; since: number };
+  checksWait?: {
+    candidate: string;
+    since: number;
+    missingAt?: number;
+    missingReason?: string;
+    polledAt?: number;
+    protected?: boolean;
+  };
   /** The hold for standing approval or selected required checks. */
   ciWait?: { candidate: string; since: number };
-  /** The hold for mandatory host CI, which applies independently of approval. */
+  /** The hold for mandatory host CI, which can run without a grant. */
   hostCiWait?: { candidate: string; since: number };
   gate?: Gate;
   comparedAt?: number;
@@ -119,6 +166,8 @@ export type Entry = {
 };
 
 export type Lane = {
+  reportedChecks?: string[];
+  yieldCheckPoll?: boolean;
   project: string;
   name: string;
   base: string;
@@ -132,9 +181,15 @@ export type Lane = {
     actor: string;
     until: number;
     since: number;
+    passkey?: string;
+    /** The landing approval rule it was given under (`digestRules`). */
+    rules?: string;
     automatic?: boolean;
     authorityRevision?: number;
     covered?: string[];
+    excluded?: string[];
+    /** The unticked commits by job, whichever review of them is current. */
+    excludedCommits?: string[];
   };
   digest?: Digest;
 };
@@ -151,7 +206,15 @@ export type Attempt = {
   tokens: number;
 };
 
+export type Pair = {
+  key: string;
+  answer: string;
+  writer: Pick<Attempt, 'target' | 'effective' | 'reported' | 'models'>;
+};
+
 export type Repair = {
+  pairs?: Pair[];
+  cheap?: 'recall';
   policy: string;
   models: string[];
   stage: string;
@@ -185,7 +248,13 @@ export interface QueuePosition {
   entry: Entry;
 }
 export interface QueueSettingsContext {
-  services: { settings: SettingsService; kv: Pick<KvService, 'get'> };
+  services: {
+    settings: SettingsService;
+    kv: Pick<KvService, 'get'> & Partial<Pick<KvService, 'keys'>>;
+    jobs?: {
+      get: (id: string) => Promise<{ metadata: Record<string, unknown> }>;
+    };
+  };
 }
 export interface QueueControl {
   input: z.infer<typeof controls>;
@@ -193,9 +262,8 @@ export interface QueueControl {
 }
 
 /** One commit of a candidate, byte for byte: its content, the author line and
- * the message. A commit that copies a reviewed one has that commit's author
- * and message. One the executor writes itself has no author here, which means
- * the project's profile, and its message is worked out for the job that asks.
+ * the message. A squash can keep the reviewed author and compose a new
+ * message. Older plans with a null author require the project's profile.
  */
 export type Expected = {
   tree: string;
@@ -216,6 +284,7 @@ export type Work = Range & {
   replays?: boolean;
   leader?: boolean;
   title?: string;
+  subjects?: Record<string, string>;
   unsigned?: boolean;
 };
 

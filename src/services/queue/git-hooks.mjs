@@ -1,4 +1,3 @@
-import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 
 import { pushesBranches } from '../project-model.mjs';
@@ -7,18 +6,14 @@ import { pushesBranches } from '../project-model.mjs';
 
 /**
  * The projects whose writing jobs run Git hooks before the push, which only a
- * node with a separate agent user can do. A satellite reads the rest of the
- * policy from its own settings, so only a project's overrides count there.
+ * node with a separate agent user can do.
  *
  * @param {Pick<QueueDeps, 'settings' | 'projects'>} deps - The services
  * @param {NodeInfo['role']} role - How the node takes part in the cluster
  * @returns {Promise<string[]>} Their ids
  */
 export const hookProjects = async ({ settings, projects }, role) => {
-  let defaults = gitPolicySchema.parse({});
-  if (role !== 'satellite') {
-    defaults = await settings.get('gitPolicy');
-  }
+  const defaults = await settings.get('gitPolicy');
   const all = await projects.list();
 
   return all

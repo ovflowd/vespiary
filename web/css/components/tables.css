@@ -197,6 +197,11 @@ td.actions-cell > .row-actions {
   gap: 0.25rem;
   flex: none;
 }
+.queue-job-meta > .sk-text {
+  align-content: center;
+  width: 7rem;
+  min-height: 1lh;
+}
 .queue-job-relation {
   min-width: 0;
   overflow: hidden;

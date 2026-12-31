@@ -1,6 +1,7 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { currentReplacement, replaced } from './range-approval.mjs';
 import { assertOrigins } from './repair-origin.mjs';
@@ -21,7 +22,9 @@ import { group } from './summary.mjs';
 export const live = e =>
   group(e) !== 'Retired' && !needsReconciliation(e) && !e.inFlight;
 
-/** @param {ModuleContext} ctx - Leader
+/** @typedef {{services:{jobs:Pick<ModuleContext['services']['jobs'],'get'|'workRoot'>}}} SeriesContext */
+
+/** @param {SeriesContext} ctx - Job lookups
  * @param {Job} work - Published job
  * @returns {Promise<string[]>} The work and everything it continues. The last id names the series */
 const lineage = async (ctx, work) => {
@@ -47,7 +50,7 @@ const lineage = async (ctx, work) => {
 /**
  * Older queues used a rerun's id for the rerun and all its descendants.
  * Resolve every live entry from the durable series before comparing it.
- * @param {ModuleContext} ctx - Leader
+ * @param {SeriesContext} ctx - Job lookups
  * @param {Entry} entry - Queue entry
  * @param {Job} [work] - Already loaded job
  */
@@ -72,6 +75,18 @@ async function refreshSeries(ctx, entry, work) {
   }
   const line = await lineage(ctx, job);
   entry.series = line.at(-1);
+}
+
+/** A rejection of a removed round holds the later ones, which find it by their
+ * series alone. Rounds with a replacement keep the link instead.
+ * @param {SeriesContext} ctx - Job lookups
+ * @param {Lane} lane - Project queue */
+async function refreshRemoved(ctx, lane) {
+  for (const e of lane.entries) {
+    if (e.state === 'removed' && !e.supersededBy) {
+      await refreshSeries(ctx, e);
+    }
+  }
 }
 
 /** Another round of the original replaces its check repair without holding it.
@@ -101,7 +116,8 @@ export async function heldRepairs(ctx, options, lane, { entry, source }) {
 export function retire(e, reason) {
   e.state = 'retired';
   e.reason = reason;
-  delete e.approved;
+  unapprove(e);
+  delete e.ready;
   delete e.retryAt;
 }
 
@@ -193,12 +209,43 @@ export async function withdraw(ctx, p, { lane, entry: e }, reason) {
   replace(lane, e, next);
 }
 
-/** @param {ModuleContext} ctx - Daemon
+/** Apply local admission rules to a proposed lane before remote inspection.
+ * @param {SeriesContext} ctx - Job lookups
+ * @param {Lane} lane - Queue including new entry
+ * @param {Job} job - Reviewed work
+ * @returns {Promise<Entry>} Proposed entry after replacing older rounds */
+export async function checkAddition(ctx, lane, job) {
+  const entries = lane.entries;
+  const added = entries.at(-1);
+  if (!added) {
+    throw conflict('Missing reviewed entry');
+  }
+  await supersede(ctx, lane, job, added);
+  for (const e of entries.slice(0, -1)) {
+    if (group(e) === 'Retired') {
+      continue;
+    }
+    if (!e.sourceBranch && added.sourceBranch) {
+      const source = await ctx.services.jobs.get(e.id);
+      e.sourceBranch = sourceBranch(source);
+    }
+    if (
+      e.head === added.head ||
+      (added.sourceBranch && e.sourceBranch === added.sourceBranch)
+    ) {
+      throw conflict('Source branch or reviewed commit already queued');
+    }
+  }
+  return added;
+}
+
+/** @param {SeriesContext} ctx - Job lookups
  * @param {Lane} lane - Updated queue
  * @param {Job} job - New head
  * @param {Entry} added - Newly approved entry */
 export async function supersede(ctx, lane, job, added) {
   await refreshSeries(ctx, added, job);
+  await refreshRemoved(ctx, lane);
   for (const e of lane.entries) {
     if (e === added || (group(e) === 'Retired' && e.state !== 'retired')) {
       continue;
@@ -234,6 +281,7 @@ export async function prune(ctx, p, lane) {
   const entries = lane.entries
     .filter(live)
     .toSorted((a, b) => b.id.localeCompare(a.id));
+  const before = new Map(entries.map(e => [e, e.series]));
   for (const e of entries) {
     if (e.state === 'failed' && e.fix) {
       await refreshSeries(ctx, e);
@@ -262,6 +310,9 @@ export async function prune(ctx, p, lane) {
       }
       await withdraw(ctx, p, { lane, entry: e }, error.message);
     }
+  }
+  if (entries.some(e => e.series !== before.get(e))) {
+    await refreshRemoved(ctx, lane);
   }
   for (const entry of cycleBlocked(lane)) {
     entry.state = 'failed';

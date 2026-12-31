@@ -23,6 +23,25 @@ vespiary merge-queue grant demo --base main --scope "$scope" --url https://dashb
 vespiary merge-queue revoke demo --base main
 ```
 
+To preview a grant's GitHub checks and waiting reviews, pass the project ID from the queue listing to
+`vespiary merge-queue ls --grant-project "$project_id" --base main --json --url https://dashboard.example --session -`.
+The preview requires an owner passkey session. Use the same session for the preview and the grant.
+Previewing leaves the session available to authorize the grant.
+With `grant --include-waiting`, pass `--review-keys` with the comma-separated keys from the
+preview to select which waiting reviews the grant covers. Use the preview's `waitingScope`.
+
+To accept the listed findings on one reviewed commit, sign in with your passkey after
+the request appears. This takes `manage` in the project, as any answer to a review loop does.
+Within five minutes, supply the session and the displayed reference.
+This files follow-ups and submits the commit for checks. Acceptances recorded by earlier
+versions cannot be queued. Request a fresh review for them.
+
+```sh
+vespiary approvals approve ABCD --land-as-is --url https://dashboard.example --session -
+```
+
+For `--land-as-is`, supply the approval ID or its reference in any case.
+
 To approve several individual landings, use the listed `decisionRef` values.
 
 ```sh
@@ -37,6 +56,8 @@ each waiting entry and why work is blocked. It also shows which entries land tog
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
+A command that acts on an existing entry uses its active queue when you omit `--base`.
+If the job is active on several branches, specify `--base`.
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
@@ -50,7 +71,7 @@ login. To reach a daemon with another home or socket, pass `--home` or `--socket
 From any other machine, use a URL and an API token:
 
 ```sh
-vespiary tokens create --role admin --label laptop --ttl 30d     # on the server; shown once
+vespiary tokens create --for alice --allow owner --label laptop   # on the server; shown once
 # save the token it prints in ~/.config/vespiary-token (mode 0600) on this machine, then:
 export VESPIARY_URL=https://vespiary.example.com
 export VESPIARY_TOKEN="$(cat ~/.config/vespiary-token)"
@@ -58,8 +79,12 @@ vespiary status
 ```
 
 `--url` and `--token` work on every command that talks to a daemon. `--token` takes a secret like
-any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. An
-`observer` token can read. An `admin` token can do everything.
+any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
+acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
+read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
+`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as adding
+people, making tokens or adding Git accounts. Those need the dashboard, or the CLI on the server.
+Everybody can also make their own on the dashboard, under **Profile → API tokens**.
 
 ## Conventions
 
@@ -148,19 +173,23 @@ a daemon ([security.md](security.md#commands-run-as-root)).
 The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
-  `remove`, `reset`, `edit`, `export`, `import`, `schema`
+  `remove`, `reset`, `edit`, `export`, `import`, `schema`. For restoring older exports with
+  legacy project CI values, see [seed configuration](configuration.md#seed).
 - `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
-  `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
+  `messages`, `drop`, `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
-  `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
+  `start`, `stop`, `restart`, `nudge`, `messages`, `drop`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
-  `node`, `model`, `clear`. Use `vespiary queue again <id>` to run a job again. The daemon reports
+  `node`, `model`, `clear`. Use `vespiary queue again <id>` to run a job again. Use `--start-fresh` or
+  **Start fresh** in the dashboard’s **Run again** menu to ignore unfinished edits
+  (commits of the same job stay on its branch). Otherwise
+  the job tries to [recover them on the previous node](architecture.md#jobs). The daemon reports
   `resumed` for parked jobs and jobs cancelled while waiting, keeping their place. Failed jobs
   and other cancellations with attempts left go to the end of their priority with the same ID
-  and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs with
-  a moving branch base use the current default branch. The job page also offers the original
+  and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs
+  start from the current tip of the branch they were for. The job page also offers the original
   base commit when recorded. Use Ctrl+K or Cmd+K to find a job in the dashboard.
   The old `resume`, `retry` and `rerun` commands and REST routes retain their original
   behavior for one minor version and are deprecated. `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
@@ -186,6 +215,7 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
+- `tasks`, [the issues jobs work on](issues.md#tasks): `ls` with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md).
@@ -201,17 +231,21 @@ The rest are groups of subcommands:
   commands below
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage and its share of
   the next automatic runs), `show`, `add`, `login`, `update` (`--weight` sets that
-  [share](providers.md#account-weights)), `enable`, `disable`, `rm`, `test`. `accounts login <id>`
+  [share](providers.md#account-weights)), `enable`, `disable`, `rm`, `test`. `rm` also deletes the
+  account's login on every satellite it was signed in on from here. `accounts login <id>`
   signs an account in through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
   (a hidden prompt, or stdin), and works against a remote daemon with `--url`
   ([providers.md](providers.md#signing-in-on-a-headless-server)); `--qr` also draws the link as a
   QR code, `--print` only prints the command to run by hand, `--cancel` stops the account's running
-  sign-in, whoever started it.
+  sign-in, whoever started it. `--node <node>` signs it in on that satellite instead, which gets a
+  login of its own ([providers.md](providers.md#signing-in-on-a-satellite)).
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
-  account, roles): `ls`, `show`, and `models` for configured or locally installed models
+  account, roles): `ls`, `show`, `models` for configured or locally installed models, and
+  `conform <provider[:model]>`, which [runs a provider for real](providers.md#checking-a-provider-for-real)
+  to check that it works with Vespiary (`--account`, `--yes`), admin only
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
-  `ci` for [GitHub CI](ci-observe.md), `import` from a
+  `members` (who has a role in one), `ci` for [GitHub CI](ci-observe.md), `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
   [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
   and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`).
@@ -222,26 +256,34 @@ The rest are groups of subcommands:
   `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
+  `roles` (the [roles](messaging.md#groups) there are), `groups` (the roles of one person),
   `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
-  connected bots), `rm` (their passkeys, invites and API tokens go too), and their dashboard
-  passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's and their
-  open invites, `invite <name>` makes a one-time link that adds a passkey for them (`--role` adds
-  them first, `--ttl`, `--label`)
+  connected bots), `rm` (their passkeys, invites, Git accounts and API tokens go too), and their
+  dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's
+  and their open invites, `invite <name>` makes a one-time link that adds a passkey for them
+  (`--role` adds them first, `--ttl`, `--label`)
+- `groups`, [permission groups](messaging.md#groups): `ls` (the default), `add`, `set`, `rm`.
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
-  Use `messaging progress attention` for actionable notices and
+  Use `messaging progress attention`, the default, for only what asks you to act and
   `config set messaging.notifications.channels.wa.dm.finished 30m` for a half-hourly digest
   on the channel named `wa`. See [notification settings](messaging.md#what-vespiary-sends).
+  Use `config set messaging.notifications.reminderMinutes 60` to enable repeat reminders
+  for pending decisions. The default is off. Set it to `0` to turn them off again.
   Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
   Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
-  (a `node` token and the command that joins a machine, printed once:
-  `nodes add [name] [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
+  (the command that joins one machine, printed once, which [stops after 24
+  hours](cluster.md#satellites); `--ttl` is how long the node works:
+  `nodes add [name] [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`; `--script` prints
+  a script that [sets up a new cloud machine](deployment/cloud.md) instead, and `--ssh <host>` sets a
+  Linux machine up over your own `ssh`, or updates it, also one that cannot open the primary
+  ([cluster.md](cluster.md#adding-a-machine-over-ssh))),
   `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
   `nodes tunnel` for the local listener or a satellite's own end,
   `nodes tunnel <id>` for one satellite on the primary;
-  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm`, and
+  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm` (ends the node's token too), and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
   `held`, `accept` and `reject` (drops and fetches that wait for you)
@@ -258,9 +300,11 @@ The rest are groups of subcommands:
 - `models`, local models ([providers.md](providers.md#local-models-ollama-and-mlx)): `search` the
   catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
-- `tokens`, API tokens: `ls` (`by` is who made it: a person, `cli` for the CLI on the server, or
-  `-` when unknown), `create`, `revoke`. A person's tokens end when they are no longer an owner
-  ([security.md](security.md#who-can-do-what))
+- `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`, and
+  `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
+  given). `--for` can be left out while there is one owner. `--role node|operator|observer|admin`
+  instead makes one that belongs to nobody, on the server only: `node` for a machine, the others for
+  MCP clients until 0.3.0
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,
   `sessions`, `logout`, `logout-all`
@@ -288,7 +332,9 @@ The rest are groups of subcommands:
   ([updates.md](updates.md#system-packages); `--remove` takes it out)
 
 `gate`, `exec-wrapper`, `sign`, `git-sign` and `signer serve` are internal: the gate hook, the job
-launcher, the commit signer and the signing program of [git profiles](#git).
+launcher, the commit signer and the signing program of [git profiles](#git). Agents and their git
+run `gate`, `sign` and `git-sign` all the time, so these three load only what they need, not the
+whole CLI.
 
 ## Capacity
 
@@ -319,12 +365,16 @@ Most pages match the group of the same name.
   `jobs result|usage|samples <id>`. Use `jobs logs <id> --pretty -f` to follow Claude Code or Codex
   messages, commands and exit statuses. The transcript masks common credentials. Raw output may
   contain secrets.
+  `jobs diff <id>` lists the commits and files a job changed, and `jobs diff <id> <path>` prints one
+  file's diff. Run it against the node that ran the job: others may not have the commits.
+  If the agent itself merged or rebased onto a newer target, the changes that came with it are
+  listed as well.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
 - Use `integrations ls|test|rm` for connections on Integrations → Installed. The other tabs
   use `accounts`, `git`, `models`, `projects sources`, `runners` and `messaging`.
 - People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
-  a passkey.
+  a passkey. **Manage groups** is `groups`. A project's **Members** is `projects members` and `people groups`.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth sessions|logout|logout-all`, `tokens`, `security log` and `audit`.
 
@@ -343,8 +393,8 @@ For `projects repos`, pass the last repository path to `--after` and the returne
 
 ## Audit log
 
-`vespiary audit --search deploy --since 2026-12-01 --until 2026-12-07` matches actor, action
-or target across both UTC dates and the days between them. Use `--actor` and `--action` for
+`vespiary audit --search deploy --since 2026-12-01 --until 2026-12-07` matches actor, action,
+target or token id across both UTC dates and the days between them. Use `--actor` and `--action` for
 exact matches. Pass the last entry's ID to `--before` to read older entries.
 Use `--follow <id>` to stream matching entries after that ID, oldest first, or
 `--follow 0` to start at the oldest retained entry. Stop with Ctrl-C or set `--limit`.
@@ -377,6 +427,7 @@ vespiary orchestrator use claude:opus --effort high
 vespiary orchestrator restart
 vespiary orchestrators set night codex:gpt-5.5 --effort medium
 vespiary usage --by effort
+vespiary usage --by fix   # first passes by project and model, including fallback costs
 vespiary queue model j_123 ollama:qwen3:8b
 vespiary swarm fallbacks set codex:gpt-5.5 grok ollama:qwen3:8b
 vespiary swarm show
@@ -408,6 +459,7 @@ without targets to turn fallback off.
 
 ```sh
 vespiary queue add -p web --priority 10 @task.md
+vespiary queue add -p web --cpu-cores 2.5 --cpu-affinity 0-3 "Check the build"
 vespiary queue add -p ml --gpu "Benchmark the model in a CUDA container"
 vespiary queue move j_01... top
 vespiary queue node j_01... any             # let any node take a waiting job
@@ -552,33 +604,41 @@ When a job finishes with changes, Vespiary files a `source.write` approval listi
 line as `delete:`, `add:` or `change:` and the path, every delete first; a delete that does not fit
 in the approval is held back and never written. It lists up to 20 added or changed files, and the
 Projects page's Write-backs tab and `vespiary projects writes --json` list them all. A chat
-announcement shows 400 characters: a longer list can be denied from chat, but approved only on the
-dashboard or with `vespiary approvals approve <ref>`. Excluded paths are never written back either,
-since their remote copy was never compared, nor are paths at or under a link, an unreadable file or
-another entry the snapshot left out. Once it is approved, the node that ran the job reads the remote
-again and writes the files back, unless the remote changed under them since the snapshot: a file the
-job touched that changed, a link or folder where the job adds a file, a link on the way to any path
-it touches on Samba (which follows links itself), or a new name that differs only by case from one
-there. Then nothing is written, the write ends as a `conflict`, the job's branch keeps the work, and
-an alert says so. A project's writes are applied one at a time, across a cluster's members too. A
-file the job changed is written over in place, so it keeps its owner, group, mode and ACLs, and the
-execute bit follows the job's (not on Samba); a new file gets 0644, or 0755 when executable, less
-the server's umask. A failed upload stops the write before any delete, but the files written before
-it stay, and the write ends as `failed`, with an alert. A write whose remote or project folder was
-changed after the approval was filed fails without writing, and removing a project denies its
-pending writes and withdraws their approvals. `vespiary projects writes` and the Projects page's
-Write-backs tab show each write and its outcome; approve or deny with `vespiary approvals`.
-`vespiary projects write <id>` lists a write's files with their lines added and removed, and
-`vespiary projects write <id> <path>` prints one file's diff.
+announcement shows only the start of that list, and can approve the write back all the same.
+Excluded paths are never written back either, since their remote copy was never compared, nor are
+paths at or under a link, an unreadable file or another entry the snapshot left out. Once it is
+approved, the node that ran the job reads the remote again and writes the files back, unless the
+remote changed under them since the snapshot: a file the job touched that changed, a link or folder
+where the job adds a file, a link on the way to any path it touches on Samba (which follows links
+itself), or a new name that differs only by case from one there. Then nothing is written, the write
+ends as a `conflict`, the job's branch keeps the work, and an alert says so. A project's writes are
+applied one at a time, across a cluster's members too. A file the job changed is written over in
+place, so it keeps its owner, group, mode and ACLs, and the execute bit follows the job's (not on
+Samba); a new file gets 0644, or 0755 when executable, less the server's umask. A failed upload
+stops the write before any delete, but the files written before it stay, and the write ends as
+`failed`, with an alert. A write whose remote or project folder was changed after the approval was
+filed fails without writing, and removing a project denies its pending writes and withdraws their
+approvals. `vespiary projects writes` and the Projects page's Write-backs tab show each write and
+its outcome; approve or deny with `vespiary approvals`. `vespiary projects write <id>` lists a
+write's files with their lines added and removed, and `vespiary projects write <id> <path>` prints
+one file's diff.
 
 ## Orchestrators
 
-`orchestrator nudge` and `orchestrators nudge` require an admin token. The same control can
-type arbitrary text into a session as an administrator, including another orchestrator's
-session. Orchestrator tokens rely on automatic wakes and cannot use this control.
+`orchestrator nudge` and `orchestrators nudge` take an owner or somebody with `operate` in every
+project. Only an owner sends a message with them: it is typed into the session as an administrator's,
+including another orchestrator's, so over `--url` it needs a token that can do everything an owner
+can. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
 A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
 a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+
+A queued message is typed at most once. `vespiary orchestrator messages` lists IDs, kinds,
+lengths and states. An `unconfirmed` one was typed but not seen submitted, also across restarts:
+check `vespiary orchestrator pane`, press Enter there if it still waits in the input, or discard
+it with `vespiary orchestrator drop <message-id>` and send it again. A drop cannot recall a
+submitted turn. For another instance use `vespiary orchestrators messages <id>` and
+`vespiary orchestrators drop <id> <message-id>`.
 
 A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
 orchestrator, whatever words it uses. It waits on a person only when it is an approval
@@ -599,6 +659,9 @@ vespiary orchestrators attach work           # its tmux session; Ctrl-b d detach
 vespiary orchestrators rm night              # ends its session and revokes its token
 ```
 
+A headless orchestrator has no session to attach to. `vespiary orchestrators pane night` prints what its
+turn says so far ([headless turns](architecture.md#headless-turns)).
+
 `main` cannot be removed, only disabled.
 
 ## Git
@@ -607,6 +670,11 @@ Git accounts say how Vespiary reaches a host, profiles say who commits and how c
 and each project picks one of each (or takes its host's defaults). They live on the primary, so
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
+
+Use `vespiary git hosts disable-ci-write <id>` to turn off queued run cancellation
+for a managed GitHub connection.
+Use `vespiary git hosts enable-ci-write <id>` on the server to allow queued run cancellation
+with an existing [managed GitHub App](git-hosts.md#inspect-and-renew-a-connection).
 
 For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)
 for the `projects set` command.

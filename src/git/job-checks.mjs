@@ -1,3 +1,4 @@
+import { checkRunsSchema } from '#executor/check-report.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
   FALLBACK_BRANCH_PREFIX,
@@ -9,11 +10,11 @@ import {
   requestedBranch,
 } from './branches/work-target.mjs';
 import { effectivePolicy } from './policy.mjs';
-import { laneFor, policyFor } from './queue/policy.mjs';
+import { joinsByItself, laneFor, policyFor } from './queue/policy.mjs';
 
 /** @import {Job, Project, SettingsService, KvService, JobsService} from '#services/types.d.ts' */
 /** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'> & Partial<Pick<Job,'id'|'state'>>} Work */
-/** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>,workBases?:JobsService['workBases']}}} Lookup */
+/** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'> & Partial<Pick<KvService,'keys'>>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>,workBases?:JobsService['workBases']}}} Lookup */
 
 /** Somebody can merge a pull request on the host, and a branch that a person
  * named may have one. The branch tells, since the job that opened the pull
@@ -89,13 +90,13 @@ async function agreesWithEnrollment({ jobs }, project, job, target) {
 /** @param {Lookup} services - Settings and jobs
  * @param {Project} project - The job's project
  * @param {Work} [job] - The job
- * @returns {Promise<string[][]|undefined>} The shorter list, or nothing
+ * @returns {Promise<{checks:string[][],jobChecks?:string[][],queueReviewedWork:boolean}|undefined>} Queue policy if this branch uses the queue
  * @throws When the target has no queue that is on */
 async function checksBeforeQueue(services, project, job) {
   const { settings } = services;
   const ctx = { services };
-  const { bases, checks, jobChecks } = await policyFor(ctx, project);
-  if (!job || !jobChecks?.length || !checks.length) {
+  const policy = await policyFor(ctx, project);
+  if (!job || !policy.checks.length) {
     return;
   }
   const defaults = await settings.get('gitPolicy');
@@ -104,14 +105,14 @@ async function checksBeforeQueue(services, project, job) {
     return;
   }
   const target = await targetOf(services, project, job);
-  const address = target && queueAddress(bases, target);
+  const address = target && queueAddress(policy.bases, target);
   if (!target || !address) {
     return;
   }
   const agrees = await agreesWithEnrollment(services, project, job, target);
   if (agrees) {
     await laneFor(ctx, project, address);
-    return jobChecks;
+    return policy;
   }
 }
 
@@ -128,9 +129,53 @@ async function checksBeforeQueue(services, project, job) {
  */
 export async function jobChecksFor(services, project, job) {
   try {
-    const list = await checksBeforeQueue(services, project, job);
-    return list;
+    const policy = await checksBeforeQueue(services, project, job);
+    return policy?.jobChecks?.length ? policy.jobChecks : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** @param {Lookup} services - Settings and jobs
+ * @param {Project} project - The job's project
+ * @param {Work} work - Candidate for automatic enrollment
+ * @returns {Promise<string[]>} Only verified commands from the final gate */
+export async function passedChecksFor(services, project, work) {
+  const { gatePassed, gateCommit, commit, checkRuns, pushed, gateChecks } =
+    work.metadata;
+  if (
+    pushed !== true ||
+    gatePassed !== true ||
+    !commit ||
+    gateCommit !== commit
+  ) {
+    return [];
+  }
+  const runs = checkRunsSchema.safeParse(checkRuns).data;
+  if (!runs?.length) {
+    return [];
+  }
+  try {
+    const queue = await checksBeforeQueue(services, project, work);
+    if (!queue || !joinsByItself(project, queue, true)) {
+      return [];
+    }
+    const commands =
+      gateChecks === 'jobChecks' ? queue.jobChecks : queue.checks;
+    return (commands ?? [])
+      .map(argv => JSON.stringify(argv))
+      .filter((command, index) => {
+        const run = runs.findLast(
+          item => item.index === index && item.state !== 'target'
+        );
+        return (
+          run?.reason === 'exit' &&
+          run.code === 0 &&
+          (!run.state || run.state === 'passed') &&
+          run.command === command
+        );
+      });
+  } catch {
+    return [];
   }
 }

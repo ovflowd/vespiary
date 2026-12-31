@@ -251,7 +251,35 @@ const driveStream = () => {
 };
 
 /**
- * Lets the feed miss two alerts and open again. The next alert gets through.
+ * Only what the log stores is a line of it: an event without an id is gone
+ * after a reload.
+ *
+ * @type {StoryObj<typeof LogsPage>}
+ */
+export const StoredEventsOnly = {
+  beforeEach: driveStream,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByRole('link', { name: 'Update docs' });
+    const rows = canvas.getAllByRole('row').length;
+    for (const [type, fields] of Object.entries({
+      'data.changed': { data: { area: 'account' } },
+      'webchat.message': { data: { personId: 'pe_1' } },
+      alert: { id: 7, data: { text: 'Disk almost full' } },
+    })) {
+      const event = { type, at: Date.now(), nodeId: 'n_1', ...fields };
+      events.dispatchEvent(
+        new MessageEvent(type, { data: JSON.stringify(event) })
+      );
+    }
+    await canvas.findByText(/Disk almost full/);
+    await expect(canvas.getAllByRole('row')).toHaveLength(rows + 1);
+  },
+};
+
+/**
+ * Lets the feed miss two alerts and open again, as also when it opens late
+ * behind a proxy that never answers the socket. The next alert gets through.
  *
  * @param {number} at - When the first happened
  * @returns {() => void} Restores what the daemon answers

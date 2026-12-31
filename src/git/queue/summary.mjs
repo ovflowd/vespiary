@@ -7,6 +7,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 
 import { leaderOf } from './batch.mjs';
+import { isAside } from './edit-entry.mjs';
 
 /** @import {Lane,Entry} from './merge.mjs' */
 
@@ -76,7 +77,12 @@ export function summary(lane, now) {
   );
   /** @type {Map<string,number>} */
   const places = new Map();
-  return lane.entries.map(e => {
+  return lane.entries.map(stored => {
+    // Rebuilt approved work is stored as undecided for the pass before its push.
+    const e =
+      stored.state === 'needs decision' && leaderOf(lane, stored).ready
+        ? { ...stored, state: 'approved', ready: true }
+        : stored;
     const category = group(e);
     const missing = e.depends.filter(id => !landed.has(id));
     const together = leaderOf(lane, e).batch?.ids ?? [];
@@ -86,18 +92,14 @@ export function summary(lane, now) {
     const inLine =
       ['Landing', 'Waiting'].includes(category) &&
       !missing.length &&
-      e.state !== 'repairing';
+      e.state !== 'repairing' &&
+      !isAside(e);
     if (inLine && !places.has(place)) {
       places.set(place, places.size);
     }
     const queuedBehind = inLine ? Number(places.get(place)) : 0;
-    const { hostCiWait, ...entry } = e;
     return {
-      ...entry,
-      ...(hostCiWait &&
-        (!entry.ciWait || hostCiWait.since < entry.ciWait.since) && {
-          ciWait: hostCiWait,
-        }),
+      ...visibleEntry(e),
       ...(e.reason && { reason: readable(e.reason) }),
       category,
       batchWith: together.filter(id => id !== e.id),
@@ -108,12 +110,32 @@ export function summary(lane, now) {
   });
 }
 
+/** @param {Entry} entry - Stored queue entry
+ * @returns {Omit<Entry,'hostCiWait'>} Entry details safe to display */
+function visibleEntry({ hostCiWait, ...visible }) {
+  delete visible.accepted;
+  delete visible.plain;
+  if (visible.repair) {
+    visible.repair = { ...visible.repair };
+    delete visible.repair.pairs;
+    delete visible.repair.cheap;
+  }
+  if (
+    hostCiWait &&
+    (!visible.ciWait || hostCiWait.since < visible.ciWait.since)
+  ) {
+    visible.ciWait = hostCiWait;
+  }
+  return visible;
+}
+
 /** @param {Entry} e - Current entry
  * @param {{category:string,missing:string[],together:string[],now:number,lane:Lane}} context - Its place in the queue
  * @returns {string} Why it waits, or how far it got */
 function describe(e, { category, missing, together, now, lane }) {
   if (
     category === 'Failed' ||
+    e.checksWait?.missingAt !== undefined ||
     e.state === 'needs decision' ||
     (e.retryAt ?? 0) > now
   ) {
@@ -167,7 +189,7 @@ function position(entry, ahead, status) {
   if (entry.state === 'landing') {
     return `landing: ${entry.id}`;
   }
-  if (!ahead) {
+  if (!ahead || entry.checksWait?.missingAt !== undefined) {
     return status;
   }
   const detail =

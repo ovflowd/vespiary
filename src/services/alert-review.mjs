@@ -20,7 +20,11 @@ function stuckCause({ kind, data }) {
   if (/^Could not publish /i.test(reason)) {
     return 'publication';
   }
-  if (/^Review infrastructure failed\b/i.test(reason)) {
+  if (
+    /^(?:Review (?:infrastructure failed|report refused|declined|format correction changed)|Invalid review output)\b/i.test(
+      reason
+    )
+  ) {
     return 'review';
   }
 }

@@ -5,8 +5,10 @@ import { swarmSchema } from '#config/sections/agents.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
+import { turnedDownBy } from '../approvals.mjs';
+import { reviewKey } from '../grant-cover.mjs';
 import { laneFor } from '../policy.mjs';
-import { holdGranted } from '../standing-grant.mjs';
+import { grantReview } from '../standing-grant.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 
@@ -177,8 +179,11 @@ const queueSettings = {
   requiredChecks: [[], true],
   requireSignature: [false, true],
   checks: [[['npm', 'test']], true],
+  checkReaders: [[{ command: ['npm', 'test'], reader: 'node' }], true],
   // The queue runs all of `checks` before anything lands, whatever a job ran.
   jobChecks: [[['npm', 'run', 'test:changed']], false],
+  // The job's first fix precedes review and cannot repair a queue entry.
+  firstFixModel: ['claude:other', false],
   allowBaselineFailures: [false, true],
   mergeMethod: ['rebase', true],
   preparationConcurrency: [3, false],
@@ -480,34 +485,63 @@ it('reads an answered request without options as turned down, unless it expired'
     ['expired', false],
   ])) {
     const entry = { id: 'j_1', actor: 'pe_owner', candidate: 'abc' };
-    const request = { state, detail: { landing: { base: 'main' } } };
-    const ctx = {
-      clock: { now: () => 0 },
-      services: {
-        projects: { get: async () => ({ id: 'demo', defaultBranch: 'main' }) },
-        jobs: {
-          workBases: async () => new Map([[entry.id, 'main']]),
-          independentReview: async () => true,
-        },
-        approvals: { list: async () => [request] },
-      },
-      requiredChecks: async () => async () => true,
+    const request = {
+      state,
+      detail: { landing: { base: 'main' } },
+      deciderPersonId: 'pe_owner',
+      decidedAt: 1,
     };
-    const work = { lane: { base: 'main', entries: [entry] }, entry };
-    const waits = await holdGranted(
-      /** @type {Parameters<typeof holdGranted>[0]} */ (
+    const ctx = { services: { approvals: { list: async () => [request] } } };
+    const { all } = await turnedDownBy(
+      /** @type {Parameters<typeof turnedDownBy>[0]} */ (
         /** @type {unknown} */ (ctx)
       ),
-      /** @type {Project} */ (/** @type {unknown} */ ({})),
-      /** @type {Parameters<typeof holdGranted>[2]} */ (
-        /** @type {unknown} */ (work)
+      /** @type {Parameters<typeof turnedDownBy>[1]} */ (
+        /** @type {unknown} */ ({ base: 'main', entries: [entry] })
       ),
-      {
-        approvalMode: 'standing',
-        autoLandAfterRepair: true,
-        checks: [['npm', 'test']],
-      }
+      /** @type {Parameters<typeof turnedDownBy>[2]} */ (
+        /** @type {unknown} */ (entry)
+      )
     );
-    assert.equal(waits, held, state);
+    assert.equal(all.length > 0, held, state);
+  }
+});
+
+it('shows coverage for reviews inside the window or explicitly included', async t => {
+  const entry = {
+    id: 'j_unticked',
+    head: 'a'.repeat(40),
+    review: 'j_review',
+    reviewedAt: 5,
+    state: 'waiting',
+    priority: 0,
+    depends: [],
+  };
+  const older = { ...entry, reviewedAt: 4 };
+  const grant = {
+    actor: 'person:owner',
+    since: 5,
+    until: 100,
+  };
+  const included = { ...grant, covered: [reviewKey(older)] };
+  const empty = { ...grant, excluded: [] };
+  const excluded = { ...grant, excluded: [reviewKey(entry)] };
+  for (const [name, review, terms, now, expected] of /** @type {const} */ ([
+    ['inside the window with omitted exclusions', entry, grant, 10, 'covered'],
+    ['inside the window with empty exclusions', entry, empty, 10, 'covered'],
+    ['before the window without inclusion', older, grant, 10, 'waiting'],
+    ['before the window with inclusion', older, included, 10, 'covered'],
+    ['at expiry with inclusion', older, included, 100, 'waiting'],
+    [
+      'inside the window with a matching exclusion',
+      entry,
+      excluded,
+      10,
+      'waiting',
+    ],
+  ])) {
+    await t.test(name, () => {
+      assert.equal(grantReview(review, terms, now, 'standing'), expected);
+    });
   }
 });

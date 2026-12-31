@@ -143,6 +143,36 @@ const throughLink = async worktree => {
   await writeFile(join(worktree, 'current', 'config.yml'), 'job\n');
 };
 
+describe('file remote write bytes', () => {
+  it('writes nothing when a file no longer matches its blob id', async () => {
+    await using server = await createFakeRemote();
+    await using base = await mkdtempDisposable(join(tmpdir(), 'safe-'));
+    await seed(server.dir);
+    const job = await jobOnSnapshot(
+      {
+        base: base.path,
+        tools: server.tools,
+        remote: fakeRemote({ ...KINDS.sftp?.remote, root: 'site' }),
+        credentials: { privateKey: FAKE_PRIVATE_KEY },
+      },
+      worktree => writeFile(join(worktree, 'readme.md'), 'approved\n')
+    );
+    const altered = {
+      ...git,
+      blob: async () => Buffer.from('not approved\n'),
+    };
+
+    await assert.rejects(
+      writeBack({ ...job, input: { ...job.input, git: altered } }, [
+        { path: 'readme.md', action: 'modify' },
+      ]),
+      /readme\.md does not match/
+    );
+    const kept = await readFile(join(server.dir, 'site', 'readme.md'), 'utf8');
+    assert.equal(kept, 'read me\n');
+  });
+});
+
 for (const [label, kind] of Object.entries(KINDS)) {
   describe(`file remote write safety (${label})`, () => {
     it('never writes through a link the snapshot left out', async () => {

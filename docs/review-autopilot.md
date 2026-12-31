@@ -12,32 +12,57 @@ text verdict and owner escalation rules described below.
 Open **Projects → Edit → Review**. The project inherits `swarm.review.enabled` (on),
 `swarm.review.maxRounds` (7, range 1–20) and `swarm.review.provider` (the swarm provider
 unless set). Choose a provider, model and reasoning effort separately for reviews and
-fixes. Fixes use the normal worker defaults unless you override them.
+fixes. Fixes use the normal worker defaults unless you override them. You can
+choose a smaller model for fixes, including those for failing tests.
 
 The Review panel saves `providerOverrides.review`. From the CLI, include any other existing
 overrides when replacing this object. For example, on a project with no other overrides run
 
 ```sh
-vespiary projects set demo providerOverrides '{"review":{"enabled":true,"maxRounds":4,"reviewer":{"provider":"codex","effort":"high"},"fix":{"provider":"claude","model":"sonnet"},"autoFix":true,"autoQueue":false,"checks":"npm test"}}'
+vespiary projects set demo providerOverrides '{"review":{"enabled":true,"maxRounds":4,"reviewer":{"provider":"codex","effort":"high"},"fix":{"provider":"claude","model":"sonnet"},"autoFix":true,"checks":"npm test"}}'
 ```
 
 Only administrators and owners can change project review settings. Project guidance
 (`template`), triage notes (`triage`) and checks (`checks`) supplement the
 [versioned review prompt](review-prompt.md). The daemon never edits these rules or
 the configured cap. Set `autoFix` to false to leave blockers for a manual fix.
-Set `autoQueue` to false for manual enrollment.
+To add approved work to the merge queue yourself, turn off its
+[switch](merge-queue.md#queue-and-review). An `autoQueue` of false still does the same.
 
 ## Follow a work item
 
 Open **Work** and follow the review loop badge to the original job. Each attempt links to
 its report and records the reviewed SHA, findings, fix outcomes and independent rulings.
 The daemon saves each transition, its audit entry and any queued job together. The
-dashboard follows `job.review` events over SSE. A paused or blocked item leaves other
+dashboard follows `job.review` events live. A paused or blocked item leaves other
 branches free to advance.
 
 If a reviewer finishes but its report fails validation, the failed attempt shows why.
 The loop can retry twice with backoff on the same commit, since the failed attempt did not
 produce a usable verdict. These attempts do not count toward the review round limit.
+[Review retries](review-convergence.md) include the refusal and the files to cover.
+After the last refusal, anyone who may queue work in the project can choose
+**Request a fresh review** on the loop. The action is not offered once that review job has been deleted. The next cleanup stops showing a stuck
+loop as waiting once a later review approves its current commit or that commit
+enters the merge queue. The loop keeps the recorded attempts.
+
+If a provider declines the prompt or output under its policy, the loop uses one
+remaining retry for another configured model. It considers swarm fallbacks, providers
+with enabled accounts, the swarm default and preferred models. Switching accounts
+alone is insufficient. A tie-break or triage must also remain independent of the
+original reviewer. If no eligible alternative is available, the loop asks the owner.
+
+Codex reviews keep the CLI home and temporary files in separate directories inside
+the same private scratch space. A PATH alias warning alone does not stop a review.
+When the job reaches its time limit, the failure names `swarm.jobTimeoutMin`.
+A SIGTERM without that diagnosis does not establish a timeout.
+
+When the reviews of a loop still could not run, its card shows when that was and on which
+version. Once a minute the leader ends loops whose work landed or was replaced. For a loop
+that is left, a change of the Vespiary version, `setupCommand` or `reviewInstall` allows one
+more review of the same commit, once per loop. A failure from before an upgrade to this
+version gets that review too. A newer manual review takes precedence. A setup change made
+while the last attempt was running does not count; request a review yourself in that case.
 
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
@@ -139,12 +164,22 @@ node. It stops after two refused attempts, but keeps trying every five minutes w
 Git login is expired or the host is down. Retained worktrees stay intact. For unpushed
 work, use the fix job's recorded commit on its execution node. No job gets additional
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and
-retain usage-limit failover.
+use the same `swarm.fallbacks` as other jobs at a usage limit. Pinned accounts
+wait for their login. The review round shows the model reported by the executor
+when known, alongside the provider. The review job shows the fallback reason.
+A provider refusal retry considers the same configured
+reviewer choices when queued and when leased, and excludes the refused targets at
+both steps. Leasing respects node and account pins. It waits through a pinned
+account's cooldown and asks the owner when no eligible node can run the retry
+with the configured account policy.
 
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer
 verifies the fix and must rule on each dispute. The tie-break counts as a review round.
-A missing ruling, refusal, timeout or malformed verdict gets one retry.
+A reviewer that declines the inspection, or leaves out its evidence, requires a fresh
+review by another provider. If none is available, the loop stops as stuck. A
+[policy refusal by the provider](#follow-a-work-item) gets one other model. A timeout, missing ruling or malformed verdict can
+get up to two retries. See [review recovery](review-convergence.md#completion-checks-and-moving-bases).
 
 ## Automatic extensions
 
@@ -167,9 +202,9 @@ the current round and whether the daemon extended it.
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
 branch change or a new review. The [merge queue](merge-queue.md#queue-and-review)
 rechecks the source tip before landing. Automatic enrollment requires pushed work,
-an enabled queue for the branch the work was built for and no explicit manual enrollment setting
-on the project or lane. Work for an unknown or unserved branch stays reviewed without an alert.
-For a served branch with manual enrollment, the owner
+an enabled queue for the branch the work was built for and a project that does not turn off its
+[switch](merge-queue.md#queue-and-review). Work for an unknown or unserved branch stays reviewed
+without an alert. For a served branch with the switch off, the owner
 gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes. When the loop has ended, **Run again** on a cancelled or failed
@@ -179,7 +214,7 @@ fix on another branch also cancels queued reviews of the commit it replaces. Rev
 running can finish, and their verdicts still have to match the current head.
 
 A blocker that survives two claimed fixes triggers an owner decision before another fix, with
-related sites grouped by root cause. Two failed reviews or blockers at a limit without an automatic
+related sites grouped by root cause. Blockers at a limit without an automatic
 extension also put the item in **needs owner**. The decision request appears in Approvals and the
 notification center’s **Needs attention** section, and goes by private message to the people who may
 answer it. Check the blocker trend, recommendation and report. The daemon applies the owner's answer
@@ -189,11 +224,16 @@ automatically. Owners have 24 hours to choose.
   three rounds, even beyond the unattended ceiling.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
   If the next step is a fix, automatic fixes must be enabled.
-- **Accept findings** and file follow-ups (`vespiary approvals approve REF --land-as-is`)
-  accepts the listed findings from the current completed review for this SHA and files the
-  MINOR list on the original work item. This does not land the work: the merge queue still
-  needs a fresh approved review, which **Request a fresh review** on the job page starts.
-  Merge checks, signature requirements and landing approvals still apply.
+- **Accept findings** asks you to confirm with your passkey, unless you did so in that
+  browser session [in the last ten minutes](security.md#sensitive-actions) and after the request
+  appeared. Like the other answers it is for owners and for whoever has `manage` in the project. The
+  CLI on the server, API tokens and agents cannot give it. It approves the listed
+  findings for this review and commit, files follow-ups and submits the work to the merge queue.
+  The reviewer’s verdict stays in the history. A new review or a different commit needs its own
+  approval. Checks, signatures and any separate landing decision still apply.
+  If the queue cannot take the work, the request explains why and leaves out this choice.
+  Resolve the problem and reopen the request to see the available choices.
+  See [CLI approval and recovery](cli.md#merge-queue).
 - **Cancel loop** (`vespiary approvals deny REF`) stops the series without an alert. Expiry also
   stops it and leaves one.
 

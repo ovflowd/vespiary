@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { settingsInForce } from '#cluster/primary-rules.mjs';
 import { isTokenRefusal } from '#core/errors.mjs';
 import { isProcessAlive, nodeStartedAt } from '#core/proc.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
@@ -92,7 +93,8 @@ const resume = async (runtime, item) => {
   const { job, workspace } = item.state;
   const sentAt = runtime.ctx.clock.now();
   try {
-    await runtime.queue.heartbeat(item.id, item.token);
+    const beat = await runtime.queue.heartbeat(item.id, item.token);
+    item.state.job.leaseTtlMs = beat.leaseTtlMs;
     item.renewedAt = sentAt;
 
     if (job.state === 'leased') {
@@ -138,7 +140,7 @@ const stopIfStale = async (runtime, item) => {
         })
       : null,
   });
-  const messaging = await runtime.ctx.services.settings.get('messaging');
+  const { messaging } = await settingsInForce(runtime.ctx);
   const problem = await hookProblem(
     join(runtime.paths.job(job.id).dir, 'claude-settings.json'),
     {
@@ -161,6 +163,7 @@ const stopIfStale = async (runtime, item) => {
       // older workspace that never recorded a fingerprint.
       runtime.deferred.set(job.id, {
         ...job,
+        leaseSentAt: item.renewedAt,
         restart: { repositoryIdentity: state.workspace?.repositoryIdentity },
       });
       stopJob(runtime, item, 'lost');

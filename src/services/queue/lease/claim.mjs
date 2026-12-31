@@ -1,19 +1,18 @@
-import { randomToken } from '#core/ids.mjs';
-
-import { LEASE_CANDIDATES, LEASE_TOKEN_BYTES } from '../../constants.mjs';
+import { LEASE_CANDIDATES } from '../../constants.mjs';
+import { list as listNodes } from '../../nodes.mjs';
+import { fallbackPolicy } from '../availability.mjs';
+import { claimFitting } from '../claim-fitting.mjs';
 import { parkTarget } from '../failure.mjs';
-import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
-import { avoidsNode, reviewHold } from '../holds.mjs';
+import { routeJob } from '../fallbacks.mjs';
+import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
-import { estimateMemory } from '../memory.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
+import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
-import { claim } from '../rows.mjs';
 import { findCandidates } from './candidates.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { LeaseRequest, QueueDeps } from '../../types.d.ts' */
-
 /** @import { leaseTurns } from '../lease-turns.mjs' */
 
 /** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
@@ -56,18 +55,6 @@ const canClaim = async (deps, candidate, { nodeId, paused }) => {
   return !stopped;
 };
 
-/**
- * Estimate only when the node sent a memory offer.
- * @param {QueueDeps} deps - Queue storage
- * @param {Row} row - Routed job
- * @param {LeaseRequest['memory']} offer - Node headroom
- * @param {Map<string, number>} learned - What this lease has read already
- * @returns {Promise<number> | undefined} The expected memory use, or nothing
- * without an offer.
- */
-const candidateEstimate = (deps, row, offer, learned) =>
-  offer ? estimateMemory(deps, row, offer, learned) : undefined;
-
 /** @param {QueueDeps} deps - Local accounts
  * @param {LeaseRequest} request - Executing node's offer
  * @param {Row} row - Routed job
@@ -94,36 +81,20 @@ const termsCheck = async (deps, request, row) => {
   );
 };
 
-/**
- * Claim a job if its memory fits. If not, the turns say what comes next.
- * @param {QueueDeps} deps - Services
- * @param {LeaseRequest} request - Node
- * @param {{candidate:Row,target:Row,decision:Parameters<typeof recordFallback>[2]|false}} routed - Job and where it runs
- * @param {Turns} turns - What the node remembers
- * @returns {Promise<'claimed'|'next'|'hold'>} Whether to go on to the next job
+/** Wait for other nodes that could still run an independent review.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Candidate job
+ * @param {string} reason - Routing failure on this node
+ * @returns {Promise<boolean>} Whether the failure applies across the queue
  */
-const claimFitting = async (deps, request, routed, turns) => {
-  const { candidate, target, decision } = routed;
-  const { nodeId, memory } = request;
-  const estimate = await candidateEstimate(deps, target, memory, turns.learned);
-  if (estimate !== undefined && estimate > (memory?.free ?? Infinity)) {
-    return turns.pass(candidate, estimate) ? 'next' : 'hold';
+async function canParkRoute(deps, row, reason) {
+  if (reason !== noRefusalTarget || row.node_affinity) {
+    return true;
   }
-  const claimed = await claim(deps, candidate, {
-    nodeId,
-    token: randomToken(LEASE_TOKEN_BYTES),
-    now: deps.clock.now(),
-    memoryEstimate: estimate,
-    memoryCeiling: memory?.ceiling,
-  });
-  if (!claimed) {
-    return 'next';
-  }
-  if (decision) {
-    await recordFallback(deps, candidate, decision);
-  }
-  return 'claimed';
-};
+  const nodes = await listNodes(deps);
+  const hold = await jobHold(deps, row.id, nodes);
+  return !nodes.length || hold === noRefusalTarget;
+}
 
 /**
  * Claim in queue order, paging past unavailable targets without starving later jobs.
@@ -157,8 +128,11 @@ export const claimFirst = async (deps, request, filter) => {
         continue;
       }
       if (decision && 'park' in decision) {
-        const removed = await parkTarget(deps, candidate, decision.park);
-        offset -= removed;
+        const park = await canParkRoute(deps, candidate, decision.park);
+        if (park) {
+          const removed = await parkTarget(deps, candidate, decision.park);
+          offset -= removed;
+        }
         continue;
       }
       const target = decision

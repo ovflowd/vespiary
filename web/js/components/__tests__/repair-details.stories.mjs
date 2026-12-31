@@ -135,3 +135,21 @@ export const MixedAndDuplicatePaths = recordedPaths(
   [hunk, hunk],
   'Conflict in 2 files'
 );
+/** @type {StoryObj<typeof RepairDetails>} */
+export const Reused = {
+  args: {
+    repair: {
+      stage: 'verified',
+      attempts: [
+        { target: 'codex:mini', status: 'recalled', tokens: 0, duration: 0 },
+      ],
+      report: { hunks: [hunk], diff },
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: /Conflict in/ }));
+    const status = canvas.getByRole('status');
+    await expect(status).toHaveTextContent('Reused answers of codex:mini');
+    await expect(status).not.toHaveTextContent('Resolved by queue rules');
+  },
+};

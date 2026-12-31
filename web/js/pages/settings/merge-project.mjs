@@ -6,6 +6,7 @@ import {
   DraftStatus,
 } from '../../components/draft-status.mjs';
 import { FormActions } from '../../components/fields/form-actions.mjs';
+import { Locked } from '../../components/fields/form-lock.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { GitPolicy } from '../../components/git-policy.mjs';
 import {
@@ -28,6 +29,9 @@ import {
   policyIssues,
 } from '../../lib/policy-draft.mjs';
 import { useMergeQueue } from '../../lib/queue-resource.mjs';
+import { useProjects } from '../../lib/resources.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
+import { settingName } from '../../lib/setting-names.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import {
@@ -70,7 +74,7 @@ const queueGroups = {
     'requireLightweightReview',
     'autoLandAfterRepair',
   ],
-  Checks: ['checks', 'jobChecks', 'gateRepairAttempts'],
+  Checks: ['checks', 'jobChecks', 'firstFixModel', 'gateRepairAttempts'],
 };
 
 const queueColumns = [
@@ -101,7 +105,7 @@ function SavedGrants({ project }) {
         lane.project === project.id &&
         ['automatic', 'standing'].includes(lane.approvalMode)
     ) ?? [];
-  return html`${lanes.map(lane => html`<div class="stack" key=${lane.key}><strong>Saved rules · ${lane.base}</strong><${GrantControls} lane=${lane} reload=${queues.reload} /></div>`)}`;
+  return html`${lanes.map(lane => html`<div class="stack" key=${lane.key}><strong>Saved rules · ${lane.base}</strong><${GrantControls} lane=${lane} reload=${queues.reload} locked=${!isAdmin()} /></div>`)}`;
 }
 
 /**
@@ -173,21 +177,80 @@ export const ProjectPolicy = ({
   ><//>`;
 };
 
+/** @typedef {{minApprovals?:number,countOwnApprovals?:boolean}} Rules */
+
+/** One rule of a project: its own value, or that of all projects.
+ * @param {{label:string,name:keyof Rules,choices:[number|boolean,string][],rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - The rule
+ * @returns {any} Markup for the rule's field.
+ */
+const RuleField = ({ label, name, choices, rules, defaults, edit }) => {
+  const shared = choices.find(([value]) => value === defaults[name])?.[1];
+  /** @param {string} text - Chosen value, empty to follow the default */
+  const choose = text => {
+    const { [name]: _old, ...rest } = rules;
+    const chosen = choices.find(([value]) => String(value) === text);
+    edit(chosen ? { ...rest, [name]: chosen[0] } : rest);
+  };
+  return html`<${SelectField}
+    label=${label}
+    value=${String(rules[name] ?? '')}
+    onChange=${choose}
+    options=${[{ value: '', label: `Default (${shared})` }, ...choices.map(([value, text]) => ({ value: String(value), label: text }))]}
+  />`;
+};
+
+/** Who has to approve a landing of one project.
+ * @param {{rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - Its own values and those of all projects
+ * @returns {any} Markup for the project's approval rules.
+ */
+export const ProjectRules = props =>
+  html`<${Card} title="Landing approvals">
+    <div class="stack">
+      <p class="muted small">
+        What you don’t change follows the
+        <a href="#/settings/landing">global defaults</a>. Setting a value of its
+        own asks for your passkey, unless it is the strictest one.
+      </p>
+      <${RuleField}
+        ...${props}
+        label=${settingName('landing.minApprovals')}
+        name="minApprovals"
+        choices=${[1, 2, 3, 4, 5].map(n => [n, String(n)])}
+      />
+      <${RuleField}
+        ...${props}
+        label=${settingName('landing.countOwnApprovals')}
+        name="countOwnApprovals"
+        choices=${[
+          [true, 'Yes'],
+          [false, 'No'],
+        ]}
+      />
+    </div>
+  <//>`;
+
 /**
  * Share a schema request between both cards in the project editor.
- * @param {QueueProps & {git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue
+ * @param {QueueProps & {locked?:boolean,rules?:Rules,editRules?:(rules:Rules)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue, and whether the viewer may change only the landing approvals
  * @returns {Markup} The selected project's merge queue overrides or a loading
  * error
  */
-export function ProjectPolicies({ git, ...queue }) {
+export function ProjectPolicies({
+  git,
+  rules,
+  editRules,
+  locked = false,
+  ...queue
+}) {
   const showQueue = queue.project.sourceKind === 'git';
   const settings = useResource(async signal => {
-    const [schema, merge, policy] = await Promise.all([
+    const [schema, merge, policy, landing] = await Promise.all([
       api.get('/settings/schema', { signal }),
       showQueue && api.get('/settings/mergeQueue', { signal }),
       git && api.get('/settings/gitPolicy', { signal }),
+      showQueue && editRules && api.get('/settings/landing', { signal }),
     ]);
-    return { schema: schema.sections, merge, policy };
+    return { schema: schema.sections, merge, policy, landing };
   }, []);
   if (!settings.data) {
     return html`<${ErrorNotice}
@@ -195,11 +258,20 @@ export function ProjectPolicies({ git, ...queue }) {
       retry=${settings.reload}
     />`;
   }
-  const { schema, merge, policy } = settings.data;
+  const { schema, merge, policy, landing } = settings.data;
   return html`
     ${queue.project.sourceKind === 'path' && html`<p class="muted small">${FOLDER_QUEUE}.</p>`}
-    ${showQueue && html`<${ProjectPolicy} ...${queue} schema=${schema.mergeQueue} defaults=${merge.value} />`}
-    ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} />`}
+    ${
+      showQueue &&
+      html`<${Locked} locked=${locked}
+        ><${ProjectPolicy}
+          ...${queue}
+          schema=${schema.mergeQueue}
+          defaults=${merge.value}
+      /><//>`
+    }
+    ${landing && editRules && html`<${ProjectRules} rules=${rules ?? {}} defaults=${landing.value} edit=${editRules} />`}
+    ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} locked=${locked} />`}
   `;
 }
 
@@ -207,14 +279,14 @@ export function ProjectPolicies({ git, ...queue }) {
  * @returns {Markup} The project picker and selected merge queue overrides
  */
 export function MergeProjects() {
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   const [id, select] = useState('');
   const [invalid, setInvalid] = useState(false);
   const all = /** @type {any[]} */ (projects.data?.projects ?? []);
   const options = all.filter(p => p.sourceKind === 'git');
   const folders = all.some(p => p.sourceKind === 'path');
   const project = options.find(p => p.id === id);
-  const draft = useProjectDraft(project, '', ['mergeQueue']);
+  const draft = useProjectDraft(project, '', ['mergeQueue', 'rules']);
   /** @param {string} next - Selected project */
   const choose = next => {
     select(next);
@@ -244,11 +316,14 @@ export function MergeProjects() {
       ${
         project &&
         html`<${ProjectPolicies}
+            locked=${!isAdmin()}
             onInvalid=${setInvalid}
             key=${id}
             project=${project}
             patch=${draft.values.mergeQueue ?? {}}
             edit=${draft.set('mergeQueue')}
+            rules=${draft.values.rules}
+            editRules=${draft.set('rules')}
             draftForm=${draft}
           />
           <${DraftStatus} form=${draft} />

@@ -148,18 +148,30 @@ export async function assertReviewed(run, { repaired = [], ...landing }) {
  * stays, whoever made which change.
  * @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range
+ * @param {string} [attributes] - Commit whose merge attributes apply
  * @returns {Promise<Merged>} Every reviewed file is in conflict if Git crashes */
-const mergeOwn = async (run, range) => {
+const mergeOwn = async (run, range, attributes = range.base) => {
   const { base, head, fork } = range;
   try {
     const shared = await sharedVersion(run, range);
-    return await mergeTree(run, base, [`--merge-base=${shared}`, base, head]);
+    const args = [`--merge-base=${shared}`, base, head];
+    return await mergeTree(run, attributes, args);
   } catch (error) {
     ignoreCrash(error);
     const conflicts = await changedPaths(run, fork, head);
     return { tree: base, conflicts };
   }
 };
+
+/** A merge driver that the target names, such as `union`, can combine lines
+ * that otherwise conflict.
+ * @param {Run} run - Protected Git
+ * @param {Range} range - Target and reviewed range
+ * @returns {Promise<boolean>} Whether Git merges it without any driver */
+export async function mergesUnaided(run, range) {
+  const { conflicts } = await mergeOwn(run, range, NO_ATTRIBUTES);
+  return !conflicts.size;
+}
 
 /** @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range

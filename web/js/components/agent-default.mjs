@@ -81,12 +81,12 @@ export const AgentDefault = ({ provider }) => {
 };
 
 /**
- * @param {{provider:string,reload:()=>void,denied?:string|null}} props - Provider and refresh after saving
+ * @param {{provider:string,reload:()=>void,denied?:string|null,text?:string}} props - Provider, refresh after saving and the words on the button, which is an icon without them
  * @returns {Markup} The provider's model and effort chooser
  */
-export const AgentModels = ({ provider, reload, denied }) => {
+export const AgentModels = ({ provider, reload, denied, text }) => {
   const name = providerLabel(provider);
-  const label = `Models for ${name}`;
+  const label = text ? `${text} for ${name}` : `Models for ${name}`;
   const [draft, select] = useState(
     /** @type {Selection} */ ({ model: null, effort: null })
   );
@@ -100,8 +100,8 @@ export const AgentModels = ({ provider, reload, denied }) => {
     label=${label}
     detail=${denied || label}
     denied=${denied}
-    triggerClass="small icon ghost card-action-icon"
-    triggerContent=${html`<${Icon} name="sparkles" /><span class="sr-only">${label}</span>`}
+    triggerClass=${text ? 'small' : 'small icon ghost card-action-icon'}
+    triggerContent=${text ?? html`<${Icon} name="sparkles" /><span class="sr-only">${label}</span>`}
     value=${draft.model ?? ''}
     effort=${draft.effort}
     defaults=${orchestratorDefaults}

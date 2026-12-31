@@ -8,8 +8,9 @@ import {
   reviewerEvidence,
 } from './convergence.mjs';
 import { refreshReview, resultText } from './decision.mjs';
-import { queueFix } from './dispatch.mjs';
-import { approve, escalate, reviewForDecision } from './owner.mjs';
+import { declinedProviders, queueFix } from './dispatch.mjs';
+import { reviewForDecision } from './owner-choices.mjs';
+import { approve, escalate } from './owner.mjs';
 import { failedReview } from './retry.mjs';
 import { save } from './state.mjs';
 
@@ -34,7 +35,8 @@ export async function finishTriage(ctx, job) {
     delete round.triage;
     return refreshReview(ctx, job);
   }
-  const answers = await readTriage(ctx, job, round);
+  const report = await resultText(ctx, job);
+  const answers = readTriage(ctx, job, round, report);
   round.triage = {
     jobId: job.id,
     ...reviewerEvidence(job),
@@ -42,7 +44,7 @@ export async function finishTriage(ctx, job) {
   };
   await inheritContext(deps, ctx.root.id, new Set([job.id]));
   if (!answers && job.state !== 'cancelled') {
-    return failedReview(ctx, job);
+    return failedReview(ctx, job, undefined, report);
   }
   delete data.triageId;
   delete data.triageFailures;
@@ -101,13 +103,15 @@ function triageComplete(job) {
 /** @param {Context} ctx - Locked decision
  * @param {Job} job - Triage attempt
  * @param {Round} round - Findings being triaged
- * @returns {Promise<ReturnType<typeof parseTriage> | undefined>} The verdict
+ * @param {string} report - Reviewer output
+ * @returns {ReturnType<typeof parseTriage>} The verdict
  * per finding; undefined if the evidence is unusable.
  */
-async function readTriage(ctx, job, round) {
+function readTriage(ctx, job, round, report) {
   const { work } = ctx;
   if (
     job.state !== 'succeeded' ||
+    declinedProviders(ctx.data).has(job.provider) ||
     partialFixReview(ctx, job) ||
     !independentReviewer(round, reviewerEvidence(job)) ||
     job.metadata.baseCommit !== work.metadata.commit ||
@@ -116,7 +120,6 @@ async function readTriage(ctx, job, round) {
   ) {
     return;
   }
-  const report = await resultText(ctx, job);
   const ids = (round.findings ?? [])
     .filter(item => item.blocks)
     .map(item => item.id);

@@ -61,22 +61,27 @@ export const localTime = (at, timezone) => {
  * @param {Services} services - Jobs, requests, approvals, usage and the event
  * log
  * @param {number} now - Current time
+ * @param {boolean} [includeApprovals] - Include the pending approval count for live status
  * @returns {Promise<{ orchestrator: string, lines: string[], groupLines: string[] }>} The
  * orchestrator state and the lines
  */
-export const statusLines = async (services, now) => {
+export const statusLines = async (services, now, includeApprovals = true) => {
   const state = await services.eventsLog.orchestratorState();
   const counts = await services.jobs.counts();
   const requests = await services.requests.countOpen();
-  const approvals = await services.approvals.countPending();
   const usage = await services.usage.totals({ since: now - DAY_MS });
   const orchestrator =
     typeof state?.data.state === 'string' ? state.data.state : 'unknown';
   const cost = usage.costUsd > 0 ? ` · $${usage.costUsd.toFixed(2)}` : '';
 
+  let requestsLine = `**Requests** ${requests} open`;
+  if (includeApprovals) {
+    const approvals = await services.approvals.countPending();
+    requestsLine += ` · **Approvals** ${approvals} pending`;
+  }
   const groupLines = [
     `**Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`,
-    `**Requests** ${requests} open · **Approvals** ${approvals} pending`,
+    requestsLine,
   ];
   return {
     orchestrator,
@@ -218,7 +223,7 @@ const boardSection = async services => {
  */
 export const briefMessages = async (services, { now, timezone }) => {
   const since = now - DAY_MS;
-  const status = await statusLines(services, now);
+  const status = await statusLines(services, now, false);
   const finished = await finishedLine(services, since);
   const nodes = await services.nodes.list();
   const janitor = await services.settings.get('janitor');

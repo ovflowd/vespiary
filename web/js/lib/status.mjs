@@ -10,6 +10,19 @@ import { followLive } from './use-resource.mjs';
 
 /** @import { Status } from '../types.d.ts' */
 
+/** A queued job that waits for one node, with the ways out.
+ * @typedef {object} WaitingJob
+ * @property {string} id - Job ID
+ * @property {string} title - Job title
+ * @property {number} [priority] - Queue priority
+ * @property {number} [createdAt] - When the job entered the queue
+ * @property {string} provider - Required provider
+ * @property {{id:string,name:string}} node - Node the job waits for
+ * @property {boolean} signedOut - Whether the provider is signed out there
+ * @property {boolean} bound - Whether its work is saved only on that node
+ * @property {boolean} movable - Whether another node could run it
+ */
+
 /**
  * GET /status, shared by the navigation badges and the overview; kept fresh by
  * live events.

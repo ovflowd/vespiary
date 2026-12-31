@@ -1,5 +1,7 @@
+import { invalid } from '#core/errors.mjs';
 import {
   branchJob,
+  branchName,
   qualifiedBranchName,
   queueAddress,
   requestedBranch,
@@ -178,7 +180,8 @@ export async function workBases({ store }, project, ids) {
         parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,
-        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='rerunOf' LIMIT 1) AS rerun
+        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='rerunOf' LIMIT 1) AS rerun,
+        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='parent' LIMIT 1) AS parent
         FROM jobs WHERE project_id=? AND id IN ${sqlList(chunk)}`,
         [project.id, ...chunk]
       );
@@ -187,9 +190,17 @@ export async function workBases({ store }, project, ids) {
         if (!from && !base) {
           continue;
         }
+        // Jobs stored by earlier versions took the default branch here.
+        const made = [row.parent, row.rerun];
         const sources = [
           ...new Set(
-            [from, row.follow_up, row.fix, row.review_root].filter(Boolean)
+            [
+              from,
+              row.follow_up,
+              row.fix,
+              ...made,
+              row.review_root === row.id ? undefined : row.review_root,
+            ].filter(Boolean)
           ),
         ];
         evidence.set(row.id, { base, sources });
@@ -201,6 +212,55 @@ export async function workBases({ store }, project, ids) {
     }
   }
   return agreedBases(evidence, ids);
+}
+
+/** @param {string} base - Resolved branch
+ * @returns {string} The base of a new job. A bare origin/ would mean the
+ * remote's branch first. */
+export const baseFor = base =>
+  base.startsWith('origin/') ? `refs/heads/${base}` : base;
+
+/** Work made from another job is for the branch of that job. A commit, a tag or
+ * the branch of a job says nothing about it, so ask then.
+ * @param {Pick<ServiceDeps,'store'>} deps - Job history
+ * @param {Project} project - Repository
+ * @param {string} id - Job the new work comes from
+ * @param {boolean} same - Start where that job started if its branch is not
+ * known: a copy of it, work that changes nothing or work a worker asks for
+ * @returns {Promise<string|null|undefined>} The base of the new job, or nothing
+ * for the default branch
+ * @throws {VespiaryError} `E_INVALID` when somebody has to name the branch */
+export async function keptBase(deps, project, id, same) {
+  const row = await deps.store.get(
+    'SELECT base_ref FROM jobs WHERE id=? AND project_id=?',
+    [id, project.id]
+  );
+  // Another repository has branches of its own.
+  if (!row) {
+    return;
+  }
+  const ref = row.base_ref;
+  const named = requestedBranch(ref ?? '');
+  // The jobs before it may be gone, or one of them once made this branch.
+  if (named && !branchJob(named)) {
+    return ref;
+  }
+  const bases = await workBases(deps, project, [id]);
+  const base = bases.get(id);
+  if (base) {
+    return baseFor(base);
+  }
+  // Only a checkout can tell which branch these two are.
+  const open =
+    !ref ||
+    ref === 'HEAD' ||
+    (ref.startsWith('origin/') && !branchJob(branchName(ref)));
+  if (same || open) {
+    return ref;
+  }
+  throw invalid(
+    `The branch job ${id} is for is not known: it started from ${ref}. Name the base branch of the new job.`
+  );
 }
 
 /** @param {string|undefined} base - Resolved branch

@@ -219,6 +219,8 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
     [
       {
         label: 'Use defaults',
+        noun: 'project',
+        confirmVerb: 'Use defaults for',
         icon: 'undo',
         confirm:
           'Each selected project drops its chosen account, profile and gh or glab access, and uses the defaults.',
@@ -254,7 +256,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         caption="Repositories"
         columns=${[bulk.active ? SELECT_COLUMN : null, 'Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
       >
-        ${rows.map(row => html`<${ProjectRow} active=${bulk.active} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
+        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} active=${bulk.active} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
       <//>
     <//>
     <${Modal}

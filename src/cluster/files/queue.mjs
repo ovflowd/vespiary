@@ -198,6 +198,8 @@ export const cancelQueued = async (ctx, nodeId, id) => {
 const auditDelivery = async (ctx, entry, data) => {
   await ctx.services.audit.record({
     actor: entry.by.actor,
+    actorPersonId: entry.by.personId,
+    tokenId: entry.by.tokenId,
     via: entry.by.via,
     action: 'node.files.put',
     target: entry.node,

@@ -438,6 +438,20 @@ export const LandingOwnWork = {
   },
 };
 
+/** The second of two approvals.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const LandingSecondApproval = {
+  args: {
+    approval: { ...queued, counted: [{ name: 'Ada' }], needed: 2 },
+  },
+  render: Landing.render,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Details'));
+    const count = await canvas.findByText('1 of 2 approvals (Ada)');
+    await expect(count).toBeVisible();
+  },
+};
+
 /** An answered landing as the history opens it.
  * @type {StoryObj<typeof DecisionCard>} */
 export const LandingAnswered = {
@@ -546,6 +560,84 @@ export const Dismissible = {
     await userEvent.click(canvas.getByRole('button', { name: 'Dismiss' }));
     await expect(args.onDismiss).toHaveBeenCalled();
     await expect(args.onChoose).not.toHaveBeenCalled();
+  },
+};
+
+/** What the server says somebody may do with the decision.
+ * @param {boolean} dismiss - Close it unanswered
+ * @param {string[]} options - The choices that are theirs
+ * @returns {Record<string, unknown>} The request as they get it */
+const servedTo = (dismiss, options) => ({
+  ...base,
+  may: { approve: false, deny: false, cancel: false, dismiss, options },
+});
+
+/** Dismiss takes no owner: the server offers it to whoever may answer.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const DismissForWhoeverMayAnswer = {
+  parameters: {
+    rights: { admin: false, actions: ['ask', 'steer'], projects: null },
+  },
+  args: { approval: servedTo(true, ['Defer']) },
+  render: ({ approval }) =>
+    html`<${ChooseDecision}
+        approval=${approval}
+        onDone=${async () => {}}
+        startOpen
+      /><${ConfirmHost} />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('radio', { name: 'Extend one round' })
+    ).toBeDisabled();
+    await expect(canvas.getByRole('radio', { name: 'Defer' })).toBeEnabled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Dismiss' }));
+    const dialog = await canvas.findByRole('dialog');
+    await expect(dialog).toHaveTextContent('Nothing is approved');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
+};
+
+/** Whom no choice is for reads them, and gets no Dismiss.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const NoDismissWithoutTheRight = {
+  parameters: {
+    rights: { admin: false, actions: ['ask', 'request'], projects: null },
+  },
+  args: { approval: servedTo(false, []), startOpen: true },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    for (const radio of canvas.getAllByRole('radio')) {
+      await expect(radio).toBeDisabled();
+    }
+    await expect(
+      canvas.getByRole('button', { name: 'Continue' })
+    ).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
+/** Whoever may not land it may still close it, when the server says so.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const DismissWhereLandingIsRefused = {
+  args: {
+    approval: {
+      ...landing(landingChange),
+      landingDenied: 'You approved this already.',
+      may: {
+        approve: false,
+        deny: false,
+        cancel: false,
+        dismiss: true,
+        options: ['Land tested commit', 'Keep parked'],
+      },
+    },
+    onDismiss: fn(async () => {}),
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.queryByRole('button', { name: /^Choose/ })).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Dismiss' }));
+    await expect(args.onDismiss).toHaveBeenCalled();
   },
 };
 

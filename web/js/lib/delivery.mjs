@@ -1,3 +1,5 @@
+import { DELIVERY_KINDS } from './notification-defaults.mjs';
+
 export const categories = {
   approval: ['Approvals', 'Decisions waiting for your review.'],
   request: ['Requests', 'Questions waiting for a reply.'],
@@ -46,7 +48,7 @@ export const localDelivery = (
     start: 0,
     end: 0,
     channels: [],
-    kinds: Object.keys(categories),
+    kinds: DELIVERY_KINDS,
   };
   const start = prefs.start * 60 + (prefs.startMinute ?? 0);
   const end = prefs.end * 60 + (prefs.endMinute ?? 0);

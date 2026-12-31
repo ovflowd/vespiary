@@ -1,9 +1,11 @@
+import { nodeRules } from '#cluster/follow-rules.mjs';
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
+import { requestedCores } from '#config/sections/capacity.mjs';
 import { isTokenRefusal } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
-import { accountReasons } from '#services/queue/fallbacks.mjs';
+import { accountReasons } from '#services/queue/availability.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';
@@ -13,6 +15,8 @@ import { POOL_REASON } from './pool/reasons.mjs';
 import { notReadyReason, tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
+/** @import { LeaseRequest } from '#cluster/types.d.ts' */
+/** @import { PoolReason } from './pool/reasons.mjs' */
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
@@ -64,6 +68,16 @@ export const providerLimits = async (
   return limits;
 };
 
+/** A new job can be queued before the cancelled wrapper has finished saving.
+ * @param {ExecJob} job - Leased attempt
+ * @returns {string} Job whose cleanup must finish first */
+function snapshotSource(job) {
+  const prior = job.metadata.unfinished;
+  return prior && !prior.fresh && prior.node === job.leaseNode
+    ? prior.id
+    : job.id;
+}
+
 /**
  * Starts a leased job, or defers it while its previous attempt on this node is
  * still stopping.
@@ -72,7 +86,10 @@ export const providerLimits = async (
  * @param {ExecJob} job - The leased job
  */
 const startLeased = (runtime, job) => {
-  if (!runtime.tracked.has(job.id)) {
+  if (
+    !runtime.tracked.has(job.id) &&
+    !runtime.tracked.has(snapshotSource(job))
+  ) {
     void track(runtime, launch(runtime, job));
 
     return;
@@ -119,6 +136,23 @@ export const nodeAvailability = async runtime => {
 };
 
 /**
+ * What a satellite brings to a lease beyond what every node does.
+ *
+ * @param {ExecutorRuntime} runtime - The executor
+ * @returns {Promise<Pick<LeaseRequest, 'accounts' | 'rules'>>} Its accounts
+ * and rules, nothing on other nodes
+ */
+const satelliteOffer = async ({ ctx, queue }) => {
+  if (!('remote' in queue)) {
+    return {};
+  }
+
+  const rules = await nodeRules(ctx);
+
+  return { accounts: ctx.services.accounts, rules };
+};
+
+/**
  * Logs a failed lease. After a refused node token, as on a node that was
  * removed, asking again every pass would never end: getting ready backs off
  * instead, and doctor shows why.
@@ -133,6 +167,30 @@ const leasingFailed = ({ log, flags }, error) => {
     flags.ready = false;
     flags.notReady = notReadyReason(error);
   }
+};
+
+/**
+ * Notes what the next job waits for when the node gets none.
+ *
+ * @returns {{ wait: { memory: number, reason: PoolReason | null }, onWait: Pick<LeaseRequest, 'memoryBlocked' | 'cpuBlocked'> }}
+ * The memory it needs and the reason, and what the queue calls to set them
+ */
+const waitNotes = () => {
+  const wait = { memory: 0, reason: /** @type {PoolReason | null} */ (null) };
+  return {
+    wait,
+    onWait: {
+      /** @param {number} estimate - Reservation blocked by available memory */
+      memoryBlocked: estimate => {
+        wait.memory = estimate;
+        wait.reason = POOL_REASON.insufficient;
+      },
+      /** The CPU cores it needs are reserved. */
+      cpuBlocked: () => {
+        wait.reason = POOL_REASON.insufficientCpu;
+      },
+    },
+  };
 };
 
 /**
@@ -160,10 +218,12 @@ export const fill = async runtime => {
     }
     const limits = await providerLimits(runtime);
     const unavailable = await nodeAvailability(runtime);
-    let blocked = 0;
+    const satellite = await satelliteOffer(runtime);
+    const { wait, onWait } = waitNotes();
     if (!flags.running) {
       return;
     }
+    const leaseSentAt = runtime.ctx.clock.now();
     const job = await runtime.queue.lease({
       nodeId: runtime.ctx.nodeId,
       capacity: limit,
@@ -171,18 +231,14 @@ export const fill = async runtime => {
       gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
       labels: runtime.ctx.config.cluster.labels,
       unavailable,
+      ...satellite,
       noGitHooks: !runtime.isolated,
-      ...('remote' in runtime.queue && {
-        accounts: runtime.ctx.services.accounts,
-      }),
       providerLimits: limits,
+      cpu: pool.offered,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },
-      /** @param {number} estimate - Reservation blocked by available memory */
-      memoryBlocked: estimate => {
-        blocked = estimate;
-      },
+      ...onWait,
     });
-    const estimate = job?.memoryEstimate ?? blocked;
+    const estimate = job?.memoryEstimate ?? wait.memory;
     if (estimate) {
       pool.nextEstimate = estimate;
       pool.slots = poolSlots(pool.poolFree, estimate, {
@@ -192,9 +248,10 @@ export const fill = async runtime => {
       });
     }
     if (job) {
-      startLeased(runtime, job);
-    } else if (blocked) {
-      setPoolReason(runtime, POOL_REASON.insufficient);
+      const reservedCores = requestedCores(job.metadata.cpu, pool.offered);
+      startLeased(runtime, { ...job, leaseSentAt, reservedCores });
+    } else if (wait.reason) {
+      setPoolReason(runtime, wait.reason);
     }
   } catch (error) {
     leasingFailed(runtime, error);
@@ -223,10 +280,11 @@ export const release = (runtime, item) => {
     return;
   }
 
-  const next = deferred.get(item.id);
-  if (next && !tracked.has(item.id)) {
-    deferred.delete(item.id);
-    void track(runtime, launch(runtime, next));
+  for (const next of deferred.values()) {
+    if (!tracked.has(next.id) && !tracked.has(snapshotSource(next))) {
+      deferred.delete(next.id);
+      void track(runtime, launch(runtime, next));
+    }
   }
 
   void hold(runtime, fill(runtime));

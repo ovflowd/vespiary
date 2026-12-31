@@ -1,4 +1,4 @@
-import { notFound } from '#core/errors.mjs';
+import { invalid, notFound } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { toFlag } from '#store/columns.mjs';
@@ -13,7 +13,22 @@ import {
   removeAccount,
   updateAccount,
 } from './git-accounts.mjs';
+import { addressesOfPeople } from './git-addresses.mjs';
 import { oauthSnapshot, secretSnapshot } from './git-credential.mjs';
+import {
+  addName,
+  assertPasskeysSame,
+  disconnect,
+  disconnectedBy,
+  forgetRemoved,
+  listAllAccounts,
+  makeDefault,
+  ownAccounts,
+  ownDefaultAccount,
+  ownDefaultProfile,
+  ownNames,
+  passkeyGiven,
+} from './git-personal.mjs';
 import {
   accountRef,
   createProfile,
@@ -35,15 +50,24 @@ export { githubUser, hostName, publicView } from './git-records.mjs';
 /** @import { BoundOperations } from './types.d.ts' */
 
 /**
+ * What every read of a mapping asks. 0.3 lets owners choose a person's account
+ * or name there; the project then goes on without it.
+ */
+const MAPPINGS = `SELECT project_id, tools, updated_at,
+    CASE WHEN account_id IN (SELECT id FROM git_accounts WHERE person_id IS NOT NULL)
+      THEN NULL ELSE account_id END AS account_id,
+    CASE WHEN profile_id IN (SELECT id FROM git_profiles WHERE person_id IS NOT NULL)
+      THEN NULL ELSE profile_id END AS profile_id
+  FROM git_mappings`;
+
+/**
  * Lists every project's mapping.
  *
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<GitMapping[]>} The mappings
  */
 const listMappings = async ({ store }) => {
-  const rows = await store.all(
-    'SELECT * FROM git_mappings ORDER BY project_id'
-  );
+  const rows = await store.all(`${MAPPINGS} ORDER BY project_id`);
 
   return rows.map(toMapping);
 };
@@ -56,10 +80,7 @@ const listMappings = async ({ store }) => {
  * @returns {Promise<GitMapping | null>} The mapping
  */
 const getMapping = async ({ store }, projectId) => {
-  const row = await store.get(
-    'SELECT * FROM git_mappings WHERE project_id = ?',
-    [projectId]
-  );
+  const row = await store.get(`${MAPPINGS} WHERE project_id = ?`, [projectId]);
 
   return row ? toMapping(row) : null;
 };
@@ -123,49 +144,116 @@ const removeMapping = async (deps, projectId) => {
   });
 };
 
+/** What a person's accounts have in common with Vespiary's. */
+const ACCOUNTS = {
+  listAccounts,
+  getAccount,
+  secretSnapshot,
+  oauthSnapshot,
+  createAccount,
+  updateAccount,
+  refreshCliSecret,
+  recordAccountCheck,
+  listProfiles,
+  getProfile,
+  removeProfile,
+};
+
 /**
  * Git accounts, profiles and per-project mappings. Records carry their secret
  * refs for in-process use; routes return `publicView`.
  *
+ * All of it is Vespiary's own. `of` gives one person's accounts and names, and
+ * nothing gives them to a caller that names nobody but `listAllAccounts`.
+ *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ secrets: SecretsService }} services - Where secrets go
  * @returns {BoundOperations<{ listAccounts: typeof listAccounts, getAccount:
- * typeof getAccount, defaultAccount: typeof defaultAccount, secretSnapshot:
- * typeof secretSnapshot, oauthSnapshot: typeof oauthSnapshot, createAccount:
- * typeof createAccount, updateAccount: typeof updateAccount, refreshCliSecret:
- * typeof refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
- * removeAccount: typeof removeAccount, listProfiles: typeof listProfiles,
- * getProfile: typeof getProfile, defaultProfile: typeof defaultProfile,
- * createProfile: typeof createProfile, updateProfile: typeof updateProfile,
- * recordProfileCheck: typeof recordProfileCheck, removeProfile: typeof
- * removeProfile, listMappings: typeof listMappings, getMapping: typeof
- * getMapping, setMapping: typeof setMapping, removeMapping: typeof
- * removeMapping }>} The account, profile and mapping operations.
+ * typeof getAccount, secretSnapshot: typeof secretSnapshot, oauthSnapshot:
+ * typeof oauthSnapshot, createAccount: typeof createAccount, updateAccount:
+ * typeof updateAccount, refreshCliSecret: typeof refreshCliSecret,
+ * recordAccountCheck: typeof recordAccountCheck, listProfiles: typeof
+ * listProfiles, getProfile: typeof getProfile, removeProfile: typeof
+ * removeProfile, addressesOfPeople: typeof addressesOfPeople, listAllAccounts: typeof listAllAccounts, defaultAccount:
+ * typeof defaultAccount, removeAccount: typeof removeAccount, defaultProfile:
+ * typeof defaultProfile, createProfile: typeof createProfile, updateProfile:
+ * typeof updateProfile, recordProfileCheck: typeof recordProfileCheck,
+ * listMappings: typeof listMappings, getMapping: typeof getMapping, setMapping:
+ * typeof setMapping, removeMapping: typeof removeMapping, disconnectedBy:
+ * typeof disconnectedBy, forgetRemoved: typeof forgetRemoved }> & { of:
+ * (personId: string) => BoundOperations<{ listAccounts: typeof listAccounts,
+ * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
+ * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
+ * updateAccount: typeof updateAccount, refreshCliSecret: typeof
+ * refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
+ * listProfiles: typeof listProfiles, getProfile: typeof getProfile,
+ * removeProfile: typeof removeProfile, ownAccounts: typeof ownAccounts,
+ * ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
+ * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
+ * makeDefault: typeof makeDefault, disconnect: typeof disconnect, passkeyGiven:
+ * typeof passkeyGiven, assertPasskeysSame: typeof assertPasskeysSame }> }} The
+ * account, profile and mapping operations.
  */
-export const createGitService = (deps, { secrets }) =>
-  bindOperations(
-    { ...deps, secretsService: secrets },
-    {
-      listAccounts,
-      getAccount,
+export const createGitService = (deps, { secrets }) => {
+  const shared = { ...deps, secretsService: secrets };
+
+  return {
+    ...bindOperations(shared, {
+      ...ACCOUNTS,
+      listAllAccounts,
+      addressesOfPeople,
       defaultAccount,
-      secretSnapshot,
-      oauthSnapshot,
-      createAccount,
-      updateAccount,
-      refreshCliSecret,
-      recordAccountCheck,
       removeAccount,
-      listProfiles,
-      getProfile,
       defaultProfile,
       createProfile,
       updateProfile,
       recordProfileCheck,
-      removeProfile,
       listMappings,
       getMapping,
       setMapping,
       removeMapping,
-    }
-  );
+      disconnectedBy,
+      forgetRemoved,
+    }),
+
+    /**
+     * What a person stored for themselves.
+     *
+     * @param {string} personId - The person
+     * @returns {BoundOperations<{ listAccounts: typeof listAccounts,
+     * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
+     * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
+     * updateAccount: typeof updateAccount, refreshCliSecret: typeof
+     * refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
+     * listProfiles: typeof listProfiles, getProfile: typeof getProfile,
+     * removeProfile: typeof removeProfile, ownAccounts: typeof ownAccounts,
+     * ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
+     * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
+     * makeDefault: typeof makeDefault, disconnect: typeof disconnect,
+     * passkeyGiven: typeof passkeyGiven, assertPasskeysSame: typeof
+     * assertPasskeysSame
+     * }>} The operations on that person's accounts and names.
+     */
+    of: personId => {
+      if (!personId) {
+        throw invalid('say whose Git accounts');
+      }
+
+      return bindOperations(
+        { ...shared, personId },
+        {
+          ...ACCOUNTS,
+          ownAccounts,
+          ownNames,
+          defaultAccount: ownDefaultAccount,
+          defaultProfile: ownDefaultProfile,
+          addName,
+          makeDefault,
+          disconnect,
+          passkeyGiven,
+          assertPasskeysSame,
+        }
+      );
+    },
+  };
+};

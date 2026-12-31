@@ -20,9 +20,11 @@ import {
 } from '#git/branches/archive.mjs';
 import { cleanup, sweepBranches } from '#git/branches/cleanup.mjs';
 import { batchSize } from '#git/branches/plan.mjs';
+import { pending } from '#git/ci/replaced.mjs';
 import { cleanupDestination } from '#git/github-repository.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { finishedWork, saveFinished } from '#git/queue/finished-work.mjs';
+import { registerGitRoutes } from '#git/routes.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -33,6 +35,8 @@ import { DRIVERS } from '#test/stores.mjs';
 const source = 'https://github.com/acme/demo.git';
 const root = 'GET https://api.github.com/repos/acme/demo';
 const graphql = 'POST https://api.github.com/graphql';
+/** An owner's program, as the log has to name it. */
+const behind = { actorPersonId: 'pe_owner', tokenId: 't_script' };
 /**
  * @param {string[]} patterns - Classic protections
  * @returns {{ body: { data: { repository: { branchProtectionRules: { nodes: { pattern: string; }[]; pageInfo: { hasNextPage: boolean; }; }; }; }; }; }}
@@ -54,13 +58,14 @@ function classic(patterns) {
 
 /** Build a real squash and keep GitHub policy responses under test control.
  * @param {TestServices} t - Temporary primary
- * @returns {Promise<{ project: Project; account: GitAccountRecord; ctx: Context; sha: string; scan: (request?: { confirm?: string; restore?: string; }) => Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>; settle: () => Promise<void>; add: (state?: string, status?: string | null, round?: string) => Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>; publish: (target?: string, name?: string) => Promise<void>; commit: (parent: string, files: Record<string, string | null>) => Promise<string>; work: (head: string, metadata?: Record<string, unknown>) => Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>; branches: { name: string; protected: boolean; commit: { sha: string; }; }[]; pulls: { head: { ref: string; }; base: { ref: string; }; }[]; options: { cwd: string; env: { PATH: string; HOME: string; GIT_CONFIG_NOSYSTEM: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }; info: { full_name: string; default_branch: string; delete_branch_on_merge: boolean; }; host: { fetch: (url: string, init?: any) => Promise<Response>; calls: FakeCall[]; }; routes: Record<string, FakeRoute | FakeAnswer>; base: string; }>}
+ * @returns {Promise<{ project: Project; account: GitAccountRecord; ctx: Context; sha: string; scan: (request?: { confirm?: string; restore?: string; }) => Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>; restore: (name: string) => Promise<void>; settle: () => Promise<void>; add: (state?: string, status?: string | null, round?: string) => Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>; publish: (target?: string, name?: string) => Promise<void>; commit: (parent: string, files: Record<string, string | null>) => Promise<string>; work: (head: string, metadata?: Record<string, unknown>) => Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>; branches: { name: string; protected: boolean; commit: { sha: string; }; }[]; pulls: { head: { ref: string; }; base: { ref: string; }; }[]; options: { cwd: string; env: { PATH: string; HOME: string; GIT_CONFIG_NOSYSTEM: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }; info: { full_name: string; default_branch: string; delete_branch_on_merge: boolean; }; host: { fetch: (url: string, init?: any) => Promise<Response>; calls: FakeCall[]; }; routes: Record<string, FakeRoute | FakeAnswer>; base: string; }>}
  */
 async function setup(t) {
   const project = await t.services.projects.create({
     name: 'demo',
     sourceKind: 'git',
     source,
+    defaultBranch: 'main',
     pushBranches: true,
   });
   const account = await t.services.git.createAccount({
@@ -162,7 +167,33 @@ async function setup(t) {
    * @returns {Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>}
    */
   const scan = (request = {}) =>
-    cleanup(ctx, { project: project.id, ...request }, 'owner', remote);
+    cleanup(
+      ctx,
+      { project: project.id, behind, ...request },
+      'token:n8n',
+      remote
+    );
+  /** Restore over the API, where Git is told to reach the test remote.
+   * @param {string} name - Deleted branch */
+  const restore = async name => {
+    const local = await archive(cwd, project, {});
+    await git(['config', `url.${remote}.insteadOf`, source], local);
+    /** @type {any[]} */
+    const mounted = [];
+    const app = { route: (/** @type {any} */ spec) => mounted.push(spec) };
+    await registerGitRoutes(/** @type {any} */ (app), /** @type {any} */ (ctx));
+    const { handler } = mounted.find(({ url }) => url === '/git/cleanup');
+    await handler({
+      body: { project: project.id, restore: name },
+      auth: {
+        role: 'admin',
+        actor: 'token:n8n',
+        via: 'token',
+        personId: behind.actorPersonId,
+        tokenId: behind.tokenId,
+      },
+    });
+  };
   /** @param {string} parent - Commit to build on
    * @param {Record<string,string|null>} files - New content, or null to delete
    * @returns {Promise<string>} New commit */
@@ -218,6 +249,7 @@ async function setup(t) {
     ctx,
     sha,
     scan,
+    restore,
     settle,
     add,
     publish,
@@ -260,8 +292,14 @@ for (const round of ['', '-r1']) {
     f.routes[key] = { body: { ...branch, protected: true } };
     await assert.rejects(f.scan(input), /plan changed/);
     f.routes[key] = { body: branch };
+    const before = await t.services.kv.keys(pending);
+    assert.deepEqual(before, []);
     const result = await f.scan(input);
     assert.equal(result.deleted?.length, 1);
+    const [queued] = await t.services.kv.keys(pending);
+    const move = await t.services.kv.get(pending, queued);
+    assert.equal(move.branch, name);
+    assert.equal(move.sha, f.sha);
     const absent = await gitTry(
       ['rev-parse', '--verify', `refs/heads/${name}`],
       f.options
@@ -269,6 +307,8 @@ for (const round of ['', '-r1']) {
     assert.equal(absent, null);
     const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
     assert.equal(audit[0].data.reason, 'already on the target');
+    assert.equal(audit[0].actorPersonId, behind.actorPersonId);
+    assert.equal(audit[0].tokenId, behind.tokenId);
     f.branches.length = 0;
     const archived = await f.scan();
     assert.equal(archived.backups?.[0].name, name);
@@ -276,7 +316,12 @@ for (const round of ['', '-r1']) {
       body: [],
     };
     f.routes[graphql] = classic([]);
-    await f.scan({ restore: name });
+    await f.restore(name);
+    const [back] = await t.services.audit.list({
+      action: 'git.branch.restored',
+    });
+    assert.equal(back.actorPersonId, behind.actorPersonId);
+    assert.equal(back.tokenId, behind.tokenId);
     f.branches.push(branch);
     const grace = await f.scan();
     assert.equal(grace.remove?.length, 0);
@@ -575,27 +620,29 @@ it('compares a branch with the target of its job, not with the default branch', 
   // The fix is on the default branch and still has to reach the old release.
   const head = await f.commit(base, fix);
   const release = 'release/1.x';
-  const backport = await f.work(head);
+  const backport = await f.work(head, { baseCommit: base });
   const repair = await f.work(head);
-  const again = await f.work(head, { rerunOf: backport.id });
-  const stacked = await f.work(head);
-  const integration = await f.work(head, { targetBranch: release });
+  const again = await f.work(head);
+  const stacked = await f.work(head, { baseCommit: head });
+  const integration = await f.work(head, { mergeHead: head });
   const usual = await f.work(head);
   const jobs = [backport, repair, again, stacked, integration];
-  for (const [job, ref, parent] of /** @type {const} */ ([
-    [backport, `origin/${release}`, null],
-    [repair, base, backport.id],
-    [again, base, null],
-    [stacked, `${backport.name}-r2`, null],
-    [integration, base, null],
-    [usual, 'main', null],
+  for (const [job, ref, checkout, parent, creator] of /** @type {const} */ ([
+    [backport, `origin/${release}`, release, null, 'cli'],
+    [repair, head, null, backport.id, 'cli'],
+    [again, base, null, null, 'cli'],
+    [stacked, backport.name, backport.name, null, 'cli'],
+    [integration, base, null, backport.id, 'merge-queue'],
   ])) {
-    await t.store.run('UPDATE jobs SET base_ref=?,parent_id=? WHERE id=?', [
-      ref,
-      parent,
-      job.id,
-    ]);
+    await t.store.run(
+      'UPDATE jobs SET base_ref=?,checked_out_base=?,parent_id=?,created_by=? WHERE id=?',
+      [ref, checkout, parent, creator, job.id]
+    );
   }
+  await t.store.run(
+    "INSERT INTO job_relations (job_id,related_id,relation,created_by,reason,created_at) VALUES (?,?,'rerunOf','cli','rerun',?)",
+    [again.id, backport.id, t.clock.now()]
+  );
   await f.publish(fixed);
   await f.publish(base, release);
   await f.settle();
@@ -770,11 +817,15 @@ it('scopes identical landing heads to their target and review', async () => {
   const owner = await f.work(head);
   const release = 'release/1.x';
   const unrelated = await f.work(head);
-  const backport = await f.work(head, { targetBranch: release });
+  const backport = await f.work(head);
+  await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [
+    release,
+    backport.id,
+  ]);
   const cases = [
     { job: owner, expected: '+ landed' },
     { job: unrelated, expected: 'not on the target' },
-    { job: backport, expected: 'not on the target' },
+    { job: backport, expected: 'unknown target' },
   ];
   await t.store.run(
     "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
@@ -825,11 +876,10 @@ it('deletes no backport whose commits landed for another job', async () => {
     "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
     [round.id, round.id, landed.id]
   );
-  await t.store.run('UPDATE jobs SET base_ref=? WHERE id IN (?,?)', [
-    `origin/${release}`,
-    early.id,
-    backport.id,
-  ]);
+  await t.store.run(
+    'UPDATE jobs SET base_ref=?,checked_out_base=? WHERE id IN (?,?)',
+    [`origin/${release}`, release, early.id, backport.id]
+  );
   const entry = { reviewedAt: 0, reviewedBase: base, depends: [], head };
   /** @param {string} target - Queue
    * @param {{id:string}} job - Work it landed
@@ -842,7 +892,7 @@ it('deletes no backport whose commits landed for another job', async () => {
       base: target,
       entries: [{ ...entry, id: job.id, state: 'landed', candidate }],
     });
-  await land('main', landed, squashed);
+  await land('refs/heads/main', landed, squashed);
   await f.publish(tip);
   await f.publish(base, release);
   await f.settle();
@@ -862,10 +912,10 @@ it('deletes no backport whose commits landed for another job', async () => {
 
   // Its own landing counts, but not one on another branch.
   f.branches.splice(0, 2);
-  await land('main', backport, squashed);
+  await land('refs/heads/main', backport, squashed);
   const elsewhere = await f.scan();
   assert.equal(reasons(elsewhere).get(backport.name), 'not on the target');
-  await land(release, backport, tip);
+  await land(`refs/remotes/origin/${release}`, backport, tip);
   await f.publish(tip, release);
   const both = await f.scan();
   assert.equal(reasons(both).get(backport.name), '+ landed');
@@ -931,3 +981,44 @@ it('ends an approval whose branch was deleted elsewhere, but not for its own cle
   assert.equal(left.autopilot?.status, 'superseded');
   assert.equal(kept.autopilot?.status, 'approved');
 });
+
+for (const [checkout, expected] of [
+  ['main', '+ landed'],
+  ['origin/main', 'not on the target'],
+  [null, 'unknown target'],
+]) {
+  it(`scopes qualified cleanup proof to the recorded checkout (${checkout ?? 'unknown'})`, async () => {
+    await using t = await createTestServices();
+    const f = await setup(t);
+    const head = await f.commit(f.base, { change: 'reviewed' });
+    const candidate = await f.commit(f.base, {
+      change: 'reviewed',
+      batch: 'other work',
+    });
+    const reverted = await f.commit(candidate, { change: null, batch: null });
+    const work = await f.work(head);
+    await t.store.run(
+      'UPDATE jobs SET base_ref=?,checked_out_base=? WHERE id=?',
+      ['origin/main', checkout, work.id]
+    );
+    await f.publish(reverted);
+    await f.publish(f.base, 'origin/main');
+    await t.services.kv.set('merge.queue', 'qualified', {
+      project: f.project.id,
+      base: 'refs/heads/main',
+      entries: [
+        {
+          id: work.id,
+          head,
+          candidate,
+          state: 'landed',
+          reviewedAt: 0,
+          depends: [],
+        },
+      ],
+    });
+    t.clock.advance(3 * DAY_MS);
+    const plan = await f.scan();
+    assert.equal(reasons(plan).get(work.name), expected);
+  });
+}

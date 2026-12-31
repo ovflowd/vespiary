@@ -17,12 +17,13 @@ import { href, jobPath } from '../../lib/router.mjs';
 import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
-import { FindingActions, MoreActions } from './actions.mjs';
+import { FindingActions, maySteer, MoreActions } from './actions.mjs';
+import { followupEvents } from './events.mjs';
 import { classLabel, siteOf, statusOf } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /**
- * @typedef {{id: string; groupId?: string; project: string; projectId: string;
+ * @typedef {{id: string; groupId?: string; site?: string; project: string; projectId: string;
  * privateContext?: boolean; canExport?: boolean}} FindingSelection
  */
 
@@ -35,6 +36,9 @@ export function occurrences(item) {
   return (
     item.selection?.map((/** @type {string} */ id) => ({
       id,
+      site:
+        item.selectionSites?.[id] ??
+        (id === item.id ? siteOf(item) : 'Follow-up'),
       groupId: item.groupId,
       project: item.project,
       projectId: item.projectId,
@@ -57,7 +61,8 @@ function Members({ first, row, colspan }) {
   });
   const { data, error } = useResource(
     signal => api.get(`/followups?${params}`, { signal }),
-    [String(params), first.selection.join()]
+    [String(params), first.selection.join()],
+    { events: followupEvents }
   );
   return data
     ? data.items.map(row)
@@ -69,7 +74,7 @@ function Members({ first, row, colspan }) {
 }
 
 /**
- * @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:((event:MouseEvent)=>void)|null},columnCount:number,decide?:boolean,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group
+ * @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:((event:MouseEvent)=>void)|null},columnCount:number,decide?:boolean,detail:boolean,selectable?:boolean,refresh:()=>void}} props - Server group
  * @returns {Markup} A single finding row or an expandable group of related
  * findings
  */
@@ -96,7 +101,7 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
   const { location, class: category } = first.finding;
   const site = `${location.file}:${location.symbol || location.line}`;
   return html`<tr>
-      ${toggle && html`<td class="select-cell">${selectionCheckbox({ label: `Select group ${site}`, checked, indeterminate: partial, onChange: toggle })}</td>`}
+      ${props.selectable && html`<td class="select-cell">${toggle && selectionCheckbox({ label: `Select group ${site}`, checked, indeterminate: partial, onChange: toggle })}</td>`}
       <td colspan=${props.columnCount - 1} class="finding-group break-anywhere">
         <div class="row">
           <${Badge}>${entries.length} findings<//>
@@ -106,7 +111,7 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
         </div>
       </td>
       <${ActionsCell}>
-        ${props.admin && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} group=${first} name=${site} refresh=${props.refresh} />`}
+        ${maySteer(first) && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} group=${first} name=${site} refresh=${props.refresh} />`}
         <${DetailsButton}
           of=${site}
           expanded=${expanded}
@@ -116,15 +121,15 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
       <//>
     </tr>
     <tr hidden=${!expanded} id=${id}>
-      <td colspan=${props.columnCount + Number(Boolean(toggle))}>
+      <td colspan=${props.columnCount + Number(Boolean(props.selectable))}>
         ${expanded && html`<strong>${classLabel(category)} · ${entries.length} occurrences</strong>`}
       </td>
     </tr>
-    ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(toggle))} />` : members.map(row))}`;
+    ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(props.selectable))} />` : members.map(row))}`;
 }
 
 /**
- * @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:((event:MouseEvent)=>void)|null,refresh:()=>void}} props - One finding
+ * @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,checked:boolean,selectable?:boolean,toggle:((event:MouseEvent)=>void)|null,refresh:()=>void}} props - One finding
  * @returns {Markup} A finding's main row and expandable details
  */
 export function FindingRow({
@@ -132,8 +137,8 @@ export function FindingRow({
   detail,
   decide,
   columnCount,
-  admin,
   checked,
+  selectable,
   toggle,
   refresh,
 }) {
@@ -142,9 +147,9 @@ export function FindingRow({
   const f = item.finding;
   const file = siteOf(item);
   const code = html`<code>${file}</code>`;
-  const open = admin && statusOf(item) === 'Open';
+  const open = maySteer(item) && statusOf(item) === 'Open';
   return html`<tr>
-      ${toggle && html`<td class="select-cell">${selectionCheckbox({ label: `Select ${file}`, checked, onChange: toggle })}</td>`}
+      ${selectable && html`<td class="select-cell">${toggle && selectionCheckbox({ label: `Select ${file}`, checked, onChange: toggle })}</td>`}
       <td>
         <${Badge}
           tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}
@@ -163,7 +168,6 @@ export function FindingRow({
       <${ActionsCell}>
         ${open && html`<${FindingActions} items=${[item]} name=${file} labelled=${decide} refresh=${refresh} />`}
         ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
-        ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
         <${MoreActions} item=${item} refresh=${open ? refresh : undefined} />
         <${DetailsButton}
           of=${file}
@@ -178,7 +182,7 @@ export function FindingRow({
       expanded=${expanded}
       item=${item}
       file=${file}
-      colspan=${columnCount + Number(Boolean(toggle))}
+      colspan=${columnCount + Number(Boolean(selectable))}
     />`;
 }
 
@@ -190,10 +194,11 @@ const Summary = ({ item, decide }) =>
   html`<td class="finding-summary">
     ${decide && html`<small class="muted">${item.project}</small>`}
     ${item.matches === false && html`<small>Outside filters</small>`}
-    ${item.needsPerson && html`<strong class="finding-reason">${item.needsPerson}</strong>`}
     <${TruncatedText} text=${item.finding.suggestion} multiline
       ><span class="finding-title">${item.finding.suggestion}</span><//
     >
+    ${item.needsPerson && html`<strong class="finding-reason">${item.needsPerson}</strong>`}
+    ${item.jobId && html`<small class="finding-reason"><a href=${href(jobPath(item.jobId))}>${item.jobTitle || 'Fix job'}</a>${item.jobState && !item.dismissedAt && ` · ${sentenceCase(item.jobState)}`}</small>`}
     ${item.dismissedAt && item.dismissalReason && html`<small class="finding-reason muted">${item.dismissalReason}</small>`}
   </td>`;
 

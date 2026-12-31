@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
-import { withVisibleParents } from '#api/auth/scope/visibility.mjs';
+import {
+  visibleJob,
+  assertSeesJob,
+  readScope,
+  withVisibleParents,
+} from '#api/auth/scope/visibility.mjs';
 import { ownView } from '#api/routes/job-stack.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
@@ -120,6 +125,10 @@ export const jobTools = [
         throw forbidden('a review job is required');
       }
       assertCanReadJob(call.auth, id);
+      await assertSeesJob(call.services, call.auth, id);
+      if (args.id) {
+        await assertSeesJob(call.services, call.auth, args.id);
+      }
       const { target, ancestors, previous, selected } =
         await call.services.jobs.reviewContext(id, args.id);
       const data = selected ?? { target, ancestors, previous };
@@ -144,13 +153,17 @@ export const jobTools = [
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
-      const found = await call.services.jobs.get(args.id);
+      const found = await visibleJob(call.services, call.auth, args.id);
+      // Only the executor reads these, and a folder can have hundreds.
+      delete found.metadata.finalCommits?.others;
       const agent = call.auth.role === 'agent';
       const job = agent ? ownView(found) : found;
       /** @type {Job[]} */
       let children = [];
       if (!agent) {
+        const projectIds = await readScope(call.services, call.auth);
         children = await call.services.jobs.list({
+          projectIds,
           parentId: job.id,
           limit: 50,
         });
@@ -230,6 +243,7 @@ export const jobTools = [
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
+      await assertSeesJob(call.services, call.auth, args.id);
       const { id, tail } = args;
       const before =
         args.before ?? (args.paged ? Number.MAX_SAFE_INTEGER : undefined);
@@ -304,6 +318,7 @@ export const jobTools = [
         );
       }
       assertCanReadJob(call.auth, args.id);
+      await assertSeesJob(call.services, call.auth, args.id);
       const text = await call.services.jobs.readResult(
         args.id,
         call.auth.role !== 'agent'

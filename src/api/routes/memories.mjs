@@ -48,6 +48,7 @@ export const memoryCommand = async (services, auth, input, tool = false) => {
       projects,
       job,
       actor,
+      actorPersonId: personId,
       batch: auth.batch,
       tokenId,
       via: tool ? 'mcp' : auth.via,

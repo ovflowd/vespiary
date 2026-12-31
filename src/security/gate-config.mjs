@@ -9,6 +9,7 @@ import {
   DEFAULT_APPROVAL_TIMEOUT_SEC,
   GATE_AUDIT_FILE,
   GATE_CONFIG_FILE,
+  MIN_APPROVAL_TIMEOUT_SEC,
 } from './constants.mjs';
 import { compilePatterns } from './gate-rules.mjs';
 
@@ -26,7 +27,7 @@ export const gateConfigSchema = z.object({
   approvalTimeoutSec: z
     .number()
     .int()
-    .min(5)
+    .min(MIN_APPROVAL_TIMEOUT_SEC)
     .max(86_400)
     .default(DEFAULT_APPROVAL_TIMEOUT_SEC),
   protectedPaths: z.array(z.string()).default([]),

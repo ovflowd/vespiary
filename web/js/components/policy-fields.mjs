@@ -21,7 +21,6 @@ import { InheritedField, SettingRow } from './settings-card.mjs';
 /** What a name does not say, by path or for the key in both sections.
  * @type {Record<string,string>} */
 const help = {
-  queueReviewedWork: 'What you add or take out by hand stays that way.',
   checks:
     'One program per line. Quote spaces on the command line only. Commands run without a shell.',
   rules: 'The first match wins. Human review always opens a pull request.',
@@ -126,6 +125,13 @@ function itemText(item) {
     .join(', ');
 }
 
+/** What an empty setting stands for.
+ * @type {Record<string,string>} */
+const EMPTY = {
+  'mergeQueue.firstFixModel': 'Job model',
+  'mergeQueue.jobChecks': 'Same as the queue',
+};
+
 /**
  * Show inherited arrays in full on request, including command boundaries.
  * @param {string} path - Setting, with its section
@@ -137,8 +143,8 @@ function summary(path, value, schema) {
   if (path === 'mergeQueue.requiredChecks' && value === undefined) {
     return 'Branch protection for unattended landing';
   }
-  if (path === 'mergeQueue.jobChecks' && !value?.length) {
-    return 'Same as the queue';
+  if (Object.hasOwn(EMPTY, path) && !value?.length) {
+    return EMPTY[path];
   }
   if (typeof value === 'boolean') {
     return value ? 'On' : 'Off';

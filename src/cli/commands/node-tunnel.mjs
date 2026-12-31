@@ -124,6 +124,23 @@ const callRows = (view, primary) => {
 };
 
 /**
+ * The SSH connection a tunnel goes through, as one line.
+ *
+ * @param {any} forward - The view's `forward`
+ * @returns {string} Such as `me@203.0.113.7, up since 3h ago`, or why it is
+ * down
+ */
+const forwardLine = ({ target, state, since, error }) => {
+  if (state === 'connected') {
+    return `${target}, up since ${formatTime(since)}`;
+  }
+
+  return error
+    ? `${target}, down since ${formatTime(since)}. ${error}`
+    : `${target}, connecting`;
+};
+
+/**
  * The lines only the primary's view has.
  *
  * @param {any} view - `GET /nodes/:id/tunnel`
@@ -131,6 +148,14 @@ const callRows = (view, primary) => {
  */
 const hubPairs = view => [
   ['node', view.nodeId],
+  ...(view.forward
+    ? [
+        /** @type {[string, string]} */ ([
+          'SSH connection',
+          forwardLine(view.forward),
+        ]),
+      ]
+    : []),
   ['address', view.remoteAddress],
   [
     view.state === 'connected' ? 'up since' : 'down since',

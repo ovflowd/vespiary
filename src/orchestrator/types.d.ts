@@ -2,7 +2,7 @@ import type { DoctorState, PanePrompt, Tmux } from './tmux/types.d.ts';
 export type { DoctorState, PanePrompt, Tmux };
 export type { PaneState, PaneView, Presence } from './tmux/types.d.ts';
 export type { TmuxProbe, TmuxRunner } from './tmux/types.d.ts';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 
 import type { Settings } from '#config/types.d.ts';
 import type {
@@ -187,7 +187,6 @@ export interface GuardState {
     attempted: boolean;
     alerted: boolean;
     empty?: boolean;
-    messageKey?: string;
   } | null;
   wakeReason: string | null;
   lastNudgeAt: number;
@@ -272,7 +271,6 @@ export interface PaneObservation {
 }
 
 export type GuardAction =
-  | { type: 'queued'; messageKey: string; recover: string }
   | {
       type: 'nudge';
       usageRetry?: number;
@@ -340,19 +338,19 @@ export interface TurnResult {
 export type Spawner = (
   command: string,
   args: string[],
-  /** `detached`: it leads a process group of its own, which stops as a whole. */
   options: {
     cwd: string;
     env: Record<string, string>;
+    /** The process leads a group of its own, which stops as a whole. */
+    detached: true;
     stdio: ['pipe', 'pipe', 'pipe'];
-  } & Pick<SpawnOptions, 'detached'>
+  }
 ) => ChildProcess;
 
 export interface LastTurn {
   at: number;
   exitCode: number | null;
   error: string | null;
-  text: string;
 }
 
 /** A headless session saved per provider. */
@@ -371,14 +369,6 @@ export interface TranscriptCursor {
   discards?: string[];
   /** Recent message ids: one message spans several lines. */
   seen: string[];
-}
-
-/** Where a tmux session's usage is counted from. */
-export interface UsageSource {
-  provider: string;
-  accountId: string | null;
-  parseLine: ProviderAdapter['parseOutputLine'];
-  cursor: TranscriptCursor;
 }
 
 /** What a session or a turn needs before it starts. */
@@ -459,8 +449,10 @@ export interface OrchestratorStatus {
   /** The usage windows last seen for its account (or the CLI's own login). */
   usageWindows: ObservedWindow[];
   error: string | null;
+  /** When the running headless turn started. */
+  turnStartedAt?: number;
   /** How the last headless turn ended. */
-  lastTurn?: Omit<LastTurn, 'text'>;
+  lastTurn?: LastTurn;
   /** Where to attach to the tmux session. */
   attach: { socket: string; session: string };
   /** Its token usage today (UTC). */

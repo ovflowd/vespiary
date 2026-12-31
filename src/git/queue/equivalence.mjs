@@ -6,12 +6,13 @@ import { isContained } from '#executor/landing-rule.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { coverage } from './containment.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import {
   linkRemoved,
   live,
   prune,
   retire,
-  supersede,
+  checkAddition,
   withdraw,
 } from './hygiene.mjs';
 import { access, fetchHistory } from './land.mjs';
@@ -19,9 +20,9 @@ import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { retireFailed, tidy } from './retention.mjs';
+import { reviewExpired } from './review-approval.mjs';
 import { includesCommit } from './reviewed-range.mjs';
-import { sourceBranch } from './state.mjs';
-import { failureText, group } from './summary.mjs';
+import { failureText } from './summary.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -37,7 +38,7 @@ const BATCH = 10;
  * @param {string} base - Target branch */
 export function equivalent(e, tip, base) {
   delete e.retryAt;
-  delete e.approved;
+  unapprove(e);
   delete e.overlap;
   e.state = 'landed-equivalent';
   e.observedBase = tip;
@@ -355,27 +356,7 @@ async function inspect(ctx, p, lane, entries) {
  * @param {Lane} lane - Queue including new entry
  * @param {Job} job - Reviewed work */
 export async function rejectDuplicate(ctx, p, lane, job) {
-  const entries = lane.entries;
-  const added = entries.at(-1);
-  if (!added) {
-    throw conflict('Missing reviewed entry');
-  }
-  await supersede(ctx, lane, job, added);
-  for (const e of entries.slice(0, -1)) {
-    if (group(e) === 'Retired') {
-      continue;
-    }
-    if (!e.sourceBranch && added.sourceBranch) {
-      const source = await ctx.services.jobs.get(e.id);
-      e.sourceBranch = sourceBranch(source);
-    }
-    if (
-      e.head === added.head ||
-      (added.sourceBranch && e.sourceBranch === added.sourceBranch)
-    ) {
-      throw conflict('Source branch or reviewed commit already queued');
-    }
-  }
+  const added = await checkAddition(ctx, lane, job);
   await inspect(ctx, p, lane, [added]);
   if (added.state === 'failed') {
     throw conflict(added.reason ?? 'Queue dependency cycle');
@@ -408,7 +389,7 @@ export async function sweep(ctx, p, lane, policy) {
     const settled = e => seen?.settled(e);
     for (const e of entries.filter(live)) {
       // An expired approval must not wait for its turn.
-      if (ctx.clock.now() - e.reviewedAt > policy.staleDays * 86400000) {
+      if (reviewExpired(ctx.clock.now(), e.reviewedAt, policy.staleDays)) {
         retire(e, `Review older than ${policy.staleDays} days`);
         continue;
       }

@@ -47,7 +47,7 @@ export function datePool(stats, previous, now) {
 
 /** @param {unknown} value - Scheduler reading from a heartbeat
  * @param {number} now - Server time
- * @returns {{ at: number; max: number; used: number; reserved: number; hostFree: number; reserve: number; enforcedMax: number | null; pressure: boolean; reason: 'Memory pressure' | 'Job held by its memory limit' | 'CPU load' | 'Concurrent job limit' | 'Job starting' | 'Job resuming' | 'Paused for memory' | 'Insufficient memory' | null; free?: number | undefined; } | null}
+ * @returns {{ at: number; max: number; used: number; reserved: number; hostFree: number; reserve: number; enforcedMax: number | null; pressure: boolean; reason: 'Memory pressure' | 'Job held by its memory limit' | 'CPU load' | 'Concurrent job limit' | 'Job starting' | 'Job resuming' | 'Paused for memory' | 'Insufficient memory' | 'Insufficient CPU' | null; free?: number | undefined; } | null}
  * Null once the sample is outside the freshness window.
  */
 export function recentPool(value, now) {

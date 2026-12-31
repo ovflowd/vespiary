@@ -153,7 +153,7 @@ async function stoppage(ctx, old, { project, name, base, pauseReason }) {
         level: 'warn',
         kind: 'merge.paused',
         alertTitle: 'Merge queue paused',
-        text: `${name} on ${base} stopped landing work. ${pauseReason}. Fix the branch, then resume the queue`,
+        text: `${name} on ${base} stopped landing work. ${pauseReason}. Fix the cause, then resume the queue`,
         details: { base, message: pauseReason },
       }
     : {
@@ -229,6 +229,34 @@ export async function incidents(ctx, old, lane) {
       });
     }
   }
+}
+
+const GRANT_ENDED = 'merge.grant-ended';
+
+/** Nobody took the grant away, so an owner may still count on it.
+ * @param {LaneContext} ctx - Daemon
+ * @param {Lane} lane - Queue that landed on its own before an upgrade */
+export async function askToTurnOn({ services }, { project, name, base, key }) {
+  await services.eventsLog.append('alert', {
+    subject: { kind: 'project', id: project },
+    data: {
+      level: 'warn',
+      kind: GRANT_ENDED,
+      projectId: project,
+      queue: key,
+      alertTitle: 'Automatic landing is off',
+      text: `Automatic landing on ${name}/${base} ended with the upgrade, because the earlier release kept no record of the passkey. An owner has to turn it on again in the merge queue. Until then each change needs approval.`,
+    },
+  });
+}
+
+/** @param {LaneContext} ctx - Daemon
+ * @param {Lane} lane - Queue with a new grant */
+export async function turnedOn({ services }, { key }) {
+  await services.eventsLog.endAlerts(
+    { kind: GRANT_ENDED, queue: key },
+    'An owner gave a new approval'
+  );
 }
 
 /** The queue lands the work from here and asks for itself when it needs someone.

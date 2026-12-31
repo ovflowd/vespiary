@@ -152,12 +152,9 @@ export const settleApproval = async (ctx, request) => {
   }
 
   if (approval?.state !== 'approved') {
-    await closeRequest(
-      ctx.services,
-      request,
-      null,
-      approval?.decidedBy ?? 'vespiary'
-    );
+    await closeRequest(ctx.services, request, null, {
+      actor: approval?.decidedBy ?? 'vespiary',
+    });
 
     return null;
   }

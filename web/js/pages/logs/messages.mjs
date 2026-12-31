@@ -138,6 +138,10 @@ const about = (name, state) =>
 const TEMPLATES = [
   ['job.updated', batch],
   [
+    'job.limits',
+    ({ title, node }) => [title, ` · Resource limits reported by ${node}`],
+  ],
+  [
     'job.review',
     ({ title, d }) => [title, ` · Autopilot ${d.status ?? 'updated'}`],
   ],
@@ -285,6 +289,7 @@ const TEMPLATES = [
     ({ by, d }) =>
       typeof d.text === 'string' && d.text ? [d.text] : changed(by),
   ],
+  ['data.changed', ({ d }) => [`${words(d.area || 'data')} changed`]],
   ['webchat.message', ({ person }) => ['For ', person]],
   ['notification.read', () => []],
   [

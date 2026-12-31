@@ -9,9 +9,10 @@ import { Badge } from '../../components/ui/badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { html } from '../../lib/html.mjs';
 import { accountIcon } from '../../lib/project-sources.mjs';
+import { href } from '../../lib/router.mjs';
 import { CheckBadge } from './shared.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup, Tone } from '../../types.d.ts' */
 
 const METHODS = /** @type {Record<string, string>} */ ({
   'github-app': 'GitHub App',
@@ -48,15 +49,34 @@ const Avatar = ({ name }) =>
   >`;
 
 /**
+ * An account's label, which leads from a list to the account's own page.
+ *
+ * @param {{ text: string, page?: string }} props - The label and the path of
+ * the page
+ * @returns {Markup} The label
+ */
+const Label = ({ text, page }) =>
+  page ? html`<a href=${href(page)}>${text}</a>` : text;
+
+/**
  * An account's test as a button, everything else in its menu.
  *
  * @param
- * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void> }}
- * props - The account and its actions
+ * {{ account: any, onTest: (account: any) => Promise<void>, onRemove?: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, actions?: Markup, menu?: Markup }}
+ * props - The account, its actions, and what its own page shows beside its
+ * test and in place of Remove
  * @returns {Markup} The buttons
  */
-const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
+const AccountActions = ({
+  account,
+  onTest,
+  onRemove,
+  onVerify,
+  actions,
+  menu,
+}) => {
   const inspects = onVerify && canVerify(account);
+
   return html`<div class="row control-row end">
     <${ActionButton}
       class="small"
@@ -64,6 +84,7 @@ const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
       onClick=${() => onTest(account)}
       >Test<//
     >
+    ${actions}
     <${ActionMenu} label=${`More actions for ${account.label}`}>
       ${
         inspects &&
@@ -71,11 +92,14 @@ const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
           ><${Icon} name="key" />Inspect grants<//
         >`
       }
-      <${ActionButton}
-        class="small ghost danger"
-        onClick=${() => onRemove(account)}
-        ><${Icon} name="trash" />Remove<//
-      >
+      ${
+        menu ??
+        html`<${ActionButton}
+          class="small ghost danger"
+          onClick=${() => onRemove?.(account)}
+          ><${Icon} name="trash" />Remove<//
+        >`
+      }
     <//>
   </div>`;
 };
@@ -85,17 +109,26 @@ const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
  * it is its host's default, its last test and expiry, and its buttons.
  *
  * @param
- * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, check?:Markup,onEdit?:()=>void }}
- * props - The account, and its test and remove actions
+ * {{ account: any, page?: string, check?: Markup, onTest: (account: any) => Promise<void>, onRemove?: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void, onToggleCiWrite?:()=>Promise<void>, status?: { label: string, tone: Tone, icon?: string, detail?: string }, actions?: Markup, menu?: Markup, children?: Markup }}
+ * props - The account, the path of its own page for a list to link, its
+ * selection control, its test and remove actions, and what its own page shows
+ * in place of the last test, beside its test, in its menu in place of Remove,
+ * and above the buttons
  * @returns {Markup} The card
  */
 export const AccountCard = ({
   account,
+  page,
   check,
   onTest,
   onRemove,
   onVerify,
   onEdit,
+  onToggleCiWrite,
+  status,
+  actions,
+  menu,
+  children,
 }) => {
   const login = accountLogin(account);
 
@@ -105,12 +138,12 @@ export const AccountCard = ({
       id=${`git-accounts-${account.id}`}
       tabindex="-1"
       class="with-icon"
-      >${check}<${Avatar}
-        name=${login ?? account.label}
-      />${account.label}</span
-    >`}
+      >${check}<${Avatar} name=${login ?? account.label} /><${Label}
+        text=${account.label}
+        page=${page}
+    /></span>`}
     subtitle=${login ? `@${login}` : undefined}
-    aside=${html`<${CheckBadge} connection check=${account.lastCheck} />`}
+    aside=${status ? html`<${Badge} tone=${status.tone} icon=${status.icon} detail=${status.detail}>${status.label}<//>` : html`<${CheckBadge} connection check=${account.lastCheck} />`}
   >
     <div class="row">
       <span class="with-icon small"
@@ -124,14 +157,17 @@ export const AccountCard = ({
       >
       ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>Default for ${account.host}<//>` : null}
     </div>
-    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} />` : null}
+    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} onToggleCiWrite=${onToggleCiWrite} />` : null}
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
+    ${children}
     <${AccountActions}
       account=${account}
       onTest=${onTest}
       onRemove=${onRemove}
       onVerify=${onVerify}
+      actions=${actions}
+      menu=${menu}
     />
   <//>`;
 };

@@ -33,9 +33,11 @@ for (const driver of DRIVERS) {
       assert.equal(remote.hasSecret, true);
       assert.equal(remote.hostKey, null);
       assert.doesNotMatch(JSON.stringify(remote), /PRIVATE KEY/);
-      const { credentials: creds } =
-        await t.services.fileRemotes.getWithCredentials('web');
-      assert.equal(creds.privateKey, FAKE_PRIVATE_KEY);
+      const before = await t.services.fileRemotes.getWithCredentials('web');
+      assert.deepEqual(before, {
+        remote,
+        credentials: { privateKey: FAKE_PRIVATE_KEY },
+      });
 
       const pinned = await t.services.fileRemotes.pin('web', {
         key: KEY,
@@ -50,9 +52,8 @@ for (const driver of DRIVERS) {
       });
       assert.equal(moved.hostKey, null, 'a new host drops the old pin');
       assert.equal(moved.auth, 'password');
-      const { credentials: after } =
-        await t.services.fileRemotes.getWithCredentials('web');
-      assert.deepEqual(after, { password: 'pw' });
+      const after = await t.services.fileRemotes.getWithCredentials('web');
+      assert.deepEqual(after.credentials, { password: 'pw' });
       assert.ok(t.eventsOf('source.updated').length >= 3);
     });
 
@@ -70,7 +71,8 @@ for (const driver of DRIVERS) {
       for (const patch of [{ host: 'other.example' }, { port: 2222 }]) {
         await assert.rejects(fileRemotes.update('web', patch), {
           code: 'E_INVALID',
-          message: /enter its private key or password again .*--key/,
+          message:
+            'file remote web: enter its private key or password again to use it with a new host or port',
         });
       }
       const after = await fileRemotes.get('web');
@@ -96,7 +98,7 @@ for (const driver of DRIVERS) {
       });
       await assert.rejects(
         fileRemotes.update('nas', { host: 'other.example' }),
-        /enter its password again .*--password -/
+        /enter its password again to use it with a new host or port$/
       );
       await assert.rejects(
         fileRemotes.update('nas', { port: 22 }),

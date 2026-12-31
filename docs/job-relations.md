@@ -30,18 +30,27 @@ project and inherit its required labels. Use `parentId` for existing review and 
 continuation workflows. Related work starts separately and receives a scrubbed excerpt
 of the source summary and diff statistics as untrusted data.
 
+Sub-jobs, follow-ups, children and copies are for the same branch as the job they come from, unless
+you name another one with `--base-ref` (`baseRef` in the API, **Base branch** in the dialog). For a job
+on top of another job's `vespiary/` branch that is the branch below both. If a job started from a
+commit, a tag or an unknown job branch, Vespiary cannot tell what it is for. It then refuses new work
+that changes files until you name the branch. Read-only work, and work that a running worker asks
+for, starts where the source started.
+
 Add `dependsOn` with an array of existing job IDs in the same project. Only new jobs
 can acquire dependencies, preventing cycles. Each dependency must succeed before
 the job can start. A failed, cancelled or deleted dependency parks the job
-at scheduling time. Resume it after resolving the dependency.
+at scheduling time. Resume it after resolving the dependency. A dependency only sets the order. The
+new job starts from the project's default branch unless you name another one.
 
 ## Agent tools and limits
 
 The orchestrator can call `job_split` with `job` and `parts` or `job_create_followup` with
-`from_job`. A split queues every part, or none when one is refused. A running worker can call
+`from_job`. Both take a `base_ref` for work on another branch and answer with the `baseRef` of each
+job. A split queues every part, or none when one is refused. A running worker can call
 `job_spawn` with `kind` set to `sub` or `followup`, a title and prompt, and optional `depends_on`,
 priority, mode, reason, provider and model. Workers retain the account pin, node affinity and
-provider. A read-only worker can only request read-only work.
+provider, and cannot name another base branch. A read-only worker can only request read-only work.
 
 [Spawn settings](configuration.md) live under `swarm.spawn`. Project owners can override
 individual fields under `providerOverrides.spawn`. Spawning is enabled by default.

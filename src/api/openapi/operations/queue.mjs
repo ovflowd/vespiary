@@ -1,8 +1,9 @@
+import { againBody } from '#api/routes/queue-again.mjs';
 import { cancelBody, clearBody } from '#api/routes/queue-controls.mjs';
 import { rerunBody } from '#api/routes/queue-enqueue.mjs';
 import { nodeBody } from '#api/routes/queue-node.mjs';
 import { moveBody, priorityBody } from '#api/routes/queue-order.mjs';
-import { againBody, listQuery } from '#api/routes/queue.mjs';
+import { listQuery } from '#api/routes/queue.mjs';
 import { idParams } from '#api/validation.mjs';
 import { enqueueSchema } from '#services/queue/enqueue.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
@@ -50,7 +51,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'List the queue',
     description:
-      'Leased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.',
+      'Leased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until somebody extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.',
     roles: READ,
     projects: 'scoped',
     query: listQuery,
@@ -61,7 +62,7 @@ export const QUEUE_OPERATIONS = [
     id: 'enqueueJob',
     tag: 'Queue',
     summary: 'Queue a job',
-    description: `Reviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. ${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`parentId\` or \`metadata\`.`,
+    description: `Without baseRef, a job with parent, followUpOf or parentId is for the same branch as that job, and work that changes files is refused when that branch is not known. Reviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. ${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`cpu\`, \`parentId\` or \`metadata\`.`,
     roles: ORCHESTRATOR,
     action: 'queue',
     body: enqueueSchema,
@@ -74,8 +75,9 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'Cancel every queued or parked job',
     description:
-      'The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).',
+      'The optional project must be an ID. Send preview=true for count, expected and items (the titles and states of up to 100 matching jobs), then include expected without preview to reject changes to the matching jobs (409).',
     roles: ADMIN,
+    person: 'may `operate` in the project, or in every project to clear all',
     body: clearBody,
   },
   {
@@ -86,6 +88,7 @@ export const QUEUE_OPERATIONS = [
     summary: 'Cancel a job',
     description: 'A queued, leased, running or parked job.',
     roles: ADMIN,
+    person: 'may `operate` in its project',
     action: 'queue',
     params: idParams,
     body: cancelBody,
@@ -99,7 +102,7 @@ export const QUEUE_OPERATIONS = [
     id: 'runAgain',
     tag: 'Queue',
     summary: 'Run again',
-    description: `Returns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. ${HELD} ${RELEASES}`,
+    description: `Returns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs start from the current tip of the branch they were for. Set sameCommit to use the recorded base commit instead. Set startFresh to ignore unfinished edits from a stopped job. ${HELD} ${RELEASES}`,
     roles: ORCHESTRATOR,
     action: 'queue',
     params: idParams,
@@ -113,7 +116,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary:
       'Queue a finished job again as a new job (deprecated, use run-again)',
-    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
+    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, CPU settings, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts on its own branch. It can recover unfinished edits on the same node. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
     roles: ORCHESTRATOR,
@@ -168,6 +171,7 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     description:
       'For a queued or parked job. `null` lets any node take it. The choice stays until somebody changes it. A model the job had only because its old node prefers it is replaced. A job whose work is saved only on its node cannot leave it (409).',
     roles: ADMIN,
+    person: 'may `operate` in every project',
     params: idParams,
     body: nodeBody,
   },

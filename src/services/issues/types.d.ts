@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 
-import type { Project, ServiceDeps, Services } from '../types.d.ts';
+import type { TASK_STATES } from '../constants.mjs';
+import type { JobState, Project, ServiceDeps, Services } from '../types.d.ts';
 import type { hostKind, issuePatch, itemKind } from './references.mjs';
 
 export type HostKind = z.infer<typeof hostKind>;
@@ -25,6 +26,8 @@ export interface IssueSummary extends IssueRepository {
   state: 'open' | 'closed' | 'merged' | null;
   refreshedAt: number;
   authorized?: boolean;
+  /** Found in commit text, not chosen by whoever queued or linked the job. */
+  discovered?: boolean;
 }
 
 export interface IssueItem extends IssueSummary {
@@ -54,12 +57,68 @@ export interface IssueProvider {
   update(key: string, patch: IssuePatch): Promise<void>;
 }
 
+export type TaskState = (typeof TASK_STATES)[number];
+
+/** Where the merge queue has a job. */
+export type Landing =
+  | 'moving'
+  | 'paused'
+  | 'undecided'
+  | 'unverified'
+  | 'failed'
+  | 'landed';
+
+export interface Task {
+  projectId: string;
+  key: string;
+  url: string;
+  state: TaskState;
+  /**
+   * Whether the merge queue landed finished work, null when it has no part in
+   * it or a job that would tell was deleted.
+   */
+  landed: boolean | null;
+  /**
+   * The one the state comes from, then the newest ones; a review or an
+   * automatic fix counts as the job it serves.
+   */
+  jobs: {
+    id: string;
+    title: string;
+    state: JobState;
+    reviewStatus: string | null;
+    landing: Landing | null;
+  }[];
+  jobCount: number;
+  lastActivityAt: number;
+  /** Every stored link to the issue, newest first, to read its title with. */
+  links: { issues: IssueSummary[] };
+}
+
+export interface TaskQuery {
+  scope: readonly string[] | null;
+  project?: string;
+  state?: TaskState;
+  q?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface TaskPage {
+  tasks: Task[];
+  total: number;
+  offset: number;
+  counts: Record<TaskState, number>;
+  truncated: boolean;
+}
+
 export type IssueProviderFactory = (
   project: Project
 ) => Promise<IssueProvider | null>;
 
 export type IssueDeps = ServiceDeps & {
   projects: Services['projects'];
+  settings: Services['settings'];
   audit: Services['audit'];
   provider: IssueProviderFactory;
 };

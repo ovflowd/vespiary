@@ -289,6 +289,7 @@ export const clientView = async (store, client) => {
     lastUsedAt: client.lastUsedAt,
     grants: grants.map(grant => ({
       role: grant.role,
+      permissions: grant.permissions,
       approvedBy: grant.approvedBy,
       createdAt: grant.createdAt,
       expiresAt: grant.expiresAt,

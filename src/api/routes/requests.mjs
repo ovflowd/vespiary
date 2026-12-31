@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
-import { can } from '#access/index.mjs';
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
@@ -14,15 +13,19 @@ import {
 } from '#services/requests.mjs';
 
 import { audit } from '../audit.mjs';
-import { actorOf, authOf } from '../auth/caller.mjs';
+import { actorOf, authOf, sessionPerson } from '../auth/caller.mjs';
 import {
   callerRef,
   jobFor,
   requireAction,
   requireRead,
-  requireRole,
+  requireEverywhere,
+  requestView,
 } from '../auth/guard.mjs';
+import { isPerson } from '../auth/rights.mjs';
 import {
+  assertSeesDm,
+  dmReaderOf,
   readScope,
   requestPosterOf,
   visibleRequest,
@@ -83,12 +86,20 @@ const listRequests = async (ctx, request) => {
   const filters = {
     ...query,
     personId: requestPosterOf(auth),
+    dmReader: dmReaderOf(auth),
   };
   const scope = await readScope(ctx.services, auth);
   const requests = await ctx.services.requests.list(filters, scope);
   const total = await ctx.services.requests.count(filters);
-  const groups = await ctx.services.requests.countGroups(filters.personId);
-  return { requests, total, groups };
+  const groups = await ctx.services.requests.countGroups(
+    filters.personId,
+    filters.dmReader
+  );
+  return {
+    requests: requests.map(item => requestView(auth, item)),
+    total,
+    groups,
+  };
 };
 
 /**
@@ -98,10 +109,12 @@ const listRequests = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The request
  */
-const getRequest = (ctx, request) => {
+const getRequest = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
+  const found = await visibleRequest(ctx.services, auth, id);
 
-  return visibleRequest(ctx.services, authOf(request), id);
+  return requestView(auth, found);
 };
 
 /**
@@ -121,19 +134,20 @@ const postRequest = async (ctx, request, reply) => {
   ) {
     throw forbidden('this role cannot request approval or raise priority');
   }
-  const nonOwner = auth.via === 'web' && auth.role !== 'admin';
+  const nonOwner = isPerson(auth) && auth.role !== 'admin';
   const capped = auth.role === 'agent' || nonOwner;
   const created = await ctx.services.requests.post({
     ...body,
     priority: capped ? Math.min(body.priority, 0) : body.priority,
     sessionId: nonOwner ? null : body.sessionId,
     source: auth.via === 'web' ? 'web' : 'cli',
-    personId: auth.via === 'web' ? (auth.personId ?? null) : null,
+    personId: auth.personId ?? null,
     fromLabel: auth.actor,
     accountRef: callerRef(auth),
     jobId: jobFor(auth, undefined),
-    requesterId: principalOf(auth),
-    fromOwner: auth.via !== 'web' && auth.role === 'admin',
+    requesterId: askerOf(auth),
+    // What an owner's program posts can be somebody else's words.
+    fromOwner: auth.role === 'admin' && !isPerson(auth),
   });
 
   await audit(ctx.services, request, {
@@ -148,26 +162,6 @@ const postRequest = async (ctx, request, reply) => {
 };
 
 /**
- * @param {FastifyRequest} request - Authenticated writer
- */
-const ensureCanAnswer = request => {
-  const auth = authOf(request);
-  if (
-    auth.via === 'web' &&
-    !can(
-      {
-        roles: auth.personRoles ?? [],
-        permissions: auth.personPermissions,
-      },
-      'request.answer',
-      { scope: 'system' }
-    )
-  ) {
-    throw forbidden('You may not answer requests.');
-  }
-};
-
-/**
  * Replies to a request, optionally closing it.
  *
  * @param {RouteContext} ctx - The route context
@@ -176,15 +170,16 @@ const ensureCanAnswer = request => {
  * @returns {Promise<unknown>} The reply (201)
  */
 const replyToRequest = async (ctx, request, reply) => {
-  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(replyBody, request.body, 'body');
+  await assertSeesDm(ctx.services, authOf(request), id);
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const created = await ctx.services.requests.reply(id, body.text, {
     ...actorOf(request),
     close: body.close,
     projectId: body.projectId,
     agentOnly: authOf(request).role !== 'admin',
+    present: sessionPerson(authOf(request)) !== null,
   });
 
   await audit(ctx.services, request, {
@@ -207,8 +202,8 @@ const replyToRequest = async (ctx, request, reply) => {
  * @returns {Promise<unknown>} The closed request
  */
 const closeRequest = async (ctx, request) => {
-  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
+  await assertSeesDm(ctx.services, authOf(request), id);
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const closed = await ctx.services.requests.close(id, {
     ...actorOf(request),
@@ -217,7 +212,7 @@ const closeRequest = async (ctx, request) => {
 
   await audit(ctx.services, request, { action: 'request.close', target: id });
 
-  return closed;
+  return requestView(authOf(request), closed);
 };
 
 /**
@@ -228,14 +223,14 @@ const closeRequest = async (ctx, request) => {
  * @returns {Promise<unknown>} The reopened request
  */
 const reopenRequest = async (ctx, request) => {
-  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
+  await assertSeesDm(ctx.services, authOf(request), id);
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const reopened = await ctx.services.requests.reopen(id, actorOf(request));
 
   await audit(ctx.services, request, { action: 'request.reopen', target: id });
 
-  return reopened;
+  return requestView(authOf(request), reopened);
 };
 
 /**
@@ -260,7 +255,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/requests/close-obsolete',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: closeObsolete,
   },
   {
@@ -284,19 +279,19 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/requests/:id/reply',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: replyToRequest,
   },
   {
     method: 'POST',
     url: '/requests/:id/close',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: closeRequest,
   },
   {
     method: 'POST',
     url: '/requests/:id/reopen',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: reopenRequest,
   },
 ];

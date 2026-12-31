@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { Markdown } from '../../components/markdown.mjs';
+import { diffLanguage } from '../../components/markdown/code.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
@@ -32,13 +33,24 @@ const fence = (text, language = '') => {
 };
 
 /**
- * An agent asked for data answers in JSON. Read as Markdown it loses its line
- * breaks and turns names like `item.id` into links, so show it as code.
+ * Keeps a raw diff's line breaks so Markdown can highlight it.
+ * @param {string} source - The job report
+ * @returns {string | null} Fenced diff, if recognized
+ */
+export const fencedDiff = source =>
+  diffLanguage(source) ? fence(source, 'diff') : null;
+
+/**
+ * Keep the line breaks of raw diffs and structured data in job reports.
  *
  * @param {string} source - The report, or the start of one
  * @returns {string} The report as Markdown
  */
 export const readable = source => {
+  const diff = fencedDiff(source);
+  if (diff) {
+    return diff;
+  }
   if (!/^\s*(\{\s*"|\[\s*["{[])/.test(source)) {
     return source;
   }

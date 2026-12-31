@@ -1,5 +1,6 @@
 import { InvalidArgumentError } from 'commander';
 
+import { roleWords } from '#access/sensitive.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import {
@@ -8,13 +9,14 @@ import {
   PERSON_ROLES,
 } from '#services/constants.mjs';
 import {
-  describePermissions,
+  describeRights,
   effectivePermissions,
 } from '#services/permissions.mjs';
 
 import { choice, enc, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
+import { listGroups } from './groups.mjs';
 import { registerAccessCommands } from './people-access.mjs';
 import {
   PERSON_NAME,
@@ -80,11 +82,8 @@ const identitiesCell = row =>
  * @param {any} row - The person
  * @returns {string} Their permissions, `(own)` when set for them
  */
-const permissionsCell = row => {
-  const granted = effectivePermissions(row);
-
-  return `${describePermissions(granted)}${granted.custom ? ' (own)' : ''}`;
-};
+const permissionsCell = row =>
+  `${describeRights(row)}${effectivePermissions(row).custom ? ' (own)' : ''}`;
 
 /** @type {Column[]} */
 const PEOPLE_COLUMNS = [
@@ -316,7 +315,14 @@ const registerPeople = (io, people) => {
     const client = await ctx.client();
     const person = await client.patch(`/people/${enc(name)}`, patch);
 
-    ctx.out.result(person, () => ctx.out.success(`${person.name} updated`));
+    ctx.out.result(person, () =>
+      ctx.out.success(
+        // Roles are for every project, whatever the person's groups were for.
+        patch.roles
+          ? `${person.name} is ${roleWords(person.roles)} and may ${permissionsCell(person)}`
+          : `${person.name} updated`
+      )
+    );
   });
 };
 
@@ -356,6 +362,54 @@ const registerAllow = (io, people) => {
 };
 
 /**
+ * Registers `people roles` and `people groups`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} people - The `people` command
+ * @returns {void}
+ */
+const registerGroups = (io, people) => {
+  const roles = people
+    .command('roles')
+    .description('list the roles a person may have, and what each allows');
+
+  bind(io, clientOptions(roles), listGroups);
+
+  const groups = people
+    .command('groups')
+    .argument('<name>', PERSON_NAME)
+    .argument(
+      '<roles>',
+      'role ids from `people roles` (comma-separated), or none'
+    )
+    .option('--project <name>', 'in this project only (default every project)')
+    .description("set a person's roles, everywhere or in one project");
+
+  bind(io, clientOptions(groups), async (ctx, name, raw) => {
+    const words = list(raw, []);
+    const client = await ctx.client();
+    const changed = await client.put(`/people/${enc(name)}/groups`, {
+      project: ctx.opts.project ?? null,
+      groups: words.includes('none') ? [] : words,
+    });
+
+    ctx.out.result(changed, () => {
+      const held = changed.groups.map(
+        (/** @type {any} */ group) =>
+          `${group.name ?? 'own permissions'}${ctx.opts.project && group.everywhere ? ' (every project)' : ''}`
+      );
+      const where = ctx.opts.project
+        ? `in ${ctx.opts.project}`
+        : 'in every project';
+
+      ctx.out.success(
+        `${changed.name} ${where}: ${held.join(', ') || 'no role'}`
+      );
+    });
+  });
+};
+
+/**
  * Registers `vespiary people`: humans, their roles and chat identities.
  *
  * @param {Io} io - The process streams and environment
@@ -370,6 +424,7 @@ export const registerPeopleCommands = (io, program) => {
     );
 
   registerPeople(io, people);
+  registerGroups(io, people);
   registerAllow(io, people);
   registerIdentityCommands(io, people);
   registerAccessCommands(io, people);
@@ -379,14 +434,14 @@ export const registerPeopleCommands = (io, program) => {
     .alias('remove')
     .argument('<name>', PERSON_NAME)
     .description(
-      'remove a person, with their passkeys, invites and API tokens'
+      'remove a person, with their passkeys, invites, Git accounts and API tokens'
     );
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, name) => {
     const client = await ctx.client();
     const current = await client.get(`/people/${enc(name)}`);
     await ctx.confirm(
-      `Remove ${current.name} (${current.id})? Their dashboard passkeys, open invites and the API tokens they made go too.`
+      `Remove ${current.name} (${current.id})? Their dashboard passkeys, open invites, the Git accounts they connected and API tokens go too.`
     );
 
     await client.delete(`/people/${enc(current.id)}`);

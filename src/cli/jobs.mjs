@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
+import { cpuRows } from '#web/lib/job-cpu.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { enc } from './arguments.mjs';
@@ -244,9 +245,6 @@ const resourceRows = r => {
       ['tasks', `${r.tasks ?? '-'} / ${r.tasksMax ?? '-'}`],
       ['limits', r.limitState ?? 'unknown']
     );
-    if (r.cpuQuota) {
-      resources.push(['CPU quota', r.cpuQuota]);
-    }
     if (r.detached) {
       resources.push(['limits', 'process tree sample, limits unverified']);
     }
@@ -297,6 +295,7 @@ export const printJob = (out, job, names) => {
     ['priority', job.priority],
     ...position,
     ...resources,
+    ...cpuRows(job),
     ['attempts', `${job.attempts}/${job.maxAttempts}`],
     ['branch', job.branch],
     ['base', job.baseRef],

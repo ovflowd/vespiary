@@ -22,6 +22,7 @@ export interface NotificationVisibility {
     | 'job.view'
     | 'job.approve'
     | 'queue'
+    | 'operate'
     | `notifications.receive:${string}`;
   ownerOnly?: boolean;
   approvalId?: string;
@@ -30,6 +31,8 @@ export interface NotificationVisibility {
   requiredProjects?: string[];
 }
 export interface WebChatMessageInput extends NotificationVisibility {
+  conversationId?: string;
+  sourceMessageId?: string;
   personId: string;
   direction: 'in' | 'out';
   kind: WebChatKind;

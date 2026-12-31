@@ -1,16 +1,16 @@
 import {
-  describePermissions,
   effectivePermissions,
+  describeRights,
 } from '#services/permissions.mjs';
 
 import { clip } from './result.mjs';
 
-/** @import { Person, PersonPermissions } from '#services/types.d.ts' */
+/** @import { Membership, Person, PersonPermissions } from '#services/types.d.ts' */
 
 /**
  * What the orchestrator may know about a person, from Vespiary's records and
  * never from what a message says: name, aliases, roles, the description an
- * admin wrote and the permissions in force.
+ * admin wrote and the permissions in force, in all and group by group.
  *
  * @param {Person} person - The person
  * @returns {SenderView} The view
@@ -25,6 +25,7 @@ export const senderView = person => {
     roles: person.roles,
     description: person.description,
     permissions,
+    groups: person.groups,
   };
 };
 
@@ -44,7 +45,7 @@ export const senderLine = sender => {
 
   return (
     `${sender.name}${aliases}: ${sender.roles.join(', ')}; may ` +
-    `${describePermissions(sender.permissions)}${about}`
+    `${describeRights(sender)}${about}`
   );
 };
 
@@ -55,5 +56,6 @@ export const senderLine = sender => {
  * @property {string[]} aliases - Other names
  * @property {string[]} roles - Roles
  * @property {string} description - What an admin wrote about them
- * @property {PersonPermissions} permissions - What they may do
+ * @property {PersonPermissions} permissions - What they may do, added up
+ * @property {Membership[]} groups - What they may do, and in which projects
  */

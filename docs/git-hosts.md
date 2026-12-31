@@ -61,6 +61,28 @@ protected branch's required checks for the merge queue. GitLab pipelines and
 Gitea Actions can be read through the host adapters. The merge queue does not
 use them as substitutes for GitHub's protected-branch context requirements.
 
+For [queued run cancellation](git.md#queued-github-actions-runs), select **Allow write access for CI**
+on a managed GitHub connection. This adds Actions write and Contents read to CI read access.
+Vespiary reads branch protection with Administration read. Existing read-only selections stay
+read-only. For a GitHub App, Vespiary verifies these permissions by requesting a token scoped
+to the repository's installation. When the account lacks access, the leader logs one warning
+for that account and repository and leaves runs alone. After granting access, update the account
+in Vespiary to resume cancellation on future branch changes.
+
+For an existing managed App, choose **Allow CI write** on its account card and
+confirm with a [recent passkey](security.md#sensitive-actions). You can also run
+`vespiary git hosts enable-ci-write <id>` through the CLI on the server.
+This saves the opt-in with the current key even when installations have different grants. Before
+cancelling any runs, Vespiary requests a token with Actions write, Contents
+read and Administration read for the target repository.
+
+To stop cancellation for a managed GitHub App, personal access token or
+device sign-in connection, choose **Disable CI write** or run
+`vespiary git hosts disable-ci-write <id>`. The existing credential stays
+in use. An App enabled with **Allow CI write** returns to its previous CI
+selection, which can be unset.
+Key replacement still verifies all selected and pending permissions.
+
 ## Inspect and renew a connection
 
 The git account card shows the signed-in identity, current grants, counts from
@@ -90,6 +112,7 @@ vespiary git hosts discover gitlab https://gitlab.example.com
 vespiary git hosts permissions gitlab https://gitlab.example.com --auth pat --selection '{"code":"read","profile":"read"}'
 vespiary git hosts verify ga_example
 vespiary git hosts replace ga_example '{"code":"write","profile":"read"}'
+vespiary git hosts enable-ci-write ga_app
 ```
 
 `connect` takes the host kind, base URL and account label, followed by

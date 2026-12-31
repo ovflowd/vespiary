@@ -5,7 +5,7 @@ import { Icon } from '../../components/icons.mjs';
 import { NodeModels } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { blockedActions } from './reach.mjs';
 
@@ -72,6 +72,34 @@ const removeNode = async node => {
 };
 
 /**
+ * @param {{ node: any, updates: number, onClick: () => void }} props - The
+ * node, how many updates it has and what opens them
+ * @returns {Markup} Update
+ */
+const UpdateButton = ({ node, updates, onClick }) =>
+  html`<${CardAction}
+    label=${`Update ${node.name}`}
+    text="Update"
+    icon="updates"
+    count=${updates}
+    onClick=${onClick}
+  />`;
+
+/**
+ * @param {{ node: any, onClick: () => Promise<void> }} props - The node and
+ * what toggles it
+ * @returns {Markup} Drain, or Resume of a drained node
+ */
+const DrainButton = ({ node, onClick }) =>
+  html`<${CardAction}
+    label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
+    text=${node.draining ? 'Resume' : 'Drain'}
+    icon=${node.draining ? 'play' : 'pause'}
+    opensDialog=${!node.draining}
+    onClick=${onClick}
+  />`;
+
+/**
  * The actions of one node as icon buttons: its dialogs (info, updates,
  * housekeeping, shared files, a satellite's tunnel), draining and resuming,
  * and removal. The node serving the dashboard cannot be
@@ -108,29 +136,20 @@ export const NodeActions = ({
     icon="info"
     onClick=${() => open('info')}
   />`;
-  if (!isAdmin()) {
+  const operates = mayEverywhere('operate');
+  if (!operates) {
     return html`<${CardActions}>${info}<//>`;
   }
+  const admin = isAdmin();
+  const removable = admin && node.id !== selfId;
 
   return html`<${CardActions}
-    remove=${node.id === selfId ? null : html`<${ActionButton} class="small icon danger" label=${`Remove ${node.name}`} opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" /><//>`}
+    remove=${removable ? html`<${ActionButton} class="small icon danger" label=${`Remove ${node.name}`} opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" /><//>` : null}
   >
     ${info}
-    <${NodeModels} node=${node} initial=${models} />
-    <${CardAction}
-      label=${`Update ${node.name}`}
-      text="Update"
-      icon="updates"
-      count=${updates}
-      onClick=${() => open('update')}
-    />
-    <${CardAction}
-      label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
-      text=${node.draining ? 'Resume' : 'Drain'}
-      icon=${node.draining ? 'play' : 'pause'}
-      opensDialog=${!node.draining}
-      onClick=${() => run(toggleDrain)}
-    />
+    ${mayEverywhere('manage') && html`<${NodeModels} node=${node} initial=${models} />`}
+    ${admin && html`<${UpdateButton} node=${node} updates=${updates} onClick=${() => open('update')} />`}
+    <${DrainButton} node=${node} onClick=${() => run(toggleDrain)} />
     <${CardAction}
       label=${`Housekeeping on ${node.name}`}
       text="Housekeeping"
@@ -138,14 +157,17 @@ export const NodeActions = ({
       denied=${blocked.housekeeping}
       onClick=${() => open('housekeeping')}
     />
-    <${CardAction}
-      label=${`Files on ${node.name}`}
-      text="Files"
-      icon="download"
-      denied=${blocked.files}
-      onClick=${() => open('files')}
-    />
-    ${node.tunnel ? html`<${CardAction} label=${`Tunnel of ${node.name}`} text="Tunnel" icon="network" onClick=${() => open('tunnel')} />` : null}
+    ${
+      admin &&
+      html`<${CardAction}
+        label=${`Files on ${node.name}`}
+        text="Files"
+        icon="download"
+        denied=${blocked.files}
+        onClick=${() => open('files')}
+      />`
+    }
+    ${admin && node.tunnel ? html`<${CardAction} label=${`Tunnel of ${node.name}`} text="Tunnel" icon="network" onClick=${() => open('tunnel')} />` : null}
   <//>`;
 };
 
@@ -156,6 +178,7 @@ export function drainAction(drain) {
   return {
     label: drain ? 'Drain' : 'Resume',
     icon: drain ? 'pause' : 'play',
+    noun: 'node',
     confirm: drain
       ? 'Selected nodes finish running jobs and take no new ones until you choose Resume.'
       : undefined,

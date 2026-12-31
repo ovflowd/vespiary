@@ -10,13 +10,16 @@ import {
   rewrite,
 } from './conflict-hunks.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
+import { copyCommit } from './copy-commit.mjs';
 import { PermanentJobError } from './errors.mjs';
 import {
   assertCommit,
   assertReviewed,
   mergeReviewed,
 } from './landing-rule.mjs';
+import { listDocuments } from './markdown-list-edits.mjs';
 import { protectIgnored } from './merge-work.mjs';
+import { resetter } from './own-branch.mjs';
 import { compare } from './replay-compare.mjs';
 import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
 import { sharedVersion } from './shared-version.mjs';
@@ -24,10 +27,11 @@ import { sharedVersion } from './shared-version.mjs';
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
-/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[]}} Session */
+/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[],listsOnly:boolean,subjects?:Record<string,string>,reset:ReturnType<typeof resetter>}} Session */
 
 /** @param {Session} session - Failed three-way application */
-const conflicts = async ({ run, root, report, generated, answers }) => {
+const conflicts = async session => {
+  const { run, root, report, generated, answers } = session;
   const list = await run(['diff', '--name-only', '--diff-filter=U', '-z']);
   if (!list) {
     throw conflict('Replay failed without text conflicts');
@@ -35,14 +39,24 @@ const conflicts = async ({ run, root, report, generated, answers }) => {
   for (const path of list.split('\0').filter(Boolean)) {
     const stages = await run(['ls-files', '-u', '--', path]);
     const mode = mergedMode(stages);
+    const entries = stages.trimEnd().split('\n');
+    session.listsOnly &&=
+      /\.md$/i.test(path) &&
+      entries.length === 3 &&
+      entries.every(entry => entry.startsWith('100644 '));
     report.files.push(path);
     if (generated.has(path)) {
       report.generate = true;
       await run(['restore', '--ours', '--', path]);
     } else {
+      /** @type {string[]|undefined} */
+      let originals;
+      if (session.listsOnly) {
+        originals = await listDocuments(run, path, entries);
+      }
       await run(['restore', '--merge', '--conflict=zdiff3', '--', path]);
       await rewrite(root, path, text =>
-        resolveHunks(text, path, report.hunks, answers)
+        resolveHunks(text, path, report.hunks, { answers, originals })
       );
     }
     await run(['update-index', '--', path]);
@@ -72,7 +86,7 @@ const applyRange = async (session, { base, head, shared, method }) => {
       }
       await conflicts(session);
       if (report.hunks.some(h => h.resolution === undefined)) {
-        await run(['reset', '--hard', base]);
+        await session.reset(base);
         return;
       }
     }
@@ -83,9 +97,9 @@ const applyRange = async (session, { base, head, shared, method }) => {
     if (staged || report.generate) {
       if (method === 'keep') {
         const tree = await run(['write-tree']);
-        await commitMerge(run, { base, head, tree });
+        await commitMerge(session, { base, head, tree });
       } else {
-        await run(['commit', '--allow-empty', '-C', linear ? commit : head]);
+        await copyCommit(run, linear ? commit : head, session.subjects, true);
         if (linear) {
           report.applied = [...(report.applied ?? []), commit];
         }
@@ -99,9 +113,9 @@ const applyRange = async (session, { base, head, shared, method }) => {
 
 /** `git merge` refuses a head the target already contains, even if the target
  * reverted it. Amending keeps both parents and applies the signing config.
- * @param {Run} run - Protected Git
+ * @param {Pick<Session,'run'|'reset'>} git - Protected Git
  * @param {{base:string,head:string,tree:string}} merge - Parents and content */
-const commitMerge = async (run, { base, head, tree }) => {
+const commitMerge = async ({ run, reset }, { base, head, tree }) => {
   const merge = await run([
     'commit-tree',
     tree.trim(),
@@ -112,14 +126,14 @@ const commitMerge = async (run, { base, head, tree }) => {
     '-m',
     'Reviewed range',
   ]);
-  await run(['reset', '--hard', merge.trim()]);
+  await reset(merge.trim());
   await run(['commit', '--amend', '--allow-empty', '-C', head]);
 };
 
 /** @param {Session} session - Provisional checkout
  * @param {string} start - Provisional SHA */
-const generatedOutputs = async ({ run, generated, report }, start) => {
-  await run(['reset', '--mixed', start]);
+const generatedOutputs = async ({ run, reset, generated, report }, start) => {
+  await reset(start, 'mixed');
   const changed = await run(['diff', '--name-only', '-z']);
   const paths = changed.split('\0').filter(p => generated.has(p));
   if (!paths.length) {
@@ -154,6 +168,7 @@ export async function replay(context, input, options) {
     regenerate: m.regenerate,
   });
   const run = runner(context, input, options);
+  const reset = resetter(run, input.workspace, context.isolated);
   const current = await run(['rev-parse', 'HEAD']);
   if (current.trim() !== start) {
     throw conflict('Checkout moved during replay');
@@ -172,15 +187,17 @@ export async function replay(context, input, options) {
   const rules = policy.regenerate.filter(
     rule => !m.generateFrom || rule.paths.some(p => report.files.includes(p))
   );
-  const generated = new Set(rules.flatMap(rule => rule.paths));
   const answers = z
     .array(z.string().max(16000))
     .max(64)
     .default([])
     .parse(m.answers);
   const session = {
+    subjects: m.subjects,
+    reset,
+    listsOnly: !m.generateFrom && !answers.length,
     run,
-    generated,
+    generated: new Set(rules.flatMap(rule => rule.paths)),
     answers,
     report,
     root: input.workspace.root,
@@ -190,19 +207,15 @@ export async function replay(context, input, options) {
   } else {
     const shared = await sharedVersion(run, { base, head, fork });
     await protect(context, input, options, [base, head, `${shared}..${head}`]);
-    await run(['reset', '--hard', base]);
-    await applyRange(session, {
-      base,
-      head,
-      shared,
-      method: policy.mergeMethod,
-    });
+    await reset(base);
+    const range = { base, head, shared, method: policy.mergeMethod };
+    await applyRange(session, range);
     await describeTarget(run, report, { base, fork });
     if (report.hunks.some(h => h.resolution === undefined)) {
       return report;
     }
   }
-  return compare(run, report, { base, head, fork });
+  return compare(run, report, { base, head, fork, reset }, session.listsOnly);
 }
 /** Whoever repairs a conflict also needs to know why the target changed.
  * @param {Run} run - Protected Git
@@ -247,7 +260,7 @@ export async function applyApproved(context, input, options) {
       await run(['cherry-pick', '--no-commit', commit]);
       const staged = await run(['diff', '--cached', '--raw']);
       if (staged) {
-        await run(['commit', '-C', commit]);
+        await copyCommit(run, commit, m.subjects);
       }
       await assertCommit(run, commit, 'HEAD', staged ? 'HEAD^' : 'HEAD');
     }
@@ -257,7 +270,8 @@ export async function applyApproved(context, input, options) {
     const current = await run(['rev-parse', `${base}^{tree}`]);
     if (tree !== current.trim()) {
       await protect(context, input, options, [tree]);
-      await commitMerge(run, { base, head, tree });
+      const reset = resetter(run, input.workspace, context.isolated);
+      await commitMerge({ run, reset }, { base, head, tree });
     }
   }
   const end = await run(['rev-parse', 'HEAD']);
@@ -268,7 +282,7 @@ export async function applyApproved(context, input, options) {
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
  * @param {GitOptions} options - Worktree options
- * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions)=>Promise<boolean>} commitLeftovers - Signed commit
+ * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions,author:string[])=>Promise<boolean>} commitLeftovers - Signed commit
  * @returns {Promise<boolean>}
  * The signed commit outcome used for a squash landing.
  */
@@ -283,7 +297,18 @@ export async function squash(context, input, options, commitLeftovers) {
   const tree = await mergeReviewed(run, range);
   await protect(context, input, options, [tree]);
   await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
-  const committed = await commitLeftovers(context, input, options);
+  const identity = await run([
+    'log',
+    '-1',
+    '--no-show-signature',
+    '--format=%an <%ae>%x00%ai',
+    head,
+  ]);
+  const [author, date] = identity.trimEnd().split('\0');
+  const committed = await commitLeftovers(context, input, options, [
+    `--author=${author}`,
+    `--date=${date}`,
+  ]);
   const actual = await context.run(['rev-parse', 'HEAD^{tree}'], options);
   if (actual.trim() !== tree) {
     throw new Error('Integration differs from reviewed merge');
@@ -327,8 +352,8 @@ export async function repairCommit(context, input, options) {
   if (after === target) {
     throw conflict('The repair undoes the approved change');
   }
-  await run(['reset', '--soft', base]);
-  await run(['commit', '-C', head]);
+  await resetter(run, input.workspace, context.isolated)(base, 'soft');
+  await copyCommit(run, head, m.subjects);
 }
 
 /** @param {WorkspaceContext} context - Git runner

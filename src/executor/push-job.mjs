@@ -319,10 +319,11 @@ async function sendSaved(
       throw conflict('missing project or branch rules for push');
     }
     const owner = job.autopilot?.root ?? id;
-    const series = await services.jobs.continuedWork(id);
+    const series = await services.jobs.publicationLineage(project.id, [id]);
     const custom = foreignBranch(job, series, grant);
     /** @type {Parameters<typeof publishRound>[0]} */
     const target = {
+      names: { services, job, identity: grant.identity },
       project: grant.pushProject,
       owner: jobBranchOwner(services.kv, project.id, id),
       landings: watchLandings(services.kv, project.id, grant.pushProject),

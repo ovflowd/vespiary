@@ -5,7 +5,7 @@ import { mem } from 'systeminformation';
 import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 
 import { fileCache } from '../job-memory.mjs';
-import { hostMemory, waitingForMemory } from '../limits.mjs';
+import { cpuOffer, hostMemory, waitingForMemory } from '../limits.mjs';
 import { assessMemory, explainsPsi, growthRoom } from '../memory-policy.mjs';
 import { memoryCounter, memoryPressure } from './cgroup.mjs';
 import {
@@ -26,7 +26,7 @@ import { POOL_REASON } from './reasons.mjs';
 
 /**
  * Read the host independently of the job pool, including pressure and CPU load.
- * @returns {Promise<{memory: HostMemory & {creditAnonymous?: boolean}, psi: number|null, cpus: number, load: number}>} Capacity counters
+ * @returns {Promise<{memory: HostMemory & {creditAnonymous?: boolean}, psi: number|null,available?:number, cpus: number, load: number}>} Capacity counters
  */
 export const sampleCapacityHost = async () => {
   const [physical, psi] = await Promise.all([mem(), memoryPressure()]);
@@ -40,6 +40,7 @@ export const sampleCapacityHost = async () => {
     },
     psi,
     cpus: cpus || 1,
+    available: os.availableParallelism(),
     load: cpus ? os.loadavg()[0] : 0,
   };
 };
@@ -151,25 +152,26 @@ export const weighMemory = (runtime, { memory: host, psi }, pool, jobs) => {
  * A consistent snapshot for the scheduler and every presentation surface.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {number} limit - Effective concurrency limit
- * @returns {Promise<{ hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>}
+ * @returns {Promise<{ offered:ReturnType<typeof cpuOffer>,hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>}
  * Current usage, headroom, and any enforcement diagnostic.
  */
 const poolSnapshot = async (runtime, limit) => {
   const { settings } = runtime.ctx.services;
-  const [{ memory }, executor, hostSample] = await Promise.all([
-    settings.get('swarm'),
-    settings.get('executor'),
-    runtime.sampleCapacityHost(),
-  ]);
-  const { memory: host, psi, cpus, load } = hostSample;
+  const [{ memory }, { limits, launcher: kind }, hostSample] =
+    await Promise.all([
+      settings.get('swarm'),
+      settings.get('executor'),
+      runtime.sampleCapacityHost(),
+    ]);
+  const { memory: host, psi, cpus, available, load } = hostSample;
   const requested = resolveMemory(memory.maxTotal, host.total);
   const reserve = resolveMemory(memory.reserveForHost, host.total);
-  const group = await runtime.getSlice(runtime, requested, executor.launcher);
-  const systemd = executor.launcher !== 'detached' && runtime.flags.systemd;
+  const group = await runtime.getSlice(runtime, requested, kind);
+  const systemd = kind !== 'detached' && runtime.flags.systemd;
   const [enforcedMax, sliceUsage, poolPsi, sliceCache] =
     await runtime.sampleSlice(group);
   const max = Math.min(requested, enforcedMax ?? Infinity);
-  const ceiling = jobCeiling(executor.limits.memoryMax, max);
+  const ceiling = jobCeiling(limits.memoryMax, max);
   const now = runtime.ctx.clock.now();
   const context = { ceiling, now, threshold: memory.pressureAvg10 };
   const observations = await observeJobs(runtime, context);
@@ -207,6 +209,7 @@ const poolSnapshot = async (runtime, limit) => {
     ramping,
     pressure,
     ceiling,
+    offered: cpuOffer(limits, available ?? cpus, leasedJobs(runtime)),
     auto: memory.auto,
     at: now,
     nextEstimate: /** @type {number|null} */ (null),
@@ -223,7 +226,7 @@ export const liveCapacity = new WeakMap();
  * Refresh the admission snapshot even when the configured job count is full.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {number} limit - Effective concurrency limit
- * @returns {Promise<{ hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>}
+ * @returns {Promise<{ offered:ReturnType<typeof cpuOffer>,hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>}
  * The latest snapshot, even if the scheduler cannot offer a lease.
  */
 export const updatePool = async (runtime, limit) => {
@@ -265,3 +268,20 @@ export const setPoolReason = (runtime, reason) => {
     waitingForMemory.delete(services);
   }
 };
+
+/** @param {ExecutorRuntime} runtime - Local leases
+ * @returns {Array<{reservedCores?:number|null,metadata?:Record<string,unknown>}>} Jobs consuming a CPU reservation */
+function leasedJobs(runtime) {
+  return [
+    ...runtime.tracked
+      .values()
+      .filter(
+        item =>
+          item.state.phase !== 'preparing' ||
+          !item.stopping ||
+          item.pid !== null
+      )
+      .map(item => item.state.job),
+    ...runtime.deferred.values(),
+  ];
+}

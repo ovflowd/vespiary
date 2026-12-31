@@ -11,7 +11,7 @@ import { JobTitle } from '../../components/truncated-text.mjs';
 import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { STOPPED_STATES } from '../../lib/constants.mjs';
-import { attemptLabel } from '../../lib/format.mjs';
+import { attemptLabel, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
@@ -75,12 +75,27 @@ const jobRelations = job => {
   }`;
 };
 
+/** Only worth a place in the row when it is not where most work goes.
+ * @param {any} job - Current work
+ * @param {Project} [project] - Its project
+ * @returns {string | null} The branch the job starts from, unless it is the
+ * project's default or a commit
+ */
+const otherBase = ({ baseRef }, project) =>
+  baseRef &&
+  baseRef !== project?.defaultBranch &&
+  !/^[a-f\d]{40,64}$/i.test(baseRef)
+    ? baseRef
+    : null;
+
 /**
- * @param {{job:any}} props - Current work
+ * @param {{job:any,project?:Project}} props - Current work
  * @returns {Markup} The job title, relationship, and priority indicators
  */
-const JobLine = ({ job }) => {
+const JobLine = ({ job, project }) => {
+  const base = otherBase(job, project);
   const relations = jobRelations(job);
+  const cpu = job.metadata?.cpu;
   const attempt = STOPPED_STATES.includes(job.state)
     ? job.attempts
     : job.attempts + 1;
@@ -89,7 +104,8 @@ const JobLine = ({ job }) => {
     </div>
     <div class="queue-job-meta small muted">
       <${PriorityBadge} priority=${job.priority} />
-      ${relations}
+      ${relations} ${base && html`<span>from ${base}</span>`}
+      ${cpu && html`<${Tooltip} content="Requested CPU settings. Older nodes may ignore them. See job details for measured limits."><span>${typeof cpu.cores === 'number' ? `${plural(cpu.cores, 'core')} requested` : 'CPU affinity requested'}</span><//>`}
       ${
         attempt > 1 &&
         html`<${Tooltip} content=${attemptLabel(job)}>
@@ -154,7 +170,9 @@ export const JobRow = ({
         : null
     }
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
-    <td class="job-title nowrap"><${JobLine} job=${job} /></td>
+    <td class="job-title nowrap">
+      <${JobLine} job=${job} project=${project} />
+    </td>
     <td class="job-project">
       <${ProjectLink} project=${project} fallback=${job.projectId} />
     </td>

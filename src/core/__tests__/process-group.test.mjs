@@ -244,11 +244,12 @@ describe(
 const runIn = async (t, { script, options = {}, after = '', platform }) => {
   const { file, pids } = await pidFile(t);
   const child = startAsDaemon(`
-    import { existsSync } from 'node:fs';
+    import { statSync } from 'node:fs';
     import { setTimeout as sleep } from 'node:timers/promises';
     Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform ?? process.platform)} });
     void runCommand('/bin/sh', ['-c', ${JSON.stringify(script(file))}], ${JSON.stringify(options)});
-    while (!existsSync(${JSON.stringify(file)})) {
+    // A shell makes the file before it writes the ids.
+    while (!statSync(${JSON.stringify(file)}, { throwIfNoEntry: false })?.size) {
       await sleep(20);
     }
     ${after}

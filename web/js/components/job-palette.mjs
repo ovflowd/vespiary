@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { jobRowTime } from '../lib/row-times.mjs';
 import { useDebounced } from '../lib/use-poll.mjs';
@@ -24,7 +25,7 @@ import { Time } from './ui/time.mjs';
 const JobCommands = ({ close }) => {
   const [query, setQuery] = useState('');
   const term = useDebounced(query.trim(), 200);
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {Map<string,string>} */
   const projectNames = new Map(
     projects.data?.projects.map((/** @type {any} */ p) => [

@@ -12,8 +12,7 @@ const DETAILS = Object.freeze({
   open: 'New events appear as they happen.',
   connecting:
     'Reconnecting to the event stream. New events appear once it’s back.',
-  offline:
-    'The event stream dropped. Vespiary retries in a few seconds, and nothing new appears until then.',
+  offline: 'Nothing new appears until the event stream is back.',
 });
 
 /**

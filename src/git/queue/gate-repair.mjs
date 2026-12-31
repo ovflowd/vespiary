@@ -1,14 +1,18 @@
 import { z } from 'zod';
 
+import { effort } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
+import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
+import { fallbackTarget, routing } from '#services/queue/model.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import {
   attemptOf,
   dismiss,
@@ -21,6 +25,7 @@ import { assertHooksRun } from './integration-guards.mjs';
 import { digest } from './policy.mjs';
 import { inherit } from './repair-origin.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
+import { sourceMessage } from './subjects.mjs';
 import { failureText } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
 
@@ -62,7 +67,7 @@ export async function startRepair(scope, e, failure) {
     check: e.checks?.at(-1),
     failure: cutText(scrubText(failure).replace(/^\w+Error: /, ''), 500),
   };
-  delete e.approved;
+  unapprove(e);
   delete e.decisionRef;
   e.state = 'repairing';
   e.reason = e.gate.failure;
@@ -75,8 +80,8 @@ export async function startRepair(scope, e, failure) {
 async function dispatch({ ctx, p, lane, policy }, e, gate) {
   const { jobs, settings, audit } = ctx.services;
   const source = await jobs.get(e.id);
+
   const { fix } = await reviewPolicyFor(settings, p);
-  const { provider, model } = source;
   const prompt = await instructions(ctx, e, gate, policy);
   await dismiss(ctx, gate.job);
   await dismiss(ctx, gate.review);
@@ -84,7 +89,11 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
   gate.stage = 'repairing';
   delete gate.review;
   delete gate.reviews;
-  const target = fix ?? { provider: providerId.parse(provider), model };
+  /** @type {Pick<Parameters<typeof once>[2], 'provider'|'model'|'effort'|'accountId'|'accountFailover'>|undefined} */
+  let target = fix;
+  if (!target) {
+    target = await inheritedTarget(ctx, p, source);
+  }
   gate.job = await once(ctx, attemptOf(gate), {
     project: p.id,
     parentId: e.id,
@@ -97,7 +106,11 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
     metadata: {
       mergeHead: e.head,
       repairFrom: gate.base,
+      mergeMessage: sourceMessage(source),
+      subjects: e.subjects,
       targetBranch: lane.base,
+      // A check the target fails too could keep every repair from finishing.
+      checks: policy.checks.filter((_, i) => e.baseline?.[i] === 'ok'),
     },
     ...target,
   });
@@ -108,6 +121,36 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
     target: e.id,
     data: { ...gate },
   });
+}
+
+/** Disabled inherited providers cannot be queued for normal lease-time failover.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Repair project
+ * @param {Job} source - Author of the work
+ * @returns {Promise<{provider:ReturnType<typeof providerId.parse>,model:string|null,effort?:z.input<typeof effort>}>} Repair target */
+async function inheritedTarget(ctx, project, source) {
+  const provider = providerId.parse(source.provider);
+  const { model } = source;
+  const config = await routing(ctx.services.settings);
+  const { providers, swarm } = config;
+  if (!providers[provider].enabled) {
+    for (const spec of swarm.fallbacks) {
+      const target = fallbackTarget(config, project.providerOverrides, spec);
+      const problem = roleProblem(target.provider, {
+        providers,
+        model: target.model,
+        ...jobRoleQuery('agent', 'rw'),
+      });
+      if (!target.problem && !problem) {
+        return {
+          provider: providerId.parse(target.provider),
+          model: target.model,
+          effort: effort.parse(target.effort),
+        };
+      }
+    }
+  }
+  return { provider, model };
 }
 
 /** @param {ModuleContext} ctx - Leader

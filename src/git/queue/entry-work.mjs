@@ -17,6 +17,33 @@ import { lostJob, nodeOf } from './unjudged.mjs';
  * @typedef {{kind:Kind,job:string,state:string,text:string,failed:boolean,since?:number,note?:string}} Work */
 /** @typedef {{used:number,limit?:number}} Tries */
 
+/** @param {Work|undefined} work - Job behind the entry
+ * @returns {boolean} Whether it is still to run or running */
+export const activeWork = work =>
+  Boolean(work && ['queued', 'leased', 'running'].includes(work.state));
+
+/** A failed entry somebody works on again is not failed for its readers. The
+ * stored state stays, so it is failed again if the work ends without success.
+ * @param {Entry} e - Stored entry
+ * @param {{work?:Work}|undefined} effort - Jobs behind it
+ * @returns {object} What to show instead */
+export function asRepairing({ state, repair }, effort) {
+  if (state !== 'failed' || !activeWork(effort?.work)) {
+    return {};
+  }
+  return {
+    state: 'repairing',
+    category: 'Landing',
+    status: 'In progress · repairing',
+    unchanged: false,
+    needsPerson: undefined,
+    failedAt: undefined,
+    ...(repair?.stage === 'parked' && {
+      repair: { ...repair, stage: 'repairing' },
+    }),
+  };
+}
+
 /** @type {Record<Kind,string>} */
 const names = {
   fix: 'Fix',
@@ -131,7 +158,7 @@ export function triesOf(lane, e, policy) {
   }
   if (repair?.attempts.length) {
     return count(
-      repair.attempts.length,
+      repair.attempts.filter(a => a.status !== 'recalled').length,
       Math.min(policy.maxRepairAttempts, repair.models.length)
     );
   }

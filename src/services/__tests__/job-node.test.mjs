@@ -402,7 +402,7 @@ for (const driver of DRIVERS) {
       const sat = await ask(t, 'sat');
       assert.equal(sat?.id, child.id);
       assert.equal(sat.model, 'gpt-sat');
-      t.clock.advance(61000);
+      t.clock.advance(301_000);
       await queue.reclaimExpired();
       const lost = await t.services.jobs.get(child.id);
       assert.equal(lost.error, 'build-1 lost its connection');

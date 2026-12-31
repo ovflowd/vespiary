@@ -83,7 +83,7 @@ const IdentitiesIntro = ({ anyChannel, chatSetup }) =>
     ? html`<p class="muted small">
         Enter this person’s number or user ID on each platform. It’s easier to
         save, create a link code and have them send
-        <code>/link CODE</code> from the chat app.
+        <code>/link CODE</code> in a private message to the bot.
       </p>`
     : html`<p class="muted small">
         No chat channel is set up yet.

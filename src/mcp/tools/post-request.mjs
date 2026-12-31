@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { callerRef, isScopedRole, jobFor } from '#api/auth/guard.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { postSchema } from '#services/requests.mjs';
 
@@ -39,7 +40,9 @@ export const accountId = z
  * @returns {string} The account ref
  */
 const accountRefFor = (auth, requested) =>
-  isScopedRole(auth) ? callerRef(auth) : (requested ?? callerRef(auth));
+  isScopedRole(auth) || isPerson(auth)
+    ? callerRef(auth)
+    : (requested ?? callerRef(auth));
 
 const postRequestInput = z.strictObject({
   kind: postSchema.shape.kind,
@@ -90,16 +93,21 @@ export const postRequest = defineTool({
       kind: args.kind,
       options: args.options,
       timeoutSec: args.timeout_sec,
-      requesterId: principalOf(call.auth),
-      fromOwner: !call.auth.personId && call.auth.role === 'admin',
+      requesterId: askerOf(call.auth),
+      // What an owner's program posts can be somebody else's words.
+      fromOwner: call.auth.role === 'admin' && !isPerson(call.auth),
       title: args.title,
       text: args.text,
       source: 'mcp',
+      personId: call.auth.personId ?? null,
       fromLabel:
         args.from && args.kind !== 'approval'
           ? `${args.from} via ${call.auth.actor}`.slice(0, 200)
           : call.auth.actor,
-      sessionId: args.session_id ?? null,
+      sessionId:
+        isPerson(call.auth) && call.auth.role !== 'admin'
+          ? null
+          : (args.session_id ?? null),
       accountRef: accountRefFor(call.auth, args.account_id),
     });
     await audit(call, 'request.post', request.id, { title: request.title });

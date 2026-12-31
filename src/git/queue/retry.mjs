@@ -3,6 +3,7 @@ import { errorKind } from '#executor/failure-kind.mjs';
 import { sortingText } from '#executor/git-said.mjs';
 
 import { canAskAgain } from '../http.mjs';
+import { RequiredCIFailed } from '../required-ci.mjs';
 import { waitingEntry } from './edit-entry.mjs';
 import {
   awaitsNode,
@@ -12,6 +13,7 @@ import {
   passing,
 } from './failure-cause.mjs';
 import { digest } from './policy.mjs';
+import { accept } from './recall.mjs';
 import { failedAttempts } from './repair-policy.mjs';
 import { failureText } from './summary.mjs';
 
@@ -28,6 +30,9 @@ export const TARGET_RETRIES = 5;
  * @param {number} now - Leader time
  * @param {{cause:string,reason:string,count:number,limit?:number,delay:number}} retry - Retry budget */
 function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
+  if (e.state === 'approved' || e.state === 'landing') {
+    accept(e);
+  }
   const next = {
     ...waitingEntry(e),
     started: e.started,
@@ -125,6 +130,9 @@ function retryLogin(lane, e, reason, now) {
  * @param {unknown} error - Failure
  * @returns {boolean} Whether the same step can work later */
 export const transient = error => {
+  if (error instanceof RequiredCIFailed) {
+    return false;
+  }
   // An address the settings block reads like a host that is away.
   if (hasErrorCode(error, 'E_UNAVAILABLE')) {
     return canAskAgain(error);
@@ -181,7 +189,7 @@ export const unchanged = (e, policy) =>
  */
 export function retryTransient(lane, e, error, now) {
   const reason = failureText(error);
-  if (login.test(reason)) {
+  if (!(error instanceof RequiredCIFailed) && login.test(reason)) {
     return retryLogin(lane, e, reason, now);
   }
   if (!transient(error)) {
@@ -204,4 +212,12 @@ export function retryTransient(lane, e, error, now) {
     reason: lost ? `${lost}. Retrying.` : reason,
   });
   return true;
+}
+
+/** @param {Entry} entry - Next work, whose wait is over */
+export function assertReady(entry) {
+  delete entry.retryAt;
+  if (entry.unverified) {
+    throw conflict(entry.unverified);
+  }
 }

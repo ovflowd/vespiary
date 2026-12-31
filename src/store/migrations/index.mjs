@@ -78,6 +78,18 @@ import * as approvalsInDm from './079_approvals_in_dm_notice.mjs';
 import * as perplexityOptIn from './080_perplexity_opt_in.mjs';
 import * as enqueueDefault from './081_enqueue_default.mjs';
 import * as checkedOutBase from './082_checked_out_base.mjs';
+import * as followupIdentity from './083_followup_identity.mjs';
+import * as followupAliasSources from './084_followup_alias_sources.mjs';
+import * as accessGroups from './085_access_groups.mjs';
+import * as personTokens from './086_person_tokens.mjs';
+import * as personGit from './087_person_git.mjs';
+import * as landingRules from './088_landing_rules.mjs';
+import * as confirmingPasskey from './089_confirming_passkey.mjs';
+import * as approvalProject from './090_approval_project.mjs';
+import * as chatConversations from './091_chat_conversations.mjs';
+import * as pushDevices from './092_push_devices.mjs';
+import * as firstFix from './093_first_fix.mjs';
+import * as approvalJobIndex from './094_approval_job_index.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -163,4 +175,16 @@ export const MIGRATIONS = [
   perplexityOptIn,
   enqueueDefault,
   checkedOutBase,
+  followupIdentity,
+  followupAliasSources,
+  accessGroups,
+  personTokens,
+  personGit,
+  landingRules,
+  confirmingPasskey,
+  approvalProject,
+  chatConversations,
+  pushDevices,
+  firstFix,
+  approvalJobIndex,
 ];

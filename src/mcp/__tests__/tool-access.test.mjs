@@ -4,8 +4,9 @@ import { describe, it } from 'node:test';
 import { call, connect, toolNames } from '#test/mcp-client.mjs';
 
 import { TOOLS } from '../server.mjs';
-/** @import { TestDaemon } from '#test/types.d.ts' */
 import { setupMcp } from './mcp-helpers.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
 
 const ORCHESTRATOR_ONLY = [
   'job_split',
@@ -17,6 +18,7 @@ const ORCHESTRATOR_ONLY = [
   'issue_update',
   'set_status',
   'decision_request',
+  'propose_channel',
   'review_allowance',
   'list_requests',
   'request_escalate',
@@ -55,6 +57,7 @@ const AGENT_PLUS = [
   'request_approval',
   'report_progress',
   'request_permission',
+  'propose_checks',
 ];
 /** Tools only a remote runner session's token lists (runner-role.test.mjs). */
 const RUNNER_ONLY = new Set([
@@ -115,6 +118,7 @@ const STEER = [
   'request_reply',
   'request_close',
   'notify_humans',
+  'propose_channel',
 ];
 /** What people do by hand, which Vespiary's agents never get. */
 const OPERATE = [

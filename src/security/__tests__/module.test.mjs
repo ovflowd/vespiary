@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { loadGateConfig } from '../gate-config.mjs';
 import { createSecurityModule } from '../index.mjs';
 
 describe('security module', () => {
@@ -64,6 +65,24 @@ describe('security module', () => {
     );
     assert.deepEqual(config.extraAsk, ['terraform\\s+apply']);
     assert.equal(config.approvalTimeoutSec, 120);
+
+    // The approvals API waits 5 seconds at least. A shorter time must not
+    // cost the hooks the patterns next to it.
+    await daemon.services.settings.update(
+      'messaging',
+      { approvals: { timeoutSec: 3 } },
+      { by: 'test' }
+    );
+    const file = join(daemon.home, 'gate.json');
+    await waitUntil(
+      async () => {
+        const read = await loadGateConfig({ file });
+        return read.approvalTimeoutSec === 5;
+      },
+      { what: 'the hooks to read the shortest approval timeout' }
+    );
+    const read = await loadGateConfig({ file });
+    assert.deepEqual(read.extraAsk, ['terraform\\s+apply']);
   });
 
   it('refuses extra patterns that are not valid regular expressions', async () => {

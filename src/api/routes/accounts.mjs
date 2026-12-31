@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
+import { noteAccount } from '#providers/primary-accounts.mjs';
 
 import { audit } from '../audit.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -88,6 +89,12 @@ const updateAccount = async (ctx, request) => {
       id,
       /** @type {any} */ (body)
     );
+
+    if (body.enabled === false) {
+      // One from this node's primary may be off already, by the primary. From
+      // now on it stays off when the primary switches it on again.
+      await noteAccount(ctx.services, id, { off: false });
+    }
 
     await audit(ctx.services, request, {
       action: 'account.update',

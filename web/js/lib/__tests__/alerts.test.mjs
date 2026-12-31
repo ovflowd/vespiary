@@ -123,7 +123,12 @@ it('counts only fresh open problems someone here can solve', () => {
     groupAlerts(events, new Map(), '', right => rights.includes(right))
       .filter(needsAction)
       .map(g => g.events.map(e => e.id));
-  assert.deepEqual(waiting(['admin', 'approve']), [[9, 8], [2], [1], [3]]);
+  assert.deepEqual(waiting(['operate', 'land', 'approve']), [
+    [9, 8],
+    [2],
+    [1],
+    [3],
+  ]);
   assert.deepEqual(waiting(['approve']), [[9, 8], [2]]);
   assert.deepEqual(waiting([]), [[9, 8]]);
   const all = groupAlerts(events, new Map());

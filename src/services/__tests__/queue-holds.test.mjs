@@ -5,16 +5,14 @@ import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
-import { accountReasons } from '../queue/fallbacks.mjs';
+import { accountReasons } from '../queue/availability.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
-/** @import { Project } from '../types.d.ts' */
 /** @import { createTestServices } from '#test/services.mjs' */
-/** @import { NodeInfo, LeasedJob } from '../types.d.ts' */
+/** @import { Project, NodeInfo, LeasedJob } from '../types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
-
 /** @type {Project} */
 let project;
 
@@ -152,6 +150,25 @@ queueSuite(
         unavailable: { codex: 'has no enabled accounts' },
       });
       assert.equal(lease?.provider, 'claude');
+    });
+
+    it('reports a pinned node that has never registered', async () => {
+      const { nodes, queue } = t.services;
+      const node = await nodes.register({
+        id: 'n1',
+        name: 'n1',
+        role: 'member',
+        version: '1',
+      });
+      const job = await enqueue('pinned', { nodeAffinity: 'future-node' });
+      const reason = 'waiting for pinned node future-node to register';
+      const hold = await queue.jobHold(job.id, [node]);
+      assert.equal(hold, reason);
+      const summary = await queue.holds([node]);
+      assert.deepEqual(summary, {
+        total: 1,
+        reasons: { [reason]: 1 },
+      });
     });
 
     it('skips missing first and fallback CLIs despite unknown auth', async () => {
@@ -373,8 +390,8 @@ queueSuite(
     describe('jobs every live node refuses', () => {
       it('leaves writing jobs with Git hooks to a node that can run them, and says why they wait', async () => {
         const { queue, projects, settings, jobs } = t.services;
-        const plain = await join('plain', 'member');
-        const isolated = await join('isolated', 'member');
+        const plain = await join('plain', 'satellite');
+        const isolated = await join('isolated', 'satellite');
         await settings.update('gitPolicy', {
           prePush: [{ command: ['npm', 'run', 'lint'] }],
         });
@@ -438,12 +455,12 @@ queueSuite(
           'an older node as before'
         );
 
-        // A satellite reads the global policy from its own settings.
+        // A satellite runs its primary's global hooks too.
         await join('sat', 'satellite');
         await projects.update(project.id, { providerOverrides: {} });
-        const own = await enqueue('satellite settings');
+        await enqueue('primary settings');
         const run = await poll('sat', true);
-        assert.equal(run?.id, own.id);
+        assert.equal(run, null);
       });
 
       it('says the same in any order when one node lacks the model and one the agent user', async () => {
@@ -498,7 +515,6 @@ queueSuite(
           accountId: pin.id,
           accountFailover: true,
         });
-        const auto = await enqueue('auto', { nodeAffinity: 'elsewhere' });
         const reason = 'no node has a usable account for this pin';
         /**
          * @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable]
@@ -528,9 +544,6 @@ queueSuite(
           const hold = await queue.jobHold(job.id, [satellite]);
           assert.equal(hold, reason);
         }
-        const other = await queue.jobHold(auto.id, [satellite]);
-        assert.equal(other, null, 'no live node matches it');
-
         await poll(['codex', 'codex:theirs']);
         const terms = await queue.holds([satellite]);
         assert.deepEqual(terms.reasons, {
@@ -668,8 +681,8 @@ queueSuite(
       assert.equal(third?.id, pinned.id);
     });
   },
-  (services, created) => {
+  (services, testProject) => {
     t = services;
-    project = created;
+    project = testProject;
   }
 );

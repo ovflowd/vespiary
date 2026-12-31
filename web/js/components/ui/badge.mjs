@@ -25,34 +25,35 @@ const stateLabel = children => {
 /**
  * A short label with a tone: text, never a button. A `detail` explains the
  * state in a tooltip on hover or a tap, and screen readers read it after the
- * label. One that warns also takes a Tab stop, so the keyboard shows why too.
+ * label. One that warns also takes a Tab stop, so the keyboard shows why too,
+ * and `focusable` gives one to a detail that is nowhere else.
  * An `icon` takes the dot's place, so a state reads without its colour.
  *
  * @param
- * {{ tone?: Tone, plain?: boolean, icon?: string, children: Markup, detail?: Markup, focusable?: boolean, title?: string }}
+ * {{ tone?: Tone, plain?: boolean, focusable?: boolean, icon?: string, children: Markup, detail?: Markup, title?: string }}
  * props - Tone, `plain` for an outline, an icon, text, the detail and an optional hint
  * @returns {Markup} The badge
  */
 export const Badge = ({
   tone = 'neutral',
   plain,
+  focusable,
   icon,
   children,
   detail,
-  focusable,
   title,
 }) => {
   const names = classes('badge', tone, plain && 'plain', icon && 'iconic');
   const label = plain ? children : stateLabel(children);
   const content = icon ? html`<${Icon} name=${icon} />${label}` : label;
   if (detail) {
-    const tab = focusable || tone === 'warn' || tone === 'danger';
+    const stops = focusable || tone === 'warn' || tone === 'danger';
     return html`<${Tooltip}
       content=${detail}
       description=${null}
-      focusable=${tab}
+      focusable=${stops}
     >
-      <span class=${`${names} explained`} tabindex=${tab ? 0 : undefined}
+      <span class=${`${names} explained`} tabindex=${stops ? 0 : undefined}
         >${content}<span class="sr-only">, ${detail}</span></span
       >
     <//>`;

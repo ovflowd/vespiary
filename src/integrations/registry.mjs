@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { withTimeout } from '#core/schedule.mjs';
+import { withoutChatIdentities } from '#services/chat-identities.mjs';
 import { readyForUse } from '#services/terms.mjs';
 
 import {
@@ -169,7 +170,7 @@ export const visibleTo = (integrations, role) =>
     : integrations
         .filter(item => !ADMIN_GROUPS.has(item.group))
         .map(item => ({
-          ...item,
+          ...withoutChatIdentities(item),
           users: item.users.filter(user => !ADMIN_USERS.has(user.kind)),
         }));
 

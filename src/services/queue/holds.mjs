@@ -86,6 +86,11 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
   const targets = matching(live, row);
   if (!targets.length) {
     const node = nodes.find(item => item.id === row.node_affinity);
+    if (row.node_affinity && !node) {
+      return {
+        reason: `waiting for pinned node ${row.node_affinity} to register`,
+      };
+    }
     if (!node || live.includes(node)) {
       return null;
     }
@@ -150,9 +155,23 @@ export const jobHold = async (deps, id, nodes) => {
  * @returns {Promise<boolean>} True while it waits for the other node
  */
 export const avoidsNode = async (deps, row, nodeId) => {
-  const { lostOn = [] } = schedulingMetadata(row);
+  const { lostOn = [], unfinished } = schedulingMetadata(row);
   const losses = lostOn.filter((/** @type {unknown} */ id) => id === nodeId);
   const now = deps.clock.now();
+  if (
+    unfinished &&
+    !unfinished.fresh &&
+    !row.node_affinity &&
+    unfinished.node !== nodeId &&
+    now < unfinished.until &&
+    lostOn.filter((/** @type {unknown} */ id) => id === unfinished.node)
+      .length < NODE_LOSSES
+  ) {
+    const nodes = await list(deps);
+    if (liveNodes(nodes, now).some(node => node.id === unfinished.node)) {
+      return true;
+    }
+  }
   if (
     losses.length < NODE_LOSSES ||
     now >= Number(row.available_at ?? row.updated_at) + OTHER_NODE_WAIT_MS

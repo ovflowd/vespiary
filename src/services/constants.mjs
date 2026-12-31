@@ -55,6 +55,12 @@ export const HISTORY_STATES = /** @type {const} */ ([
   'failed',
   'cancelled',
 ]);
+/** How far the work on an issue got. */
+export const TASK_STATES = /** @type {const} */ ([
+  'in-progress',
+  'needs-attention',
+  'finished',
+]);
 /** The longest text a job search looks for. */
 export const MAX_JOB_SEARCH = 200;
 export const COMMIT_SUBJECT_MAX = 100;
@@ -102,9 +108,38 @@ export const PERSON_ACTIONS = /** @type {const} */ ([
   'approve',
   'queue',
 ]);
+/**
+ * Every permission. Those after the person actions only built-in groups hold:
+ * `steer` answers jobs, `operate` runs machines and queues, `manage`
+ * administers, `own` chooses a project's admins and `land` approves landings.
+ */
+export const PERMISSIONS = /** @type {const} */ ([
+  ...PERSON_ACTIONS,
+  'steer',
+  'operate',
+  'manage',
+  'own',
+  'land',
+]);
 export const CHAT_KINDS = /** @type {const} */ (['dm', 'group']);
 export const MAX_PERSON_ALIASES = 8;
 export const PERSON_DESCRIPTION_MAX = 1000;
+
+/**
+ * What a person's token may be allowed: their permissions, or with `owner`
+ * everything an owner can do. Not `land`: landing needs a passkey, which no
+ * token has.
+ */
+export const TOKEN_PERMISSIONS = /** @type {const} */ ([
+  ...PERSON_ACTIONS,
+  'steer',
+  'operate',
+  'manage',
+  'own',
+  'owner',
+]);
+/** How long a person's token lives unless they say otherwise. */
+export const PERSON_TOKEN_TTL_MS = 90 * DAY_MS;
 
 export const TOKEN_ROLES = /** @type {const} */ ([
   'admin',
@@ -114,6 +149,13 @@ export const TOKEN_ROLES = /** @type {const} */ ([
   'node',
   'runner',
   'operator',
+]);
+/** Those a token can still be made with, all but `node` on the server only. */
+export const HAND_TOKEN_ROLES = /** @type {const} */ ([
+  'admin',
+  'operator',
+  'observer',
+  'node',
 ]);
 
 export const AUTH_KINDS = /** @type {const} */ ([
@@ -129,6 +171,7 @@ export const USAGE_GROUPS = /** @type {const} */ ([
   'effort',
   'job',
   'day',
+  'fix',
   'node',
   'role',
 ]);
@@ -172,11 +215,32 @@ export const PG_EVENTS_LOCK = 770_002;
  * along with its token.
  */
 export const TOKEN_BINDINGS = 'cluster-tokens';
+
+/** kv namespace of the accounts a node got from its primary, by account id. */
+export const PRIMARY_ACCOUNTS = 'primary-accounts';
+/**
+ * kv namespace of the ids of deleted accounts. A node deletes a login only for
+ * one of these: an id that is merely unknown may come from before a restored
+ * backup.
+ */
+export const DELETED_ACCOUNTS = 'deleted-accounts';
 /**
  * kv namespace mapping a node token id to the platform its first join
  * reported, which the primary leases by; pruned along with its token.
  */
 export const TOKEN_PLATFORMS = 'cluster-token-platforms';
+/**
+ * kv namespace mapping an unused join code, and each token it was swapped for,
+ * to the code's id and how long its node may work; pruned along with its token.
+ */
+export const JOIN_CODES = 'cluster-join-codes';
+/**
+ * kv namespace of the SSH connections this primary holds to nodes that cannot
+ * open it, sealed, by the token each belongs to; pruned along with its token.
+ */
+export const FORWARDS = 'cluster-forwards';
+/** How long a machine has to join with a code. */
+export const JOIN_CODE_TTL_MS = DAY_MS;
 export const TOKEN_PREFIX = 'vsp';
 export const TOKEN_SECRET_BYTES = 32;
 /**
@@ -188,6 +252,12 @@ export const TOKEN_RETENTION_MS = 7 * DAY_MS;
  * write on every request.
  */
 export const LAST_USED_RESOLUTION_MS = MINUTE_MS;
+
+/**
+ * How many approvals one job's agent or one person's token may have open: a
+ * flood would only be allowed by mistake.
+ */
+export const MAX_OPEN_ASKS = 10;
 
 export const SECRET_MAX_BYTES = 64 * 1024;
 
@@ -241,11 +311,23 @@ export const CATALOG_APPROVAL_KINDS = Object.freeze([
 ]);
 export const DECISION_KIND = 'orchestrator.decision';
 
+/** The start of the key of a pending proposal of checks, one per project. */
+export const CHECKS_KEY = 'checks:';
+
 /**
- * A question of the gate (`src/security/gate.mjs`) about Vespiary itself, which
- * only an owner may answer. Its others are of the kind `gate`.
+ * A question of the gate (`src/security/gate.mjs`) about Vespiary itself. Its
+ * others are of the kind `gate`, which whoever approves answers.
  */
 export const GATE_OWNER_KIND = 'gate.owner';
+
+/**
+ * Every approval kind only an owner may give, whatever the project. All but one
+ * tool call of an MCP server need a fresh passkey (`approvalAction`).
+ */
+export const OWNER_APPROVAL_KINDS = Object.freeze([
+  ...CATALOG_APPROVAL_KINDS,
+  GATE_OWNER_KIND,
+]);
 
 /** Approval kinds that mean something only while the job that needs them runs. */
 export const JOB_BOUND_KINDS = Object.freeze([
@@ -341,10 +423,16 @@ export const INVITE_TTL_MS = 24 * HOUR_MS;
 export const SESSION_ID_BYTES = 32;
 export const INVITE_CODE_BYTES = 24;
 /**
- * However often it is used, a session ends this long after its passkey sign-in,
- * so a stolen cookie does not last.
+ * However often it is used, a session ends this long after its passkey was
+ * last used, so a stolen cookie does not last.
  */
 export const SESSION_MAX_AGE_MS = 30 * DAY_MS;
+
+/** Dashboard chat conversations one person may keep. */
+export const MAX_CONVERSATIONS = 100;
+
+/** The longest name a conversation takes from its first message. */
+export const CONVERSATION_NAME_CHARS = 60;
 
 /**
  * Open requests one caller (`accountRef`) may have at a time, so a looping
@@ -370,9 +458,10 @@ export const RANK_STEP = 1024;
 export const MIN_RANK_GAP = 1e-6;
 /** Queued jobs one lease tries to claim, in scheduling order. */
 export const LEASE_CANDIDATES = 50;
-/** How long a node leases other jobs past one that does not fit in its memory. */
+/** How long a node leases other jobs past one whose memory or CPU cores do not
+ * fit. */
 export const MEMORY_PASS_MS = 15 * MINUTE_MS;
-export const LEASE_TTL_MS = MINUTE_MS;
+export const LEASE_TTL_MS = 5 * MINUTE_MS;
 export const BACKOFF_BASE_MS = 30_000;
 export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
 /**

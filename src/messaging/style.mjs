@@ -207,13 +207,13 @@ const trimLineEnds = text =>
  * only the header carries it. Code is left as written.
  *
  * @param {string} text - Agent-written Markdown
- * @returns {string} The text without emoji, or as written when nothing else
- * would be left
+ * @param {string} [fallback] - Text to use if removing emoji leaves no text
+ * @returns {string} The text without emoji, or the fallback when empty
  */
-export const plainText = text => {
+export const plainText = (text, fallback = text) => {
   const plain = outsideCode(text, prose =>
     trimLineEnds(prose).replaceAll(EMOJI, '')
   );
 
-  return plain.trim() ? plain : text;
+  return plain.trim() ? plain : fallback;
 };

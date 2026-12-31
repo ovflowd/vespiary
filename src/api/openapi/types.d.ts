@@ -49,6 +49,11 @@ export interface Operation {
    */
   action?: PersonAction;
   /**
+   * Who else may call it as a person, in words that follow "a person who",
+   * such as one of a permission only the built-in groups hold.
+   */
+  person?: string;
+  /**
    * What a dashboard session whose person is limited to some projects gets:
    * `scoped`, only what is about those projects; `whole`, a 403, as it
    * covers every project and cannot be cut to some. Unset when it names no
@@ -68,6 +73,8 @@ export interface Operation {
    */
   sessionOnly?: boolean;
   ownerOnly?: boolean;
+  /** Also for anybody signed in to the dashboard, for what is their own. */
+  own?: boolean;
   params?: z.ZodType;
   query?: z.ZodType;
   /** Request headers the route reads, besides the sign-in's. */

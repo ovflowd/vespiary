@@ -1,17 +1,13 @@
-import { z } from 'zod';
-
 import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 
-/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { LoginSessions } from './login-sessions.mjs' */
-/** @import { LoginOwner } from './types.d.ts' */
+import { loginCodeBody } from './login-schemas.mjs';
 
-export const loginCodeBody = z.strictObject({
-  code: z.string().trim().min(1).max(4096),
-});
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { NodeLogins } from './node-logins.mjs' */
+/** @import { LoginOwner } from './types.d.ts' */
 
 /**
  * Who calls, as the owner of the sign-ins they start: the same token or web
@@ -26,8 +22,9 @@ export const ownerOf = request => {
   return {
     actor: auth.actor,
     personId: auth.personId,
+    tokenId: auth.tokenId,
     via: auth.via,
-    key: `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`,
+    key: `${auth.via}:${auth.tokenId ?? auth.sessionKey ?? auth.actor}`,
   };
 };
 
@@ -48,7 +45,7 @@ export const noStore = reply => {
  * web session that started it.
  *
  * @param {FastifyInstance} app - The API's Fastify instance
- * @param {LoginSessions} logins - The node's sign-ins
+ * @param {NodeLogins} logins - The sign-ins here and on nodes
  * @returns {void}
  */
 export const registerSessionRoutes = (app, logins) => {

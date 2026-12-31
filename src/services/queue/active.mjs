@@ -7,12 +7,13 @@ import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
-import { published } from '../ci.mjs';
+import { publishedJob } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
+import { fileKnownChecks } from '../review/known-checks.mjs';
 import { sha } from '../review/verdict.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { applyFailure } from './failure.mjs';
@@ -51,7 +52,7 @@ const storeFailureKind = ({ store }, row, kind, retry) =>
  * @param {QueueDeps} deps - The store, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @returns {Promise<{ leaseExpiresAt: number }>} The new expiry
+ * @returns {Promise<{ leaseExpiresAt: number, leaseTtlMs: number }>} The new expiry
  */
 export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
   const leaseExpiresAt = clock.now() + leaseTtlMs;
@@ -64,7 +65,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
     throw conflict(`job ${id} lease lost`);
   }
 
-  return { leaseExpiresAt };
+  return { leaseExpiresAt, leaseTtlMs };
 };
 
 /**
@@ -125,11 +126,43 @@ export const markRunning = async (deps, id, token, info = {}) => {
         pid,
         ...(info.limits && { limits: info.limits }),
       });
+    } else if (info.limits?.cpu) {
+      // Reviews register as running before their wrapper may start.
+      await tx.append('job.limits', jobSubject(row), {
+        jobId: id,
+        projectId: row.project_id,
+        nodeId: row.lease_node,
+        limits: info.limits,
+      });
     }
   });
 
   return reload(deps, id);
 };
+
+/**
+ * Notes up to which commit a job's branch is final: where the job started,
+ * later its own final commits. Vespiary never writes those again, so a job
+ * that continues after a crash pushes the same ones.
+ *
+ * @param {QueueDeps} deps - The store and transactor
+ * @param {string} id - The job id
+ * @param {string} token - The lease token
+ * @param {{ commit: string, others?: string[] }} note - The newest final
+ * commit, and at the start what other branches of a folder have
+ * @returns {Promise<void>}
+ */
+export const recordFinalCommit = (deps, id, token, note) =>
+  deps.tx.run(async () => {
+    const row = await lockJob(deps, id);
+    assertHolder(row, token);
+    const metadata = fromJson(row.metadata, {});
+    metadata.finalCommits = { ...metadata.finalCommits, ...note };
+    await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+      toJson(metadata),
+      id,
+    ]);
+  });
 
 /**
  * Older nodes omit the diff. Read only the leased review's pinned commits,
@@ -200,22 +233,23 @@ const pushNote = (push, node) => {
  */
 export const complete = async (deps, id, token, result = {}) => {
   const reviewFiles = await recoverReviewFiles(deps, id, token, result);
-  const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  await deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
     await startUsage(deps, row, result.attempt);
 
-    const now = clock.now();
-    const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
-    const outcome = { ...result, metadata: { ...rest, reviewFiles } };
-    const { metadata, branch, ...push } = completionOutcome(row, outcome);
-    await published(deps, row.project_id, result.metadata ?? {});
+    const now = deps.clock.now();
+    const fields = await publishedJob(deps, row, result.metadata ?? {});
+    const { issueText, checkedOutBase, ...rest } = fields;
+    const input = { ...result, metadata: { ...rest, reviewFiles } };
+    const { metadata, branch, round, ...push } = completionOutcome(row, input);
+    await fileKnownChecks(deps, row, metadata.checkRuns);
     await recordMemory(deps, row, result.memory);
-    await onCompletion(deps, { ...row, branch }, { ...result, metadata }, now);
-    await store.run(
+    const completed = { ...result, metadata, round };
+    await onCompletion(deps, { ...row, branch }, completed, now);
+    await deps.store.run(
       `UPDATE jobs SET state = 'succeeded', branch = ?, exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?, checked_out_base = ? WHERE id = ? AND lease_token = ?`,
       [
@@ -231,13 +265,10 @@ export const complete = async (deps, id, token, result = {}) => {
       ]
     );
 
-    await references(
-      deps,
-      row,
-      result.resultText ?? result.resultSummary ?? ''
-    );
+    const text = result.resultText ?? result.resultSummary ?? '';
+    await references(deps, row, text);
     if (result.resultText) {
-      await store.run(
+      await deps.store.run(
         `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)
          ON CONFLICT (job_id) DO UPDATE SET text = excluded.text, at = excluded.at`,
         [id, boundResultText(result.resultText), now]
@@ -246,10 +277,10 @@ export const complete = async (deps, id, token, result = {}) => {
 
     await stageFinish(deps, { ...toJob(row), metadata }, issueText);
     await closeObsolete(deps, id);
-    const node = await store.get('SELECT name FROM nodes WHERE id = ?', [
+    const node = await deps.store.get('SELECT name FROM nodes WHERE id = ?', [
       row.lease_node,
     ]);
-    await tx.append('job.succeeded', jobSubject(row), {
+    await deps.tx.append('job.succeeded', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,
       nodeId: row.lease_node,
@@ -286,8 +317,10 @@ export const fail = async (deps, id, token, failure) => {
     if (kind) {
       await storeFailureKind(deps, row, kind, retry);
     }
+    await fileKnownChecks(deps, row, failure.checkRuns);
     await applyFailure(deps, row, {
       error: failure.error,
+      checkRuns: failure.checkRuns,
       gateFailureSummary: failure.gateFailureSummary,
       memoryRetry: retry !== undefined,
       memoryFailure: failure.memory?.oom,
@@ -315,6 +348,10 @@ export const fail = async (deps, id, token, failure) => {
  */
 export const reclaimExpired = deps =>
   deps.tx.run(async () => {
+    // Give satellites a full period to reconnect after a primary restart.
+    if (deps.clock.now() - deps.startedAt < deps.leaseTtlMs) {
+      return { requeued: [], parked: [] };
+    }
     const skipLocked =
       deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
     const rows = await deps.store.all(

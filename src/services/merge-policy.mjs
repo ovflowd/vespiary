@@ -7,28 +7,30 @@ import {
   spawnPolicy,
   stallTimeoutMin,
 } from '#config/sections/agents.mjs';
+import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
+import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
-import { conflict } from '#core/errors.mjs';
-import { queueAddress } from '#git/branches/work-target.mjs';
-import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
-import { landingHead, readLane } from '#git/queue/state.mjs';
+import { acceptsEnrollment, enrollmentTarget } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
+import { workRoot } from './decisions.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
-import { getValue, setValue } from './kv.mjs';
+import { get as getJob } from './job-read.mjs';
+import { getValue, keys, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
+import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
-import { workBases, outsideQueue } from './work-base.mjs';
+import { workBases } from './work-base.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Context} from './review/autopilot.mjs' */
-/** @import { ApprovalsDeps, Job, JobResult, ServiceDeps, QueueDeps, Project } from './types.d.ts' */
+/** @import { Round } from './review/prompts.mjs' */
+/** @import { Job, JobResult, ServiceDeps, QueueDeps, Project } from './types.d.ts' */
 /**
  * A fix branch may have a different job ID from the root of its series, and a
  * different name from the branch of the first round. A round that failed or was
@@ -103,7 +105,8 @@ export async function independentReview(deps, { id, head, review }) {
     !(
       latest.createdBy === 'review-autopilot' ||
       latest.createdBy === 'merge-queue' ||
-      /^person:[^:]+$/.test(latest.createdBy)
+      // A program of theirs could ask for the review of its own work.
+      (/^person:[^:]+$/.test(latest.createdBy) && !latest.metadata.tokenId)
     )
   ) {
     return false;
@@ -128,24 +131,48 @@ export async function pinReview(store, data) {
     }
   }
 }
+/** @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Job and settings reader
+ * @returns {Parameters<typeof enrollmentTarget>[0]} Queue lookup in the caller's transaction */
+export function reviewQueueContext(deps) {
+  return {
+    services: {
+      settings: deps.settings,
+      kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+      jobs: {
+        get: getJob.bind(null, deps),
+        workBases: workBases.bind(null, deps),
+        workRoot: workRoot.bind(null, deps),
+      },
+    },
+  };
+}
+
 /** Check the branch before recording a pickup request. The leader checks it
  * again, including requests left by previous releases.
  * @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Completion transaction
  * @param {Project} project - Repository
  * @param {{id:string,head:unknown,review:string,autopilot?:boolean}} work - Approval
  * @param {{now:number|null,automatic:boolean}} request - Review finish and eligibility
- * @returns {Promise<string|undefined>} Why no landing is expected */
+ * @returns {Promise<{reason?:string,pending?:boolean}>} Whether enrollment must wait or cannot proceed */
 async function submitReview(deps, project, work, { now, automatic }) {
+  /** @type {{reason?:string,pending?:boolean}} */
+  let target = {};
   if (project.sourceKind === 'git') {
-    const services = {
-      settings: deps.settings,
-      kv: { get: getValue.bind(null, deps) },
-    };
-    const queue = await queuePolicy({ services }, project);
-    const bases = await workBases(deps, project, [work.id]);
-    const reason = outsideQueue(bases.get(work.id), queue.bases);
-    if (reason) {
-      return reason;
+    const resolved = await enrollmentTarget(
+      reviewQueueContext(deps),
+      project,
+      work.id
+    );
+    const { reason, pending, retained, policy } = resolved;
+    target = { reason, pending };
+    if (reason && !pending) {
+      return target;
+    }
+    if (
+      retained &&
+      !acceptsEnrollment(project, policy, retained, work.autopilot)
+    ) {
+      return { reason: 'Enable automatic enrollment for this merge queue' };
     }
   }
   if (automatic) {
@@ -155,62 +182,21 @@ async function submitReview(deps, project, work, { now, automatic }) {
       value: { project: project.id, ...work },
     });
   }
-}
-
-/** @param {Context['data']} data - Review series
- * @param {Context['policy']} policy - Effective review settings
- * @param {string|undefined} owner - Explicit owner decision
- * @returns {boolean} Whether approval requests enrollment */
-const willEnrollApproval = (data, policy, owner) =>
-  data.history.at(-1)?.verdict === 'APPROVED' &&
-  enrollOnApproval(policy, owner);
-
-/** Validate enrollment only for an owner decision that requests it.
- * @param {Pick<Context,'project'|'work'|'data'|'policy'> & {deps:ApprovalsDeps}} ctx - Locked work
- * @param {string} review - Reviewed job
- * @param {string} owner - Owner approval */
-export async function assertOwnerEnrollment(
-  { deps, project, work, data, policy },
-  review,
-  owner
-) {
-  if (!willEnrollApproval(data, policy, owner)) {
-    const latest = await latestRound(deps, work);
-    if (latest.id !== work.id) {
-      throw conflict('Superseded by another fix round');
-    }
-    return;
+  if (target.pending && !automatic) {
+    return { reason: 'Automatic enrollment is off for this review.' };
   }
-  await landingHead(project, work, latestRound.bind(null, deps));
-  const bases = await workBases(deps, project, [work.id]);
-  const base = bases.get(work.id);
-  if (!base) {
-    throw conflict('Cannot determine the branch this work was built for');
-  }
-  const queue = await queuePolicy({ services: deps }, project);
-  const address = queueAddress(queue.bases, base);
-  if (!address) {
-    throw conflict('Choose a configured base to enroll this work');
-  }
-  const lane = await readLane({ services: deps }, project, address, {
-    autopilot: true,
-  });
-  assertIdle(lane.entries);
-  enrollmentOptions(lane.entries, work.id, review);
+  return target;
 }
 
 /** @param {Context} ctx - Locked series
- * @param {Job} job - Latest reviewer
- * @param {string} [owner] - Owner decision
- * @returns {Promise<string|undefined>} Why no landing is expected */
+ * @param {Job} job - Review that approved the work or whose findings the owner accepted
+ * @param {string} [owner] - Verified owner decision
+ * @returns {ReturnType<typeof submitReview>} Whether enrollment must wait or cannot proceed */
 export async function requestEnrollment(
-  { data, project, work, policy, deps },
+  { project, work, policy, deps },
   job,
   owner
 ) {
-  if (data.history.at(-1)?.verdict !== 'APPROVED') {
-    return;
-  }
   return submitReview(
     deps,
     project,
@@ -220,38 +206,40 @@ export async function requestEnrollment(
       review: job.id,
       autopilot: true,
     },
-    { now: job.finishedAt, automatic: willEnrollApproval(data, policy, owner) }
+    { now: job.finishedAt, automatic: enrollOnApproval(policy, owner) }
   );
 }
 
-/** @param {QueueDeps} deps - Queue store
- * @param {Row} row - Completed job
- * @param {JobResult} result - Executor outcome
- * @param {number} now - Finish time
- * @returns {Promise<boolean>} Whether the review approved its work */
-export async function enrollReview(deps, row, result, now) {
+/** Publish the approval after its follow-ups are filed in the same transaction.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Completed review
+ * @param {JobResult & {round?: Round}} result - Outcome and validated findings
+ * @param {{now: number, parent?: Row}} options - Finish time and reviewed work */
+export async function enrollReview(deps, row, result, { now, parent }) {
   const approved =
     row.kind === 'review' &&
     row.parent_id &&
     !result.metadata?.reviewBlocked &&
     (result.metadata?.verdict === 'APPROVED' ||
       result.resultSummary?.startsWith('APPROVED'));
-  if (approved) {
-    const project = await deps.projects.get(row.project_id, { idOnly: true });
-    await submitReview(
-      deps,
-      project,
-      {
-        id: row.parent_id,
-        head:
-          fromJson(row.metadata, {}).reviewCommit ??
-          result.metadata?.baseCommit,
-        review: row.id,
-      },
-      { now, automatic: true }
-    );
+  if (!approved) {
+    return;
   }
-  return Boolean(approved);
+  if (parent) {
+    await fileAfterLoop(deps, parent, result.round);
+  }
+  const project = await deps.projects.get(row.project_id, { idOnly: true });
+  await submitReview(
+    deps,
+    project,
+    {
+      id: row.parent_id,
+      head:
+        fromJson(row.metadata, {}).reviewCommit ?? result.metadata?.baseCommit,
+      review: row.id,
+    },
+    { now, automatic: true }
+  );
 }
 
 /**
@@ -259,7 +247,27 @@ export async function enrollReview(deps, row, result, now) {
  * @param {unknown} ci - Stored override
  * @returns {boolean} Whether it is a legacy value
  */
-const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
+export const isLegacyCi = ci =>
+  ci !== undefined && !ciSettings.safeParse(ci).success;
+
+const jsonValue = z.json();
+const legacyCiSchema = z
+  .unknown()
+  .refine(
+    ci => isLegacyCi(ci) && jsonValue.safeParse(ci).success,
+    'legacyCi must be an inactive legacy CI value'
+  )
+  .optional();
+
+export const singleCiOverride = z.refine(
+  (
+    /** @type {{providerOverrides?: Record<string, unknown>, legacyCi?: unknown}} */ {
+      legacyCi,
+      providerOverrides: active,
+    }
+  ) => legacyCi === undefined || active?.ci === undefined,
+  'Use either legacyCi or providerOverrides.ci on a project'
+);
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
  * this one out instead of being stored.
@@ -279,18 +287,24 @@ function withoutUnset(overrides) {
 
 /**
  * Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
- * @param {Record<string, unknown> | undefined} replacement - Validated replacement
- * @param {unknown} [previousCi] - Original stored value
+ * @param {{providerOverrides?: Record<string, unknown>, legacyCi?: unknown}} data - Validated input
+ * @param {Record<string, unknown> | null} [previous] - Original overrides
  * @returns {string | undefined} The JSON to store
  */
-export function serializeOverrides(replacement, previousCi) {
-  if (replacement === undefined) {
+export function serializeOverrides(
+  { providerOverrides: replacement, legacyCi },
+  previous
+) {
+  if (replacement === undefined && legacyCi === undefined) {
     return undefined;
   }
-  const next = withoutUnset(replacement);
+  const next = withoutUnset(replacement ?? previous ?? {});
   const { ci, ...overrides } = next;
-  if (ci === undefined && isLegacyCi(previousCi)) {
-    return toJson({ ...overrides, ci: previousCi });
+  if (legacyCi !== undefined) {
+    return toJson({ ...overrides, ci: legacyCi });
+  }
+  if (ci === undefined && isLegacyCi(previous?.ci)) {
+    return toJson({ ...overrides, ci: previous?.ci });
   }
   return toJson(ci === null ? overrides : next);
 }
@@ -308,6 +322,13 @@ export function storedOverrides(raw, includeLegacyCi = false) {
     return parsed;
   }
   const value = storedProjectReview({ ...parsed });
+  // Before CPU limits, projects could store arbitrary data under this key.
+  if (
+    value.cpu !== undefined &&
+    !projectCpuSchema.safeParse(value.cpu).success
+  ) {
+    delete value.cpu;
+  }
   if (!includeLegacyCi && isLegacyCi(value.ci)) {
     delete value.ci;
   }
@@ -326,7 +347,13 @@ export const overrideSchema = providerOverrides
     'Invalid project policy'
   )
   .optional();
-const projectSettings = z.looseObject({
+export const projectOverrideFields = {
+  providerOverrides: overrideSchema,
+  legacyCi: legacyCiSchema,
+};
+
+export const projectSettings = z.looseObject({
+  cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
   spawn: spawnPolicy.partial().optional(),
@@ -338,6 +365,7 @@ const projectSettings = z.looseObject({
   jobBranchPatterns: jobBranchPatterns.optional(),
   land: landPolicy.optional(),
   mergeQueue: landPolicy.optional(),
+  rules: projectRules.optional(),
 });
 
 /**

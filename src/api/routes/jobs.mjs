@@ -1,22 +1,23 @@
 import { z } from 'zod';
 
+import { isGranted } from '#access/groups.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
-import { notFound } from '#core/errors.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import { forbidden, notFound } from '#core/errors.mjs';
+import { enrollmentTarget } from '#git/queue/policy.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { listView, viewJobs } from '#services/list-view.mjs';
-import { outsideQueue } from '#services/work-base.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
 import {
-  requireAdmin,
+  requireAction,
   requireRead,
   requireReadOrOwnJob,
 } from '../auth/guard.mjs';
+import { isPerson, principalOf } from '../auth/rights.mjs';
 import {
   assertSeesJob,
   listProjectScope,
@@ -46,7 +47,7 @@ import { ownView, STACK_ROUTES } from './job-stack.mjs';
 import { MERGE_ROUTES } from './merge-queue.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { JobFileKind } from '#cluster/types.d.ts' */
 
@@ -123,6 +124,37 @@ const listJobs = async (ctx, request) => {
 };
 
 /**
+ * What a deletion has to pass for a caller who does not manage every project:
+ * every job it names is in one they manage.
+ *
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
+ * @param {Auth} auth - The caller
+ * @returns {Promise<((projectIds: string[]) => void) | undefined>} The check,
+ * none for an owner or the CLI
+ */
+export const managedOnly = async (ctx, auth) => {
+  if (!isPerson(auth) || auth.role === 'admin') {
+    return;
+  }
+
+  const person = principalOf(auth);
+  const projects = await ctx.services.projects.list();
+  const names = new Map(projects.map(({ id, name }) => [id, name]));
+
+  return projectIds => {
+    const all = projectIds.every(id =>
+      isGranted(person, 'manage', { id, name: names.get(id) ?? id })
+    );
+
+    if (!all) {
+      throw forbidden(
+        'You may not manage every project these jobs are in, so none was deleted'
+      );
+    }
+  };
+};
+
+/**
  * Deletes one finished job from the history.
  *
  * @param {RouteContext} ctx - The route context
@@ -131,7 +163,12 @@ const listJobs = async (ctx, request) => {
  */
 const deleteJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const result = await ctx.services.jobs.removeOne(id, actorOf(request));
+  const auth = authOf(request);
+  await assertSeesJob(ctx.services, auth, id);
+  const check = await managedOnly(ctx, auth);
+  const result = await ctx.services.jobs.removeOne(id, actorOf(request), {
+    check,
+  });
 
   await audit(ctx.services, request, { action: 'job.delete', target: id });
 
@@ -144,16 +181,18 @@ const deleteJob = async (ctx, request) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string}>} The deleted jobs
+ * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string, items: {title:string,detail:string}[]}>} The deleted jobs
  */
 const deleteJobs = async (ctx, request) => {
   const body = validate(removeSchema, request.body, 'body');
+  const check = await managedOnly(ctx, authOf(request));
   if (body.preview) {
-    return ctx.services.jobs.preview(body);
+    return ctx.services.jobs.preview(body, { check });
   }
 
   const result = await ctx.services.jobs.remove(body, actorOf(request), {
     idOnly: true,
+    check,
   });
 
   await audit(ctx.services, request, {
@@ -224,10 +263,10 @@ const getJob = async (ctx, request) => {
   ) {
     const project = await ctx.services.projects.get(job.projectId);
     if (project.sourceKind === 'git') {
-      const bases = await ctx.services.jobs.workBases(project, [job.id]);
-      const base = bases.get(job.id);
-      const policy = await queuePolicy(ctx, project);
-      queueTarget = { base, reason: outsideQueue(base, policy.bases) };
+      const workId =
+        job.kind === 'review' && job.parentId ? job.parentId : job.id;
+      const { builtFor, reason } = await enrollmentTarget(ctx, project, workId);
+      queueTarget = { base: builtFor, reason };
     }
   }
   const resultSummary = await ctx.services.jobs.reportPreview(job);
@@ -373,13 +412,13 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/jobs/delete',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('manage'),
     handler: deleteJobs,
   },
   {
     method: 'DELETE',
     url: '/jobs/:id',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('manage'),
     handler: deleteJob,
   },
   { method: 'GET', url: '/jobs/:id', preHandler: ownJob, handler: getJob },

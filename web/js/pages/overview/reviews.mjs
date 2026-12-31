@@ -1,6 +1,8 @@
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
+import { FreshReview } from '../../components/review-decisions.mjs';
 import { ActionsCell, RowActions } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
@@ -18,7 +20,7 @@ import { api } from '../../lib/api.mjs';
 import { useBulk } from '../../lib/bulk.mjs';
 import { plural, sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { may } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
@@ -41,28 +43,49 @@ const tones = {
 /** How many review loops the card shows. */
 const PREVIEWS = 5;
 
-/** @typedef {{id:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,findings:number,round?:number}} ReviewLoop */
+/** @typedef {{id:string,projectId?:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,refusedReviewId?:string,findings:number,round?:number}} ReviewLoop */
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
-/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
+/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean,bulk?:boolean}} Selection */
+
+/**
+ * @param {ReviewLoop} item - A review loop
+ * @returns {boolean} Whether the viewer may dismiss it
+ */
+const mayDismiss = item =>
+  item.dismissible && may('steer', { id: item.projectId });
 
 /**
  * @param {Selection} props - The loops the administrator is confirming
  * @returns {()=>Promise<void>} Confirm and dismiss these loops
  */
-function dismissal({ items, reload }) {
+function dismissal({ items, reload, bulk }) {
   const single = items.length === 1;
   const name = single ? workTitle(items[0].title) : '';
   const effect = single
     ? `This permanently stops the review of “${name}”, cancels its waiting jobs and withdraws its pending questions. Any review reports and findings stay in the job history.`
-    : 'This permanently stops the selected review loops, cancels their waiting jobs and withdraws pending questions. Any review reports and findings stay in the job history.';
+    : undefined;
   /** Leave active reviews and anything that started since the list loaded alone. */
   async function dismiss() {
     const confirmed = await confirmAction({
       title: single
         ? 'Dismiss this review loop?'
         : `Dismiss ${plural(items.length, 'review loop')}?`,
-      body: effect,
-      confirmLabel: 'Dismiss',
+      body: single && !bulk ? effect : undefined,
+      bulk:
+        single && !bulk
+          ? undefined
+          : {
+              description:
+                'These review loops stop permanently, cancelling waiting jobs and withdrawing pending questions.',
+              items: items.map(item => ({
+                title: workTitle(item.title),
+                detail: item.status,
+              })),
+            },
+      confirmLabel:
+        single && !bulk
+          ? 'Dismiss'
+          : `Dismiss ${bulkQuantity(items.length, 'review loop')}`,
       danger: true,
     });
     if (!confirmed) {
@@ -111,11 +134,27 @@ const guidance = {
 };
 
 /**
+ * @param {{item:ReviewLoop,reload:()=>void}} props - Review loop row
+ * @returns {Markup} The row's rerun or recovery action.
+ */
+function LoopRunAgain({ item, reload }) {
+  if (item.refusedReviewId && may('queue', { id: item.projectId })) {
+    return html`<${FreshReview} id=${item.refusedReviewId} reload=${reload} />`;
+  }
+  return html`<${RelatedRunAgain} id=${item.refusedReviewId ?? item.id} />`;
+}
+
+/**
  * @param {{item:ReviewLoop,held?:boolean}} props - Current state of one loop
  * @returns {Markup} The next review step or completion status, when available
  */
 function LoopStatus({ item, held }) {
   if (item.needsAction) {
+    if (item.refusedReviewId) {
+      return html`<span class="review-next"
+        >Report refused. Run the review again</span
+      >`;
+    }
     const next = item.unpublished
       ? 'Check why the branch could not be published'
       : guidance[item.status];
@@ -138,8 +177,7 @@ function LoopStatus({ item, held }) {
  * @returns {Markup} The review loop rows and available bulk controls
  */
 function Chains({ items, reload, all, paused }) {
-  const admin = isAdmin();
-  const eligible = admin ? items.filter(item => item.dismissible) : [];
+  const eligible = items.filter(mayDismiss);
   const bulk = useBulk(
     'reviews',
     eligible,
@@ -148,6 +186,7 @@ function Chains({ items, reload, all, paused }) {
   );
   const dismiss = dismissal({
     items: bulk.selected,
+    bulk: true,
     /** End selection and refresh the review list. */
     reload: async () => {
       bulk.clear();
@@ -161,7 +200,7 @@ function Chains({ items, reload, all, paused }) {
   );
   if (all) {
     return html`${toolbar}<${LoopTable}
-        ...${{ items, admin, paused, reload, active: bulk.active, check: bulk.check }}
+        ...${{ items, paused, reload, active: bulk.active, check: bulk.check }}
       />`;
   }
   return html`${toolbar}
@@ -172,13 +211,13 @@ function Chains({ items, reload, all, paused }) {
           key=${item.id}
           class=${item.needsAction ? 'decision' : undefined}
         >
-          ${admin && item.dismissible && bulk.check(item)}<${JobTitle}
+          ${mayDismiss(item) && bulk.check(item)}<${JobTitle}
             job=${item}
             href=${href(jobPath(item.id))}
           />
           <${LoopStatus} item=${item} held=${held} />
-          ${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}
-          <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
+          ${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}
+          <${RowActions}><${LoopRunAgain} item=${item} reload=${reload} /><//>
         </li>`;
       })}
     </ul> `;
@@ -267,9 +306,9 @@ export function ReviewLoopsPage() {
     }`;
 }
 
-/** @param {Selection & {admin:boolean,paused?:boolean,active:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
+/** @param {Selection & {paused?:boolean,active:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
  * @returns {Markup} Review status and decisions */
-function LoopTable({ items, admin, paused, reload, active, check }) {
+function LoopTable({ items, paused, reload, active, check }) {
   return html`<${DataTable}
     caption="Review loops"
     columns=${[active ? SELECT_COLUMN : null, 'Work', 'Status', ACTIONS_COLUMN]}
@@ -277,7 +316,7 @@ function LoopTable({ items, admin, paused, reload, active, check }) {
     ${items.map(
       item =>
         html`<tr key=${item.id}>
-          ${active && html`<td class="select-cell">${admin && item.dismissible && check(item)}</td>`}
+          ${active && html`<td class="select-cell">${mayDismiss(item) && check(item)}</td>`}
           <th scope="row">
             <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
           </th>
@@ -288,8 +327,9 @@ function LoopTable({ items, admin, paused, reload, active, check }) {
             />
           </td>
           <${ActionsCell}
-            >${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
-              id=${item.id}
+            >${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}<${LoopRunAgain}
+              item=${item}
+              reload=${reload}
           /><//>
         </tr>`
     )}

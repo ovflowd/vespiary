@@ -3,8 +3,15 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
 
+import { createApiServer } from '#api/server.mjs';
+import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { createLogger } from '#core/logger.mjs';
+import { lab, submitAll } from '#git/queue/__tests__/queue-lab.mjs';
 import { taskOf, triesOf, workOf } from '#git/queue/entry-work.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { summary } from '#git/queue/summary.mjs';
+import { createDefaultModules } from '#src/modules.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { compact } from '../commands/merge-queue.mjs';
 import { cli } from './fixtures/cli.mjs';
@@ -213,7 +220,7 @@ it('shows batch members, the job at work and used tries next to each entry', () 
 
 it('says why a landing cannot be approved from here', () => {
   const landingDenied =
-    'Only an owner can approve landing, on the dashboard with a passkey.';
+    'Only an owner, or an admin or developer of the project, can approve landing, on the dashboard with a passkey.';
   const [, line] = compact([
     {
       name: 'demo',
@@ -262,6 +269,7 @@ it('leaves out how long a job runs in its first minute', () => {
 
 it('sends an owner session only to the selected dashboard for grants and waiting decisions', async () => {
   const scope = 'a'.repeat(64);
+  const review = 'b'.repeat(64);
   /** @type {object[]} */
   const bodies = [];
   await using http = createServer(async (request, response) => {
@@ -280,8 +288,26 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   assert.ok(address && typeof address === 'object');
   const args = ['--url', `http://127.0.0.1:${address.port}`, '--session', '-'];
   for (const command of [
-    ['merge-queue', 'grant', 'demo', '--scope', scope, '--include-waiting'],
+    [
+      'merge-queue',
+      'grant',
+      'demo',
+      '--scope',
+      scope,
+      '--include-waiting',
+      '--review-keys',
+      review,
+    ],
     ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO'],
+    [
+      'approvals',
+      'bulk-decide',
+      'review',
+      'ONE',
+      'TWO',
+      '--review-choice',
+      'land',
+    ],
   ]) {
     const result = await cli([...command, ...args], {
       stdin: 'fake-session\n',
@@ -290,7 +316,164 @@ it('sends an owner session only to the selected dashboard for grants and waiting
     assert.doesNotMatch(result.stdout, /fake-session/);
   }
   assert.deepEqual(bodies, [
-    { action: 'grant', includeWaiting: true, id: 'demo', scope },
+    {
+      action: 'grant',
+      includeWaiting: true,
+      id: 'demo',
+      scope,
+      reviewKeys: [review],
+    },
     { action: 'land', ids: ['ONE', 'TWO'] },
+    { action: 'review', ids: ['ONE', 'TWO'], reviewChoice: 'land' },
   ]);
 });
+
+it('previews waiting reviews only for the owner who can grant them', async test => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { approvalMode: 'automatic' });
+  const { ctx, p } = repo;
+  const { change } = await submitAll(repo, ['change']);
+  const lane = await readLane(ctx, p);
+  const next = structuredClone(lane);
+  next.entries[0].requester = 'person:operator';
+  await saveLane(ctx, lane, next);
+  await addOwner(t, 'another-owner');
+
+  const config = await loadBootstrapConfig({
+    env: { VESPIARY_HOME: t.paths.home },
+  });
+  const server = await createApiServer({
+    ctx: { ...ctx, config, log: createLogger({ level: 'silent' }) },
+    modules: createDefaultModules(),
+  });
+  try {
+    const url = await server.app.listen({ host: '127.0.0.1', port: 0 });
+    const listing = ['merge-queue', 'ls', '--url', url, '--json'];
+    const target = ['--grant-project', p.id, '--base', 'main'];
+    await test.test('admin token without --session', async () => {
+      const { token } = await t.services.tokens.create({
+        label: 'preview-admin',
+        role: 'admin',
+      });
+      const args = [...listing, '--token', token];
+      const ordinary = await cli(args);
+      assert.equal(ordinary.code, 0, ordinary.stderr);
+      assert.equal(ordinary.json()[0].grantPreview, undefined);
+      const preview = await cli([...args, ...target]);
+      assert.notEqual(preview.code, 0);
+      assert.match(
+        preview.stderr,
+        /Provide --session with an owner passkey session/
+      );
+      assert.equal(preview.stdout, '');
+
+      const endpoint = new URL('/api/v1/merge-queue', url);
+      endpoint.search = new URLSearchParams({
+        grantProject: p.id,
+        grantBase: 'main',
+      }).toString();
+      const response = await fetch(endpoint, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      assert.equal(response.status, 403);
+      const body = await response.text();
+      assert.match(body, /owner passkey session/);
+    });
+    for (const { owner, reason } of [
+      { owner: 'operator', reason: 'You queued this work.' },
+      { owner: 'another-owner', reason: undefined },
+    ]) {
+      await test.test(owner, async () => {
+        await t.services.webSessions.addCredential({
+          id: owner,
+          userLabel: owner,
+          personId: owner,
+          publicKey: new Uint8Array([1]),
+        });
+        const { sessionId } = await t.services.webSessions.create({
+          credentialId: owner,
+          ttlMs: 3600000,
+        });
+        const args = ['--url', url, '--session', '-', '--json'];
+        const input = { stdin: `${sessionId}\n` };
+        const preview = await cli(
+          [...listing, ...target, '--session', '-'],
+          input
+        );
+        assert.equal(preview.code, 0, preview.stderr);
+        const [view] = preview.json();
+        const [choice] = view.grantPreview.reviews;
+        assert.equal(choice.id, change);
+        assert.equal(choice.reason, reason);
+        assert.ok(!preview.stdout.includes(sessionId));
+        const grant = await cli(
+          [
+            'merge-queue',
+            'grant',
+            p.id,
+            '--scope',
+            view.waitingScope,
+            '--base',
+            'main',
+            '--include-waiting',
+            ...(reason ? [] : ['--review-keys', choice.key]),
+            ...args,
+          ],
+          input
+        );
+        assert.equal(grant.code, 0, grant.stderr);
+        const saved = await readLane(ctx, p);
+        assert.deepEqual(saved.grant?.covered, reason ? [] : [choice.key]);
+      });
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+for (const ref of ['ONE', 'one', 'ap_0123456789abcdefghjkmn']) {
+  it(`confirms approval ${ref} with the canonical short reference`, async () => {
+    const path = `/api/v1/approvals/${ref}`;
+    /** @type {[string|undefined,string|undefined][]} */
+    const calls = [];
+    await using http = createServer(async (request, response) => {
+      assert.match(String(request.headers.cookie), /fake-session/);
+      calls.push([request.method, request.url]);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      if (request.method === 'POST') {
+        const parts = [];
+        for await (const part of request) {
+          parts.push(part);
+        }
+        assert.deepEqual(JSON.parse(Buffer.concat(parts).toString()), {
+          reviewChoice: 'land',
+          confirm: 'ONE',
+        });
+      }
+      response.end('{"ref":"ONE","summary":"Review needs a decision"}');
+    });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    assert.ok(address && typeof address === 'object');
+    const result = await cli(
+      [
+        'approvals',
+        'approve',
+        ref,
+        '--land-as-is',
+        '--url',
+        `http://127.0.0.1:${address.port}`,
+        '--session',
+        '-',
+      ],
+      { stdin: 'fake-session\n' }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /fake-session/);
+    assert.deepEqual(calls, [
+      ['GET', path],
+      ['POST', `${path}/approve`],
+    ]);
+  });
+}

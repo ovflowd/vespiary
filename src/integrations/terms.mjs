@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { authOf } from '#api/auth/caller.mjs';
 import { validate } from '#api/validation.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import { invalid, forbidden, conflict } from '#core/errors.mjs';
 import {
   connectionKind,
@@ -42,6 +43,35 @@ const verifyVersion = (kind, termsVersion) => {
   }
   return kind;
 };
+
+/** What a review of terms adds to the request it goes with. */
+const REVIEW_FIELDS = [
+  'challengeId',
+  'termsByKind',
+  'accepted',
+  'termsAccepted',
+  'termsVersion',
+];
+
+/** A request's body without its review of terms, to look at it before the
+ * review is used up.
+ * @param {unknown} value - Incoming integration or settings request
+ * @returns {unknown} The rest */
+export const withoutTerms = value =>
+  isPlainObject(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(([key]) => !REVIEW_FIELDS.includes(key))
+      )
+    : value;
+
+/** The same, checked as the route will check it once the review is used up.
+ * @template {z.ZodType} S
+ * @param {S} schema - The route's body
+ * @param {FastifyRequest} request - Authenticated request
+ * @returns {z.output<S>} The body
+ */
+export const readWithoutTerms = (schema, request) =>
+  validate(schema, withoutTerms(request.body), 'body');
 
 /** Normalize the old acknowledgement spelling before strict validation.
  * @param {unknown} value - Incoming integration request
@@ -90,7 +120,7 @@ const readTerms = (request, path, existing) => {
  * The key that binds a terms challenge to the caller's session.
  */
 const sessionOf = auth =>
-  JSON.stringify([auth.via, auth.personId, auth.sessionHash]);
+  JSON.stringify([auth.via, auth.personId, auth.sessionKey]);
 
 export const challengeBody = z.strictObject({ kind: z.string().min(1) });
 
@@ -195,11 +225,9 @@ export const reviewSettings = async (services, request, value, section) => {
       ]);
     }
   }
-  delete value.challengeId;
-  delete value.termsByKind;
-  delete value.accepted;
-  delete value.termsAccepted;
-  delete value.termsVersion;
+  for (const key of REVIEW_FIELDS) {
+    delete value[key];
+  }
   return async () => {
     for (const { receipt, ref } of receipts) {
       await recordTerms(services, receipt, ref);
@@ -215,7 +243,7 @@ export const termsOwner = request => {
   const auth = authOf(request);
   if (
     auth.via === 'token' ||
-    (auth.via === 'web' && (!auth.personId || !auth.sessionHash))
+    (auth.via === 'web' && (!auth.personId || !auth.sessionKey))
   ) {
     throw forbidden(
       'Accept terms in a personal session or through the local owner socket'

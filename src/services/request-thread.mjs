@@ -6,9 +6,18 @@ import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
+import {
+  isFollowUp,
+  MISSED,
+  missedFollowUp,
+  NEVER_SENT,
+  replyTime,
+  showInChat,
+} from './request-follow-up.mjs';
+
 /** @import { HumanRequest } from './request-types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Actor, Reply, ServiceDeps } from './types.d.ts' */
+/** @import { Actor, Reply, RequestDeps, ServiceDeps } from './types.d.ts' */
 /** The text of a request or of a reply to one. */
 export const requestTextSchema = z.string().trim().min(1).max(50_000);
 export const replyProjectSchema = z.string().trim().min(1).max(100).optional();
@@ -92,69 +101,130 @@ const replyProject = async (store, row, projectId) => {
 };
 
 /**
- * Appends a reply to a request, closing it when asked.
+ * Stores what a reply does to its thread. One that goes back to the
+ * orchestrator starts a new revision, so that it is woken for it again.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ServiceDeps['store']} store - Transaction store
+ * @param {Row} row - Locked thread
+ * @param {Actor & { close?: boolean, resolution?: string }} options - Who replied
+ * @param {{ now: number, own: boolean, returned: boolean }} change - What the reply is
+ * @returns {Promise<void>}
+ */
+const moveThread = async (store, row, options, { now, own, returned }) => {
+  const closing = Boolean(options.close);
+
+  // Nobody has to read what they wrote themself.
+  await store.run(
+    `UPDATE requests SET answered_revision = revision, waiting_on = 'none', updated_at = ?${own ? ', replies_seen = replies_seen + 1' : ''}${closing ? ", status = 'closed', closed_at = ?, closed_by = ?, close_reason = ?" : ''} WHERE id = ?`,
+    closing
+      ? [now, now, options.by, options.resolution ?? 'answered', row.id]
+      : [now, row.id]
+  );
+  if (returned) {
+    await store.run(
+      "UPDATE requests SET waiting_on = 'agent', revision = revision + 1, wake_at = NULL, stale_at = NULL WHERE id = ?",
+      [row.id]
+    );
+  }
+};
+
+/**
+ * @param {ServiceDeps['tx']} tx - Transaction event writer
+ * @param {Row} row - Locked thread
+ * @param {{ replyId: string, by: string, closed: boolean, own: boolean, present: boolean }} sent - The reply, and whether its writer is at the dashboard
+ * @returns {Promise<void>}
+ */
+const recordReply = async (tx, row, { replyId, by, closed, own, present }) => {
+  // Every reader hears this event, and the chat's id can name a person.
+  const { chatId: _chatId, ...route } = routing(row);
+
+  await tx.append(
+    'request.replied',
+    { kind: 'request', id: row.id },
+    {
+      requestId: row.id,
+      replyId,
+      by,
+      ...route,
+      closed,
+      ...(own && { own }),
+      ...(own && present && { present }),
+    }
+  );
+  if (closed) {
+    await tx.append(
+      'request.closed',
+      { kind: 'request', id: row.id },
+      { requestId: row.id, by }
+    );
+  }
+};
+
+/**
+ * Appends a reply to a request, closing it when asked. What the requester
+ * writes themself is for the orchestrator and goes to no chat.
+ *
+ * @param {ServiceDeps & Partial<Pick<RequestDeps, 'webChat'>>} deps - The store, transactor, clock and dashboard chat
  * @param {string} id - The request id
  * @param {string} text - The reply
- * @param {Actor & { close?: boolean, resolution?: string, agentOnly?: boolean, projectId?: string }} options - Who replied, and whether
- * this closes the request
+ * @param {Actor & { close?: boolean, resolution?: string, agentOnly?: boolean, projectId?: string, present?: boolean }} options - Who
+ * replied, whether from a dashboard session, and whether this closes the
+ * request
  * @returns {Promise<Reply>} The reply
  */
-export const reply = async ({ store, tx, clock }, id, text, options) => {
+export const reply = async (deps, id, text, options) => {
+  const { store, tx } = deps;
   const body = parseInput(requestTextSchema, text, 'reply');
   const replyId = newId(ID_PREFIX.reply);
-  const now = clock.now();
+  const closing = Boolean(options.close);
 
-  await tx.run(async () => {
+  const stored = await tx.run(async () => {
     const found = await store.get(
       `SELECT * FROM requests WHERE id = ?${forUpdate(store)}`,
       [id]
     );
 
     const row = replyTarget(found, id, options);
-    const projectId = await replyProject(store, row, options.projectId);
-
-    await store.run(
-      'INSERT INTO replies (id, request_id, text, by, at, project_id) VALUES (?, ?, ?, ?, ?, ?)',
-      [replyId, id, body, options.by, now, projectId]
-    );
-    const closing = Boolean(options.close);
-
-    await store.run(
-      `UPDATE requests SET answered_revision = revision, waiting_on = 'none', updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?, close_reason = ?" : ''} WHERE id = ?`,
-      closing
-        ? [now, now, options.by, options.resolution ?? 'answered', id]
-        : [now, id]
-    );
-    await tx.append(
-      'request.replied',
-      { kind: 'request', id },
-      {
-        requestId: id,
-        replyId,
-        by: options.by,
-        ...routing(row),
-        closed: closing,
-      }
-    );
-
-    if (closing) {
-      await tx.append(
-        'request.closed',
-        { kind: 'request', id },
-        { requestId: id, by: options.by }
-      );
+    const own = isFollowUp(row, options);
+    const untold = await missedFollowUp(deps, row, options);
+    if (untold) {
+      return null;
     }
+    const projectId = await replyProject(store, row, options.projectId);
+    const sentAt = own ? NEVER_SENT : null;
+    const now = await replyTime(deps, id);
+
+    await store.run(
+      'INSERT INTO replies (id, request_id, text, by, at, project_id, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [replyId, id, body, options.by, now, projectId, sentAt]
+    );
+    const returned = own && !closing;
+    await moveThread(store, row, options, { now, own, returned });
+    if (own && !closing) {
+      await showInChat(deps, row, body);
+    }
+    await recordReply(tx, row, {
+      replyId,
+      by: options.by,
+      closed: closing,
+      own,
+      present: options.present === true,
+    });
+
+    return { at: now, deliveredAt: sentAt };
   });
+
+  // Thrown outside: what was noted about telling the orchestrator stays.
+  if (!stored) {
+    throw conflict(MISSED);
+  }
 
   return {
     id: replyId,
     requestId: id,
     text: body,
     by: options.by,
-    at: now,
-    deliveredAt: null,
+    ...stored,
   };
 };
 

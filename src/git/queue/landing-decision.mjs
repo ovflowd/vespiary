@@ -3,32 +3,40 @@ import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
-import { NoRequiredChecks } from '../required-ci.mjs';
-import {
-  batchBinding,
-  landingRange,
-  landingUnits,
-  batchNotice,
-} from './batch.mjs';
+import { approver, landingRight, mayApprove, settle } from './approvals.mjs';
+import { batchBinding, batchNotice, landingRange } from './batch.mjs';
+import { checkedAgain } from './carried-approvals.mjs';
+import { waitsForChecks } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
-import { holdRequiredCI } from './host-ci.mjs';
-import { choseLanding, landingRight } from './landing-approval.mjs';
-import { comparison, digest, policyFor, projectPage } from './policy.mjs';
+import { addApproval, boundTo } from './entry-approvals.mjs';
+import { choseLanding } from './landing-approval.mjs';
 import {
-  approver,
-  byPerson,
-  holdGranted,
-  waitedLong,
-  waitsForChecks,
-} from './standing-grant.mjs';
+  comparison,
+  digest,
+  laneBases,
+  policyFor,
+  projectPage,
+} from './policy.mjs';
+import { waitedLong } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Approval, Project } from '#services/types.d.ts' */
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import { Entry, Lane, QueuePosition } from './types.d.ts' */
 
 const LAND = 'Land tested commit';
+/** The passkey that confirmed an answer, by approval id. */
+const PASSKEYS = 'landing.passkey';
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Approval} approval - Request about to be answered
+ * @param {{by:string,passkey?:string|null}} given - Who answers, and with what */
+export const notePasskey = async (ctx, approval, { by, passkey }) => {
+  // Two people can answer one request at once: the one who loses the race
+  // must not replace the other's.
+  await ctx.services.kv.set(PASSKEYS, `${approval.id}:${by}`, { passkey });
+};
 
 /** @param {Lane} lane - Current settings and target
  * @param {Entry} entry - Tested candidate
@@ -48,6 +56,39 @@ const binding = (lane, entry) =>
     ])
   );
 
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @param {{approval:Approval,by:string}} answer - Who said land it
+ * @returns {Promise<boolean>} Whether their answer counts and allows the landing */
+const takeAnswer = async (ctx, lane, entry, { approval, by }) => {
+  const { denied } = await landingRight(ctx, lane, entry, by);
+  if (denied) {
+    return false;
+  }
+  const noted = await ctx.services.kv.get(PASSKEYS, `${approval.id}:${by}`);
+  // Without one, nothing could ever take the approval back.
+  if (!noted?.passkey) {
+    return false;
+  }
+  addApproval(entry, {
+    by,
+    at: Number(approval.decidedAt),
+    passkey: noted.passkey,
+    commitOnly: decisionDetail(approval).landing?.commitOnly ?? true,
+    ...boundTo(lane, entry),
+  });
+  const project = await ctx.services.projects.get(lane.project);
+  const policy = await policyFor(ctx, project);
+  const who = await approver(ctx, lane, entry, policy);
+  return Boolean(who);
+};
+
+/** @param {Entry} entry - Tested candidate
+ * @returns {boolean} Whether enough people approved exactly this base and candidate */
+const byPerson = ({ approved, approvedBase, approvedHead, base, candidate }) =>
+  Boolean(approved && approvedBase === base && approvedHead === candidate);
+
 /** Open the approval and consume a selected option for this tested candidate.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Locked lane snapshot
@@ -64,22 +105,17 @@ export const landingDecision = async (ctx, lane, entry) => {
   }
   const key = binding(lane, entry);
   let approval = await approvalFor(ctx, lane, entry, key);
-  let by = authorizedBy(approval, key);
+  const by = authorizedBy(approval, key);
   if (by) {
-    const { denied } = await landingRight(ctx, lane, entry, by);
-    if (denied) {
-      // Waiting on an answer that no longer counts would never end.
-      by = null;
+    const counts = await takeAnswer(ctx, lane, entry, { approval, by });
+    // An answer that does not count, or not by itself, asks the next person.
+    if (!counts) {
       delete entry.decisionRef;
       approval = await approvalFor(ctx, lane, entry, key);
     }
   }
   entry.decisionRef = approval.ref;
-  if (by) {
-    entry.approved = by;
-    entry.approvedBase = entry.base;
-    entry.approvedHead = entry.candidate;
-  }
+  await settle(ctx, lane, entry);
 };
 
 /** @param {Approval} approval - Decision attached to the candidate
@@ -103,13 +139,37 @@ const authorizedBy = (approval, key) => {
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
  * @param {string} key - Candidate binding
- * @returns {Promise<NonNullable<DecisionOrigin['landing']>>} Trusted facts */
+ * @returns {Promise<{landing:NonNullable<DecisionOrigin['landing']>,bound?:string}>} Trusted facts */
 const landingFacts = async (ctx, lane, entry, key) => {
   const project = await ctx.services.projects.get(lane.project);
   const page = await projectPage(ctx, project);
   const commits = landingRange(lane, entry);
 
-  return { key, base: lane.base, commits, change: comparison(page, commits) };
+  const bound = await boundToCommit(ctx, lane, entry);
+  const landing = {
+    key,
+    base: lane.base,
+    commits,
+    change: comparison(page, commits),
+    commitOnly: Boolean(bound),
+  };
+  return { landing, bound };
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<string|undefined>} Why an approval of it does not carry over to a rebuilt commit */
+const boundToCommit = async (ctx, lane, entry) => {
+  if (entry.repair) {
+    return 'An agent changed this work to make it fit';
+  }
+  const project = await ctx.services.projects.get(lane.project);
+  const policy = await policyFor(ctx, project);
+  const checked = await checkedAgain(ctx, project, lane.base, policy);
+  return checked
+    ? undefined
+    : 'Nothing checks this work again once it is rebuilt';
 };
 
 /** The displayed warning can be redacted. Compare its version and branch
@@ -142,6 +202,12 @@ function outdated(approval, { marker }) {
   );
 }
 
+/** @param {Approval} approval - Stored request
+ * @returns {boolean} Whether nobody can answer it any more and nobody closed it. The queue replaces a request before it saves the entry, which can fail */
+const isGone = ({ state, decidedBy }) =>
+  state === 'expired' ||
+  (state === 'cancelled' && decidedBy === MERGE_QUEUE_ACTOR.by);
+
 /** The stored decision, or a new one if nobody answered it in time. One that
  * waits since before decisions named the page of the change is asked again.
  * @param {ModuleContext} ctx - Daemon
@@ -159,23 +225,29 @@ const approvalFor = async (ctx, lane, entry, key) => {
     const stored = await approvals.get(entry.decisionRef);
     if (outdated(stored, current)) {
       await approvals.cancel(stored.id, MERGE_QUEUE_ACTOR);
-    } else if (stored.state !== 'expired') {
+    } else if (!isGone(stored)) {
       return stored;
     }
   }
-  const landing = await landingFacts(ctx, lane, entry, key);
+  const { landing, bound } = await landingFacts(ctx, lane, entry, key);
   const waited = waitsForChecks(entry)
     ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
     : '';
 
+  const scope = bound
+    ? `${bound}, so the approval is for this commit only.`
+    : 'The approval is for the reviewed change: if the target moves first, the queue builds it again and runs the checks again.';
+
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,
-          consequence: 'Authorize this tested candidate only.',
+          consequence: bound
+            ? 'Authorize this tested candidate only.'
+            : 'Authorize this reviewed change.',
           action: {
             type: 'land',
             workItem: entry.id,
@@ -259,14 +331,14 @@ const assertOpen = (ctx, approval) => {
   }
 };
 
-/** Validate the candidate before taking the owner's one-use passkey confirmation.
+/** Validate the candidate before asking for the owner's passkey confirmation.
  * Whoever may not land the work may not close the request either, because the
  * others would no longer see it.
  * @param {ModuleContext} ctx - Daemon
  * @param {Approval} approval - Visible approval
  * @param {string} choice - Selected label
  * @param {string} actor - Person authorizing landing
- * @returns {Promise<{lands:boolean,alone:boolean}|null>} What they decide about their work, or nothing if this is no landing request
+ * @returns {Promise<{lands:boolean,own:boolean,allowed:boolean}|null>} Whether it lands, whether they had a part in the work and may approve it, or nothing if this is no landing request
  */
 export const checkLandingChoice = async (ctx, approval, choice, actor) => {
   const detail = decisionDetail(approval);
@@ -286,11 +358,13 @@ export const checkLandingChoice = async (ctx, approval, choice, actor) => {
     return null;
   }
   const { lane, entry } = work;
-  const { denied, own, alone } = await landingRight(ctx, lane, entry, actor);
+  const may = lands ? mayApprove : landingRight;
+  /** @type {Awaited<ReturnType<typeof mayApprove>>} */
+  const { denied, own, already } = await may(ctx, lane, entry, actor);
   if (denied && (lands || own)) {
-    throw forbidden(denied);
+    throw already ? conflict(denied) : forbidden(denied);
   }
-  return { lands, alone: Boolean(alone) };
+  return { lands, own: Boolean(own), allowed: !denied };
 };
 
 /** Dismissing a landing request closes it for everybody, so whoever may not
@@ -311,35 +385,6 @@ export const assertMayDismissLanding = async (ctx, approval, actor) => {
     throw forbidden(denied);
   }
 };
-
-/** A batch can yield its place while any member waits. Consume fresh
- * answers and renew expired requests before skipping it.
- * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Leased queue
- * @param {Entry} leader - Single entry or batch leader
- * @returns {Promise<boolean>} Whether only a person can advance this work */
-export async function waitingForPerson(ctx, lane, leader) {
-  let waiting = false;
-  for (const entry of landingUnits(lane, leader)) {
-    if (entry.state !== 'needs decision' || entry.approved) {
-      continue;
-    }
-    if (!entry.decisionRef) {
-      return false;
-    }
-    const answer = await ctx.services.approvals.get(entry.decisionRef);
-    const current = await landingWarning(ctx, lane, entry);
-    if (
-      answer.state === 'expired' ||
-      outdated(answer, current) ||
-      authorizedBy(answer, binding(lane, entry))
-    ) {
-      return false;
-    }
-    waiting = true;
-  }
-  return waiting;
-}
 
 /** File a decision and attach any landing proposal to its tested candidate.
  * @param {ModuleContext} ctx - Daemon
@@ -364,7 +409,7 @@ export const fileDecision = async (ctx, input, origin) => {
   const policy = await policyFor(ctx, project);
 
   return ctx.services.kv.transaction(async () => {
-    for (const base of policy.bases) {
+    for (const base of laneBases(policy)) {
       const old = await readLane(ctx, project, base);
       const lane = structuredClone(old);
       const entry = lane.entries.find(
@@ -394,7 +439,7 @@ export const fileDecision = async (ctx, input, origin) => {
         }
       }
 
-      const landing = await landingFacts(ctx, lane, entry, key);
+      const { landing } = await landingFacts(ctx, lane, entry, key);
       const approval = await ctx.services.approvals.createDecision(input, {
         ...origin,
         key: `land:${key}`,
@@ -418,51 +463,17 @@ export const fileDecision = async (ctx, input, origin) => {
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy */
 export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
   const now = ctx.clock.now();
+  if (entry.state !== 'needs decision') {
+    return;
+  }
   // While the standing approval waits, an open request can still be answered,
   // and one is filed once the wait is long.
   const asks = held && (entry.decisionRef || waitedLong(entry, now));
-  if (
-    entry.state !== 'needs decision' ||
-    (!asks && approver(lane, entry, now, policy))
-  ) {
-    return;
-  }
-  await landingDecision(ctx, lane, entry);
-};
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {QueuePosition} work - Checked entry
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy
- * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
-export async function readyApprover(ctx, p, work, policy) {
-  const { lane, entry } = work;
-  const held = await holdGranted(ctx, p, work, policy);
-  if (policy.waitForRequiredCI) {
-    try {
-      const mandatory = await holdRequiredCI(ctx, p, lane, {
-        entry,
-        items: [entry],
-      });
-      if (mandatory) {
-        entry.state = 'checking';
-        return;
-      }
-    } catch (error) {
-      // A refused standing approval can fall back to a person. Mandatory
-      // checks still apply before landing with that person's approval.
-      if (
-        !(error instanceof NoRequiredChecks) ||
-        entry.approved ||
-        !entry.unproven ||
-        entry.unproven !== entry.candidate
-      ) {
-        throw error;
-      }
-      await landingDecision(ctx, lane, entry);
+  if (!asks) {
+    const who = await approver(ctx, lane, entry, policy);
+    if (who) {
       return;
     }
   }
-  await requestLanding(ctx, { ...work, held }, policy);
-  return held ? undefined : approver(lane, entry, ctx.clock.now(), policy);
-}
+  await landingDecision(ctx, lane, entry);
+};

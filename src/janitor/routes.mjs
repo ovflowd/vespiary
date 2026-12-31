@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
-import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
+import { requireEverywhere, requireWholeRead } from '#api/auth/guard.mjs';
 import { validate } from '#api/validation.mjs';
 
 import { janitorNodeId, nodeReport, nodeRun } from './remote.mjs';
@@ -42,40 +42,44 @@ export const registerRoutes = (app, { ctx, run }) => {
       return { report };
     }
   );
-  app.post('/janitor/run', { preHandler: requireAdmin() }, async request => {
-    const body = validate(runBody, request.body, 'body');
-    const nodeId = await janitorNodeId(ctx, body.node);
-    const pass = { apply: body.apply, full: body.full };
+  app.post(
+    '/janitor/run',
+    { preHandler: requireEverywhere('operate') },
+    async request => {
+      const body = validate(runBody, request.body, 'body');
+      const nodeId = await janitorNodeId(ctx, body.node);
+      const pass = { apply: body.apply, full: body.full };
 
-    /**
-     * Audits a real pass, one that failed included: a satellite whose answer
-     * timed out or whose tunnel dropped may have deleted files already.
-     *
-     * @param {Record<string, unknown>} [failure] - Why it failed
-     * @returns {Promise<void>}
-     */
-    const audited = async failure => {
-      if (body.apply) {
-        await audit(ctx.services, request, {
-          action: 'janitor.run',
-          target: nodeId,
-          data: { ...pass, ...failure },
-        });
+      /**
+       * Audits a real pass, one that failed included: a satellite whose answer
+       * timed out or whose tunnel dropped may have deleted files already.
+       *
+       * @param {Record<string, unknown>} [failure] - Why it failed
+       * @returns {Promise<void>}
+       */
+      const audited = async failure => {
+        if (body.apply) {
+          await audit(ctx.services, request, {
+            action: 'janitor.run',
+            target: nodeId,
+            data: { ...pass, ...failure },
+          });
+        }
+      };
+
+      try {
+        const report = await nodeRun(ctx, { nodeId, ...pass }, next =>
+          run(ctx, next)
+        );
+
+        await audited();
+
+        return { report };
+      } catch (error) {
+        await audited({ error: /** @type {Error} */ (error).message });
+
+        throw error;
       }
-    };
-
-    try {
-      const report = await nodeRun(ctx, { nodeId, ...pass }, next =>
-        run(ctx, next)
-      );
-
-      await audited();
-
-      return { report };
-    } catch (error) {
-      await audited({ error: /** @type {Error} */ (error).message });
-
-      throw error;
     }
-  });
+  );
 };

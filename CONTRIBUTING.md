@@ -15,13 +15,19 @@ npm ci
 npm run gate
 ```
 
-Install Chromium as described under [Dashboard components](#dashboard-components) . Vespiary jobs, including landing and review, run
-`npm run gate -- --changed` once on the candidate and report failures and skips. Do not run a baseline.
+Install Chromium as described under [Dashboard components](#dashboard-components). When Vespiary
+lists the checks it runs after a work job, run the tests for the files you touched and
+`npm run gate -- --changed --only lint:md,docs:api,test:storybook`.
+For landing, review and jobs without automatic checks, run `npm run gate -- --changed` once on
+the candidate.
+Report failures and skips. Do not run a baseline.
 In a review export Vespiary sets `VESPIARY_GATE_REPO` to the read-only checkout so the gate
 compares the reviewed files even when the export has different agent instructions.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
-HEAD and `origin/main`. Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
+HEAD and `origin/main`, falling back to local `main` when that is not there.
+For a pending merge the comparison includes the merge parent alongside HEAD.
+Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
 read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
@@ -29,8 +35,11 @@ Documents, style sheets, workflow files and type files run what names them (the 
 table there), and a style sheet every story. Shared setup, preview dependencies, package or
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
+The changeset check still requires a shared commit. If none is available, restore
+`refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
+target ref or commit that shares history with HEAD.
 
-The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
+The gate runs `changesets`, `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
 `test` and `test:storybook`. It finishes all steps and exits nonzero for
 unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
 `--skip-storybook`. Use `npm run --silent gate -- --json` for JSON on stdout.
@@ -46,7 +55,8 @@ in other steps still fail the gate.
 
 The tests need no provider account, chat platform or network. They use a fake agent CLI
 (`src/__tests__/fixtures/fake-agent.mjs`), an in-memory chat platform and a daemon in a temporary
-folder.
+folder. `src/__tests__/e2e/live-browser.test.mjs` opens the dashboard in Chromium or Chrome and is
+skipped where neither is installed.
 
 To run the store tests against PostgreSQL as well, set `VESPIARY_TEST_PG_URL`. Each run uses a
 throwaway schema, so any database you can write to works:
@@ -129,7 +139,9 @@ The dashboard in `web/` runs in the browser as it is, with no build step. Pages 
 shared components in `web/js/components/` (`ui/`, `notice.mjs`, `fields/`, `buttons/`,
 `dialog.mjs`, `list-controls.mjs`, `log-box.mjs` and the rest) instead of writing their markup
 again, and a new pattern goes there as a component, in a module of its own. Give every control a
-visible label or a `label` prop, and every icon-only button a `label`.
+visible label or a `label` prop, and every icon-only button a `label`. Read what several pages
+show (projects, accounts and their limits, updates, the catalog, local models) with the hooks in
+`web/js/lib/resources.mjs`, which follow every change while the page is open.
 
 For alignment, put a toolbar's controls in `control-row`, a field with a button beside it in
 `FieldRow` (`field-row.mjs`), and fields side by side in `form-grid`. A plain `row` centers its
@@ -159,13 +171,32 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
-The full gate covers all four layouts. CI splits these into four jobs and runs four Node
-shards per version. Each Node version checks coverage after merging all four raw reports.
+The full gate covers all four layouts. CI splits these into eight jobs and runs six Node
+shards per version. Only Node 24 collects coverage, and checks it after merging its six raw
+reports.
 The aggregate checks keep their original names.
 Storybook defaults to two workers and a 4096 MiB
 Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.
 Set `VESPIARY_CHROMIUM` to a browser executable to override Playwright. Outside CI,
 Vespiary jobs use the system Chrome at `/opt/google/chrome/chrome` if installed.
+
+To see what a change does to the look of the dashboard, compare its stories with main:
+
+```sh
+npm run test:visual                                                     # the stories your change affects
+npm run test:visual -- web/js/components/__tests__/tab-bar.stories.mjs  # only these files
+```
+
+It takes a screenshot of each story on the commit where your branch left main and on your working
+tree, in light mode at phone and desktop widths. It lists the stories that look different, are new
+or are gone, and shows their images in `.build/visual/index.html`. Pass `--project=` with a layout,
+such as `storybook-dark-large`, for another one. The images stay on your machine: nothing is
+committed or uploaded, and CI does not run it. A difference is not an error. The command exits
+nonzero only when a story fails or never stops moving.
+
+A deleted module, or a change to a stylesheet, to `.storybook/` or to a module that the preview
+imports, compares every story, which takes about twice as long as testing them. Both sides use the
+packages you have installed, so an update of a package shows no difference.
 
 Serve the output of `npm run storybook:build` from the web root. The build includes Mermaid's
 sandboxed frame and its script. Apply the response policies from `.build/storybook/_headers`
@@ -205,6 +236,26 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
 - Dependabot does not bump `node_version` in `deploy/coder/vm-azure/main.tf`. Change it whenever
   you change the Dockerfile's Node.js version.
 
+## Changesets
+
+For each change, add one file with a unique descriptive name such as
+`.changeset/keep-queue-position.md`. Only release preparation edits `CHANGELOG.md`.
+This replaces the changelog instruction in the agent guides. Reviewers should check
+that the note matches the change and covers any upgrade steps, including node order.
+
+```md
+---
+"vespiary": patch
+---
+
+Keep a job's queue position when retrying it.
+```
+
+Use `patch`, `minor` or `major` as appropriate. Write the note as prose without a leading
+bullet. The release script supplies it and indents continued lines. The gate checks
+the files against the same merge base as the changed tests, even in a full run.
+Use `node scripts/changesets.mjs --check` to run just this check.
+
 ## Releasing
 
 Vespiary is not published to npm: GitHub releases are where it is installed from. A `v*` tag runs
@@ -217,22 +268,38 @@ with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section 
 [CHANGELOG.md](CHANGELOG.md) as notes. A version with a pre-release part, such as `1.0.0-rc.1`, becomes a pre-release, which installs and update checks skip, and a version older than the current
 latest release, such as a `0.9.1` backport after `1.0.0`, is not marked latest.
 
+A version number works once. GitHub keeps the tag of an immutable release reserved after the
+release is deleted, and pushing it again fails with "creations being restricted", also for an
+admin. So never delete a release to redo it: take the next number, and add the deleted one to
+`scripts/__tests__/release-version.test.mjs`, which fails on it.
+
 To release:
 
 1. Bump the version with `npm version <version> --no-git-tag-version`, which changes `package.json`
    and `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
    replace the old version in the install guides and `deploy/compose/.env.example`, which
-   `git grep -n <old version>` finds, and turn the Unreleased section of `CHANGELOG.md` into
-   `## <version> (date)` above a new, empty Unreleased. Commit that to `main`.
-2. Wait for CI to pass on that commit.
-3. Tag that commit with a signed tag and push the tag:
+   `git grep -n <old version>` finds.
+2. Run `node scripts/changesets.mjs --release`. It uses the package version and UTC date,
+   carries forward existing Unreleased notes, adds changesets in filename order and removes
+   the consumed files. Review the new `## <version> (date)` section, add upgrade guidance
+   and leave Unreleased empty. Commit the release including the deletions to `main`.
+3. Wait for CI to pass on that commit.
+4. On a node that runs that commit, check the providers for real with
+   `vespiary providers conform claude --account <account>`, the same for `codex`, and
+   `vespiary providers conform ollama:<model>`. This spends tokens of those accounts
+   ([what it checks](docs/providers.md#checking-a-provider-for-real)). On an x86-64 Linux with KVM and
+   QEMU, `TMPDIR=/var/tmp node scripts/try-node-vm.mjs` tries the
+   [setup script for cloud machines](docs/deployment/cloud.md) on a real Ubuntu.
+5. Tag that commit with a signed tag and push the tag:
    `git tag -s v<version> -m v<version> && git push origin v<version>`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`
-with the Unreleased items, then each pre-release's section demoted to a `###` heading. Its notes
-then cover everything since the last release.
+with the newly collected items, then each pre-release's section demoted to a `###` heading. Its notes
+then cover everything since the last release. When there are no new notes, the script
+creates an empty stable section so you can add the intro, upgrade guidance and
+pre-release notes before running CI.
 
 ## AI assistants
 
