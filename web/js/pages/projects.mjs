@@ -68,7 +68,7 @@ const COLUMNS = [
  * @returns {Markup} The links
  */
 const ProjectPages = ({ project: { id, name, sourceKind } }) =>
-  html`<div class="small nowrap">
+  html`<div class="small nowrap project-pages">
     <a
       href=${href(`/queue?project=${encodeURIComponent(name)}`)}
       aria-label=${`Jobs for ${name}`}
@@ -76,13 +76,13 @@ const ProjectPages = ({ project: { id, name, sourceKind } }) =>
     >
     ${
       sourceKind === 'git' &&
-      html`${' · '}<a
-          href=${href(`/projects?checks=${encodeURIComponent(id)}`)}
-          aria-label=${`Checks of ${name}`}
-          >Checks</a
-        >`
+      html`<a
+        href=${href(`/projects?checks=${encodeURIComponent(id)}`)}
+        aria-label=${`Checks of ${name}`}
+        >Checks</a
+      >`
     }
-    ${' · '}<a
+    <a
       href=${href(`/projects/${encodeURIComponent(id)}/rules`)}
       aria-label=${`Rules of ${name}`}
       >Rules</a

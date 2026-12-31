@@ -236,6 +236,11 @@ button.badge {
 button.badge.neutral:hover {
   background: var(--neutral-soft);
 }
+/* Spaced, not dotted: three of them may not widen the projects table. */
+.project-pages {
+  display: flex;
+  gap: 0.5rem;
+}
 /* These open a dialog. */
 .branch-state > button.badge {
   cursor: pointer;
