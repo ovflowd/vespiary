@@ -186,6 +186,8 @@ export interface OutputCollector {
 export interface Supervisor extends Disposable {
   /** Why the children stopped: `exit` while nobody stopped them. */
   readonly reason: 'exit' | 'timeout' | 'cancelled';
+  /** The reason, once a signal already on its way was heard. */
+  settled(): Promise<'exit' | 'timeout' | 'cancelled'>;
   stop(why: 'timeout' | 'cancelled'): void;
   kill(): void;
   run(

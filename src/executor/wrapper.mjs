@@ -21,7 +21,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
 import { agentStreams } from './agent-streams.mjs';
-import { checkFolders, checkParent } from './check-environment.mjs';
+import { addCheckFolders } from './check-environment.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
@@ -328,28 +328,6 @@ const openLog = ({ files, mask, mode }, collector, stack) => {
 };
 
 /**
- * Reviews have their own sandbox and temporary home.
- * @param {LaunchSpec} spec - The launch
- * @returns {number | boolean | { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | null}
- * A truthy result when check or setup execution needs dedicated directories.
- */
-const needsCheckFolders = spec =>
-  spec.gate ||
-  spec.checks?.length ||
-  (spec.setup && !spec.review && !spec.setup.reviewInstall);
-
-/**
- * @param {WrapperRun} run - The launch, which gets the folders
- * @param {AsyncDisposableStack} stack - Removes them with the run
- */
-const addCheckFolders = async (run, stack) => {
-  if (needsCheckFolders(run.spec)) {
-    const parent = await checkParent(run.files.dir);
-    run.checkDirs = await checkFolders(parent, stack);
-  }
-};
-
-/**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
  *
@@ -417,7 +395,8 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  return { exit, setupError, gateFailureSummary, reason: supervisor.reason };
+  const reason = await supervisor.settled();
+  return { exit, setupError, gateFailureSummary, reason };
 };
 
 /**

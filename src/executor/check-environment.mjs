@@ -123,3 +123,25 @@ export function checkEnvironment({ env, checkDirs }, allowed, root) {
     ]),
   };
 }
+
+/**
+ * Reviews have their own sandbox and temporary home.
+ * @param {WrapperRun['spec']} spec - The launch
+ * @returns {number | boolean | { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | null}
+ * A truthy result when check or setup execution needs dedicated directories.
+ */
+const needsCheckFolders = spec =>
+  spec.gate ||
+  spec.checks?.length ||
+  (spec.setup && !spec.review && !spec.setup.reviewInstall);
+
+/**
+ * @param {WrapperRun} run - The launch, which gets the folders
+ * @param {AsyncDisposableStack} stack - Removes them with the run
+ */
+export const addCheckFolders = async (run, stack) => {
+  if (needsCheckFolders(run.spec)) {
+    const parent = await checkParent(run.files.dir);
+    run.checkDirs = await checkFolders(parent, stack);
+  }
+};

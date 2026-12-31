@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { pathExists } from '#core/file-entry.mjs';
@@ -114,6 +115,21 @@ const killLeader = leader => {
 };
 
 /**
+ * A signal to the wrapper's group also ends a command of the wrapper's own, and
+ * that end can be seen before the signal is heard. The loop polls for signals
+ * between the two immediates.
+ *
+ * @param {() => Supervisor['reason']} read - The reason as it stands
+ * @returns {Promise<Supervisor['reason']>} The reason after that
+ */
+const settledReason = async read => {
+  await setImmediate();
+  await setImmediate();
+
+  return read();
+};
+
+/**
  * Runs the wrapper's children one at a time, each in its own process group, and
  * stops the current one when the job is cancelled (a signal to the wrapper, or
  * the daemon's stop file) or times out: SIGTERM to its group, SIGKILL after the
@@ -178,6 +194,9 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
     get reason() {
       return reason;
     },
+
+    /** @returns {Promise<Supervisor['reason']>} The reason, once heard */
+    settled: () => settledReason(() => reason),
 
     stop,
 
