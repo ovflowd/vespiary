@@ -13,7 +13,7 @@ import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { judgeAlone } from './check-jobs.mjs';
-import { keepPlan } from './check-plan.mjs';
+import { keepPlan, planOutdated } from './check-plan.mjs';
 import { findCauses, markRed } from './ci-cause.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
@@ -61,7 +61,7 @@ import { restack, prepareFollowers, selectWork } from './train.mjs';
  * @param {Project} p - Git project
  * @param {QueueWork} work - Entry or batch, and resources held until persistence
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Requirements
- * @returns {Promise<{candidate:boolean}|undefined>} Set if the work must start over */
+ * @returns {Promise<{candidate:boolean,why?:string}|undefined>} Set if the work must start over */
 async function land(ctx, p, work, policy) {
   const { lane, entry: e } = work;
   const units = landingUnits(lane, e);
@@ -89,6 +89,13 @@ async function land(ctx, p, work, policy) {
   }
   for (const item of units) {
     delete item.reason;
+  }
+  const outdated = await planOutdated(ctx, p, { lane, entry: e, policy });
+  if (outdated) {
+    return {
+      candidate: false,
+      why: 'A check that was left out has to run now',
+    };
   }
   await keepPlan(ctx, p, { lane, entry: e, policy });
   const sha = await remote(ctx, p, work);
@@ -130,7 +137,8 @@ const advance = async (ctx, p, work) => {
       failBatch(work, policy, error);
     }
     if (stale) {
-      requeue(work, policy, ctx.clock.now(), stale.candidate);
+      const again = { ...work, why: stale.why };
+      requeue(again, policy, ctx.clock.now(), stale.candidate);
     }
     return;
   }
