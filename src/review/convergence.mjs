@@ -20,15 +20,19 @@ const releaseClasses = new Set([
 
 /** @typedef {Finding & {blocks:boolean,rule:string,linkedReview?:string,linkedFinding?:string,followupId?:string,followupOpen?:string,priorComparison?:Finding["comparison"],priorPassingComparison?:Finding["comparison"]}} FindingDecision */
 
-/** Match a carried blocker, preferring its fingerprint and then its symbol.
+/** Find candidates for a carried blocker, preferring its fingerprint and then its symbol.
+ * @template {Pick<Finding,'id'|'class'|'location'>} T
  * @param {Finding} item - Validated finding
- * @param {readonly Pick<Finding,'id'|'class'|'location'>[]} prior - Previous blockers
- * @returns {number} Index of the matching blocker
+ * @param {readonly T[]} prior - Previous blockers
+ * @returns {T[]} Candidates at the strongest matching level
  */
-export function matchingBlocker(item, prior) {
-  const exact = prior.findIndex(entry => entry.id === item.id);
-  if (exact !== -1 || item.origin !== 'previous-unfixed') {
-    return exact;
+export function blockerCandidates(item, prior) {
+  const exact = prior.find(entry => entry.id === item.id);
+  if (exact) {
+    return [exact];
+  }
+  if (item.origin !== 'previous-unfixed') {
+    return [];
   }
   const inFile = prior.filter(
     entry => entry.location.file === item.location.file
@@ -36,11 +40,11 @@ export function matchingBlocker(item, prior) {
   const sameSymbol = inFile.filter(
     entry => entry.location.symbol === item.location.symbol
   );
-  const match =
-    sameSymbol.length === 1
-      ? sameSymbol[0]
-      : (inFile.find(entry => entry.class === item.class) ?? sameSymbol[0]);
-  return prior.indexOf(match);
+  if (sameSymbol.length) {
+    return sameSymbol;
+  }
+  const sameClass = inFile.find(entry => entry.class === item.class);
+  return sameClass ? [sameClass] : [];
 }
 
 /** @param {Finding} item - Current finding
@@ -96,7 +100,11 @@ export function classify(item, first, prior) {
   if (first) {
     return { ...item, ...firstVerdict(item) };
   }
-  if (matchingBlocker(item, prior) !== -1) {
+  const candidates = blockerCandidates(item, prior);
+  if (candidates.length > 1) {
+    return result(true, 'inconclusive');
+  }
+  if (candidates.length) {
     return result(true, 'previous-unfixed');
   }
   if (origin === 'introduced-by-fix') {

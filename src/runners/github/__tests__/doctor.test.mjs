@@ -217,6 +217,24 @@ describe('GitHub runner doctor', () => {
     await writeFile(unit, renderCiUnit(manifest));
     checks = await doctor();
     assert.equal(checks['github registration token'], undefined);
+    assert.equal(checks['github job hooks'], undefined);
+
+    // A unit from before the hooks had a script extension.
+    await writeFile(
+      unit,
+      renderCiUnit(manifest).replaceAll(
+        /(job-(?:started|completed))\.sh$/gm,
+        '$1'
+      )
+    );
+    checks = await doctor();
+    assert.equal(checks['github job hooks']?.ok, false);
+    assert.match(
+      checks['github job hooks']?.detail ?? '',
+      /install runners --kind github again/
+    );
+
+    await writeFile(unit, renderCiUnit(manifest));
   });
 
   it('says when a pool has no credential', async () => {

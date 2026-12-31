@@ -1,4 +1,8 @@
-import { classify, matchingBlocker, releaseExclusion } from './convergence.mjs';
+import {
+  blockerCandidates,
+  classify,
+  releaseExclusion,
+} from './convergence.mjs';
 
 /** @import {Finding} from './contract.mjs' */
 /** @import {FindingDecision} from './convergence.mjs' */
@@ -63,25 +67,39 @@ function comparePrevious({ head: now, previous: before }, previous) {
   return now.output === before.output ? 'branch-defect' : 'inconclusive';
 }
 
-/** Trace matched blockers in order, even when a fix changed the head.
+/** Trace earlier blockers through each candidate's own review history.
  * @param {FindingDecision} item - Finding with its link to an earlier review
  * @param {Round[]} history - Structured reviews preceding the finding
- * @returns {IterableIterator<{round:Round,item:FindingDecision}>} Earlier blockers */
-function* linkedBlockers(item, history) {
-  let current = item;
-  for (let i = history.length - 1; i >= 0 && current.linkedReview; i--) {
-    const round = history[i];
-    if (round.reviewId === current.linkedReview) {
-      const blockers = (round.findings ?? []).filter(entry => entry.blocks);
-      const match = current.linkedFinding
-        ? blockers.findIndex(entry => entry.id === current.linkedFinding)
-        : matchingBlocker(current, blockers);
-      if (match === -1) {
-        return;
-      }
-      current = blockers[match];
-      yield { round, item: current };
+ * @param {boolean} includeAmbiguous - Include candidates when collecting release classes
+ * @param {string} [head] - Reviewed head, cleared after crossing to a different head
+ * @returns {IterableIterator<{round:Round,item:FindingDecision,sameHead:boolean}>} Earlier blockers */
+function* linkedBlockers(item, history, includeAmbiguous, head) {
+  const index = history.findLastIndex(
+    round => round.reviewId === item.linkedReview
+  );
+  if (index === -1) {
+    return;
+  }
+  const round = history[index];
+  const blockers = (round.findings ?? []).filter(entry => entry.blocks);
+  let candidates = blockerCandidates(item, blockers);
+  if (candidates.length > 1) {
+    // Older rounds could record an arbitrary link when several candidates existed.
+    if (!includeAmbiguous) {
+      return;
     }
+  } else if (item.linkedFinding) {
+    candidates = blockers.filter(entry => entry.id === item.linkedFinding);
+  }
+  const sameHead = round.head === head;
+  for (const candidate of candidates) {
+    yield { round, item: candidate, sameHead };
+    yield* linkedBlockers(
+      candidate,
+      history.slice(0, index),
+      includeAmbiguous,
+      sameHead ? head : undefined
+    );
   }
 }
 
@@ -99,16 +117,14 @@ export function triageReleaseContext(item, round, history) {
   );
   const classes = new Set([item.class]);
   let second = index === 1;
-  let sameHead = true;
   const earlier = structured.slice(0, Math.max(0, index));
   // Older inconclusive reviews could omit the link to the previous blocker.
   const linked = item.linkedReview
     ? item
     : { ...item, linkedReview: earlier.at(-1)?.reviewId };
-  for (const prior of linkedBlockers(linked, earlier)) {
+  for (const prior of linkedBlockers(linked, earlier, true, round.head)) {
     classes.add(prior.item.class);
-    sameHead &&= prior.round.head === round.head;
-    second ||= sameHead && prior.round === structured[1];
+    second ||= prior.sameHead && prior.round === structured[1];
   }
   return { classes, second };
 }
@@ -152,7 +168,7 @@ const comparisons = item => [
  * @returns {Finding['comparison'][]} Observations at the same head */
 function sameHeadAttempts(item, history, head) {
   const attempts = comparisons(item);
-  for (const linked of linkedBlockers(item, history)) {
+  for (const linked of linkedBlockers(item, history, false)) {
     if (linked.round.head !== head || linked.item.rule !== 'inconclusive') {
       break;
     }
@@ -204,25 +220,31 @@ export function reconcile(item, history, { head, base, followupId }) {
     round.findings?.some(entry => entry.id === item.id)
   );
   const index = prior.findIndex(entry => entry.id === item.id);
-  const matched = matchingBlocker(item, prior);
-  const blocker = prior[matched];
+  const candidates = blockerCandidates(item, prior);
+  const ambiguous = candidates.length > 1;
+  const blocker = ambiguous ? undefined : candidates[0];
   const sameHead = previous.head === head ? blocker : undefined;
   const { result, conflict } = compareRetry(item, sameHead, history, {
     head,
     base,
   });
   const links = {
-    ...linkedEvidence(sameHead, blocker ? previous : known, registry, head),
+    ...linkedEvidence(
+      sameHead,
+      candidates.length ? previous : known,
+      registry,
+      head
+    ),
     ...(blocker && { linkedFinding: blocker.id }),
   };
   if (conflict && conflict.head.exit === 1) {
     links.priorComparison = conflict;
   }
-  const decision = verification(item, result);
+  const decision = verification(item, ambiguous ? 'inconclusive' : result);
   if (decision) {
     return { ...item, ...links, ...decision };
   }
-  if (matched !== -1) {
+  if (blocker) {
     const fixed = previous.responses?.[index]?.status === 'fixed';
     return {
       ...item,

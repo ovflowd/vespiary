@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import { outcomesOf } from '#services/review/followup-outcomes.mjs';
 import { refOf } from '#services/review/followup-rules.mjs';
 import { validateFindings } from '#src/review/contract.mjs';
+import { classify } from '#src/review/convergence.mjs';
 import { reconcile, triageReleaseContext } from '#src/review/reconcile.mjs';
 import {
   awaitRetry,
@@ -1424,13 +1425,54 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
   }
 });
 
+/** Check historical matching and release classes before independent triage.
+ * @param {Round[]} rounds - Review history before triage
+ * @param {{original:Finding,repeated:Finding,distractor:Finding,other?:Finding}} items - Reported findings
+ */
+function assertCarriedBlocker(
+  rounds,
+  { original, repeated, distractor, other }
+) {
+  const [prior] = rounds;
+  const round = rounds.at(-1);
+  const linked = round?.findings?.[0];
+  assert.ok(round && linked);
+  assert.equal(linked.linkedReview, prior.reviewId);
+  assert.equal(linked.linkedFinding, other ? undefined : original.id);
+  assert.equal(
+    classify(repeated, false, prior.findings ?? []).rule,
+    other ? 'inconclusive' : 'previous-unfixed'
+  );
+  const expected = new Set([original.class, repeated.class]);
+  const links = [linked.linkedFinding, undefined];
+  if (other) {
+    expected.add(other.class);
+    links.push(distractor.id, original.id);
+    const passing = {
+      ...repeated,
+      comparison: { ...comparison, head: run(next, 0) },
+    };
+    assert.equal(reconcile(passing, [prior], pins).rule, 'inconclusive');
+    const exact = reconcile(original, [prior], pins);
+    assert.equal(exact.linkedFinding, original.id);
+  }
+  for (const linkedFinding of links) {
+    assert.deepEqual(
+      triageReleaseContext({ ...linked, linkedFinding }, round, rounds).classes,
+      expected
+    );
+  }
+}
+
 it('carries a relabeled blocker across reviewed heads', async t => {
-  for (const [kind, order] of /** @type {const} */ ([
-    ['draft-loss', 'closePage first'],
-    ['data-loss', 'switchPage first'],
+  for (const [kind, order, otherClass] of /** @type {const} */ ([
+    ['draft-loss', 'closePage first', null],
+    ['data-loss', 'switchPage first', null],
+    ['draft-loss', 'closePage first', 'decision-violation'],
+    ['draft-loss', 'switchPage first', 'wrong-result'],
   ])) {
     await t.test(
-      `prior class=${kind}, current class=logic, order=${order}`,
+      `prior class=${kind}, current class=logic, order=${order}, other same-symbol class=${otherClass}`,
       async () => {
         await using db = await createTestServices();
         const { jobs, reviews } = db.services;
@@ -1448,26 +1490,32 @@ it('carries a relabeled blocker across reviewed heads', async t => {
           class: 'logic',
           location: { ...wrong.location, symbol: 'closePage' },
         });
-        const distractorFirst = order === 'closePage first';
+        const other = otherClass
+          ? finding({ class: otherClass, location: original.location })
+          : undefined;
+        const prior =
+          order === 'closePage first'
+            ? [distractor, original]
+            : [original, distractor];
+        if (other) {
+          prior.push(other);
+        }
+        const [initialFinding, ...setupFindings] = prior;
         const id = await verify(db, [repeated], {
           review: { autoShipWhenTriaged: true },
-          initialFinding: distractorFirst ? distractor : original,
-          setupFindings: [distractorFirst ? original : distractor],
-          fixReport:
-            'B1 fixed: tests/close.test.mjs\nB2 fixed: tests/switch.test.mjs',
+          initialFinding,
+          setupFindings,
+          fixReport: prior
+            .map(
+              (item, index) =>
+                `B${index + 1} fixed: tests/${item.location.symbol}.test.mjs`
+            )
+            .join('\n'),
         });
         const pending = await jobs.get(id);
         const rounds = pending.autopilot?.history;
         assert.ok(rounds);
-        const round = rounds.at(-1);
-        const linked = round?.findings?.[0];
-        assert.ok(round && linked);
-        assert.equal(linked.linkedReview, rounds[0].reviewId);
-        assert.equal(linked.linkedFinding, original.id);
-        const legacy = { ...linked, linkedFinding: undefined };
-        assert.ok(
-          triageReleaseContext(legacy, round, rounds).classes.has(kind)
-        );
+        assertCarriedBlocker(rounds, { original, repeated, distractor, other });
         await finish(
           db,
           opinion('accepted-with-follow-up', repeated, repeated.reachable),
