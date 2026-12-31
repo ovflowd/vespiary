@@ -117,7 +117,7 @@ const markdown = new MarkdownIt({ html: true }).disable('inline');
  * @yields {string} Prose outside code blocks and quotes */
 function* outcomeLines(text) {
   const lines = text.split(/\r\n?|\n/);
-  /** @type {{type:string,map:[number,number]|null}[]} */
+  /** @type {{type:string,markup:string,map:[number,number]|null}[]} */
   const tokens = markdown.parse(text, {});
   let quoteDepth = 0;
   for (const token of tokens) {
@@ -127,11 +127,18 @@ function* outcomeLines(text) {
     if (token.type === 'blockquote_close') {
       quoteDepth--;
     }
-    // Markdown treats an unindented line after a bullet as a continuation.
-    // Keep the source indentation so only standalone outcome lines match.
-    if (quoteDepth === 0 && token.type === 'paragraph_open' && token.map) {
+    // A divider can turn a protocol line into a Setext heading. Use the
+    // source indentation for both headings and list continuations.
+    const setext =
+      token.type === 'heading_open' &&
+      (token.markup === '-' || token.markup === '=');
+    if (
+      quoteDepth === 0 &&
+      token.map &&
+      (token.type === 'paragraph_open' || setext)
+    ) {
       const [start, end] = token.map;
-      yield* lines.slice(start, end);
+      yield* lines.slice(start, setext ? end - 1 : end);
     }
   }
 }

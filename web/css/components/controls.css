@@ -73,7 +73,7 @@
     width: var(--control-height);
   }
   :scope.control-row
-    :is(button, .button, .chip)
+    :is(button, .button, .chip):not(.badge)
     > :is(svg.icon, .integration-icon, .integration-icon > svg),
   :scope.control-row button:has(> svg.icon:first-child) > .action-progress {
     width: var(--control-icon);
