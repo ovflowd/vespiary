@@ -70,6 +70,9 @@ const unique = (steps, of) =>
 
 export const checkStepsSchema = z.strictObject({
   everything: globs,
+  // Turned off for a while: every step counts as `always`, and what was chosen
+  // for each one stays for later.
+  checkAll: z.boolean().optional(),
   steps: z
     .array(step)
     .max(64)
@@ -96,8 +99,8 @@ const unlisted = command => ({
 });
 
 /**
- * An old project, and one whose list cannot be read, gets every check of the
- * queue as a step that always runs.
+ * An old project, one whose list cannot be read and one that checks everything
+ * get every check of the queue as a step that always runs.
  *
  * @param {{checks: string[][]}} policy - The project's queue settings
  * @param {Pick<Project,'providerOverrides'>} project - Its stored settings
@@ -113,9 +116,10 @@ export function stepsOf({ checks }, { providerOverrides }) {
   );
   return {
     everything: list?.everything ?? [],
-    steps: checks.map(
-      command => listed.get(JSON.stringify(command)) ?? unlisted(command)
-    ),
+    steps: checks.map(command => {
+      const own = listed.get(JSON.stringify(command)) ?? unlisted(command);
+      return list?.checkAll ? { ...own, run: 'always' } : own;
+    }),
     ...(parsed?.error && { unreadable: z.prettifyError(parsed.error) }),
   };
 }

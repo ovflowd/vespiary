@@ -110,3 +110,35 @@ export interface CheckPlanShown {
   /** The queue stopped following plans after two wrong choices. */
   off?: boolean;
 }
+
+/** When a check of the merge queue runs, as the project's settings say it. */
+export type CheckRunsWhen = 'always' | 'when-it-matters' | 'after-landing';
+
+/** What a project checks and can leave out. */
+export interface CheckChoices {
+  /** `everything` if no check is ever left out. */
+  mode: 'everything' | 'needed';
+  /** Whether somebody stored a list of steps for this project. */
+  chosen: boolean;
+  unreadable: boolean;
+  /** Whether the project uses the merge queue, which does the leaving out. */
+  queue: boolean;
+  /** Whether a reviewer is asked which checks a change does without. */
+  reviewer: boolean;
+  /** The queue stopped following plans after two wrong choices. */
+  stopped: boolean;
+  /** Earlier changes with checks left out and a result. */
+  record: { held: number; tried: number };
+  steps: {
+    id: string;
+    name: string;
+    command: string;
+    run: CheckRunsWhen;
+    /** May be left out also when no person looks. */
+    alone: boolean;
+    /** Landings that did not run it before they landed. */
+    skipped: number;
+    /** Times it failed although it was left out. */
+    wrong: number;
+  }[];
+}

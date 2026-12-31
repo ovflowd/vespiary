@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { wordsOf } from '../../lib/html.mjs';
+import { CheckChoiceList } from '../check-choices.mjs';
+
+/** @import { CheckChoices, CheckRunsWhen } from '../../check-types.d.ts' */
+
+/** @param {CheckRunsWhen[]} runs - One check for each
+ * @param {boolean} [stopped] - Whether the queue runs everything again
+ * @returns {string} What the page says beside the rows */
+const says = (runs, stopped = false) =>
+  wordsOf(
+    CheckChoiceList({
+      choices: /** @type {CheckChoices} */ ({
+        mode: runs.some(run => run !== 'always') ? 'needed' : 'everything',
+        chosen: true,
+        unreadable: false,
+        queue: true,
+        reviewer: true,
+        stopped,
+        record: { held: 0, tried: 0 },
+        steps: runs.map((run, i) => ({
+          id: `${i}`,
+          name: `check ${i}`,
+          command: `check ${i}`,
+          run,
+          alone: false,
+          skipped: 0,
+          wrong: 0,
+        })),
+      }),
+      onChange: () => {},
+    })
+  );
+
+it('does not claim to know which files a check covers', () => {
+  const text = says(['when-it-matters', 'after-landing', 'after-landing']);
+
+  assert.match(text, /1 of 3 checks can be left out when the reviewer judges/);
+  assert.match(text, /2 of 3 checks can wait until after landing\. Nobody/);
+  assert.match(text, /does not know which files a check covers/);
+  assert.match(text, /without anybody judging the change/);
+  assert.doesNotMatch(text, /touches its files|failed lately/);
+});
+
+it('says nothing about leaving out where every check runs', () => {
+  const text = says(['always', 'always']);
+
+  assert.match(text, /Every check runs before work lands/);
+  assert.doesNotMatch(text, /left out|which files/);
+});
+
+it('says that turning one check up also ends a stop', () => {
+  assert.match(
+    says(['when-it-matters'], true),
+    /also one that turns a check up: the other checks can then be left out/
+  );
+});

@@ -5,6 +5,7 @@ import { enc, list } from '../arguments.mjs';
 import { PROJECT_KEYS } from '../constants.mjs';
 import { bind, clientOptions, optionPath } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
+import { checksOfProject } from './project-checks.mjs';
 import { registerGitBrowseCommands } from './project-git.mjs';
 import { registerImportCommands } from './project-import.mjs';
 import { registerProjectSourceCommands } from './project-sources.mjs';
@@ -403,12 +404,16 @@ function registerCi(io, projects) {
   const checks = projects
     .command('checks')
     .argument('<name>', 'project name')
-    .description('show how the checks of a project do');
-  bind(io, clientOptions(checks), async (ctx, name) => {
-    const client = await ctx.client();
-    const found = await client.get(`/projects/${enc(name)}/checks`);
-    ctx.out.result(found);
-  });
+    .description(
+      'show how the checks of a project do, and what may be left out'
+    )
+    .option('--everything', 'run every check before landing')
+    .option('--leave-out', 'leave out what a change does not need')
+    .option(
+      '--set <check=when...>',
+      'when one check runs: always, when-it-matters or after-landing'
+    );
+  bind(io, clientOptions(checks), checksOfProject);
   const ci = projects
     .command('ci')
     .argument('<name>', 'project name')

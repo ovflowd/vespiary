@@ -136,6 +136,8 @@ export const ADMIN_ROUTES = {
   },
   'GET /api/v1/projects/:id': 'read@P',
   'GET /api/v1/projects/:id/checks': 'read@P',
+  'GET /api/v1/projects/:id/check-steps': 'read@P',
+  'PUT /api/v1/projects/:id/check-steps': 'manage@P',
   'GET /api/v1/projects/:id/members': 'manage@P',
   'PATCH /api/v1/projects/:id': 'manage@P',
   'PUT /api/v1/projects/:id/orchestrator-approval': 'manage@P',

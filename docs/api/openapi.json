@@ -11791,6 +11791,119 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/check-steps": {
+      "get": {
+        "operationId": "getCheckSteps",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "See what a project checks and what it can leave out",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "put": {
+        "operationId": "setCheckSteps",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Change what a project can leave out",
+        "description": "Roles: `admin`, or a person who may `manage` in the project; only an owner may change it.\n\n`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. It changes `providerOverrides.checkSteps`, never which checks there are. It never adds `skipAlone`, without which no check is left out when no person looks, and a check that ran `always` loses it when it gets another `run`. It takes an owner's passkey on the dashboard. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "everything",
+                      "needed"
+                    ]
+                  },
+                  "runs": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "when-it-matters",
+                        "after-landing"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/people": {
       "get": {
         "operationId": "listPeople",

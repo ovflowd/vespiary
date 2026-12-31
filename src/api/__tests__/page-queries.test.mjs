@@ -48,6 +48,7 @@ const PAGES = [
   '/projects',
   '/projects/:id',
   '/projects/:id/checks',
+  '/projects/:id/check-steps',
   '/people',
   '/groups',
   '/tokens',
