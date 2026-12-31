@@ -114,7 +114,9 @@ that changes what can affect CI waits for a person**, whatever standing approval
 pipeline, a check script, a dependency, a setting of a test or build tool and the rest of
 [these files](merge-queue.md#work-that-vespiary-started-by-itself), or one that deletes or skips
 tests. That also goes for its fix rounds and reruns, for one that you start again yourself, and for
-what the merge queue repairs in it. If the steps fail again in a newer run that has the landed
+what the merge queue repairs in it. A repair of a commit that a
+[task added from an issue](tasks.md#tasks-from-issues) landed waits for a person whatever it changes.
+If the steps fail again in a newer run that has the landed
 repair, or the repair changed nothing, a second one starts with the report of the first. Two repairs
 of one branch never work at the same time.
 

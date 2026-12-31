@@ -154,6 +154,31 @@ for (const driver of DRIVERS) {
       }
     };
 
+    for (const [title, commit, mark] of /** @type {const} */ ([
+      ['holds the repair of a commit that issue work landed', 1, 'held'],
+      ['leaves the repair of another commit as it is', 2, undefined],
+    ])) {
+      it(title, async () => {
+        const starter = { by: 'person:ada', issueTask: true };
+        const work = await s.queue.enqueue(
+          { project, title: 'Work', prompt: 'Work' },
+          starter
+        );
+        await t.store.run("UPDATE jobs SET state = 'succeeded' WHERE id = ?", [
+          work.id,
+        ]);
+        await land(work.id, commit);
+
+        await broken(1);
+
+        const jobs = await started();
+        assert.deepEqual(
+          jobs.map(job => job.metadata.issueTask),
+          [mark, mark]
+        );
+      });
+    }
+
     it('a bill gives a message and no job', async () => {
       push(1, [unpaid('Lint')]);
       await look();

@@ -53,8 +53,10 @@ vespiary tasks show <task>
   so you link that job, not them. Reruns of a linked job come along too, also later ones.
 - The task's state follows a linked job like the job Start queued. A linked job whose work has landed
   makes the task done, even if the job is old.
-- Linking changes nothing about the job: what it may do, who asked for it and who may approve its
-  landing stay as they were. The task's title and text do not reach it.
+- Linking changes nothing about what the job may do or who asked for it, and the task's title and
+  text do not reach it. A job linked to a [task added from an issue](#tasks-from-issues) then waits
+  for a person before it lands, also after **Unlink**. Linked to any other task, its approval stays as
+  it was.
 - **Unlink** takes a linked job out again, with what came with it. The job Start queued stays.
 - Opening a done or left-out task again unlinks its jobs, so that it starts over. With linked jobs,
   that takes the permission to steer, also for your own task.
@@ -75,11 +77,15 @@ The task takes the issue's title, for your list. Anybody may have written that i
 - The job's title and prompt name only the issue's number. Its title and text reach the agent marked
   as untrusted data. Only the first 3,000 characters of the text do, and no comments. What you write
   under **What should happen** is your instruction.
-- The orchestrator never approves the landing of its work, or of work that continues it, whoever added
-  or started the task. A person approves it, unless a [standing or automatic
-  approval](merge-queue.md#authorize-landing) covers it.
-- No standing or automatic approval lands it where it changes a protected file or takes a test away,
-  [as for work that Vespiary started by itself](merge-queue.md#work-that-vespiary-started-by-itself).
+- A person approves the landing of its work, whoever added or started the task. No [standing or
+  automatic approval](merge-queue.md#standing-approvals) lands it, and the orchestrator never approves
+  it. The entry and its landing request say "Needs you" and that the work is for an issue.
+- The same holds for work that continues it: a retry or rerun, a fix or review round, a conflict or
+  check repair, a sub-job, a follow-up and a job its agent queues. It also holds for a
+  [linked job](#jobs-of-a-task), for a clean-up of what reviews or agents noticed in such work, and
+  for a [repair of red CI](ci-observe.md#let-vespiary-repair-it) on a commit that such work landed.
+  A job that anybody queues from scratch, with the same words copied into it, is not known to be such
+  work.
 
 The table and the board mark it **From issue**, and `vespiary tasks planned` names the issue under
 `FROM`.

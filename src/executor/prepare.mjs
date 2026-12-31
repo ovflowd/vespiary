@@ -340,8 +340,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     required,
   });
   const { scratch, reviewExport } = folders;
-  const { jobTimeoutMin } = all.swarm;
-  const endpoint = await agentAccess(runtime, item, jobTimeoutMin);
+  const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   // Its gate still denies, and nobody can say yes to the rest.
   const access = endpoint ?? isCauseJob(job);
   const gate = await gateCommand(runtime, access, job.provider);
@@ -351,6 +350,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
   const options = {
     ...permissions,
     reviewExport,
+    isolated: runtime.isolated,
     instructionFiles: handedInstructions(workspace),
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
     settings,

@@ -1,11 +1,12 @@
 import { Disclosure } from '../../components/disclosure.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { oneLine, spelledOut } from '../../lib/restore-text.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /**
- * @typedef {{ withoutCredential: string[], credentialsNotBack: number,
- * projects: string[], switchedOff: string[], mcpAndSkills: number,
+ * @typedef {{ withoutCredential: string[], credentialsKept: string[],
+ * credentialsNotBack: number, projects: string[], switchedOff: string[], mcpAndSkills: number,
  * archivedMemories: number, settings: string[], removedPeople: string[],
  * removedPasskeys: string[], held: Record<string, number>,
  * ended: Record<string, number> | null }} RestoreReport
@@ -77,6 +78,15 @@ const sentences = report => {
 };
 
 /**
+ * A kept credential goes where its line says, so a lookalike is spelled out.
+ * The ellipsis of a line that says it was cut is not one.
+ *
+ * @param {string} line - A kept credential, as the report names it
+ * @returns {string} It, with its characters outside ASCII written out
+ */
+const keptLine = line => line.split('…').map(spelledOut).join('…');
+
+/**
  * @param {RestoreReport} report - What the restore did
  * @returns {[string, string[]][]} The names it lists, under what happened
  */
@@ -86,9 +96,16 @@ const lists = report =>
       'Back without a password or token. Enter it again only if you know the address:',
       report.withoutCredential,
     ],
+    [
+      'Kept from the backup, off until you turn it on:',
+      report.credentialsKept.map(keptLine),
+    ],
     ['Projects only the backup had, merge queues paused:', report.projects],
     ['Switched off:', report.switchedOff],
-    ['People removed since, who stay removed:', report.removedPeople],
+    [
+      'People removed since or only in the backup, who get no role or passkey:',
+      report.removedPeople,
+    ],
     ['Passkeys removed since, which stay removed:', report.removedPasskeys],
   ]).filter(([, names]) => names.length > 0);
 
@@ -118,7 +135,7 @@ export const RestoreReportDetails = ({ report }) => {
         ([title, names]) =>
           html`<p>${title}</p>
             <ul>
-              ${names.map(name => html`<li>${name}</li>`)}
+              ${names.map(name => html`<li>${oneLine(name)}</li>`)}
             </ul>`
       )}
       ${said.map(line => html`<p>${line}</p>`)}

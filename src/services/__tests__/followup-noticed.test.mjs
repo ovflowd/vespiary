@@ -87,6 +87,24 @@ for (const driver of DRIVERS) {
     assert.equal(closed.dismissedBy, KEEPER);
   });
 
+  it(`holds a clean-up that quotes issue work (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { followups, jobs, queue } = t.services;
+    const { project } = await workIn(t);
+    const starter = { by: 'cli', issueTask: true };
+    const source = await queue.enqueue(
+      { project: project.id, title: 'Work', prompt: 'Work' },
+      starter
+    );
+    const filing = { project, job: source, rule: 'noticed-by-job' };
+    const { id } = await followups.add({ ...filing, bug: bug('outside') });
+
+    const { jobId } = await followups.queueJob(all, [id], { by: 'owner' });
+
+    const job = await jobs.get(jobId);
+    assert.equal(job.metadata.issueTask, 'held');
+  });
+
   it(`quotes what an agent asked in the fix prompt (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { followups, jobs } = t.services;

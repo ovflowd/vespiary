@@ -359,9 +359,13 @@ export async function lab(t, policy) {
    * @param {string} [message] - Simulate an executor commit after enqueue
    */
   const submit = async (baseCommit, parentId, metadata, message) => {
+    const starter = {
+      by: hooks.queuedBy ?? actor.by,
+      issueTask: hooks.issueTask,
+    };
     const job = await queue.enqueue(
       { project: p.id, title: 'work', prompt: 'edit', parentId, metadata },
-      hooks.queuedBy ? { by: hooks.queuedBy } : actor
+      starter
     );
     if (message) {
       await commit(`${message}\n\nVespiary-Job: ${job.id}`, { change: 'work' });

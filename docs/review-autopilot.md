@@ -52,6 +52,12 @@ with enabled accounts, the swarm default and preferred models. Switching account
 alone is insufficient. A tie-break or triage must also remain independent of the
 original reviewer. If no eligible alternative is available, the loop asks the owner.
 
+A triage, a tie-break and a non-writer for a queue fix go only to a provider that a node with job
+slots can run, judged as the queue judges it: installed, signed in, and matching the job's labels
+and node. Another provider comes before another preferred model of the reviewer's provider. A node
+that can take the review now comes before one that is offline, draining or at a usage limit.
+While no node is registered, none of them is ruled out.
+
 Codex reviews keep the CLI home and temporary files in separate directories inside
 the same private scratch space. A PATH alias warning alone does not stop a review.
 When the job reaches its time limit, the failure names `swarm.jobTimeoutMin`.

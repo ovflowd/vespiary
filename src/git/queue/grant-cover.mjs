@@ -176,15 +176,29 @@ export function unaskedChange(entry, parts = [entry]) {
   return `${why}, and it changes ${shownPath(path)}.`;
 }
 
+const OUTSIDE =
+  'Needs you: this work is for an issue that anybody may have written.';
+
+/** No standing or automatic approval lands the work of an issue, whatever it
+ * changes.
+ * @param {Entry} entry - Work to land
+ * @param {Entry[]} [parts] - It and the earlier work that lands with it
+ * @returns {string|undefined} Why a person has to approve it, as far as the
+ * files it changes or its issue say */
+export const heldFor = (entry, parts = [entry]) =>
+  unaskedChange(entry, parts) ??
+  (parts.some(part => part.issueTask) ? OUTSIDE : undefined);
+
 /** Longest context a decision takes. */
 const CONTEXT_MAX = 12_000;
 
-/** An agent words its own request to land, so the warning goes on that too.
+/** An agent words its own request to land, so the warning about a repair of
+ * tests or the work of an issue goes on that too.
  * @param {DecisionInput} input - What the agent asks
  * @param {Entry} entry - Work it asks about
- * @returns {DecisionInput} It, saying first what a repair of tests leaves open */
+ * @returns {DecisionInput} It, saying first why it needs a person */
 export function withWarning(input, entry) {
-  const warned = entry.testRepair && unaskedChange(entry);
+  const warned = (entry.testRepair || entry.issueTask) && heldFor(entry);
   if (!warned) {
     return input;
   }
@@ -202,7 +216,7 @@ export const shownPath = path =>
  * @param {string} [why] - Why the orchestrator may not approve it
  * @returns {string} What a person reads before the request itself */
 export const before = (warning, entry, why) =>
-  [warning, unaskedChange(entry) ?? why]
+  [warning, heldFor(entry) ?? why]
     .filter(Boolean)
     .map(text => `${text} `)
     .join('');
@@ -237,9 +251,9 @@ export function candidateGrantReason(lane, entry, policy) {
     return 'Checks that also fail on the target need individual approval.';
   }
   const parts = [entry, ...carried(lane, entry)];
-  const unasked = unaskedChange(entry, parts);
-  if (unasked) {
-    return unasked;
+  const held = heldFor(entry, parts);
+  if (held) {
+    return held;
   }
   return needsPerson(entry, parts, policy)
     ? 'This repair needs individual approval.'

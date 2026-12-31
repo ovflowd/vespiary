@@ -248,6 +248,86 @@ describe('isolated executor (executor.agentUser)', () => {
     );
   });
 
+  it(
+    "runs a Codex job that writes in the executor's sandbox, without other jobs",
+    { skip: !sandboxed && 'requires Bubblewrap with user namespaces' },
+    async t => {
+      const h = await createExecutorHarness();
+      const socket = socketPath(h.paths.home, 'launch.sock');
+      const server = await startAgentLauncher(socket, h.paths.home);
+      const source = await createSourceRepo();
+      h.track(source);
+      const umask = process.umask(0o007);
+      const executor = h.executor({ isolation: { socket, uid } });
+      cleanupLaunch(t, h, executor, { server, umask });
+      const other = h.paths.job('other').dir;
+      const otherTree = h.paths.worktree('writes', 'other');
+      const otherClone = h.paths.repo('other');
+      const accounts = join(h.paths.home, 'accounts');
+      for (const dir of [other, otherTree, otherClone, accounts]) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, 'secret'), 'not yours');
+      }
+      const command = join(h.paths.home, 'bin/codex');
+      await writeFile(
+        command,
+        `#!/bin/sh
+case "$1" in
+  --version) echo 'codex-cli 9.9.9'; exit ;;
+  login) echo 'Logged in using ChatGPT'; exit ;;
+esac
+cat > /dev/null
+report=found
+may() { if ( eval "$1" ) 2>/dev/null; then echo "$2" >> $report; fi; }
+: > $report
+echo "$@" > argv
+may 'test -e ${other}' 'sees another job'
+may 'test -e ${otherTree}' 'sees another worktree'
+may 'test -e ${otherClone}' 'sees another clone'
+may 'test -e ${accounts}/secret' 'sees the accounts'
+may 'echo x > ${h.paths.home}/new' 'writes the home'
+may 'echo x > "$TMPDIR/../new"' 'writes its job folder'
+may 'echo x >> .git' 'writes .git'
+may 'echo x > "$(git rev-parse --git-dir)/new"' 'writes the git directory'
+may 'git commit --allow-empty -qm x' 'commits'
+may 'echo x > "$TMPDIR/new"' 'writes its scratch'
+may 'git log -1 --format=%H' 'reads history'
+echo '{"type":"thread.started","thread_id":"t"}'
+echo '{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"done"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+`,
+        { mode: 0o700 }
+      );
+      await h.services.settings.update('providers', { codex: { command } });
+      await h.services.projects.create({
+        name: 'writes',
+        sourceKind: 'git',
+        source: `file://${source}`,
+      });
+      const job = await h.services.queue.enqueue(
+        {
+          project: 'writes',
+          title: 'Work',
+          prompt: 'x',
+          provider: 'codex',
+          maxAttempts: 1,
+        },
+        { by: 'test' }
+      );
+      await executor.start();
+      await waitForJob(h, job.id);
+      const root = h.paths.worktree('writes', job.id);
+      const argv = await readFile(join(root, 'argv'), 'utf8');
+      const found = await readFile(join(root, 'found'), 'utf8');
+
+      assert.match(argv, /--sandbox danger-full-access/);
+      assert.deepEqual(found.trim().split('\n'), [
+        'writes its scratch',
+        'reads history',
+      ]);
+    }
+  );
+
   for (const outcome of ['repaired', 'exhausted']) {
     it(
       `publishes nothing until the push hook passes: ${outcome}`,

@@ -31,6 +31,9 @@ import { endedByOwner, resetFailures, save } from './state.mjs';
 /** @import {Approval,ApprovalDecision,ApprovalsDeps,Job} from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
+const REMEDY =
+  "no node with job slots can run another provider or model. Sign one in to another provider, or add a second preferred model to the reviewer's provider.";
+
 /**
  * Lock the series and verify that this is still its pending request.
  * @param {ApprovalsDeps} deps - Approval services
@@ -411,7 +414,8 @@ export async function requestTriage(ctx) {
   }
   return escalate(
     ctx,
-    reason ?? 'No independent reviewer is available for release triage.'
+    reason ??
+      `No independent reviewer is available for release triage: ${REMEDY}`
   );
 }
 
@@ -428,7 +432,7 @@ export async function requestReview(ctx, retry = false) {
       ctx,
       ctx.refused
         ? 'No independent model is available after the provider declined the review.'
-        : 'No independent reviewer is available to rule on the disputes.'
+        : `No independent reviewer is available to rule on the disputes: ${REMEDY}`
     );
   }
 }

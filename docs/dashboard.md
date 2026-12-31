@@ -790,6 +790,11 @@ and nothing deletes old ones.
   again. It is refused while a job runs or another node uses the database, so drain first
   ([what a restore does](deployment/bare-metal.md#from-the-api)). The page then says how it
   ended and, under **What to check**, what needs you.
+- On an empty installation, restoring a backup that you uploaded in this sign-in asks whether to keep
+  its passwords and tokens. It lists each with every address it can be sent to, and names the
+  backup's other people. Nothing is kept unless you tick **Keep these credentials**, and what is kept
+  stays off
+  ([keeping the credentials](deployment/bare-metal.md#keeping-the-credentials-on-an-empty-installation)).
 
 Downloading, the key, uploading and restoring ask for your passkey.
 [Backups](deployment/bare-metal.md#backups) says what a backup holds and what to keep beside it.

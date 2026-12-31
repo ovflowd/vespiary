@@ -9,6 +9,7 @@ import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
+import { keepQuotedIssueWork } from '../tasks/words.mjs';
 import { baseFor, workBases } from '../work-base.mjs';
 import {
   allowedTests,
@@ -193,6 +194,7 @@ async function claim(
   }
   await countTestJob(deps, items, actor);
   await markFilers(deps, job.id, items);
+  await keepQuotedIssueWork(deps, job.id, items);
   await inheritContext(
     deps,
     job.id,

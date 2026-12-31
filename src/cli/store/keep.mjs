@@ -2,6 +2,8 @@
  * The question of `vespiary restore` onto an empty installation: whether to
  * keep the credentials of the backup.
  */
+import { doubtsOf, shownName, spelledOut } from '#web/lib/restore-text.mjs';
+
 import { escapeControls } from '../format.mjs';
 
 /** @import { Command } from 'commander' */
@@ -19,11 +21,28 @@ export const keepOption = command =>
   );
 
 /**
+ * @param {string} name - Of a credential or a person in the backup
+ * @returns {string} It with nothing hidden in it, on one line
+ */
+const shown = name => shownName(escapeControls(name));
+
+/**
  * @param {CredentialOffer} offer - A credential of the backup
  * @returns {string} It in one line, with where it can go
  */
 const offerLine = ({ what, name, to }) =>
-  escapeControls(`${what} ${name}${to.length ? `: ${to.join(', ')}` : ''}`);
+  `${what} ${shown(name)}${to.length ? `: ${to.map(spelledOut).join(', ')}` : ''}`;
+
+/**
+ * @param {CredentialOffer} credential - What a restore could keep
+ * @returns {string[]} Its line, and why to look closely at its addresses
+ */
+const offerLines = credential => [
+  `  ${offerLine(credential)}`,
+  ...[...new Set(credential.to.flatMap(doubtsOf))].map(
+    reason => `    Look closely: it has ${reason}.`
+  ),
+];
 
 /**
  * @param {PeopleAfter} people - Who is there after the restore
@@ -34,14 +53,14 @@ const peopleLines = ({ back, gone }) => [
     ? [
         'These people come back with the backup, and can use what you keep as far as their role allows:',
         ...back.map(({ name, roles }) =>
-          escapeControls(`  ${name} (${roles.join(', ') || 'no role'})`)
+          escapeControls(`  ${shown(name)} (${roles.join(', ') || 'no role'})`)
         ),
       ]
     : []),
   ...(gone.length
     ? [
         escapeControls(
-          `Not in the backup, so gone after the restore: ${gone.join(', ')}`
+          `Not in the backup, so gone after the restore: ${gone.map(shown).join(', ')}`
         ),
       ]
     : []),
@@ -58,7 +77,7 @@ const peopleLines = ({ back, gone }) => [
 export const credentialsAsker = ctx => async (list, people) => {
   const lines = [
     'This installation is empty. The backup holds these credentials, and each can be sent to the addresses after it:',
-    ...list.map(credential => `  ${offerLine(credential)}`),
+    ...list.flatMap(offerLines),
     ...peopleLines(people),
   ];
   const { keepCredentials, yes, json } = ctx.opts;

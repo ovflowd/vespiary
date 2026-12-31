@@ -1,6 +1,7 @@
 /**
- * Adding jobs that exist to a task, and taking them out. Only the task changes:
- * what a job may do, who asked for it and who may approve its landing do not.
+ * Adding jobs that exist to a task, and taking them out. What a job may do and
+ * who asked for it do not change. A job added to a task from an issue then
+ * waits for a person to approve its landing.
  */
 
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import { forUpdate, sqlList, textSearch, whereClause } from '#store/sql.mjs';
 
 import { findTask } from './rows.mjs';
 import { runsOf, standsForItself } from './standing.mjs';
+import { holdIssueWork } from './words.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { PlannedTask, TaskDeps } from './types.d.ts' */
@@ -161,6 +163,13 @@ export const link = async (deps, id, input) => {
       `UPDATE jobs SET task_id = ?, task_linked = 1 WHERE id IN ${sqlList(ids)}`,
       [id, ...ids]
     );
+
+    if (task.fromIssue) {
+      // Also the ones that count for another task.
+      const all = await family(deps, job, { sql: '1 = 1', params: [] });
+      await holdIssueWork(deps, all);
+    }
+
     await touch(deps, id);
   });
 };

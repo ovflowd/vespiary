@@ -233,6 +233,8 @@ export interface BuildOptions {
   filesDir?: string;
   /** Extra writable directories (shared git dir, scratch) */
   writableRoots?: string[];
+  /** A job on a node with an agent user. */
+  isolated?: boolean;
   /** Runs inside a disposable, write-confined Git export. */
   reviewExport?: boolean;
   /** Review jobs can also be requested without a parent export. */
@@ -271,6 +273,11 @@ export interface Invocation {
   files: FileToWrite[];
   /** Adapter id whose `parseOutputLine` reads the stream */
   parser: string;
+  /**
+   * The CLI's own sandbox is off: run it only in the executor's bubblewrap,
+   * which may write what this job's sandbox would
+   */
+  confined?: boolean;
 }
 
 /** Which kind of run a builder makes. */

@@ -1,5 +1,4 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
-import { fromJson } from '#store/columns.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
@@ -10,12 +9,7 @@ import {
   OTHER_NODE_WAIT_MS,
 } from '../constants.mjs';
 import { jobSearch } from '../job-search.mjs';
-import {
-  dashboardJobs,
-  list,
-  runsAgents,
-  runsProviderJobs,
-} from '../nodes.mjs';
+import { list, runsAgents } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
@@ -23,6 +17,7 @@ import { boundToNode } from './job-node.mjs';
 import { LANDING } from './landing-wait.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
+import { hasSlotFor, hasSlots, matching, unmatched } from './node-match.mjs';
 import { possibleTarget } from './node-target.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
@@ -47,22 +42,6 @@ export const reviewHold = async (deps, candidate, paused) => {
   return root && paused
     ? 'review autopilot is paused'
     : repairHold(deps, candidate);
-};
-
-/**
- * Only blame a node when every matching executor is blocked.
- * @param {NodeInfo[]} nodes - Live executors
- * @param {Row} row - Queued job
- * @returns {NodeInfo[]} The nodes able to run the job.
- */
-const matching = (nodes, row) => {
-  const labels = /** @type {string[]} */ (fromJson(row.labels, []));
-  return nodes.filter(
-    node =>
-      (!row.node_affinity || node.id === row.node_affinity) &&
-      runsProviderJobs(node.platform, row.provider) &&
-      labels.every(label => node.labels.includes(label))
-  );
 };
 
 /**
@@ -92,19 +71,10 @@ const NAMED = 5;
  * @returns {Promise<Hold|null>} Why it waits
  */
 const waitsForNode = async (deps, row, { nodes, live }, policy) => {
-  const targets = matching(live, row);
+  const able = matching(live, row);
+  const targets = able.filter(node => hasSlotFor(node, row));
   if (!targets.length) {
-    const node = nodes.find(item => item.id === row.node_affinity);
-    if (row.node_affinity && !node) {
-      return {
-        reason: `waiting for pinned node ${row.node_affinity} to register`,
-      };
-    }
-    if (!node || live.includes(node)) {
-      return null;
-    }
-    const state = runsAgents(node) ? 'is offline' : 'runs no jobs';
-    return { reason: `${node.name} ${state}`, node };
+    return unmatched(row, able, { nodes, live });
   }
   const node = live.length > 1 && targets.length === 1 ? targets[0] : undefined;
   const ready = targets.filter(item => !item.draining);
@@ -173,7 +143,7 @@ export const hasOtherNode = async (deps, row, asked) => {
       node.id !== nodeId &&
       !(node.role === 'satellite' && authors.has(node.id)) &&
       !node.draining &&
-      (dashboardJobs(node) ?? node.capacity) !== 0
+      hasSlots(node)
   );
   if (!others.length) {
     return false;

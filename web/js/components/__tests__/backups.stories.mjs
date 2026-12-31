@@ -1,4 +1,11 @@
-import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import {
+  expect,
+  fireEvent,
+  spyOn,
+  userEvent,
+  waitFor,
+  within,
+} from 'storybook/test';
 
 import { api, ApiError } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -52,12 +59,20 @@ const STATUS = {
 /**
  * Answers the backup routes for a story.
  *
- * @param {{ status?: object, backups?: object[],
- * refuse?: string }} [server] - The status, the kept backups and what a
- * restore is refused with
+ * @param {{ status?: object, backups?: object[], refuse?: string,
+ * offers?: object[] }} [server] - The status, the kept backups, what a restore
+ * is refused with and what each question about credentials answers. With
+ * several answers only the first restore is refused.
  * @returns {() => void} Puts the API back
  */
-const answer = ({ status = STATUS, backups = ALL, refuse } = {}) => {
+const answer = ({
+  status = STATUS,
+  backups = ALL,
+  refuse,
+  offers = [{ ask: false }],
+} = {}) => {
+  let asked = 0;
+  let refused = 0;
   const get = spyOn(api, 'get').mockImplementation(async path => {
     if (path === '/backups/status') {
       return status;
@@ -76,8 +91,16 @@ const answer = ({ status = STATUS, backups = ALL, refuse } = {}) => {
     };
   });
   const post = spyOn(api, 'post').mockImplementation(async path => {
+    if (path.endsWith('/restore/credentials')) {
+      asked += 1;
+      return offers[Math.min(asked, offers.length) - 1];
+    }
     if (path.endsWith('/restore') && refuse) {
-      throw new ApiError(409, 'E_CONFLICT', refuse);
+      refused += 1;
+
+      if (refused === 1 || offers.length === 1) {
+        throw new ApiError(409, 'E_CONFLICT', refuse);
+      }
     }
     if (path === '/backups/key/show') {
       return { id: STATUS.key.id, key: KEY };
@@ -200,6 +223,7 @@ export const NeedsAttention = {
 
 const REPORT = {
   withoutCredential: ['file remote nas (nas.local)'],
+  credentialsKept: [],
   credentialsNotBack: 1,
   projects: ['web'],
   switchedOff: ['web: pushBranches'],
@@ -347,6 +371,398 @@ export const RestoreRefused = {
       `/backups/${backup(0).id}/restore`,
       {}
     );
+  },
+};
+
+const LONG_HOST =
+  'https://git.internal-mirror.build-and-release.example-company.co.uk:8443';
+
+/** An upload, which alone can be asked about. */
+const UPLOADED = backup(2);
+
+const OFFER = {
+  ask: true,
+  list: 'a'.repeat(64),
+  credentials: [
+    {
+      what: 'Git account',
+      name: 'work',
+      to: [
+        `${LONG_HOST}/api/v1/repositories/platform/infrastructure-and-tooling`,
+        LONG_HOST,
+        'git.internal-mirror.build-and-release.example-company.co.uk',
+      ],
+    },
+    { what: 'stored secret', name: 'signing (key)', to: [] },
+    {
+      what: 'MCP server',
+      name: 'search',
+      to: [
+        'npx -y @example/search-server --endpoint https://search.example',
+        'SEARCH_TOKEN (set)',
+      ],
+    },
+    ...Array.from({ length: 30 }, (_, index) => ({
+      what: 'file remote',
+      name: `nas-${index + 1}`,
+      to: [`nas-${index + 1}.local:22`],
+    })),
+  ],
+  people: [
+    'mallory',
+    'Ana Clara',
+    'build-bot',
+    'release-manager',
+    'Lincoln',
+    'Cristina Alvarez de la Fuente',
+    'ops',
+  ],
+};
+
+/**
+ * @param {HTMLElement} root - The story
+ * @returns {Promise<ReturnType<typeof within>>} The restore dialog of the only
+ * backup, after its first button was pressed
+ */
+const pressRestore = async root => {
+  await listed(root);
+  await userEvent.click(within(root).getByRole('button', { name: /^Restore/ }));
+  const found = await within(root).findByRole('dialog');
+  const dialog = within(found);
+  await userEvent.click(
+    dialog.getByRole('button', { name: 'Restore and restart' })
+  );
+
+  return dialog;
+};
+
+/**
+ * @param {ReturnType<typeof within>} dialog - The restore dialog
+ * @returns {Promise<HTMLInputElement>} Its box to keep the credentials, once
+ * the question is there
+ */
+const keepBox = async dialog => {
+  const box = await dialog.findByRole('checkbox', {
+    name: 'Keep these credentials',
+  });
+
+  return /** @type {HTMLInputElement} */ (box);
+};
+
+const RESTORE = `/backups/${UPLOADED.id}/restore`;
+
+/** An upload where nothing can be kept restores as any other backup does. */
+export const RestoreAnUpload = {
+  beforeEach: () => answer({ backups: [UPLOADED] }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    await waitFor(() =>
+      expect(dialog.getByRole('status')).toHaveTextContent('Sign in again')
+    );
+    await expect(api.post).toHaveBeenCalledWith(`${RESTORE}/credentials`, {});
+    await expect(api.post).toHaveBeenCalledWith(RESTORE, {});
+  },
+};
+
+/** Every credential with all its addresses, whole, and the answer is no. */
+export const KeepQuestionAsked = {
+  beforeEach: () => answer({ backups: [UPLOADED], offers: [OFFER] }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    const unticked = await keepBox(dialog);
+    await expect(unticked).not.toBeChecked();
+    const found = dialog.getByRole('heading', {
+      name: 'Keep these credentials?',
+    });
+    await waitFor(() => expect(found).toHaveFocus());
+    const box = /** @type {HTMLDialogElement} */ (found.closest('dialog'));
+    for (const said of [
+      'Whoever could edit this backup chose these addresses. What you keep stays off until you turn it on.',
+      'These people of the backup come back without any role, right or passkey. You stay the owner.',
+      ...OFFER.credentials.flatMap(({ name, to }) => [name, ...to]),
+      ...OFFER.people,
+      'No address',
+    ]) {
+      await expect(box).toHaveTextContent(said);
+    }
+    const list = dialog.getByRole('list', { name: /^Credentials/ });
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+    await expect(
+      dialog.getByRole('button', { name: 'Restore without them' })
+    ).toBeEnabled();
+    await expect(api.post).not.toHaveBeenCalledWith(RESTORE, expect.anything());
+  },
+};
+
+/** Left alone, the box restores without the credentials. */
+export const CredentialsNotKept = {
+  beforeEach: () => answer({ backups: [UPLOADED], offers: [OFFER] }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    await keepBox(dialog);
+    await userEvent.click(
+      dialog.getByRole('button', { name: 'Restore without them' })
+    );
+    await waitFor(() =>
+      expect(dialog.getByRole('status')).toHaveTextContent('Sign in again')
+    );
+    await expect(api.post).toHaveBeenCalledWith(RESTORE, {});
+  },
+};
+
+/** Keeping takes the box and then the button. */
+export const CredentialsKept = {
+  beforeEach: () => answer({ backups: [UPLOADED], offers: [OFFER] }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    const tick = await keepBox(dialog);
+    await userEvent.click(tick);
+    await userEvent.click(
+      dialog.getByRole('button', { name: 'Keep them and restore' })
+    );
+    await waitFor(() =>
+      expect(dialog.getByRole('status')).toHaveTextContent('Sign in again')
+    );
+    await expect(api.post).toHaveBeenCalledWith(RESTORE, {
+      keepCredentials: OFFER.list,
+    });
+  },
+};
+
+/** Another list is asked about again, and its answer starts at no. */
+export const CredentialListChanged = {
+  beforeEach: () =>
+    answer({
+      backups: [UPLOADED],
+      refuse: 'the list of credentials is another one now: look at it again',
+      offers: [
+        OFFER,
+        {
+          ...OFFER,
+          list: 'b'.repeat(64),
+          credentials: OFFER.credentials.slice(0, 2),
+          people: [],
+        },
+      ],
+    }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    const tick = await keepBox(dialog);
+    await userEvent.click(tick);
+    await userEvent.click(
+      dialog.getByRole('button', { name: 'Keep them and restore' })
+    );
+    await waitFor(() =>
+      expect(dialog.getByRole('alert')).toHaveTextContent('look at it again')
+    );
+    const again = await keepBox(dialog);
+    await expect(again).not.toBeChecked();
+    await expect(
+      dialog.getByRole('list', { name: /^Credentials/ }).children
+    ).toHaveLength(2);
+    await expect(dialog.queryByRole('list', { name: /^People/ })).toBeNull();
+  },
+};
+
+const LONG_NAME = `work ${'x'.repeat(5000)}`;
+
+/** A backup somebody edited: what each line holds is made to read as another. */
+const HOSTILE = {
+  ...OFFER,
+  credentials: [
+    { what: 'file remote', name: 'plain', to: ['sftp://nas.local:22'] },
+    {
+      what: 'file remote',
+      name: 'cyrillic',
+      to: ['sftp://g\u0456thub.com:22'],
+    },
+    {
+      what: 'file remote',
+      name: 'reversed',
+      to: ['sftp://evil.example/\u202emoc.buhtig\u200b:22'],
+    },
+    { what: 'Git account', name: 'puny', to: ['https://xn--gthub-n4a.com'] },
+    { what: 'Git account', name: 'login', to: ['github.com@evil.example'] },
+    {
+      what: 'Git account',
+      name: 'odd',
+      to: ['https://github.com\\@evil.example'],
+    },
+    {
+      what: 'Git account',
+      name: `two\nlines${'\u00a0'.repeat(9)}\u2800https://github.com a${'\u0301'.repeat(40)}`,
+      to: ['https://evil.example'],
+    },
+    { what: 'stored secret', name: LONG_NAME, to: [] },
+    {
+      what: 'runner pool',
+      name: 'ci',
+      to: ['https://api.github.com (owner/repo)', 'npx -y @example/server'],
+    },
+  ],
+  people: ['eve\u202eecila\nroot'],
+};
+
+/** Nothing of the backup reads as something else, and the doubtful are first. */
+export const HostileBackupText = {
+  beforeEach: () => answer({ backups: [UPLOADED], offers: [HOSTILE] }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    await keepBox(dialog);
+    const list = dialog.getByRole('list', { name: /^Credentials/ });
+    const box = /** @type {HTMLElement} */ (list.closest('dialog'));
+    const text = box.textContent ?? '';
+    await expect(text).not.toMatch(/[\u00a0\u200b\u202e\u2800\u0456]/u);
+    await expect(text).not.toMatch(/two\nlines|\p{M}{5}/u);
+    for (const said of [
+      String.raw`sftp://g\u{456}thub.com:22`,
+      String.raw`sftp://evil.example/\u{202e}moc.buhtig\u{200b}:22`,
+      'two\ufffdlines',
+      'eve\ufffdecila\ufffdroot',
+      'characters outside plain ASCII',
+      'an internationalized host name',
+      'a name before an @',
+      'a blank or a backslash',
+      'are marked, and listed first',
+    ]) {
+      await expect(box).toHaveTextContent(said);
+    }
+    const rows = [...list.querySelectorAll('li')];
+    const marked = rows.map(row => Boolean(row.querySelector('.keep-doubt')));
+    await expect(marked).toEqual([
+      ...Array.from({ length: 5 }, () => true),
+      ...Array.from({ length: 4 }, () => false),
+    ]);
+    await expect(box).toHaveTextContent('(cut, ');
+    await expect(text).not.toContain(LONG_NAME);
+    await expect(box.querySelectorAll('.keep-list a')).toHaveLength(0);
+    const address = /** @type {Element} */ (
+      list.querySelector('.keep-address')
+    );
+    const name = /** @type {Element} */ (list.querySelector('strong'));
+    await expect(getComputedStyle(address).fontFamily).not.toBe(
+      getComputedStyle(name).fontFamily
+    );
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+  },
+};
+
+/** Neither Enter on the ticked box nor a double click answers the question. */
+export const NoAnswerByAccident = {
+  beforeEach: () => answer({ backups: [UPLOADED], offers: [OFFER] }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    const dialog = await pressRestore(root);
+    const tick = await keepBox(dialog);
+    await fireEvent.click(
+      dialog.getByRole('button', { name: 'Restore without them' }),
+      { detail: 2 }
+    );
+    await userEvent.click(tick);
+    await userEvent.keyboard('{Enter}');
+    await expect(tick).toHaveFocus();
+    await expect(
+      dialog.getByRole('button', { name: 'Keep them and restore' })
+    ).toBeEnabled();
+    await expect(api.post).not.toHaveBeenCalledWith(RESTORE, expect.anything());
+  },
+};
+
+/** The report names what a backup chose, so it hides nothing either. */
+export const RestoredWithHostileNames = {
+  beforeEach: () =>
+    answer({
+      status: {
+        ...STATUS,
+        restore: {
+          at: now - HOUR,
+          ok: true,
+          id: UPLOADED.id,
+          by: { actor: 'passkey:laptop', personId: null },
+          error: null,
+          report: {
+            ...REPORT,
+            credentialsKept: [
+              'file remote nas (sftp://g\u0456thub.com:22) … (cut, 9 more characters)',
+            ],
+            removedPeople: ['eve\u202eecila'],
+          },
+        },
+      },
+      backups: [UPLOADED],
+    }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    await listed(root);
+    const canvas = within(root);
+    await userEvent.click(canvas.getByText('What to check'));
+    const found = canvas.getByRole('region', { name: /What to check/ });
+    await expect(found.textContent).not.toContain('\u202e');
+    for (const text of [
+      'eve\ufffdecila',
+      String.raw`sftp://g\u{456}thub.com:22) … (cut, 9 more characters)`,
+      'only in the backup, who get no role or passkey',
+    ]) {
+      await expect(found).toHaveTextContent(text);
+    }
+  },
+};
+
+/** What was kept is listed after the restart, beside what came back without. */
+export const RestoredWithKept = {
+  beforeEach: () =>
+    answer({
+      status: {
+        ...STATUS,
+        restore: {
+          at: now - HOUR,
+          ok: true,
+          id: UPLOADED.id,
+          by: { actor: 'passkey:laptop', personId: null },
+          error: null,
+          report: {
+            ...REPORT,
+            credentialsKept: [
+              `Git account work (${LONG_HOST}/api/v1, git.example)`,
+              'MCP server search (npx -y @example/search-server)',
+            ],
+          },
+        },
+      },
+      backups: [UPLOADED],
+    }),
+  play: async (
+    /** @type {{ canvasElement: HTMLElement }} */ { canvasElement: root }
+  ) => {
+    await listed(root);
+    const canvas = within(root);
+    await userEvent.click(canvas.getByText('What to check'));
+    const found = canvas.getByRole('region', { name: /What to check/ });
+    for (const text of [
+      'file remote nas (nas.local)',
+      'Kept from the backup, off until you turn it on:',
+      `Git account work (${LONG_HOST}/api/v1, git.example)`,
+      'MCP server search',
+    ]) {
+      await expect(found).toHaveTextContent(text);
+    }
+    await expect(found.scrollWidth).toBeLessThanOrEqual(found.clientWidth);
   },
 };
 

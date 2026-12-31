@@ -13,6 +13,8 @@ import { applied, learn, plain, recall } from './recall.mjs';
 import {
   NO_REVIEWER,
   dispatch,
+  noRepairNode,
+  onNodes,
   otherReviewer,
   retryRepair,
 } from './repair-dispatch.mjs';
@@ -401,9 +403,13 @@ async function reviewPatch(request, r, job) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    const reviewer = reviewTarget(r);
+    const choose = await onNodes(request, r);
+    const reviewer = choose(reviewTarget);
     if (reviewer) {
       await dispatch(request, r, reviewer, true);
+    } else if (!r.cheap && reviewTarget(r)) {
+      // Another writer would throw away an answer that only waits.
+      throw noRepairNode(r.models, 'The repair waits for its review.');
     } else {
       await retryRepair(request, NO_REVIEWER, { rejected: true });
     }

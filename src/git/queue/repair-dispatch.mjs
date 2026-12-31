@@ -9,6 +9,7 @@ import {
 import { plain } from './recall.mjs';
 import {
   nextTarget,
+  placeable,
   restart,
   reviewTarget,
   writers,
@@ -69,6 +70,30 @@ export const dispatch = async ({ ctx, e, source }, r, target, review) => {
   }
 };
 
+/** Choose among the models a node can run now, then among all that one can
+ * run at all.
+ * @param {RepairRequest} request - Current entry
+ * @param {Repair} r - Attempt budget
+ * @returns {Promise<(pick: (repair: Repair) => string|undefined) => string|undefined>}
+ * The choice, made again on each call as attempts add up */
+export async function onNodes({ ctx, source }, r) {
+  const project = await ctx.services.projects.get(source.projectId);
+  const { now, any } = await placeable(ctx.services, project, r.models);
+  return pick => pick({ ...r, models: now }) ?? pick({ ...r, models: any });
+}
+
+/** The entry waits for a node, so no fix starts and a retry stays on offer.
+ * @param {string[]} models - Configured repair models
+ * @param {string} reason - What the repair is for
+ * @returns {Error} The failure of the entry */
+export function noRepairNode(models, reason) {
+  const providers = new Set(models.map(model => model.split(':', 1)[0]));
+  return conflict(
+    `${reason} No node with job slots can run a repair model that may take this step (${[...providers].join(', ')}). Sign a node in to one of these, or add a repair model that one can run, then retry.`,
+    { node: true }
+  );
+}
+
 export const NO_REVIEWER =
   'No eligible review model. Select two distinct supported repair models that report usage.';
 
@@ -79,7 +104,8 @@ export async function otherReviewer(request, r) {
   r.unfit = [...(r.unfit ?? []), String(r.reviewer)];
   delete r.review;
   delete r.reviewer;
-  let target = reviewTarget(r);
+  const choose = await onNodes(request, r);
+  let target = choose(reviewTarget);
   while (target) {
     try {
       await dispatch(request, r, target, true);
@@ -87,7 +113,7 @@ export async function otherReviewer(request, r) {
     } catch {
       r.unfit.push(target);
     }
-    target = reviewTarget(r);
+    target = choose(reviewTarget);
   }
   await retryRepair(request, NO_REVIEWER, { rejected: true });
 }
@@ -125,10 +151,13 @@ export async function retryRepair(
     restart(r);
   }
   r.feedback = feedback?.slice(0, 1000);
-  /** @returns {string|undefined} Who repairs next */
-  const next = () =>
+  /** @param {Repair} repair - Models to choose from
+   * @returns {string|undefined} Who repairs next */
+  const ladder = repair =>
     nextTarget(
-      policy.requireLightweightReview ? { ...r, models: writers(r) } : r,
+      policy.requireLightweightReview
+        ? { ...repair, models: writers(repair) }
+        : repair,
       policy.maxRepairAttempts
     );
   // Outages are left to the ladder. This is about a list that could never work.
@@ -136,7 +165,8 @@ export async function retryRepair(
   if (policy.requireLightweightReview && !writers(configured).length) {
     throw conflict(`${NO_REVIEWER} ${reason}`);
   }
-  let target = next();
+  const choose = await onNodes(request, r);
+  let target = choose(ladder);
   while (target) {
     try {
       await dispatch(request, r, target, false);
@@ -150,11 +180,23 @@ export async function retryRepair(
         duration: 0,
       });
     }
-    target = next();
+    target = choose(ladder);
+  }
+  throw undispatched(r, ladder, reason);
+}
+
+/** @param {Repair} r - Repair that asked no model
+ * @param {(repair: Repair) => string|undefined} ladder - Who would be next
+ * @param {string} reason - Last failure
+ * @returns {Error} Why the entry stops */
+function undispatched(r, ladder, reason) {
+  // The list still has a model to try, and no node to run it.
+  if (ladder(r)) {
+    return noRepairNode(r.models, reason);
   }
   // Nothing judged the work, so a later pass may still repair it.
   if (r.attempts.length && r.attempts.every(a => a.status === 'unavailable')) {
-    throw unavailable(`No repair model could run. ${reason}`);
+    return unavailable(`No repair model could run. ${reason}`);
   }
-  throw conflict(`Repair attempts exhausted. ${reason}`);
+  return conflict(`Repair attempts exhausted. ${reason}`);
 }

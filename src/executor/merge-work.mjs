@@ -327,7 +327,7 @@ const markers = (context, options, { tree, path, pattern, textOnly }) => {
  * @param {string} base - Incoming commit
  * @returns {string} A pattern anchored to the expected closing marker.
  */
-const closing = base => `^>+ ${base}(:|\r?$)`;
+export const closing = base => `^>+ ${base}(:|\r?$)`;
 
 /** Stage text resolutions and explicitly confirmed marker-free conflicts.
  * @param {WorkspaceContext} context - Git runner

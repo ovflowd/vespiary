@@ -13,9 +13,10 @@ import { bytes } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
-import { RestoreDialog, UploadDialog } from './backup-dialogs.mjs';
+import { UploadDialog } from './backup-dialogs.mjs';
 import { KeyDialog } from './backup-key-dialog.mjs';
 import { BackupNotices } from './backup-notices.mjs';
+import { RestoreDialog } from './backup-restore-dialog.mjs';
 import { BackupsTable } from './backups-table.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

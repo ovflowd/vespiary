@@ -15,6 +15,7 @@ import { summarizeGateFailure } from '#web/lib/gate-failure.mjs';
 
 import { authorSkips } from './author-plan.mjs';
 import { changedFiles, checkCommand, checkOutcome } from './check-command.mjs';
+import { withResolutionsStaged } from './check-index.mjs';
 import {
   correctedReport,
   repairEvidence,
@@ -245,7 +246,10 @@ export async function finishGate(run, supervisor, io, runAgent) {
   }
   let { exit } = first;
   for (let round = 1; canCheck(exit, io, supervisor); round++) {
-    const check = await checkGate(run, supervisor, io, round);
+    const check = await withResolutionsStaged(
+      { run, supervisor, output: io.output },
+      () => checkGate(run, supervisor, io, round)
+    );
     let failure = check;
     if (!failure) {
       failure = await checkHooks(run, supervisor, io);

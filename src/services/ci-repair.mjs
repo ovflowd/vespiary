@@ -31,6 +31,7 @@ import {
   WAIT_MS,
 } from './ci-repair-work.mjs';
 import { QUEUE_STATES } from './constants.mjs';
+import { keepRepairedIssueWork } from './tasks/words.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { StepRecord } from '#git/ci/types.d.ts' */
@@ -64,9 +65,9 @@ export class Refused extends Error {
  * @param {Pick<Parameters<QueueService['enqueue']>[0],'title'|'prompt'|'mode'|'baseRef'|'provider'|'model'>} input - What it does
  * @param {Record<string,unknown>} [metadata] - What to remember with it
  * @returns {ReturnType<QueueService['enqueue']>} The queued job */
-async function start({ queue }, { row }, { title, ...input }, metadata) {
+async function start(deps, { record, row }, { title, ...input }, metadata) {
   try {
-    return await queue.enqueue(
+    const job = await deps.queue.enqueue(
       {
         ...input,
         project: row.project_id,
@@ -83,6 +84,12 @@ async function start({ queue }, { row }, { title, ...input }, metadata) {
       },
       ACTOR
     );
+    await keepRepairedIssueWork(deps, job.id, {
+      project: row.project_id,
+      repair: row.repair,
+      sha: record.sha,
+    });
+    return job;
   } catch (error) {
     throw isVespiaryError(error) ? new Refused(row.repair, error) : error;
   }

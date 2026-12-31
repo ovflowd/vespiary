@@ -1,6 +1,7 @@
 /** @import { Job } from '#services/types.d.ts' */
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { standsOnNote } from '#services/queue/stand-in.mjs';
+import { isIssueWork } from '#services/tasks/words.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
@@ -116,7 +117,8 @@ function heldReason(latest, part) {
  * @param {boolean} [orchestrator] - Whether the orchestrator's approval would.
  * For the entry itself it accepts fix rounds its own loop got past
  * @returns {Promise<{warning?:string,reason?:string}|undefined>} Why the work
- * needs a person: the branch it was built for, or its review history */
+ * needs a person: the branch it was built for, the issue it is for, or its
+ * review history */
 export async function reviewDecisionReason(ctx, lane, entry, orchestrator) {
   const { jobs, projects } = ctx.services;
   const project = await projects.get(lane.project);
@@ -126,6 +128,14 @@ export async function reviewDecisionReason(ctx, lane, entry, orchestrator) {
     const warning = branchWarning(bases.get(part.id), lane.base);
     if (warning) {
       return { warning };
+    }
+    // A job can be added to a task from an issue after it was queued.
+    const outside = await isIssueWork(jobs, part.id);
+    if (outside) {
+      part.issueTask = true;
+      return {
+        reason: 'This work is for an issue that anybody may have written.',
+      };
     }
     const onSatellite = await ranOnSatellite(jobs, part);
     if (onSatellite) {

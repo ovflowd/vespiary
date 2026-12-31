@@ -900,7 +900,12 @@ no attempt, and neither does an answer that let a rebase get to its next conflic
 If the whole result is refused, the next attempt starts again from the first conflict.
 If no model could run at all, the queue tries again shortly. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent
-models for agent repairs. Each writer and reviewer must report a single model in
+models for agent repairs. Writers and reviewers come from the models that a node with job slots
+can run, judged as the queue judges a job: installed, signed in, and matching the project's labels.
+Those a node can run now come before those that wait for one that is offline, draining or at a
+usage limit. If no node can run a model for the next step, the entry stops and says so, and no
+queue fix starts. Sign a node in, or add a model that one can run, and retry it. The job that looks
+for the cause of red CI is picked the same way. Each writer and reviewer must report a single model in
 usage that matches the selection. The Haiku helper of Claude Code is set aside only
 where the selection names a Sonnet, Opus or Fable model, and the reviewer must still
 differ from it. A model that Vespiary fills in for cost records does not count. While lightweight review is on,
@@ -1215,6 +1220,9 @@ confirmation. **Renew for** starts a new window for future reviews when the gran
 queue shows the saved expiry. Use **Include waiting work** when offered to renew the window and
 carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
 individual decision can still be necessary for a repair.
+Neither grant ever covers the work of a [task added from an issue](tasks.md#tasks-from-issues), or
+what comes from it, since anybody may have written the issue: a person approves it, and the row says
+why.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 
@@ -1356,9 +1364,10 @@ The entry and its landing request say "Needs you" and name the first such file. 
 files while it builds the candidate, and asks too where it cannot read them, as for such work that it
 built before an update brought this rule.
 
-Work for a [task added from an issue](tasks.md#tasks-from-issues) is held the same way, as anybody
-may have written that issue. Everything here about such work holds for it too, and its landing
-request says that the work is for an issue instead.
+Work for a [task added from an issue](tasks.md#tasks-from-issues) is held further, as anybody may
+have written that issue: no standing or automatic approval lands it, whatever it changes, and nor
+does the orchestrator. Its entry and landing request say that the work is for an issue, and name the
+first protected file or removed test where there is one.
 
 This also holds for what continues such work, such as a check repair, a conflict fix, a new review
 round or another job on its branch, and for work that lands together with it. In a batch, Vespiary

@@ -1118,8 +1118,10 @@ the integration executor and requires a review queued by the daemon or a signed-
 Reviews queued by the orchestrator, an `operator` MCP client or a person's own
 [token](#tokens) or MCP client require an individual landing
 decision. So does a prior request for changes on the same commit or in the same series, even
-after the review is deleted. And so does work that Vespiary started by itself, or that is for a task
-added from an issue, when it changes
+after the review is deleted. So does all work for a [task added from an
+issue](tasks.md#tasks-from-issues) and what comes from it, whatever it changes. A new job that only
+copies the issue's text, with no link to the task or its jobs, is not tracked. And so does work
+that Vespiary started by itself, when it changes
 [agent instructions, pipelines, hooks, ownership or what the checks
 run](merge-queue.md#work-that-vespiary-started-by-itself). The grant ends by itself when a setting changes that
 decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
@@ -1643,6 +1645,31 @@ homes, the logs, the orchestrator's directory or the daemon user's dotfiles, or,
 user has no service manager running, start processes outside their own unit. Every job runs as the
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
+
+With an agent user, a Codex job that writes (`providers.codex.sandbox` `workspace-write`) does not use
+Codex's own sandbox, which cannot be built below folders the agent user may only pass through. Codex
+runs with `danger-full-access` inside Vespiary's bubblewrap instead, and so does everything it
+starts:
+
+- Vespiary's home holds only the job's own folder, read-only but for its scratch, account home and
+  report, its own worktree, the shared clone of its project, and the programs in `.local`,
+  `.opencode`, `bin` and the job's `PATH`. Other jobs' folders, worktrees and logins and other
+  projects' clones are not there. Anything else that a job read from the home before is not either.
+- The rest of the host is read-only, except `/tmp`, which the agent unit makes private to the job.
+  The `.git`, `.codex` and `.agents` of the worktree and the git directories of all worktrees are
+  read-only, so the agent still cannot commit.
+- It has its own processes, a `/dev` without the host's devices and the host's network, without the
+  sockets in `/run/user`, `/run/dbus` and the tmux folder. A rootless Docker socket that
+  `DOCKER_HOST` names stays, and so does the signer's.
+
+Codex needs the network itself, so this sandbox cannot keep it from the commands Codex runs: with
+`providers.codex.networkAccess` off, such a job fails and says so. It also fails when bubblewrap
+cannot start, and never runs without it.
+
+This keeps a job's Codex from other jobs; it is no wall against a hostile job. The setup command and
+the project's checks run outside it and run code the job wrote. Commands Codex runs can read the
+launch environment in `/proc/1/environ`, with the provider's API key and the job's Vespiary token.
+A tool that a `PATH` folder in Vespiary's home links to elsewhere in that home is not there.
 
 A review and the **Changes** tab don't read the clone itself. The daemon packs what they need into a
 repository of its own and lets Git compute every object ID from the content again. That repository

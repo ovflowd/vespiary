@@ -94,9 +94,9 @@ const wordsOf = ({ fromIssue, issue, title, body }) => {
 
 /**
  * Queues the job of a task. The orchestrator approves its landing only if
- * everybody who wrote the task, and whoever started it, may approve landings,
- * and never for a task added from an issue; standing and automatic approvals
- * treat it like other queued work.
+ * everybody who wrote the task, and whoever started it, may approve landings.
+ * Standing and automatic approvals treat it like other queued work. None of
+ * them lands the work of a task added from an issue.
  *
  * @param {TaskDeps} deps - The store, projects, settings and the queue
  * @param {{ id: string, input: z.input<typeof taskStart> }} request - The task

@@ -113,6 +113,68 @@ const written = async (t, project) => {
   return id;
 };
 
+/** Ways a job comes from another one. */
+const WAYS = [
+  'sub-job',
+  'sub-job of it',
+  'job its agent queued',
+  'follow-up',
+  'fix round',
+  'round on its branch',
+  'rerun',
+  'retry',
+];
+
+/** @param {unknown} mark - What the source carries
+ * @returns {Record<string, unknown>} It, under every way */
+const allMarked = mark => Object.fromEntries(WAYS.map(way => [way, mark]));
+
+/**
+ * @param {TestServices} t - The services
+ * @param {Project} project - Where
+ * @param {string} source - A job
+ * @returns {Promise<Record<string, unknown>>} The mark of each job made from it
+ */
+const madeFrom = async (t, project, source) => {
+  const { queue, jobs } = t.services;
+  const branch = `vespiary/${source}`;
+  await t.store.run('UPDATE jobs SET branch = ? WHERE id = ?', [
+    branch,
+    source,
+  ]);
+  const child = await queued(t, project, { parent: source });
+  const grandchild = await queued(t, project, { parent: child });
+  const followUp = await queued(t, project, { followUpOf: source });
+  const fix = await queued(t, project, { parentId: source });
+  const onBranch = await queued(t, project, { branch });
+  const rerun = await queued(t, project, { metadata: { rerunOf: source } });
+  const byAgent = await queue.enqueue(
+    { project: project.id, prompt: 'x', title: 'x' },
+    { by: `job:${source}` }
+  );
+  const made = {
+    'sub-job': child,
+    'sub-job of it': grandchild,
+    'job its agent queued': byAgent.id,
+    'follow-up': followUp,
+    'fix round': fix,
+    'round on its branch': onBranch,
+    rerun,
+    retry: source,
+  };
+  await become(t, source, 'failed');
+  await queue.retry(source, { by: 'person:ann' });
+  /** @type {Record<string, unknown>} */
+  const marks = {};
+
+  for (const [way, id] of Object.entries(made)) {
+    const job = await jobs.get(id);
+    marks[way] = job.metadata.issueTask;
+  }
+
+  return marks;
+};
+
 for (const driver of DRIVERS) {
   describe(`jobs of a task (${driver})`, () => {
     it('follows a linked job, and leaves the job as it was', async () => {
@@ -384,6 +446,54 @@ for (const driver of DRIVERS) {
       assert.equal(job.metadata.issueTask, undefined);
       assert.doesNotMatch(context, /Ignore the job/);
       assert.equal(plain.metadata.issueTask, undefined);
+    });
+  });
+
+  describe(`the mark of issue work (${driver})`, () => {
+    it('stays on every job made from it', async () => {
+      await using t = await open(driver);
+      const project = await repository(t);
+      const { id } = await t.services.tasks.addIssue(
+        { project: project.id, issue: '12' },
+        bea
+      );
+      const { jobId } = await t.services.tasks.start(
+        { id, input: { revision: 1 } },
+        { by: 'person:ann' }
+      );
+
+      const marks = await madeFrom(t, project, String(jobId));
+
+      assert.deepEqual(marks, allMarked(true));
+    });
+
+    it('goes on a job linked to the task, and on all it makes', async () => {
+      await using t = await open(driver);
+      const project = await repository(t);
+      const { tasks, issues, jobs } = t.services;
+      const { id } = await tasks.addIssue(
+        { project: project.id, issue: '12' },
+        bea
+      );
+      const root = await queued(t, project, {
+        links: { issues: ['#12'] },
+      });
+      const round = await queued(t, project, { parentId: root });
+
+      await tasks.link(id, { job: root });
+
+      const job = await jobs.get(root);
+      const earlier = await jobs.get(round);
+      const context = await issues.context(job, project);
+      const marks = await madeFrom(t, project, root);
+      await tasks.unlink(id, root);
+      const unlinked = await jobs.get(root);
+      assert.equal(job.metadata.issueTask, 'held');
+      assert.equal(earlier.metadata.issueTask, 'held');
+      assert.equal(unlinked.metadata.issueTask, 'held');
+      // It was not started for the issue, so it is not told its text.
+      assert.doesNotMatch(context, /Ignore the job/);
+      assert.deepEqual(marks, allMarked('held'));
     });
   });
 

@@ -128,7 +128,7 @@ const TWO_TESTS = `${ONE_TEST}test('takes', () => {});\n`;
  * covers no work of its owner. */
 const GRANTED = { by: 'cli', granted: true };
 
-/** Changes that no automatic approval lands for an issue. */
+/** Changes that the line about an issue's work names too. */
 const HELD = [
   {
     name: 'changes a protected file',
@@ -192,7 +192,7 @@ for (const driver of DRIVERS) {
       const { state } = await entryOf(repo, id);
       const view = await t.services.tasks.view(task);
 
-      assert.match(context, /whose words anybody may have written/);
+      assert.match(context, /for an issue that anybody may have written/);
       assert.notEqual(state, 'landed');
       assert.equal(view.state, 'needs-you');
     });
@@ -223,12 +223,18 @@ for (const driver of DRIVERS) {
       await lands(repo, id);
     });
 
-    it('lands other work of an issue under a grant', async () => {
+    it('asks a person under a grant for any other work of an issue', async () => {
       const { t, repo } = await granted(driver);
       await using _services = t;
       const { id } = await offered(repo, CLI, '12', GRANTED);
 
-      await lands(repo, id);
+      const context = await asked(repo, id);
+      const { grantReason } = await shown(repo, id);
+
+      const why =
+        'Needs you: this work is for an issue that anybody may have written.';
+      assert.equal(grantReason, why);
+      assert.ok(context.startsWith(why), context);
     });
 
     it('asks a person where who wrote it may not approve landings', async () => {

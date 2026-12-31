@@ -26,7 +26,7 @@ const OWN = `created_by = 'merge-queue' AND mode = 'rw' AND node_affinity = ?`;
  * @param {Row} row - A queued job
  * @returns {boolean} True for such a candidate
  */
-const signsHere = row => {
+export const signsHere = row => {
   const { requireSignature, deterministic, generateFrom } =
     schedulingMetadata(row);
 

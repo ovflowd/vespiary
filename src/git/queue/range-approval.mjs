@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { isIssueWork } from '#services/tasks/words.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 
 import { missingOrConflict } from './errors.mjs';
@@ -232,7 +233,7 @@ export async function standsOn(ctx, lane, review) {
 
 /** An approval never covers the work its review stood on. That has to have
  * landed or have an approval of its own that a standing approval would take,
- * and so has what it stood on.
+ * which work of an issue never has, and so has what it stood on.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Lane} lane - Current queue
@@ -246,7 +247,8 @@ export async function unapprovedBelow(ctx, p, lane, review) {
   while (below && !seen.has(below.job)) {
     seen.add(below.job);
     const own = await jobs.latestReview(below.job);
-    if (!own) {
+    const outside = await isIssueWork(jobs, below.job);
+    if (!own || outside) {
       return below.job;
     }
     const row = {

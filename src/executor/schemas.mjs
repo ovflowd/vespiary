@@ -18,6 +18,16 @@ import { AGENT_GROUP } from './job-group.mjs';
  * `launch.json`: what the exec wrapper runs, written by the daemon before it
  * starts the wrapper.
  */
+/** A job that writes and runs in the executor's bubblewrap, see job-sandbox. */
+const confineSchema = z
+  .strictObject({
+    root: z.string().min(1),
+    commonDir: z.string().nullable(),
+    gitDir: z.string().nullable(),
+  })
+  .nullable()
+  .optional();
+
 export const launchSpecSchema = z.strictObject({
   version: z.literal(1),
   readers: z
@@ -50,6 +60,7 @@ export const launchSpecSchema = z.strictObject({
               command: z.string().min(1),
               args: z.array(z.string()),
               accountId: fixUsage.shape.accountId,
+              confine: confineSchema,
             })
             .optional(),
         })
@@ -114,6 +125,7 @@ export const launchSpecSchema = z.strictObject({
     })
     .optional(),
   stdin: z.enum(['prompt', 'ignore']),
+  confine: confineSchema,
   timeoutMs: z.number().int().positive(),
   cancelGraceMs: z.number().int().positive().default(DEFAULT_CANCEL_GRACE_MS),
   // The wrapper runs as the agent user: what it writes must stay readable by

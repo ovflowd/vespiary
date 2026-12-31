@@ -3,7 +3,7 @@ import { failureKey, Refused } from '#services/ci-repair.mjs';
 import { settingsFor } from '#services/ci.mjs';
 
 import { policyFor } from '../queue/policy.mjs';
-import { targets } from '../queue/repair-policy.mjs';
+import { placeable, targets } from '../queue/repair-policy.mjs';
 import { Limited, reasonOf } from './client.mjs';
 import { github } from './github.mjs';
 import { stepReaders } from './step-reads.mjs';
@@ -53,7 +53,9 @@ export async function smallModel(ctx, project) {
     { ...policy, localRepairModel: undefined },
     /** @type {Job} */ ({ provider, model })
   );
-  const [id, ...name] = models[0].split(':');
+  const { now, any } = await placeable(ctx.services, project, models);
+  // With none to run it, the job of the first one says why it is held.
+  const [id, ...name] = (now[0] ?? any[0] ?? models[0]).split(':');
   return { provider: id, model: name.join(':') || undefined };
 }
 

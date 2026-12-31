@@ -394,6 +394,11 @@ branch, commit or check result, and leaves with the job folder or when the job r
 An unresolved merge stays in the worktree until the agent resolves it. A snapshot cannot
 represent the conflicting versions. Cancelling stops the job until someone explicitly runs it again.
 
+A finished job commits nothing while Git lists a file as unmerged, as after a conflicted
+cherry-pick, revert or stash, or while a rebase is unfinished. It fails with the reason and can
+run again in the same worktree. A pending merge is handled as above, and is committed once its
+conflicts are resolved.
+
 A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
 online. Existing node pins and the rule after two connection losses take precedence. An attempt
 that ends before its agent runs changes neither that node nor a request to start fresh.

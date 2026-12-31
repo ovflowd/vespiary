@@ -64,7 +64,7 @@ async function nonWriter(ctx, node, prior, declined) {
     ? `${preferred.provider}:${policy.reviewer.model}`
     : preferred.provider;
   const independent = await reviewer(ctx, prior, node, {
-    choice: { eligible, first, preference: !prior },
+    choice: { eligible, first },
     declined,
   });
   return (

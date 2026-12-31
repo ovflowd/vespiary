@@ -105,6 +105,34 @@ export async function targets(ctx, policy, source) {
   };
 }
 
+/** Ask the scheduler which models a node can run a repair job on.
+ * @param {ModuleContext['services']} services - Queue
+ * @param {Project} project - Project of the job
+ * @param {string[]} models - Provider and optional model, preferred first
+ * @returns {Promise<{now:string[],any:string[]}>} Those a node runs now, and
+ * those one runs at all */
+export async function placeable({ queue }, project, models) {
+  const fit = await queue.runnerFit({
+    project,
+    labels: project.labels,
+    affinity: null,
+    offered: false,
+  });
+  const now = [];
+  const any = [];
+  for (const model of models) {
+    const [provider] = model.split(':', 1);
+    const found = await fit(provider);
+    if (found === 'now') {
+      now.push(model);
+    }
+    if (found) {
+      any.push(model);
+    }
+  }
+  return { now, any };
+}
+
 /**
  * @param {Job} job - Queue worker
  * @returns {boolean}

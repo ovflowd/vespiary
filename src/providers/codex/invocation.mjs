@@ -1,3 +1,5 @@
+import { invalid } from '#core/errors.mjs';
+
 import { accountEnv, tomlString } from '../utils.mjs';
 import {
   CODEX_APPROVAL_FLAGS,
@@ -8,6 +10,7 @@ import {
   CODEX_TUI_APPROVAL,
 } from './constants.mjs';
 
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { BuildOptions, Invocation, ProviderSettings } from '../types.d.ts' */
 
 /**
@@ -44,6 +47,29 @@ export const codexCanCommit = settings =>
   settings.sandbox === 'danger-full-access';
 
 /**
+ * Codex's bubblewrap reads each folder above what it may write, which the agent
+ * user of a node may not do in Vespiary's home. The executor's own sandbox
+ * takes its place there. It shares the host's network, which Codex itself needs,
+ * so it cannot keep the agent's commands off it.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @returns {boolean} Whether the executor confines this run
+ * @throws {VespiaryError} E_INVALID, when the settings ask for no network
+ */
+const confinedByExecutor = ({ isolated, mode, settings }) => {
+  if (!isolated || mode === 'ro' || settings.sandbox !== 'workspace-write') {
+    return false;
+  }
+  if (!settings.networkAccess) {
+    throw invalid(
+      'Codex jobs that write cannot run without network access on a node with an agent user: turn on providers.codex.networkAccess'
+    );
+  }
+
+  return true;
+};
+
+/**
  * Sandbox, working directory and, for `workspace-write`, network access and
  * extra writable roots.
  *
@@ -55,7 +81,10 @@ const sandboxFlags = opts => {
   // A review of a private export always runs under the executor's own
   // bubblewrap, writable only in its scratch; Codex's inner sandbox cannot be
   // built inside it ("Read-only file system") and would confine nothing more.
-  const sandbox = opts.reviewExport ? 'danger-full-access' : policy;
+  const sandbox =
+    opts.reviewExport || confinedByExecutor(opts)
+      ? 'danger-full-access'
+      : policy;
   const args = [CODEX_FLAGS.sandbox, sandbox, CODEX_FLAGS.cd, opts.cwd];
   if (sandbox !== 'workspace-write') {
     return args;
@@ -175,6 +204,7 @@ const execInvocation = (opts, sessionId) => {
     stdin: 'prompt',
     files: [],
     parser: 'codex',
+    confined: confinedByExecutor(opts),
   };
 };
 

@@ -19,6 +19,7 @@ import {
 } from './merge-work.mjs';
 import { currentTarget, integrateReview } from './review-base.mjs';
 import { hasChanges } from './stage-files.mjs';
+import { assertMerged, assertRebased } from './unsettled.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
@@ -374,6 +375,7 @@ export async function stageResolution(context, workspace, jobId) {
  * False when pending changes cannot be staged safely.
  */
 export async function stageLeftovers(context, input, options) {
+  await assertRebased(input.workspace.gitDir);
   const changed = await hasChanges(context, options);
   const merge = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
@@ -389,6 +391,7 @@ export async function stageLeftovers(context, input, options) {
       pending: merge.trim(),
     });
   } else {
+    await assertMerged(context, options);
     await addWork(context, options, input.workspace.gitDir);
     const clean = await context.probe(['diff', '--cached', '--quiet'], options);
     if (!merge && clean !== null) {

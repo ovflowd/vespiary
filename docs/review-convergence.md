@@ -378,6 +378,11 @@ a project script to select affected tests. The executor runs checks with the set
 environment and keeps their output in the job log. By default it sends the end of a failing
 output back to the same provider session for up to two repair turns.
 
+While a merge of the target is pending, the checks see the resolved conflicts as staged, so that
+tools such as lint-staged run on them. Conflicts without markers count once the agent confirmed
+them. The index gets its bytes back after the checks, and Vespiary stages the work itself before
+it commits. Vespiary's commits run no commit hooks, so name what a hook calls as checks.
+
 Set `mergeQueue.firstFixModel` to a different `provider:model` to spend the first turn on a
 fresh session in the same Git checkout. It gets a masked failure summary and a bounded diff,
 and can inspect relevant files. It gets half the remaining job time, capped at three minutes. An

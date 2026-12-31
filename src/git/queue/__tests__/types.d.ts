@@ -17,6 +17,8 @@ type MaybeEnd = JobFailure | undefined;
 export interface QueueHooks {
   /** Who queues submitted work. */
   queuedBy?: string;
+  /** Submitted work is queued as Start of a task from an issue does. */
+  issueTask?: boolean;
   /** Recheck leadership before the next operation. */
   authorize?: () => Promise<void>;
   /** Host checks pass unless a scenario supplies an answer. */

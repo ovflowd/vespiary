@@ -19,6 +19,7 @@ import {
 import { chmodNoFollow } from './files.mjs';
 import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
+import { confinement } from './job-sandbox.mjs';
 import { withUserRuntimeDir } from './launcher.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
 import { checkInstallTree, REVIEW_ARGS } from './review-install.mjs';
@@ -221,6 +222,7 @@ export const writeLaunchSpec = async (runtime, item, input) => {
         }
       : undefined,
     stdin: invocation.stdin,
+    confine: confinement(invocation, workspace),
     // The executor enforces the timeout while it runs; the wrapper's own limit
     // only matters while it is down.
     timeoutMs: input.jobTimeoutMin * MINUTE_MS + WRAPPER_TIMEOUT_SLACK_MS,

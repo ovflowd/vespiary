@@ -169,6 +169,23 @@ it('lands it on the standing approval once the lower work has its own', async ()
   assert.equal(lane.entries.length, 1);
 });
 
+it('asks a person while what the lower work stands on is for an issue', async () => {
+  await using t = await createTestServices();
+  const s = await stack(t);
+  await s.approve(s.lower.id, s.below);
+  const { metadata } = await t.services.jobs.get(s.lower.id);
+  // As when somebody adds it to a task from an issue after the upper work.
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ ...metadata, issueTask: 'held' }),
+    s.lower.id,
+  ]);
+
+  const entry = await s.settle();
+
+  assert.equal(entry.state, 'needs decision', entry.reason);
+  assert.ok(entry.reason?.includes(`job ${s.lower.id}.`), entry.reason);
+});
+
 it('asks a person while what the lower work stands on is not approved', async () => {
   await using t = await createTestServices();
   const s = await stack(t, true);

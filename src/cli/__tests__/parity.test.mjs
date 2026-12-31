@@ -84,6 +84,8 @@ const BROWSER_ONLY = new Set([
   // `vespiary restore <file>` restores on a stopped node.
   'POST /backups/upload',
   'POST /backups/x/restore',
+  // Asked with that restore; on the server `vespiary restore` asks itself.
+  'POST /backups/x/restore/credentials',
   // The kept backups are files in `backups/` of the data directory, which
   // `vespiary restore` takes by path. No command lists them yet.
   'GET /backups',

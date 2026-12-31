@@ -14,7 +14,7 @@ refuses an upload or a restore when the disk is too full, and shows afterwards w
 switched off. Jobs of an agent user on an Azure VM set up from the Coder template can no longer see
 the backup key or the backups; apply the template again to get this.
 
-Onto an empty installation, a restore can now keep the backup's credentials, on the server and from
-the API: it first lists each with every address it can be sent to, and the answer is no unless you
-say yes (`vespiary restore --keep-credentials`). It also names the people of the backup who come
-back with it. What it keeps stays off until you turn it on.
+Onto an empty installation, a restore can now keep the backup's credentials, on the server, on the
+Backups page and from the API: it first lists each with every address it can be sent to, and the
+answer is no unless you say yes (`vespiary restore --keep-credentials`). It also names the people of
+the backup who come back with it. What it keeps stays off until you turn it on.

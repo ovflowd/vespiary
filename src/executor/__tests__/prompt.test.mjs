@@ -218,6 +218,32 @@ describe('promptText', () => {
     assert.doesNotMatch(text, /Commit there/);
   });
 
+  it('tells an agent that cannot commit what a read-only index rules out', () => {
+    const hooks = /nothing that writes the index works: .*no lint-staged/;
+    for (const extra of [
+      {},
+      {
+        job: job({
+          createdBy: 'review-autopilot',
+          autopilot: { root: 'j_1', status: null },
+        }),
+      },
+    ]) {
+      const input = {
+        job: job({}),
+        project,
+        workspace: workspace({}),
+        push: true,
+        ...extra,
+      };
+      const text = promptText(paths, { ...input, commits: false });
+      assert.match(text, hooks);
+      assert.match(text, /stay unmerged until Vespiary stages them/);
+      assert.match(text, /lefthook\.yml, run the commands it lists, and/);
+      assert.doesNotMatch(promptText(paths, input), hooks);
+    }
+  });
+
   it('names what the work must pass before Vespiary commits it', () => {
     const base = {
       job: job({}),

@@ -716,10 +716,10 @@ again (`vespiary git accounts`).
 - **On the server,** `vespiary restore` asks, and the answer is no unless you say yes. `--yes` does
   not say it; `--keep-credentials` does, and prints the list. It refuses that option where the
   installation is not empty.
-- **From the API,** only the dashboard session that uploaded the file can, with a passkey
-  confirmation: `POST /api/v1/backups/:id/restore/credentials` returns the list, and the restore
-  takes its digest as `keepCredentials`. The daemon checks again at its start that the installation
-  is still empty, and restores nothing if it is not.
+- **On the Backups page or from the API,** only the dashboard session that uploaded the file can,
+  with a passkey confirmation: `POST /api/v1/backups/:id/restore/credentials` returns the list, and
+  the restore takes its digest as `keepCredentials`. The daemon checks again at its start that the
+  installation is still empty, and restores nothing if it is not.
 
 Accounts and file remotes that you removed since are listed again, without their credential. MCP
 servers and skills of the catalog that you removed since are listed again, unapproved or off. `--keep-access` restores the backup's sign-ins, tokens and rights instead; approvals, jobs,

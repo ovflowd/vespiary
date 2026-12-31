@@ -213,7 +213,7 @@ const askedForJob = async (ctx, job) => {
   const more = await askers(ctx, job.metadata);
   const names = [...by, ...more];
   const queuedBy = queuers(job);
-  const outside = job.metadata.issueTask === true;
+  const outside = Boolean(job.metadata.issueTask);
   const id = tokenPrincipal(String(job.metadata.tokenId ?? ''));
   // Vespiary's own agent stays nobody after its token is pruned.
   if (!id || job.metadata.byOrchestrator) {

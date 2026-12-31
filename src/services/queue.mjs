@@ -27,6 +27,7 @@ import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
+import { runnerFit } from './queue/runner-fit.mjs';
 import { waits } from './queue/waits.mjs';
 import { cancelReviews } from './review/cancel-reviews.mjs';
 
@@ -70,7 +71,7 @@ const defaultBackoffMs = attempt =>
  * reclaimExpired, recordFinalCommit: typeof recordFinalCommit,
  * memoryHistoryStatus: typeof memoryHistoryStatus, resetMemoryHistory: typeof
  * resetMemoryHistory, leasedBy: typeof leasedBy, cancelReviews: typeof
- * cancelReviews, cancel: typeof cancel, park:
+ * cancelReviews, runnerFit: typeof runnerFit, cancel: typeof cancel, park:
  * typeof park, resume: typeof resume, retry: typeof retry, rerun: typeof rerun,
  * rerunInput: typeof rerunInput, limitTries: typeof limitTries, redone: typeof redone, move: typeof move, setPriority: typeof
  * setPriority, clear: typeof clear }>} The
@@ -111,6 +112,7 @@ export const createQueueService = (deps, services, options = {}) =>
       leasedBy,
       cancel,
       cancelReviews,
+      runnerFit,
       park,
       resume,
       retry,
