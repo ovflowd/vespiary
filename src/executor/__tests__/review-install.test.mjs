@@ -173,53 +173,77 @@ for (const kind of /** @type {const} */ (['tarball', 'directory'])) {
   });
 }
 
-it('confines a parent review and npm ci to a private commit export', async t => {
-  const works = await reviewSandbox(t);
-  if (!works) {
-    return;
-  }
-  const h = await createExecutorHarness();
-  const executor = h.executor();
-  cleanupExecutors(t, h, executor);
-  const source = await createSourceRepo();
-  h.track(source);
-  await writeReviewDependency(source);
-  git(source, ['add', '.']);
-  git(source, ['commit', '-m', 'tiny']);
-  const commit = git(source, ['rev-parse', 'HEAD']);
-  git(source, ['checkout', '-q', '-b', 'later']);
-  await writeFile(join(source, 'README.md'), 'newer');
-  git(source, ['commit', '-am', 'later']);
-  git(source, ['checkout', '-q', '-']);
-  await h.services.projects.create({
-    name: 'local',
-    sourceKind: 'path',
-    reviewInstall: true,
-    source,
-  });
-  const input = {
-    project: 'local',
-    title: 'work',
-    prompt: 'verify',
-    provider: /** @type {const} */ ('claude'),
-  };
-  const actor = { by: 'test' };
-  const parent = await h.services.queue.enqueue(
-    { ...input, metadata: { commit } },
-    actor
-  );
-  await h.services.queue.cancel(parent.id, actor);
-  const review = await h.services.queue.enqueue(
-    { ...input, kind: 'review', mode: 'ro', parentId: parent.id },
-    actor
-  );
-  const tree = h.paths.worktree('local', review.id);
-  const other = h.paths.job(parent.id).dir;
-  await mkdir(other, { recursive: true });
-  const command = join(h.paths.home, 'reviewer');
-  await writeFile(
-    command,
-    `#!/bin/sh
+for (const proc of ['worker default', 'denied proc mount']) {
+  it(`confines a parent review and npm ci to a private commit export with ${proc}`, async t => {
+    const works = await reviewSandbox(t);
+    if (!works) {
+      return;
+    }
+    const h = await createExecutorHarness();
+    /** @type {NodeJS.ProcessEnv} */
+    const env = {
+      ...process.env,
+      HOME: h.paths.home,
+      XDG_CONFIG_HOME: join(h.paths.home, '.config'),
+    };
+    if (proc === 'denied proc mount') {
+      const bin = join(h.paths.home, 'bin');
+      await writeFile(
+        join(bin, 'bwrap'),
+        `#!/bin/sh
+for arg do
+  case "$arg" in
+    --proc) echo "bwrap: Can't mount proc on /proc: Operation not permitted" >&2; exit 1 ;;
+    --) break ;;
+  esac
+done
+command -p bwrap "$@"
+`,
+        { mode: 0o700 }
+      );
+      env.PATH = `${bin}:${process.env.PATH}`;
+    }
+    const executor = h.executor({ env });
+    cleanupExecutors(t, h, executor);
+    const source = await createSourceRepo();
+    h.track(source);
+    await writeReviewDependency(source);
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'tiny']);
+    const commit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['checkout', '-q', '-b', 'later']);
+    await writeFile(join(source, 'README.md'), 'newer');
+    git(source, ['commit', '-am', 'later']);
+    git(source, ['checkout', '-q', '-']);
+    await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      reviewInstall: true,
+      source,
+    });
+    const input = {
+      project: 'local',
+      title: 'work',
+      prompt: 'verify',
+      provider: /** @type {const} */ ('claude'),
+    };
+    const actor = { by: 'test' };
+    const parent = await h.services.queue.enqueue(
+      { ...input, metadata: { commit } },
+      actor
+    );
+    await h.services.queue.cancel(parent.id, actor);
+    const review = await h.services.queue.enqueue(
+      { ...input, kind: 'review', mode: 'ro', parentId: parent.id },
+      actor
+    );
+    const tree = h.paths.worktree('local', review.id);
+    const other = h.paths.job(parent.id).dir;
+    await mkdir(other, { recursive: true });
+    const command = join(h.paths.home, 'reviewer');
+    await writeFile(
+      command,
+      `#!/bin/sh
 set -eu
 case "$1" in
   --version) echo '9.9.9' ; exit 0 ;;
@@ -229,7 +253,13 @@ test "$PWD" = "$VESPIARY_SCRATCH/export"
 test "$(dirname "$HOME")" = "$VESPIARY_SCRATCH"
 test "$TMPDIR" = /dev/vsp
 test "$TMPDIR" = "$TMP" && test "$TMP" = "$TEMP"
-node -e 'if (Number(require("fs").readlinkSync("/proc/self")) !== process.pid) process.exit(1)'
+if [ '${proc}' = 'denied proc mount' ] || [ ! -e /proc/self ]; then
+  test -d /proc
+  test ! -e /proc/self
+  test ! -e /proc/1
+else
+  node -e 'if (Number(require("fs").readlinkSync("/proc/self")) !== process.pid) process.exit(1)'
+fi
 test "$npm_config_cache" = "$HOME/.npm"
 test "$(stat -c %a "$TMPDIR")" = 700
 test "$(cat README.md)" = '# demo'
@@ -248,43 +278,45 @@ ln -s "${tree}/README.md" link
 if chmod 600 link || touch -t 200001010000 link || echo bad > link; then exit 3; fi
 cat "$FAKE_AGENT_LINES_FILE"
 `,
-    { mode: 0o700 }
-  );
-  await h.services.settings.update('providers', { claude: { command } });
-  const files = h.paths.job(review.id);
-  const marker = join(files.dir, SETUP_MARKER);
-  const ended = ['succeeded', 'failed', 'parked'];
-  await executor.start();
-  // Setup and the reviewer each run npm ci. Wait for the wrapper's atomic
-  // setup marker before timing the reviewer, and surface early failures.
-  await waitUntil(
-    async () => {
-      const installed = await pathExists(marker);
-      if (installed) {
-        return true;
-      }
-      const job = await h.services.jobs.get(review.id);
-      return ended.includes(job.state);
-    },
-    { what: 'npm ci in the private review export' }
-  );
-  const done = await waitForState(h.services, review.id, ended);
-  const stderr = await readFile(files.stderr, 'utf8');
-  assert.equal(done.state, 'succeeded', `${done.error} ${stderr}`);
-  const setup = await readFile(marker, 'utf8');
-  assert.match(setup, /^npm ci .*--ignore-scripts\b/);
-  const prompt = await readFile(files.prompt, 'utf8');
-  const dir = prompt.match(/writable export at (.*)\/export /)?.[1];
-  assert.ok(
-    dir?.startsWith(`${files.scratch}-`) && prompt.includes(join(dir, 'export'))
-  );
-  const scratch = await pathExists(dir ?? '');
-  assert.equal(scratch, false);
-  const installed = await pathExists(join(tree, 'node_modules'));
-  assert.equal(installed, false);
-  assert.equal(git(tree, ['status', '--porcelain']), '');
-  assert.equal(done.metadata.commit, undefined);
-});
+      { mode: 0o700 }
+    );
+    await h.services.settings.update('providers', { claude: { command } });
+    const files = h.paths.job(review.id);
+    const marker = join(files.dir, SETUP_MARKER);
+    const ended = ['succeeded', 'failed', 'parked'];
+    await executor.start();
+    // Setup and the reviewer each run npm ci. Wait for the wrapper's atomic
+    // setup marker before timing the reviewer, and surface early failures.
+    await waitUntil(
+      async () => {
+        const installed = await pathExists(marker);
+        if (installed) {
+          return true;
+        }
+        const job = await h.services.jobs.get(review.id);
+        return ended.includes(job.state);
+      },
+      { what: 'npm ci in the private review export' }
+    );
+    const done = await waitForState(h.services, review.id, ended);
+    const stderr = await readFile(files.stderr, 'utf8');
+    assert.equal(done.state, 'succeeded', `${done.error} ${stderr}`);
+    const setup = await readFile(marker, 'utf8');
+    assert.match(setup, /^npm ci .*--ignore-scripts\b/);
+    const prompt = await readFile(files.prompt, 'utf8');
+    const dir = prompt.match(/writable export at (.*)\/export /)?.[1];
+    assert.ok(
+      dir?.startsWith(`${files.scratch}-`) &&
+        prompt.includes(join(dir, 'export'))
+    );
+    const scratch = await pathExists(dir ?? '');
+    assert.equal(scratch, false);
+    const installed = await pathExists(join(tree, 'node_modules'));
+    assert.equal(installed, false);
+    assert.equal(git(tree, ['status', '--porcelain']), '');
+    assert.equal(done.metadata.commit, undefined);
+  });
+}
 
 it('fails closed without bubblewrap before Git runs', async t => {
   const h = await createExecutorHarness();

@@ -9,7 +9,7 @@ import { runCommand } from '#core/process.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import { socketDirectory } from '#test/temp.mjs';
 
-import { restrictWrites, socketFolders } from '../sandbox-probe.mjs';
+import { sandboxedCommand, socketFolders } from '../sandbox-probe.mjs';
 
 it(`leaves no socket of a program outside to connect to`, async t => {
   const works = await reviewSandbox(t);
@@ -37,12 +37,13 @@ it(`leaves no socket of a program outside to connect to`, async t => {
   socket.once('connect', () => { console.log('connected'); socket.destroy(); });
   socket.once('error', error => console.log(error.code));
 }`;
-  const argv = [process.execPath, '-e', script];
-  const open = await runCommand('bwrap', restrictWrites([], argv));
+  const invocation = { command: process.execPath, args: ['-e', script] };
+  const exposed = await sandboxedCommand([], invocation, process.env);
+  const open = await runCommand(exposed.command, exposed.args);
   assert.equal(open.stdout, 'connected\nconnected\n', open.stderr);
-  const closed = await runCommand(
-    'bwrap',
-    restrictWrites([], argv, { hidden })
-  );
+  const masked = await sandboxedCommand([], invocation, process.env, {
+    hidden,
+  });
+  const closed = await runCommand(masked.command, masked.args);
   assert.equal(closed.stdout, 'ENOENT\nENOENT\n', closed.stderr);
 });

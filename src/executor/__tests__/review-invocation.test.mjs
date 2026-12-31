@@ -8,61 +8,74 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import { reviewInvocation } from '../review-install.mjs';
 
-it(
-  'uses bubblewrap for standalone npm installs when setpriv lacks Landlock',
-  {
-    skip: process.platform !== 'linux',
-  },
-  async () => {
-    await using fixture = await tempDirectory('vespiary-review-invocation-');
-    const cwd = join(fixture.path, 'project');
-    const scratch = join(fixture.path, 'scratch');
-    const bin = join(fixture.path, 'sandbox-tools');
-    for (const dir of [cwd, scratch, bin]) {
-      await mkdir(dir);
-    }
-    await writeFile(join(bin, 'setpriv'), '#!/bin/sh\necho usage\n', {
-      mode: 0o700,
-    });
-    await writeFile(join(bin, 'bwrap'), '#!/bin/sh\nexit 0\n', {
-      mode: 0o700,
-    });
+for (const proc of ['fresh proc mount', 'denied proc mount']) {
+  it(
+    `uses bubblewrap for standalone npm installs when setpriv lacks Landlock with ${proc}`,
+    {
+      skip: process.platform !== 'linux',
+    },
+    async () => {
+      await using fixture = await tempDirectory('vespiary-review-invocation-');
+      const cwd = join(fixture.path, 'project');
+      const scratch = join(fixture.path, 'scratch');
+      const bin = join(fixture.path, 'sandbox-tools');
+      for (const dir of [cwd, scratch, bin]) {
+        await mkdir(dir);
+      }
+      await writeFile(join(bin, 'setpriv'), '#!/bin/sh\necho usage\n', {
+        mode: 0o700,
+      });
+      const bwrap =
+        proc === 'denied proc mount'
+          ? `#!/bin/sh
+case "$*" in
+  *"--proc /proc"*) echo "Can't mount proc on /proc" >&2; exit 1 ;;
+  *"--tmpfs /proc --remount-ro /proc"*) exit 0 ;;
+  *) exit 2 ;;
+esac
+`
+          : '#!/bin/sh\nexit 0\n';
+      await writeFile(join(bin, 'bwrap'), bwrap, {
+        mode: 0o700,
+      });
 
-    const invocation = await reviewInvocation(cwd, scratch, bin);
-    assert.equal(invocation.command, 'bwrap');
-    assert.equal(invocation.env.NODE_OPTIONS, undefined);
-    assert.deepEqual(invocation.args, [
-      '--die-with-parent',
-      '--unshare-user',
-      '--unshare-pid',
-      '--new-session',
-      '--cap-drop',
-      'ALL',
-      '--ro-bind',
-      '/',
-      '/',
-      '--dev',
-      '/dev',
-      '--proc',
-      '/proc',
-      '--bind',
-      cwd,
-      cwd,
-      '--bind',
-      invocation.env.HOME,
-      invocation.env.HOME,
-      '--',
-      'npm',
-      'ci',
-      '--include=dev',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      '--prefix',
-      cwd,
-    ]);
-  }
-);
+      const invocation = await reviewInvocation(cwd, scratch, bin);
+      assert.equal(invocation.command, 'bwrap');
+      assert.equal(invocation.env.NODE_OPTIONS, undefined);
+      assert.deepEqual(invocation.args, [
+        '--die-with-parent',
+        '--unshare-user',
+        '--unshare-pid',
+        '--new-session',
+        '--cap-drop',
+        'ALL',
+        '--ro-bind',
+        '/',
+        '/',
+        '--dev',
+        '/dev',
+        ...(proc === 'denied proc mount'
+          ? ['--tmpfs', '/proc', '--remount-ro', '/proc']
+          : ['--proc', '/proc']),
+        '--bind',
+        cwd,
+        cwd,
+        '--bind',
+        invocation.env.HOME,
+        invocation.env.HOME,
+        '--',
+        'npm',
+        'ci',
+        '--include=dev',
+        '--ignore-scripts',
+        '--no-audit',
+        '--no-fund',
+        '--prefix',
+        cwd,
+      ]);
+    }
+  );
+}
 
 it(
   'confines standalone dependency links without setpriv Landlock or bubblewrap',

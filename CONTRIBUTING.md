@@ -268,6 +268,11 @@ with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section 
 [CHANGELOG.md](CHANGELOG.md) as notes. A version with a pre-release part, such as `1.0.0-rc.1`, becomes a pre-release, which installs and update checks skip, and a version older than the current
 latest release, such as a `0.9.1` backport after `1.0.0`, is not marked latest.
 
+A version number works once. GitHub keeps the tag of an immutable release reserved after the
+release is deleted, and pushing it again fails with "creations being restricted", also for an
+admin. So never delete a release to redo it: take the next number, and add the deleted one to
+`scripts/__tests__/release-version.test.mjs`, which fails on it.
+
 To release:
 
 1. Bump the version with `npm version <version> --no-git-tag-version`, which changes `package.json`

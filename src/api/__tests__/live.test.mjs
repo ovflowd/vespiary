@@ -1136,9 +1136,12 @@ describe('a slow reader', () => {
       frame => frame.data?.data?.text === 'while it slept',
       'the event'
     );
-    const ended = tab.frames.filter(frame => frame.end);
-    assert.ok(ended.length >= logs.length / 2, `${ended.length} ended`);
-    assert.ok(ended.every(frame => frame.id !== 1 && frame.retry === true));
+    // The ends of the logs may still be on their way behind the event.
+    const ended = () => tab.frames.filter(frame => frame.end);
+    await waitUntil(() => ended().length >= logs.length / 2, {
+      what: 'the logs to end',
+    });
+    assert.ok(ended().every(frame => frame.id !== 1 && frame.retry === true));
 
     await alert('after');
     await received(

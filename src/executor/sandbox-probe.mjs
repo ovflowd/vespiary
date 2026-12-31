@@ -13,34 +13,39 @@ import { rebuiltHome } from './review-folders.mjs';
 import { freshProcFailure } from './sandbox-hint.mjs';
 
 /** @import { SandboxProbe } from './types.d.ts' */
+/** @typedef {'mount' | 'empty'} ProcMode */
+/** @typedef {{ proc: ProcMode, rebuildHome: boolean }} MountLayout */
 
 // A read in the shell itself compares the same process on both sides.
 export const PROC_SCRIPT =
   'read -r pid rest < /proc/self/stat && test "$pid" = "$$" || { echo "/proc/self does not match the PID namespace" >&2; exit 1; }';
 const PROC_CHECK = ['/bin/sh', '-c', PROC_SCRIPT];
 
-/** @type {boolean | undefined} */
-let rebuildsHome;
-/** @type {string | undefined} */
-let checkedPath;
+const EMPTY_PROC_CHECK = [
+  '/bin/sh',
+  '-c',
+  'test -d /proc && test ! -e /proc/self && test ! -e /proc/1',
+];
+
+/** @type {(MountLayout & { path: string | undefined }) | undefined} */
+let checkedIsolation;
 
 /**
  * Keep host processes out of /proc and drop mount capabilities. Only the
  * attempt directory is writable on the host. The PID namespace is always new, so
  * nothing in it can signal a process outside and all of it ends with the first
  * one. The new session keeps a signal to its own process group inside as well.
- * The host's procfs would report PIDs outside this namespace.
+ * Cover the host procfs even if the kernel refuses a fresh procfs mount.
  *
  * @param {string[]} roots - Private writable directories
  * @param {string[]} argv - Program and arguments
- * @param {{ hidden?: string[], readOnly?: string[], temp?: string }} [options] - Folders to
- * hide and metadata to protect inside writable roots
+ * @param {Partial<MountLayout> & { hidden?: string[], readOnly?: string[], temp?: string }} [options] - Mount layout and metadata to protect
  * @returns {string[]} Bubblewrap arguments
  */
 export const restrictWrites = (
   roots,
   argv,
-  { hidden = [], readOnly = [], temp } = {}
+  { hidden = [], readOnly = [], temp, proc = 'mount', rebuildHome = false } = {}
 ) => [
   '--die-with-parent',
   '--unshare-user',
@@ -53,9 +58,10 @@ export const restrictWrites = (
   '/',
   '--dev',
   '/dev',
-  '--proc',
-  '/proc',
-  ...(rebuildsHome && roots.length > 0 ? rebuiltHome(roots[0]) : []),
+  ...(proc === 'mount'
+    ? ['--proc', '/proc']
+    : ['--tmpfs', '/proc', '--remount-ro', '/proc']),
+  ...(rebuildHome && roots.length > 0 ? rebuiltHome(roots[0]) : []),
   ...hidden.flatMap(dir => ['--tmpfs', dir]),
   ...roots.flatMap(root => ['--bind', root, root]),
   // The host's /tmp can be read-only or have an unmapped owner. /dev is
@@ -110,41 +116,67 @@ export const socketFolders = async (run, env) => {
 };
 
 /**
- * Finds out, once per process, whether this bubblewrap binds a folder below one
- * that this user may enter but not read.
+ * Probes the complete review mount layout. Systemd's protected procfs mounts
+ * can prevent a new procfs mount. Cover /proc with an empty private mount in
+ * that case. An unexpected PID view is an isolation failure.
  *
  * @param {string[]} roots - Private writable directories
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
- * @returns {Promise<void>}
+ * @returns {Promise<MountLayout & { result: Awaited<ReturnType<typeof runCommand>> }>} The attempted layout and result
  */
-const detectClosedParents = async (roots, env) => {
-  if (rebuildsHome !== undefined && checkedPath === env.PATH) {
-    return;
-  }
-  rebuildsHome = false;
+const probeIsolation = async (roots, env) => {
+  /** @type {ProcMode} */
+  let proc = 'mount';
+  let rebuildHome = false;
   /** @returns {ReturnType<typeof runCommand>} Result of the namespace check */
   const probe = () =>
-    runCommand('bwrap', restrictWrites(roots, PROC_CHECK), {
-      env: minimalEnv(env),
-      timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
-    });
+    runCommand(
+      'bwrap',
+      restrictWrites(roots, proc === 'mount' ? PROC_CHECK : EMPTY_PROC_CHECK, {
+        proc,
+        rebuildHome,
+      }),
+      { env: minimalEnv(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
+    );
   let result = await probe();
   if (
     result.code !== 0 &&
-    /mkdir parents/i.test(result.error ?? result.stderr)
+    /mount proc\b/i.test(result.error ?? result.stderr)
   ) {
-    rebuildsHome = true;
+    proc = 'empty';
     result = await probe();
   }
+  if (
+    roots.length > 0 &&
+    result.code !== 0 &&
+    /mkdir parents/i.test(result.error ?? result.stderr)
+  ) {
+    rebuildHome = true;
+    result = await probe();
+  }
+  return { proc, rebuildHome, result };
+};
+
+/**
+ * Selects a verified review mount layout for commands that bind private roots.
+ * @param {string[]} roots - Private writable directories
+ * @param {NodeJS.ProcessEnv} env - The environment, for PATH
+ * @returns {Promise<MountLayout>} The verified mount layout
+ */
+const detectClosedParents = async (roots, env) => {
+  if (checkedIsolation && checkedIsolation.path === env.PATH) {
+    return checkedIsolation;
+  }
+  const { proc, rebuildHome, result } = await probeIsolation(roots, env);
   if (result.code !== 0) {
-    rebuildsHome = undefined;
     const said = result.error ?? result.stderr;
     const requirement = freshProcFailure(said)
       ? 'a fresh /proc matching its PID namespace'
       : 'working bubblewrap isolation';
     throw new Error(`review export requires ${requirement}: ${said}`);
   }
-  checkedPath = env.PATH;
+  checkedIsolation = { path: env.PATH, proc, rebuildHome };
+  return checkedIsolation;
 };
 
 /**
@@ -169,7 +201,7 @@ export const sandboxedCommand = async (
     return invocation;
   }
 
-  await detectClosedParents(roots, env);
+  const { proc, rebuildHome } = await detectClosedParents(roots, env);
   let temp;
   if (tempRoot) {
     temp = await mkdtemp(join(tempRoot, 'tmp-'));
@@ -178,6 +210,8 @@ export const sandboxedCommand = async (
   return {
     command: 'bwrap',
     args: restrictWrites(roots, [invocation.command, ...invocation.args], {
+      proc,
+      rebuildHome,
       hidden,
       readOnly,
       temp,
@@ -186,26 +220,17 @@ export const sandboxedCommand = async (
 };
 
 /**
- * Runs a Bubblewrap capability check with the current user's privileges.
- *
- * @param {string[]} args - Bubblewrap arguments for the check
- * @param {NodeJS.ProcessEnv} env - The environment, for PATH
- * @returns {Promise<SandboxProbe>} How bwrap exited, and what it printed
+ * Bounds the diagnostic returned over the launcher socket.
+ * @param {Awaited<ReturnType<typeof runCommand>>} result - Bubblewrap result
+ * @returns {SandboxProbe} How bwrap exited, and what it printed
  */
-const runProbe = async (args, env) => {
-  const result = await runCommand('bwrap', args, {
-    env: minimalEnv(env),
-    timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
-  });
-
-  return {
-    code: result.code,
-    errorCode: result.errorCode ?? null,
-    stderr: (result.error ?? result.stderr)
-      .trim()
-      .slice(0, SANDBOX_PROBE_STDERR_MAX),
-  };
-};
+const describeProbe = result => ({
+  code: result.code,
+  errorCode: result.errorCode ?? null,
+  stderr: (result.error ?? result.stderr)
+    .trim()
+    .slice(0, SANDBOX_PROBE_STDERR_MAX),
+});
 
 /**
  * Tests the user namespace Codex needs. The command is trusted and requires
@@ -213,8 +238,9 @@ const runProbe = async (args, env) => {
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
  * @returns {Promise<SandboxProbe>} The user namespace result
  */
-export const probeSandbox = env =>
-  runProbe(
+export const probeSandbox = async env => {
+  const result = await runCommand(
+    'bwrap',
     [
       '--die-with-parent',
       '--unshare-user',
@@ -224,13 +250,28 @@ export const probeSandbox = env =>
       '--',
       '/bin/true',
     ],
-    env
+    { env: minimalEnv(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
   );
+  return describeProbe(result);
+};
 
 /**
  * Tests the PID and mount isolation required for untrusted parent reviews.
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
  * @returns {Promise<SandboxProbe>} The review sandbox result
  */
-export const probeReviewSandbox = env =>
-  runProbe(restrictWrites([], PROC_CHECK), env);
+export const probeReviewSandbox = async env => {
+  const { result } = await probeIsolation([], env);
+  return describeProbe(result);
+};
+
+/**
+ * Selects the private proc layout for pre-push hooks. If the probe fails,
+ * the hook sandbox still tries a fresh procfs and handles its own errors.
+ * @param {NodeJS.ProcessEnv} env - The environment, for PATH
+ * @returns {Promise<ProcMode>} How to provide /proc in the hook sandbox
+ */
+export const detectProcMode = async env => {
+  const { proc, result } = await probeIsolation([], env);
+  return result.code === 0 ? proc : 'mount';
+};

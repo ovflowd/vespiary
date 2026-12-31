@@ -134,6 +134,7 @@ with hooks wait for one, and the primary's hooks hold
 [on its satellites](cluster.md#rules-from-the-primary) too. A merge queue entry waits as well while
 such a node is busy, draining or offline. If no registered node has an agent user, it fails and says
 so. Remove a node that is gone for good.
+Hooks see an empty `/proc` when the host prevents Bubblewrap from mounting a fresh one.
 Use `warn` to continue on failure. Repository hook mode invokes Git's pre-push hook
 without a ref update stream. Manual retry pushes are blocked when hooks require a new isolated job.
 

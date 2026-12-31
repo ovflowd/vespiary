@@ -23,6 +23,7 @@ import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
 import { sandboxHint } from '../sandbox-hint.mjs';
 import {
+  detectProcMode,
   probeReviewSandbox,
   probeSandbox,
   sandboxedCommand,
@@ -97,8 +98,15 @@ describe('sandbox probe', () => {
       'denied proc mount',
       'bwrap: Cannot mount proc on /proc: Operation not permitted',
       0,
-      /fresh \/proc.*PID namespace/,
-      /worker service permits a fresh \/proc/,
+      null,
+      null,
+    ],
+    [
+      'denied private proc cover',
+      'bwrap: Cannot mount tmpfs on /proc: Operation not permitted',
+      0,
+      /requires working bubblewrap isolation/,
+      /apparmor_parser/,
     ],
     [
       'mismatched PID namespace',
@@ -122,7 +130,11 @@ describe('sandbox probe', () => {
         `
 if [ "${userCode}" -ne 0 ]; then echo '${message}' >&2; exit 1; fi
 case "$*" in
-  *"--proc /proc"*) echo '${message}' >&2; exit 1 ;;
+  *"--proc /proc"*)
+    echo '${kind === 'denied private proc cover' ? 'Cannot mount proc on /proc' : message}' >&2
+    exit 1 ;;
+  *"--unshare-pid"*"--tmpfs /proc --remount-ro /proc"*)
+    ${kind === 'denied private proc cover' ? `echo '${message}' >&2; exit 1` : 'exit 0'} ;;
   *"--unshare-user"*"/bin/true") exit 0 ;;
   *) exit 2 ;;
 esac`
@@ -131,9 +143,11 @@ esac`
       const sandbox = await probeSandbox(env);
       assert.equal(sandbox.code, userCode);
       const probe = await probeReviewSandbox(env);
-      assert.equal(probe.code, 1);
-      assert.equal(probe.stderr, message);
-      assert.match(sandboxHint(probe.stderr, false) ?? '', hint);
+      assert.equal(probe.code, requirement ? 1 : 0);
+      assert.equal(probe.stderr, requirement ? message : '');
+      if (hint) {
+        assert.match(sandboxHint(probe.stderr, false) ?? '', hint);
+      }
       const socket = socketPath(
         dir,
         `case-${failures.findIndex(entry => entry[0] === kind)}`
@@ -146,10 +160,24 @@ esac`
       });
       assert.deepEqual(launcherCodex.sandbox, sandbox);
       assert.deepEqual(launcherReview.sandbox, probe);
-      await assert.rejects(
-        sandboxedCommand([dir], { command: 'git', args: [] }, env),
-        requirement
-      );
+      const mode = await detectProcMode(env);
+      assert.equal(mode, requirement ? 'mount' : 'empty');
+      const boxed = sandboxedCommand([dir], { command: 'git', args: [] }, env);
+      if (requirement) {
+        await assert.rejects(boxed, requirement);
+      } else {
+        const { args } = await boxed;
+        assert.ok(args.includes('--unshare-pid'));
+        assert.ok(args.includes('--new-session'));
+        assert.ok(!args.includes('--proc'));
+        const cover = args.indexOf('--tmpfs');
+        assert.deepEqual(args.slice(cover, cover + 4), [
+          '--tmpfs',
+          '/proc',
+          '--remount-ro',
+          '/proc',
+        ]);
+      }
     });
   }
 

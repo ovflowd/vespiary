@@ -59,12 +59,17 @@ describe('the sandbox /proc mount', () => {
     const { pid } = process;
     const script = `kill -0 ${pid} 2>/dev/null && echo reached
 (sleep 0.5; echo late > ${dir.path}/late) &
-read -r self rest < /proc/self/stat && test "$self" = "$$" && echo ok
-read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
-    const { command, args } = {
-      command: 'bwrap',
-      args: restrictWrites([dir.path], ['sh', '-c', script]),
-    };
+if test -e /proc/self; then
+  read -r self rest < /proc/self/stat && test "$self" = "$$" && echo ok
+  read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"
+else
+  test ! -e /proc/1 && echo ok && echo empty
+fi`;
+    const { command, args } = await sandboxedCommand(
+      [dir.path],
+      { command: 'sh', args: ['-c', script] },
+      process.env
+    );
     const result = await runCommand(command, args);
     const [said, group] = result.stdout.trim().split('\n');
     assert.equal(said, 'ok', result.stderr);
@@ -114,63 +119,82 @@ read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
     assert.ok(args.includes('--as-pid-1'));
   });
 
-  it('gives each review setup private package-manager paths despite inherited XDG paths', async () => {
-    await using dir = await tempDirectory('vespiary-setup-');
-    const cwd = join(dir.path, 'export');
-    await mkdir(cwd);
-    await writeFile(join(dir.path, 'bwrap'), '#!/bin/sh\nexit 0\n', {
-      mode: 0o700,
-    });
-    const shared = {
-      XDG_CONFIG_HOME: join(dir.path, 'shared-config'),
-      XDG_DATA_HOME: join(dir.path, 'shared-data'),
-      XDG_CACHE_HOME: join(dir.path, 'shared-cache'),
-      XDG_STATE_HOME: join(dir.path, 'shared-state'),
-      XDG_RUNTIME_DIR: join(dir.path, 'shared-runtime'),
-    };
-    const run = /** @type {WrapperRun} */ (
-      /** @type {unknown} */ ({
-        files: { scratch: dir.path },
-        hidden: [],
-        env: { ...shared, PATH: dir.path },
-        spec: { cwd, review: {} },
-      })
-    );
-    const setup = {
-      command: 'pnpm install --frozen-lockfile',
-      reviewInstall: false,
-      env: ['PATH', ...Object.keys(shared)],
-      timeoutMs: 10_000,
-    };
-    const first = await setupInvocation(run, setup);
-    const second = await setupInvocation(run, setup);
-    assert.notEqual(first.env.HOME, second.env.HOME);
-    for (const { args, env } of [first, second]) {
-      const { HOME: home } = env;
-      assert.equal(env.XDG_CONFIG_HOME, join(home, '.config'));
-      assert.equal(env.XDG_DATA_HOME, join(home, '.local', 'share'));
-      assert.equal(env.XDG_CACHE_HOME, join(home, '.cache'));
-      assert.equal(env.XDG_STATE_HOME, join(home, '.local', 'state'));
-      assert.equal(env.XDG_RUNTIME_DIR, join(home, 'run'));
-      const runtime = await fileStat(env.XDG_RUNTIME_DIR);
-      assert.ok(runtime.isDirectory());
-      if (process.platform !== 'win32') {
-        assert.equal(runtime.mode & 0o777, 0o700);
-      }
-      assert.equal(env.npm_config_store_dir, join(home, '.pnpm-store'));
-      assert.equal(env.pnpm_config_store_dir, env.npm_config_store_dir);
-      assert.deepEqual(
-        args.flatMap((arg, index) =>
-          arg === '--bind' ? [args[index + 2]] : []
-        ),
-        [cwd, home, '/dev/vsp']
+  for (const proc of ['fresh proc mount', 'denied proc mount']) {
+    it(`gives each review setup private package-manager paths with ${proc}`, async () => {
+      await using dir = await tempDirectory('vespiary-setup-');
+      const cwd = join(dir.path, 'export');
+      await mkdir(cwd);
+      const bwrap =
+        proc === 'denied proc mount'
+          ? `#!/bin/sh
+case "$*" in
+  *"--proc /proc"*) echo "Can't mount proc on /proc" >&2; exit 1 ;;
+  *"--tmpfs /proc --remount-ro /proc"*) exit 0 ;;
+  *) exit 2 ;;
+esac
+`
+          : '#!/bin/sh\nexit 0\n';
+      await writeFile(join(dir.path, 'bwrap'), bwrap, {
+        mode: 0o700,
+      });
+      const shared = {
+        XDG_CONFIG_HOME: join(dir.path, 'shared-config'),
+        XDG_DATA_HOME: join(dir.path, 'shared-data'),
+        XDG_CACHE_HOME: join(dir.path, 'shared-cache'),
+        XDG_STATE_HOME: join(dir.path, 'shared-state'),
+        XDG_RUNTIME_DIR: join(dir.path, 'shared-runtime'),
+      };
+      const run = /** @type {WrapperRun} */ (
+        /** @type {unknown} */ ({
+          files: { scratch: dir.path },
+          hidden: [],
+          env: { ...shared, PATH: dir.path },
+          spec: { cwd, review: {} },
+        })
       );
-      assert.deepEqual(args.slice(-3), ['/bin/sh', '-c', setup.command]);
-    }
-    for (const [name, path] of Object.entries(shared)) {
-      assert.equal(run.env[name], path);
-    }
-  });
+      const setup = {
+        command: 'pnpm install --frozen-lockfile',
+        reviewInstall: false,
+        env: ['PATH', ...Object.keys(shared)],
+        timeoutMs: 10_000,
+      };
+      const first = await setupInvocation(run, setup);
+      const second = await setupInvocation(run, setup);
+      assert.notEqual(first.env.HOME, second.env.HOME);
+      for (const { args, env } of [first, second]) {
+        assert.ok(args.includes('--as-pid-1'));
+        assert.ok(args.includes('--unshare-pid'));
+        assert.equal(args.includes('--proc'), proc === 'fresh proc mount');
+        assert.equal(
+          args.includes('--remount-ro'),
+          proc === 'denied proc mount'
+        );
+        const { HOME: home } = env;
+        assert.equal(env.XDG_CONFIG_HOME, join(home, '.config'));
+        assert.equal(env.XDG_DATA_HOME, join(home, '.local', 'share'));
+        assert.equal(env.XDG_CACHE_HOME, join(home, '.cache'));
+        assert.equal(env.XDG_STATE_HOME, join(home, '.local', 'state'));
+        assert.equal(env.XDG_RUNTIME_DIR, join(home, 'run'));
+        const runtime = await fileStat(env.XDG_RUNTIME_DIR);
+        assert.ok(runtime.isDirectory());
+        if (process.platform !== 'win32') {
+          assert.equal(runtime.mode & 0o777, 0o700);
+        }
+        assert.equal(env.npm_config_store_dir, join(home, '.pnpm-store'));
+        assert.equal(env.pnpm_config_store_dir, env.npm_config_store_dir);
+        assert.deepEqual(
+          args.flatMap((arg, index) =>
+            arg === '--bind' ? [args[index + 2]] : []
+          ),
+          [cwd, home, '/dev/vsp']
+        );
+        assert.deepEqual(args.slice(-3), ['/bin/sh', '-c', setup.command]);
+      }
+      for (const [name, path] of Object.entries(shared)) {
+        assert.equal(run.env[name], path);
+      }
+    });
+  }
 
   it('leaves a command alone when no sandbox is wanted', async () => {
     const invocation = { command: 'codex', args: ['exec'] };

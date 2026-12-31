@@ -5,6 +5,7 @@ import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
 import { REAL_OBJECTS } from './constants.mjs';
 import { gitConfigEnv } from './git.mjs';
+import { detectProcMode } from './sandbox-probe.mjs';
 
 /** @import {FileHandle} from 'node:fs/promises' */
 /** @import {ChildExit, LaunchSpec, Supervisor} from './types.d.ts' */
@@ -31,8 +32,6 @@ const baseSandbox = [
     dir,
     dir,
   ]),
-  '--proc',
-  '/proc',
   '--dev',
   '/dev',
   '--tmpfs',
@@ -45,7 +44,7 @@ const baseSandbox = [
 
 /** Mount only the toolchain, worktree and read-only Git data.
  * @param {LaunchSpec} spec - Daemon-selected paths
- * @param {string|undefined} path - Executable search path
+ * @param {string|undefined} path - Executable search path for the hook
  * @returns {Promise<{ sandbox: string[]; root: string; env: { GIT_NO_REPLACE_OBJECTS: '1'; GIT_GRAFT_FILE: '/dev/null/none'; PATH: string; HOME: string; TMPDIR: string; CI: string; GIT_CONFIG_NOSYSTEM: string; GIT_TERMINAL_PROMPT: string; }; } | null>}
  * Null when the hook context cannot be sandboxed.
  */
@@ -62,7 +61,11 @@ const hookSandbox = async (spec, path) => {
   if (actualRoot !== root || actualCommon !== commonDir) {
     return null;
   }
-  const sandbox = [...baseSandbox, '--bind', root, root];
+  const procMode = await detectProcMode({ PATH: '/usr/bin:/bin' });
+  // Hooks expose only their own processes. If a fresh procfs is unavailable,
+  // leave /proc empty inside the sandbox.
+  const proc = procMode === 'mount' ? ['--proc', '/proc'] : ['--dir', '/proc'];
+  const sandbox = [...baseSandbox, ...proc, '--bind', root, root];
   if (commonDir) {
     sandbox.push(
       '--ro-bind',

@@ -52,7 +52,10 @@ case "$*" in
     : > ${shellQuote(procProbe)}
     echo ${shellQuote(reviewFailures[worker])} >&2
     exit 1 ;;
-  *"--unshare-user"*"/bin/true") exit 0 ;;
+  *"--unshare-pid"*"--tmpfs /proc --remount-ro /proc"*)
+    : > ${shellQuote(join(dir.path, 'empty-proc'))}
+    exit 0 ;;
+  *"--unshare-user"*"-- /bin/true") exit 0 ;;
   *) exit 2 ;;
 esac`;
     }
@@ -133,6 +136,13 @@ esac`;
           } else {
             assert.equal(report.detail, undefined);
             await access(procProbe);
+            if (worker === 'denied proc mount') {
+              await access(join(dir.path, 'empty-proc'));
+            } else {
+              await assert.rejects(access(join(dir.path, 'empty-proc')), {
+                code: 'ENOENT',
+              });
+            }
             await access(`${path}.${id}.ok`);
             await assert.rejects(access(`${path}.${id}.failed`), {
               code: 'ENOENT',

@@ -20,11 +20,13 @@ providers don't have it: only their sandbox and their own approval prompts stand
 and a destructive command.
 
 Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
-to check namespace support. Bubblewrap must be able to mount a fresh `/proc` in the
-review's PID namespace. If the mount fails or `/proc/self` reports a different PID,
-the review stops before exporting the commit. Use a worker that passes the probe.
-Doctor reports this as a parent-review warning when Codex's user namespace probe
-passes. Failure to create a user namespace still fails doctor on nodes with a Codex role.
+to check namespace support. Reviews use a new PID namespace and a matching
+`/proc`. On workers whose service denies the procfs mount, Vespiary covers
+`/proc` with an empty read-only mount. Tools that need process information
+from procfs require a worker that supports the fresh mount. If neither layout
+works or `/proc/self` reports a mismatched PID, the review stops before exporting
+the commit. Doctor reports a parent-review warning when Codex's user namespace probe passes.
+Failure to create a user namespace still fails doctor on nodes with a Codex role.
 Providers run in a writable export of the parent commit.
 After setup, checks in the export can read Git history at the reviewed commit. The
 export has a private read-only index, branches and tags from the checkout, and no
@@ -466,7 +468,7 @@ try names the command that removes the folder. Repeat the command to sign the ac
 - It works for enabled `--cli-login` accounts of Claude Code, Codex, Grok and Copilot. API keys and
   OAuth tokens are secrets of the primary, which it doesn't send to nodes.
 - The satellite needs the provider's CLI (`vespiary install agents codex` there) and its tunnel. A
-  satellite with `cluster.transport: https` can't be reached from here, and one from before 0.2.0
+  satellite with `cluster.transport: https` can't be reached from here, and one from before 0.2
   says to update it. Both sides must know the same version of the provider's terms.
 - A folder that is already there for the account is refused, since it may hold a copied login. The
   message gives the command that removes it. An account the satellite added by itself is never
