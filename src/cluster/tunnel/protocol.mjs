@@ -47,6 +47,7 @@ const TUNNEL_REQUESTS = Object.freeze({
     '/cluster/fail',
     '/cluster/usage',
     '/cluster/samples',
+    '/cluster/records',
     '/cluster/updates',
     '/cluster/git/grant',
     '/cluster/git/release',

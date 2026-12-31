@@ -45,6 +45,7 @@ export const REST_ROUTES = {
   'GET /api/v1/cluster/tunnel/sessions': 'owner',
   'POST /api/v1/cluster/updates': 'none',
   'POST /api/v1/cluster/usage': 'none',
+  'POST /api/v1/cluster/records': 'none',
   'POST /api/v1/cluster/waits': 'none',
   'GET /api/v1/environment': 'none',
   'GET /api/v1/executor': 'read',

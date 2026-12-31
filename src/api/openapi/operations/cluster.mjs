@@ -7,6 +7,7 @@ import {
   nodeBody,
   runningBody,
   samplesBody,
+  recordsBody,
   swapBody,
   usageBody,
   tunnelQuery,
@@ -164,6 +165,13 @@ const CLUSTER = [
     id: 'recordSamples',
     summary: 'Record resource samples',
     body: samplesBody,
+  }),
+  protocol('records', {
+    id: 'recordBatch',
+    summary: 'Record usage and resource samples together',
+    description:
+      'A node sends what it collected, numbered per start of its daemon: a batch sent twice is saved once. Skipped are records of a job the node does not hold, samples of another node or of the orchestrator, and samples older than an hour. Final usage is not taken here.',
+    body: recordsBody,
   }),
   protocol('updates', {
     id: 'syncUpdates',

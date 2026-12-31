@@ -1,3 +1,5 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
 export const LEADER_LEASE = 'leader';
 
 /**
@@ -65,6 +67,22 @@ export const MAX_BACKOFF_STEPS = 10;
 
 /** Rows a satellite may send in one usage or samples call. */
 export const MAX_RECORDS = 500;
+
+/** How long a node collects usage and samples before it sends them. */
+export const RECORD_BATCH_MS = 10_000;
+/** Records waiting at which they are sent without waiting for the time. */
+export const RECORD_BATCH_SIZE = 200;
+/** Samples a node keeps while they cannot be sent. The oldest go first. */
+export const RECORD_BUFFER_MAX = 5000;
+/** Tries of a batch the receiver fails on before it is dropped. */
+export const RECORD_BATCH_TRIES = 10;
+/** The oldest usage of a batch counts as. Older samples are left out. */
+export const RECORD_MAX_AGE_MS = 60 * MINUTE_MS;
+/** A batch that hangs gives way, so that a job's result is not held up. */
+export const RECORD_TIMEOUT_MS = 10_000;
+
+/** How long a stopping node waits for its last batch. */
+export const RECORD_STOP_MS = 3000;
 
 /** Where a node opens its tunnel, on the primary's TCP listener. */
 export const TUNNEL_PATH = '/api/v1/cluster/tunnel';
@@ -165,6 +183,9 @@ export const PRIMARY_RULES_FEATURE = 'primary-rules';
 /** The primary says what a held job waits for: sub-jobs and approvals. */
 export const JOB_WAITS_FEATURE = 'job-waits';
 
+/** The primary takes usage and samples together at `/cluster/records`. */
+export const RECORD_BATCHES_FEATURE = 'record-batches';
+
 export const PRIMARY_FEATURES = Object.freeze([
   ROLLOUT_FEATURE,
   GIT_GRANTS_FEATURE,
@@ -183,4 +204,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
   SEEN_TESTS_FEATURE,
+  RECORD_BATCHES_FEATURE,
 ]);

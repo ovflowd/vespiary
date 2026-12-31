@@ -668,6 +668,7 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `POST /cluster/fail`           | node       | Fail a leased job                              |
 | `POST /cluster/usage`          | node       | Record token usage                             |
 | `POST /cluster/samples`        | node       | Record resource samples                        |
+| `POST /cluster/records`        | node       | Record usage and resource samples together     |
 
 ### Runners
 

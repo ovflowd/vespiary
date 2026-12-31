@@ -144,6 +144,23 @@ export const samplesBody = z.strictObject({
   records: z.array(sampleSchema).min(1).max(MAX_RECORDS),
 });
 
+// Usage that is final goes alone, before the job's result.
+const liveUsage = usageSchema.extend({
+  jobId: z.string().min(1).max(100),
+  snapshot: usageSchema.shape.snapshot
+    .unwrap()
+    .extend({ final: z.literal(false).optional() })
+    .required({ leaseToken: true }),
+});
+
+export const recordsBody = z.strictObject({
+  start: z.string().min(8).max(64),
+  seq: z.number().int().positive(),
+  sentAt: z.number().int(),
+  usage: z.array(liveUsage).max(MAX_RECORDS),
+  samples: z.array(sampleSchema).max(MAX_RECORDS),
+});
+
 export const nodeBody = z.strictObject({
   stats: z.record(z.string(), z.unknown()).optional(),
 });

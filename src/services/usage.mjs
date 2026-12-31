@@ -8,7 +8,7 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
-import { whereClause } from '#store/sql.mjs';
+import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
 
 import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
 import { defaultRuns, noteDefaultRun } from './default-models.mjs';
@@ -222,7 +222,8 @@ const record = async (deps, input) => {
     : snapshot.attempt;
   const prefix = `${jobId}:${attempt}:`;
   const start = `${ID_PREFIX.usage}_key_${prefix}`;
-  const at = deps.clock.now();
+  // A reading that waited in a node's batch carries its own time.
+  const at = data.at ?? deps.clock.now();
   await deps.tx.run(async () => {
     const write = await acceptUsage(deps, { ...data, jobId, nodeId, snapshot });
     if (!write) {
@@ -265,6 +266,25 @@ const recordFromSatellite = (deps, input, nodeId) => {
     }
     return record(deps, data);
   });
+};
+
+/**
+ * Locks jobs for the transaction around, without waiting. A busy one fails the
+ * transaction as an unavailable database does, so that it is sent again.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} ids - The jobs
+ * @returns {Promise<void>}
+ */
+const holdJobs = async ({ store }, ids) => {
+  const lock = forUpdate(store);
+
+  if (lock && ids.length) {
+    await store.all(
+      `SELECT id FROM jobs WHERE id IN ${sqlList(ids)}${lock} NOWAIT`,
+      ids
+    );
+  }
 };
 
 /**
@@ -409,14 +429,15 @@ const lastUsed = async ({ store }, providers) => {
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
  * @returns {BoundOperations<{ record: typeof record, recordFromSatellite:
- * typeof recordFromSatellite, summary: typeof summary, totals: typeof totals,
- * lastUsed: typeof lastUsed, defaultRuns: typeof defaultRuns, noteDefaultRun:
+ * typeof recordFromSatellite, holdJobs: typeof holdJobs, summary: typeof
+ * summary, totals: typeof totals, lastUsed: typeof lastUsed, defaultRuns: typeof defaultRuns, noteDefaultRun:
  * typeof noteDefaultRun }>} The usage operations bound to these dependencies.
  */
 export const createUsageService = deps =>
   bindOperations(deps, {
     record,
     recordFromSatellite,
+    holdJobs,
     summary,
     totals,
     lastUsed,

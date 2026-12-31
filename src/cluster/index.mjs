@@ -1,10 +1,12 @@
 import { ownBuild } from '#core/build.mjs';
+import { withTimeout } from '#core/schedule.mjs';
 
+import { RECORD_STOP_MS } from './constants.mjs';
 import { createNodeFiles } from './files/primary.mjs';
 import { createDropDelivery } from './files/queue.mjs';
 import { createNodeMonitor } from './health.mjs';
 import { isLoopbackHost } from './primary.mjs';
-import { getRemoteQueue } from './queue.mjs';
+import { getRecords, getRemoteQueue } from './queue.mjs';
 import { registerClusterRoutes } from './routes.mjs';
 import { createSatelliteAgent } from './satellite.mjs';
 import { createTunnelHub } from './tunnel/hub.mjs';
@@ -75,6 +77,8 @@ export const createClusterModule = (options = {}) => {
   let worker = null;
   /** @type {ReturnType<typeof createDropDelivery> | null} */
   let delivery = null;
+  /** @type {ReturnType<typeof getRecords>} */
+  let records = null;
 
   return {
     name: 'cluster',
@@ -92,6 +96,8 @@ export const createClusterModule = (options = {}) => {
       void ownBuild();
 
       const client = getRemoteQueue(ctx);
+      records = getRecords(ctx);
+      records?.start(ctx.log.child({ component: 'records' }));
 
       if (client) {
         warnIfInsecure(ctx, client);
@@ -127,6 +133,11 @@ export const createClusterModule = (options = {}) => {
       const current = worker;
 
       worker = null;
+      // Before the tunnel closes. What records has stopped already.
+      if (records) {
+        await withTimeout(records.stop(), RECORD_STOP_MS);
+        records = null;
+      }
       await delivery?.stop();
       delivery = null;
       await current?.stop();

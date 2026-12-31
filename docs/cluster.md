@@ -371,6 +371,17 @@ the lease. If the primary stays unreachable longer, the lease runs out and the j
 queue and runs again. Lost answers do no harm: a retried lease request gets the lease already given,
 and a usage report sent twice counts once.
 
+A satellite sends its resource samples and the usage of running jobs together, every 10 seconds or
+once 200 records wait, and the primary saves each such batch in one commit. So charts and totals of a
+satellite's jobs can be up to 10 seconds behind, or longer while the primary is unreachable. What
+waits is kept in memory, at most 5,000 samples: a restart of the satellite's daemon loses it, and the
+next reading of a job holds all of its usage again. The final usage of a job is not held back: it goes
+before the job's result, and is kept on disk until the primary has it. Records of a job the satellite
+no longer holds are left out, and so are samples that waited more than an hour. Members of a shared
+database collect their records the same way. Nodes and a primary of different versions work together:
+without batches on the other side, each record is sent by itself, as before. A satellite records
+samples of itself and of the jobs it holds, nothing else.
+
 If the primary answers but refuses the node token, because it expired, was revoked or the node was
 removed, the satellite does not wait: it stops its jobs at the next heartbeat, and after a restart
 also what still runs from before. So drain a satellite before you revoke its token or let it expire.

@@ -17,6 +17,7 @@ import type {
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { ForwardView } from './forward-types.d.ts';
+import type { RecordBatch, UsageRecorder } from './record-types.d.ts';
 import type { TUNNEL_OPS } from './tunnel/protocol.mjs';
 import type {
   ClientTimings,
@@ -230,8 +231,10 @@ export interface RemoteQueueClient {
   gitPublications(id: string, leaseToken: string): Promise<unknown>;
   /** Revokes the git tokens the primary minted for a job. */
   gitRelease(id: string, leaseToken: string): Promise<{ revoked: number }>;
-  usage: { record(input: unknown): Promise<string> };
-  samples: { record(input: unknown): Promise<string> };
+  /** Collects usage and samples into numbered batches. */
+  records: RecordBatch;
+  usage: UsageRecorder;
+  samples: RecordBatch['samples'];
 }
 
 /** `asleep`: silent, but runs nothing that needs it to be up (files only). */

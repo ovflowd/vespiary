@@ -2,7 +2,7 @@ import { withoutSeenTests } from '#api/auth/scope/visibility.mjs';
 import { validate } from '#api/validation.mjs';
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
 import { namedForJob } from '#services/job-branch.mjs';
 
@@ -10,11 +10,13 @@ import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
 import { satelliteReadiness } from './lease-terms.mjs';
 import { gitRules, ruledProject, rulesToSend } from './primary-rules.mjs';
+import { saveRecords } from './record-save.mjs';
 import {
   completeBody,
   failBody,
   leaseBody,
   leaseRefBody,
+  recordsBody,
   runningBody,
   samplesBody,
   usageBody,
@@ -540,7 +542,12 @@ const recordUsage = async (ctx, request) => {
   const nodeId = await nodeOf(ctx.services, request);
   const ids = [];
   for (const record of records) {
-    const id = await ctx.services.usage.recordFromSatellite(record, nodeId);
+    // A node's clock is not used. Only a batch tells when a reading was taken.
+    const { at: _, ...untimed } = record;
+    const id = await ctx.services.usage.recordFromSatellite(
+      record.snapshot ? untimed : record,
+      nodeId
+    );
     ids.push(id);
   }
   return { ids };
@@ -559,11 +566,29 @@ const recordSamples = async (ctx, request) => {
   for (const record of records) {
     if (record.subjectKind === 'job') {
       await assertLeasedBy(ctx.services, { jobId: record.subjectId, nodeId });
+    } else if (record.subjectKind !== 'node' || record.subjectId !== nodeId) {
+      throw forbidden('a node records samples of itself and its jobs only');
     }
     const id = await ctx.services.samples.record({ ...record, nodeId });
     ids.push(id);
   }
   return { ids };
+};
+
+/**
+ * @param {ModuleContext} ctx - Primary
+ * @param {FastifyRequest} request - A satellite's batch of usage and samples
+ * @returns {Promise<{ saved: number }>} How many records were saved
+ */
+const recordBatch = async (ctx, request) => {
+  const batch = validate(recordsBody, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+  // Only the leader runs an orchestrator, and it saves without this route.
+  const samples = batch.samples.filter(
+    sample => sample.subjectKind !== 'orchestrator'
+  );
+
+  return saveRecords(ctx, nodeId, { ...batch, samples });
 };
 
 /**
@@ -584,6 +609,7 @@ export const leaseRoutes = node =>
     ['POST', '/cluster/fail', fail],
     ['POST', '/cluster/usage', recordUsage],
     ['POST', '/cluster/samples', recordSamples],
+    ['POST', '/cluster/records', recordBatch],
   ]).map(([method, url, handler]) => ({
     method,
     url,

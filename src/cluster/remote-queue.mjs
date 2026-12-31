@@ -14,6 +14,8 @@ import {
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
   SEEN_TESTS_FEATURE,
+  RECORD_BATCHES_FEATURE,
+  RECORD_TIMEOUT_MS,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
@@ -26,8 +28,10 @@ import {
 import { termsOffer, recordHeldTerms } from './lease-terms.mjs';
 import { addedChecks, withOwnRules } from './primary-rules.mjs';
 import { createPrimaryClient } from './primary.mjs';
+import { createRecordBatch } from './record-batch.mjs';
 
 /** @import { CheckRun } from '#executor/check-report.mjs' */
+/** @import { RecordMessage } from './record-types.d.ts' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
 /** @import { Job, JobResult, NodeInfo } from '#services/types.d.ts' */
 /**
@@ -125,6 +129,37 @@ const remoteRecorder = (primary, path) => ({
     return id;
   },
 });
+
+/**
+ * What the node records on the primary: together in batches, which an older
+ * primary does not take.
+ *
+ * @param {PrimaryClient} primary - The primary's client
+ * @param {(feature: string) => boolean} serves - Whether the primary accepts
+ * what a feature adds
+ * @returns {Pick<RemoteQueueClient, 'records' | 'usage' | 'samples'>} The
+ * recorders
+ */
+const recorders = (primary, serves) => {
+  /** @param {RecordMessage} message - The batch
+   * @returns {Promise<unknown>} The primary's answer */
+  const send = message =>
+    primary.request('POST', '/cluster/records', message, {
+      timeoutMs: RECORD_TIMEOUT_MS,
+    });
+  /** @returns {boolean} Whether the primary takes batches */
+  const supported = () => serves(RECORD_BATCHES_FEATURE);
+  const records = createRecordBatch({
+    send,
+    direct: {
+      usage: remoteRecorder(primary, '/cluster/usage').record,
+      samples: remoteRecorder(primary, '/cluster/samples').record,
+    },
+    supported,
+  });
+
+  return { records, usage: records.usage, samples: records.samples };
+};
 
 /**
  * The fenced calls on a leased job, which fail with E_CONFLICT once the
@@ -593,8 +628,7 @@ export const createRemoteQueueClient = options => {
         leaseBody(id, leaseToken)
       ),
 
-    usage: remoteRecorder(primary, '/cluster/usage'),
-    samples: remoteRecorder(primary, '/cluster/samples'),
+    ...recorders(primary, serves),
   };
 };
 

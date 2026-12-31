@@ -9,7 +9,7 @@ import { TOKEN_BINDINGS } from '#services/constants.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { Auth } from '#api/types.d.ts' */
-/** @import { Services } from '#services/types.d.ts' */
+/** @import { Job, Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
 /**
@@ -138,7 +138,7 @@ export const nodeOf = async (services, request) => {
  *
  * @param {Services} services - The service layer
  * @param {{ jobId: string, nodeId: string }} lease - The job and the node
- * @returns {Promise<void>}
+ * @returns {Promise<Job>} The job
  */
 export const assertLeasedBy = async (services, { jobId, nodeId }) => {
   const job = await services.jobs.get(jobId);
@@ -146,4 +146,6 @@ export const assertLeasedBy = async (services, { jobId, nodeId }) => {
   if (job.leaseNode !== nodeId || !['leased', 'running'].includes(job.state)) {
     throw conflict(`job ${jobId} is not leased by this node`);
   }
+
+  return job;
 };
