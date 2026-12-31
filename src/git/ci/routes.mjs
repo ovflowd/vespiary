@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
 import { requireAction, requireRead } from '#api/auth/guard.mjs';
-import { assertMayIn } from '#api/auth/rights.mjs';
+import { assertMayIn, isPerson } from '#api/auth/rights.mjs';
 import {
   visibleProject,
   withoutSeenTests,
@@ -73,7 +73,9 @@ const checks = async ({ services }, request) => {
     const known = await services.checkHistory.explain(p, failed);
     return known;
   }
-  const found = await services.checkHistory.overview(p);
+  const found = await services.checkHistory.overview(p, {
+    person: isPerson(auth),
+  });
   return { checks: found.map(check => withoutSeenTests(auth, check)) };
 };
 

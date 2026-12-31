@@ -22,7 +22,7 @@ import {
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { rowsOf, saveResults } from '../check-history.mjs';
+import { rowsOf, saveResults } from '../check-rows.mjs';
 
 const DAY = 86_400_000;
 const lint = ['npm', 'run', 'lint'];

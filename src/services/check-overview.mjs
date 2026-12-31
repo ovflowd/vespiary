@@ -4,6 +4,7 @@ import { parseRemote, repoWebUrl } from '#git/remote.mjs';
 import { num } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
+import { flakesOf, RECENT_MS } from './check-flakes.mjs';
 import {
   enough,
   labelsOf,
@@ -24,10 +25,12 @@ import {
 /** @import { Project, ServiceDeps } from './types.d.ts' */
 /** @import { Result, StepResult, TestResult } from './check-results.mjs' */
 /** @import { Counted } from './check-runs.mjs' */
+/** @import { Remembered } from './check-flakes.mjs' */
 /** @typedef {{at:number,branch:string,result:Result|'unclear',durationMs:number|null,jobId:string|null,url:string|null,satellite:boolean}} ShownRun `satellite` says that nobody but such a node saw the result */
 /** @typedef {{jobId:string,title:string,at:number}} StoppedChange */
-/** `seen` says that only the runner printed its name.
- * @typedef {Pick<TestResult,'name'|'folder'> & Pick<Stats,'failed'|'flaky'|'longestMs'> & {id:string,labels:Label[],seen?:boolean}} ShownTest */
+/** `seen` says that only the runner printed its name, `flakedAt` when it last
+ * passed and failed on one commit.
+ * @typedef {Pick<TestResult,'name'|'folder'> & Pick<Stats,'failed'|'flaky'|'longestMs'> & {id:string,labels:Label[],seen?:boolean,flakedAt?:number}} ShownTest */
 /** @typedef {Pick<StepResult,'kind'|'name'> & {id:string,labels:Label[],share:{passed:number,of:number}|null,failed:number,flaky:number,usualMs:number|null,unclear:number,silent:Silence[],stopped:number,runs:ShownRun[],changes:StoppedChange[],tests:ShownTest[]}} CheckOverview */
 /** The newest commits on a branch, all without a result. The branch is only named if the check has several.
  * @typedef {{branch:string|null,commits:number}} Silence */
@@ -89,29 +92,63 @@ async function stoppedBy({ store, clock }, project) {
   return Map.groupBy(rows, row => row.item);
 }
 
+/** Add to a test the commits on which it passed and failed, also those whose
+ * runs are gone, and when that was last.
+ * @param {ShownTest} shown - As the runs alone say
+ * @param {Run[]} own - The runs that say how it went
+ * @param {{flakes:Remembered[],now:number,tried:boolean}} memory - What is remembered of it, and whether the step has enough results
+ * @returns {ShownTest} It */
+function recalled(shown, own, { flakes, now, tried }) {
+  const results = perCommit(own);
+  const flaked = results.filter(run => run.result === 'flaky');
+  // What a runner only printed proves no pass, so only what was remembered does.
+  const all = [...flakes, ...(shown.seen ? [] : flaked)];
+  if (!all.length) {
+    return shown;
+  }
+  const commits = new Set(all.map(one => one.sha));
+  const failed = results.filter(
+    run =>
+      !commits.has(run.sha) &&
+      (run.result === 'failed' || (shown.seen && run.result === 'flaky'))
+  ).length;
+  const lately = flakes.some(one => one.at >= now - RECENT_MS);
+  const flaky =
+    tried && commits.size >= 2 && lately && !shown.labels.includes('flaky');
+  return {
+    ...shown,
+    failed,
+    flaky: commits.size,
+    flakedAt: Math.max(...all.map(one => one.at)),
+    labels: flaky ? ['flaky', ...shown.labels] : shown.labels,
+  };
+}
+
 /** What is known of one test. A runner that only prints names proves a failure
- * and a long time, and never that a test passed: it can have skipped it.
+ * and a long time, and never by itself that a test passed: it can have skipped
+ * it.
  * @param {TestResult} test - As its newest run has it
  * @param {Run[]} own - The runs that say how it went, newest first
- * @param {{runs:Run[],seen:boolean,now:number,tried:boolean}} known - All runs that name tests in the same way, and whether the step has enough results
+ * @param {{runs:Run[],seen:boolean,now:number,tried:boolean,flakes?:Remembered[]}} known - All runs that name tests in the same way, whether the step has enough results, and what is remembered of the test for who asks
  * @returns {ShownTest} It */
 function shownTest({ test, name, folder }, own, known) {
-  const { runs, seen, now, tried } = known;
+  const { runs, seen, now, tried, flakes } = known;
   const { failed, flaky, longestMs } = statsOf(own);
   // Most tests never took long, and then the other runs say nothing new.
   const timed = Number(longestMs) > SLOW_TEST_MS ? testTimes(runs, test) : own;
   const limits = { now, slowMs: SLOW_TEST_MS, tried };
   const labels = labelsOf(own, limits, timed);
-  const shown = { id: test, name, folder, failed, flaky, longestMs, labels };
-  return seen
+  const plain = { id: test, name, folder, failed, flaky, longestMs, labels };
+  const shown = seen
     ? {
-        ...shown,
+        ...plain,
         seen,
         failed: failed + flaky,
         flaky: 0,
         labels: labels.filter(label => label === 'slow'),
       }
-    : shown;
+    : plain;
+  return flakes ? recalled(shown, own, { flakes, now, tried }) : shown;
 }
 
 /** @param {ShownTest} a - Test
@@ -123,9 +160,9 @@ const byTrouble = (a, b) =>
   Number(b.longestMs) - Number(a.longestMs);
 
 /** @param {Run[]} runs - Counted runs of a step that name tests in the same way
- * @param {{now:number,tried:boolean}} step - Clock, and whether the step has enough results
+ * @param {{now:number,tried:boolean,seen:boolean,flakes?:Remembered[]}} step - Clock, whether the step has enough results, whether a runner only printed those names, and what is remembered of tests named so
  * @returns {ShownTest[]} Its notable tests, the worst first and not too many */
-function namedTests(runs, step) {
+function namedTests(runs, { flakes, ...step }) {
   /** @type {Map<string,{test:TestResult,own:Run[]}>} */
   const known = new Map();
   // The newest run comes first and has the name of today.
@@ -137,9 +174,20 @@ function namedTests(runs, step) {
       known.set(test.test, { test, own });
     }
   }
-  const seen = runs.some(run => run.seen);
+  const remembered = flakes && Map.groupBy(flakes, flake => flake.test);
+  for (const [test, [{ name, folder }]] of remembered ?? []) {
+    if (!known.has(test)) {
+      /** @type {TestResult} */
+      const gone = { test, name, folder, result: 'flaky', durationMs: null };
+      known.set(test, { test: gone, own: [] });
+    }
+  }
   const tests = Array.from(known.values(), ({ test, own }) =>
-    shownTest(test, own.toReversed(), { runs, seen, ...step })
+    shownTest(test, own.toReversed(), {
+      runs,
+      ...step,
+      flakes: remembered && (remembered.get(test.test) ?? []),
+    })
   );
   // Of some, only passes are left.
   return tests
@@ -150,16 +198,24 @@ function namedTests(runs, step) {
 
 /** @param {Run[]} runs - Counted runs of a step
  * @param {number} now - Clock
+ * @param {Remembered[]} [flakes] - What is remembered of its tests, for who may know
  * @returns {ShownTest[]} Its notable tests, the worst first */
-function testsOf(runs, now) {
+function testsOf(runs, now, flakes) {
+  const tried = enough(perCommit(runs));
   // A report and the output of a runner say different things, and each run has
   // only one of them. So they are never counted together.
-  const alike = [false, true].map(seen =>
-    runs.filter(run => Boolean(run.seen) === seen)
-  );
-  const tried = enough(perCommit(runs));
-  return alike
-    .flatMap(own => namedTests(own, { now, tried }))
+  return [false, true]
+    .flatMap(seen =>
+      namedTests(
+        runs.filter(run => Boolean(run.seen) === seen),
+        {
+          now,
+          tried,
+          seen,
+          flakes: flakes?.filter(flake => flake.seen === seen),
+        }
+      )
+    )
     .toSorted(byTrouble);
 }
 
@@ -215,8 +271,9 @@ const byNeed =
 
 /** @param {Counted} step - Its counted runs
  * @param {number} now - Clock
+ * @param {Remembered[]} [flakes] - What is remembered of its tests
  * @returns {KnownCheck} What the runs add up to */
-const known = ({ step: { item, name }, runs }, now) => {
+const known = ({ step: { item, name }, runs }, now, flakes) => {
   const { flaky, medianMs } = statsOf(runs);
   return {
     id: item,
@@ -224,7 +281,7 @@ const known = ({ step: { item, name }, runs }, now) => {
     labels: labelsOf(runs, { now, slowMs: SLOW_STEP_MS }),
     flaky,
     usualMs: medianMs,
-    tests: testsOf(runs, now),
+    tests: testsOf(runs, now, flakes),
   };
 };
 
@@ -232,8 +289,9 @@ const known = ({ step: { item, name }, runs }, now) => {
  * stopped work so far: the most useful check can have no failure on a branch.
  * @param {ServiceDeps} deps - Database
  * @param {Pick<Project,'id'|'source'|'sourceKind'>} project - Visible project
+ * @param {{person?:boolean}} [who] - Whether a person asks: what is remembered of tests is for people only
  * @returns {Promise<CheckOverview[]>} How its checks do */
-export async function overview(deps, project) {
+export async function overview(deps, project, { person = false } = {}) {
   const { store, clock } = deps;
   const { id } = project;
   const now = clock.now();
@@ -251,6 +309,12 @@ export async function overview(deps, project) {
     jobs: new Set(jobs.map(job => job.id)),
   };
   const ran = new Set(steps.map(({ step }) => step.item));
+  const flakes = await flakesOf(
+    deps,
+    id,
+    person ? [...ran] : [],
+    now - KEPT_MS
+  );
   for (const [item, [{ kind, name }]] of stopped) {
     if (!ran.has(item)) {
       steps.push({
@@ -266,7 +330,11 @@ export async function overview(deps, project) {
       const { passed, failed, runs: results } = statsOf(runs);
       const changes = stopped.get(step.item) ?? [];
       return {
-        ...known(entry, now),
+        ...known(
+          entry,
+          now,
+          person ? (flakes.get(step.item) ?? []) : undefined
+        ),
         kind: step.kind,
         share: enough(perCommit(runs)) ? { passed, of: results } : null,
         failed,

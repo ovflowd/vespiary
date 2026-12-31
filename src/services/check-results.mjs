@@ -17,8 +17,9 @@ import { fingerprintsOf, unrun } from '#git/queue/fingerprints.mjs';
 /** @import { FailureKind, Job } from './types.d.ts' */
 /** @typedef {'passed'|'failed'|'flaky'} Result */
 /** Names are as their repository or node wrote them until they are stored.
- * @typedef {{test:string,name:string,folder:string,result:Result,durationMs:number|null}} TestResult */
-/** @typedef {{item:string,kind:'local'|'github',name:string,result:Result|'unclear',durationMs:number|null,failures:number|null,tests:TestResult[],passed?:(test:string)=>boolean,seen?:true}} StepResult `passed` is there if a report says which tests ran, `seen` if no report but the output of the runner names the tests */
+ * `shared` is only there for a failed test of what a runner printed.
+ * @typedef {{test:string,name:string,folder:string,result:Result,durationMs:number|null,shared?:boolean}} TestResult */
+/** @typedef {{item:string,kind:'local'|'github',name:string,result:Result|'unclear',durationMs:number|null,failures:number|null,tests:TestResult[],passed?:(test:string)=>boolean,seen?:true,printed?:Seen}} StepResult `passed` is there if a report says which tests ran, `seen` if no report but the output of the runner names the tests, which `printed` then is */
 
 /** Tests kept of one run of a step. */
 const TESTS_MAX = 20;
@@ -72,20 +73,25 @@ const folderOf = file => {
 
 /** Without times, a run says as little about them as one that nothing could read.
  * @param {Seen} seen - What a run without a report printed
- * @returns {{failures:number|null,tests:TestResult[],seen:true}} As `notable` gives it */
-const notableSeen = ({ failed, flaky, untimed, tests }) => ({
-  seen: true,
-  failures: untimed ? null : failed + flaky,
-  tests: tests
-    .slice(0, TESTS_MAX)
-    .map(({ id, name, file, result, durationMs = null }) => ({
-      test: id,
-      name,
-      folder: folderOf(file),
-      result,
-      durationMs,
-    })),
-});
+ * @returns {{failures:number|null,tests:TestResult[],seen:true,printed:Seen}} As `notable` gives it */
+const notableSeen = seen => {
+  const { failed, flaky, untimed, tests } = seen;
+  return {
+    seen: true,
+    printed: seen,
+    failures: untimed ? null : failed + flaky,
+    tests: tests
+      .slice(0, TESTS_MAX)
+      .map(({ id, name, file, result, durationMs = null, shared }) => ({
+        test: id,
+        name,
+        folder: folderOf(file),
+        result,
+        durationMs,
+        ...(shared && { shared }),
+      })),
+  };
+};
 
 /** The tests worth a row: failed, then flaky, then slow ones.
  * @param {CheckRun[]} attempts - One run of a step, with its retry

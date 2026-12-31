@@ -4,7 +4,7 @@ import { withoutMarks } from '#core/text.mjs';
 import { repositoryOf } from '#git/remote.mjs';
 import { forUpdate, inProjects, sqlList } from '#store/sql.mjs';
 
-import { rowsOf, saveResults } from './check-history.mjs';
+import { rowsOf, saveResults } from './check-rows.mjs';
 import { compareAndSet, getValue } from './kv.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */

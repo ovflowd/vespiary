@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { VERSION } from '#core/version.mjs';
+import { compactTests } from '#executor/check-report.mjs';
 import { signIn, startTestDaemon } from '#test/daemon.mjs';
 import { connect, ok, toolNames } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
@@ -12,6 +13,9 @@ import { createProject } from '#test/services.mjs';
 /** Only a runner's word names this test. */
 const NAME = 'shows the discount';
 const SHA = 'c'.repeat(40);
+/** Of the names of all its tests, which few names would let somebody guess. */
+const DIGEST = '9'.repeat(64);
+const REPORTED = 'e'.repeat(40);
 const checkRuns = [
   {
     index: 0,
@@ -24,6 +28,7 @@ const checkRuns = [
       ran: 3,
       failed: 1,
       flaky: 0,
+      names: DIGEST,
       tests: [
         {
           id: 'a'.repeat(64),
@@ -106,6 +111,44 @@ describe('who reads what a runner printed about its tests', () => {
       }
     );
     await d.services.checkHistory.countLanded(job, 'main', [SHA]);
+    // A report says that one test failed and passed on a commit.
+    for (const status of /** @type {const} */ (['failed', 'passed'])) {
+      await d.services.queue.enqueue(
+        {
+          project: 'demo',
+          title: 'Check',
+          prompt: 'x',
+          mode: 'ro',
+          baseRef: REPORTED,
+          metadata: { checks },
+        },
+        { by: 'merge-queue' }
+      );
+      const next = await d.services.queue.lease({ nodeId: 'node' });
+      const report = compactTests([
+        {
+          id: 'f'.repeat(64),
+          file: 'total.test.mjs',
+          name: 'keeps the total',
+          status,
+          ...(status === 'failed' && { message: 'b'.repeat(64) }),
+        },
+      ]);
+      const code = Number(status === 'failed');
+      const ran = { ...checkRuns[0], code, seen: undefined, compact: report };
+      const done = await d.services.queue.complete(
+        String(next?.id),
+        String(next?.leaseToken),
+        {
+          metadata: {
+            checkRuns: [ran],
+            baseCommit: REPORTED,
+            mergeReport: [code ? `1-${'b'.repeat(64)}` : 'ok'],
+          },
+        }
+      );
+      await d.services.checkHistory.countLanded(done, 'main', [REPORTED]);
+    }
   });
   after(() => d.stop());
 
@@ -119,6 +162,9 @@ describe('who reads what a runner printed about its tests', () => {
       const text = await send(path, headers);
       assert.ok(text.includes(NAME), path);
     }
+    const checks = await send('/projects/demo/checks', headers);
+    assert.ok(checks.includes('"flakedAt"'), 'and when a test last flaked');
+    assert.ok(!checks.includes(DIGEST), 'no page gets the digest');
   });
 
   it('no token without a person does, over REST or MCP', async () => {
@@ -130,10 +176,12 @@ describe('who reads what a runner printed about its tests', () => {
         assert.ok(text.includes(id));
         assert.ok(!text.includes(NAME), `${role} ${path}`);
         assert.ok(!text.includes('"seen"'), `${role} ${path}`);
+        assert.ok(!text.includes(DIGEST), `${role} ${path}`);
       }
       const client = await connect(d.url, token);
       const checks = await send('/projects/demo/checks', headers);
       assert.ok(checks.includes('npm test') && !checks.includes(NAME), role);
+      assert.ok(!checks.includes('flakedAt') && !checks.includes(DIGEST), role);
       const known = await toolNames(client);
       const tools = Object.entries({
         job_get: { id },

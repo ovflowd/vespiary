@@ -75,6 +75,7 @@ export const flaky = check('npm test', {
       failed: 0,
       flaky: 2,
       longestMs: null,
+      flakedAt: Date.now() - 3 * 24 * 60 * MINUTE,
     },
     {
       id: 'test-export',

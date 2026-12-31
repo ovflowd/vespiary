@@ -5,12 +5,17 @@
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
-import { scrubError, scrubText } from '#core/scrub.mjs';
-import { onOneLine, truncate } from '#core/text.mjs';
+import { scrubError } from '#core/scrub.mjs';
 import { seenRunsSchema } from '#executor/check-report.mjs';
 import { isCheckRun, isProofRun } from '#executor/integration-job.mjs';
-import { INT_MAX, sqlList } from '#store/sql.mjs';
+import { sqlList } from '#store/sql.mjs';
 
+import {
+  earlierJobs,
+  FLAKE_RUN,
+  flakesIn,
+  trimFlakes,
+} from './check-flakes.mjs';
 import { statsOf, testRuns } from './check-labels.mjs';
 import {
   brokenOff,
@@ -19,6 +24,13 @@ import {
   queueResults,
   resultsOf,
 } from './check-results.mjs';
+import {
+  COLUMNS,
+  JOB_TESTS_MAX,
+  KEY_COLUMNS,
+  rowsOf,
+  saveResults,
+} from './check-rows.mjs';
 import { counted, indexedBy, prune } from './check-runs.mjs';
 import { toJob } from './job-model.mjs';
 import { getValue, setValue } from './kv.mjs';
@@ -28,122 +40,11 @@ import { getValue, setValue } from './kv.mjs';
 /** @import { Run, Stats } from './check-labels.mjs' */
 /** @import { Report, StepResult, TestResult } from './check-results.mjs' */
 /** @import { BoundOperations, FailureKind, Job, QueueDeps, ServiceDeps } from './types.d.ts' */
-/** @typedef {{project:string,run:string,job:string|null,node:string,sha:string|null,branch:string,event:string,landed:boolean,at:number}} Source `node` is empty for GitHub, `event` for all else, `branch` for work that is on none */
+/** @import { Source, StepTest } from './check-rows.mjs' */
 /** @typedef {Pick<StepResult,'item'|'kind'|'name'> & Stats} Item */
 
-const NAME_MAX = 300;
 /** When a project got another repository, by project. */
 const MOVED = 'checks.moved';
-/** Tests of one job, whatever a node reports. */
-const JOB_TESTS_MAX = 200;
-/** Rows of one statement, far below what either database can bind. */
-const ROWS_MAX = 1000;
-
-/** The first of them are the key. */
-const KEY_COLUMNS = 4;
-const COLUMNS = [
-  'project_id',
-  'item',
-  'run',
-  'test',
-  'kind',
-  'name',
-  'folder',
-  'job_id',
-  'node',
-  'sha',
-  'branch',
-  'event',
-  'landed',
-  'at',
-  'duration_ms',
-  'result',
-  'failures',
-];
-
-/** Names come from repositories and nodes.
- * @param {string} text - Name
- * @returns {string} It without secrets, on one line */
-const displayName = text =>
-  truncate(onOneLine(scrubText(text, Infinity)), NAME_MAX);
-
-/** These rows are written while a job settles, and PostgreSQL ends that with one
- * value it cannot store. What is only good to know must not hold up a job.
- * @param {number|null|undefined} value - What a node measured
- * @param {number} max - Of the column
- * @returns {number|null} It, or nothing if it cannot be true */
-const stored = (value, max) =>
-  Number.isInteger(value) && Number(value) >= 0 && Number(value) <= max
-    ? Number(value)
-    : null;
-
-/** @typedef {{step:StepResult,test:TestResult}} StepTest */
-/** @param {Source} source - Where the results are from
- * @param {StepResult[]} results - One for each step
- * @param {StepTest[]} [passes] - Tests that passed and did not before, for which there may be no room
- * @returns {SqlValue[][]} Rows of the steps, then of their tests */
-export function rowsOf(source, results, passes = []) {
-  const { project, run, job, node, sha, branch, event, landed, at } = source;
-  // What a runner only printed is no evidence. So the rows of such a run have a
-  // kind of their own, and whoever reads them has to ask for it.
-  /** @type {(step:StepResult,row:Partial<TestResult> & {failures?:number|null})=>SqlValue[]} */
-  const values = (step, row) => [
-    project,
-    step.item,
-    run,
-    row.test ?? '',
-    step.seen ? 'seen' : step.kind,
-    displayName(row.name ?? step.name),
-    displayName(row.folder ?? ''),
-    job,
-    node,
-    sha,
-    branch,
-    event,
-    Number(landed),
-    at,
-    stored(row.durationMs, Number.MAX_SAFE_INTEGER),
-    row.result ?? step.result,
-    stored(row.failures, INT_MAX),
-  ];
-  const steps = results.map(step =>
-    values(step, { durationMs: step.durationMs, failures: step.failures })
-  );
-  const [printed, reported] = [true, false].map(seen =>
-    results
-      .filter(step => Boolean(step.seen) === seen)
-      .flatMap(step => step.tests.map(test => ({ step, test })))
-  );
-  const tests = [...reported, ...passes, ...printed]
-    .slice(0, JOB_TESTS_MAX)
-    .map(({ step, test }) => values(step, test));
-  return [...steps, ...tests];
-}
-
-/** The key makes a run seen twice one row. A result that counts never changes
- * again, and replaces what the job said before its work landed.
- * @param {Pick<ServiceDeps,'store'>} deps - Database, or a transaction
- * @param {SqlValue[][]} rows - From any number of runs */
-export async function saveResults({ store }, rows) {
-  // PostgreSQL refuses a statement that would write one row twice.
-  const seen = new Set();
-  const unique = rows.filter(row => {
-    const key = JSON.stringify(row.slice(0, KEY_COLUMNS));
-    return !seen.has(key) && seen.add(key);
-  });
-  for (let start = 0; start < unique.length; start += ROWS_MAX) {
-    const part = unique.slice(start, start + ROWS_MAX);
-    await store.run(
-      `INSERT INTO check_history(${COLUMNS.join(',')}) VALUES ${part.map(sqlList).join(',')}
-      ON CONFLICT(${COLUMNS.slice(0, KEY_COLUMNS).join(',')}) DO UPDATE SET
-      ${COLUMNS.slice(KEY_COLUMNS + 1)
-        .map(name => `${name}=excluded.${name}`)
-        .join(',')} WHERE check_history.landed<excluded.landed`,
-      part.flat()
-    );
-  }
-}
-
 /** A test that failed or was slow needs its passes too: without them nobody can
  * tell a run in which it passed from one that skipped it.
  * @param {Pick<ServiceDeps,'store'>} deps - Database, in a transaction
@@ -332,6 +233,84 @@ export async function recordLost(deps, rows) {
   }
 }
 
+/** @param {Job} job - Finished check job
+ * @returns {StepResult[]} What it says about a commit that is on a branch */
+function landedResults(job) {
+  const { checkRuns: evidence, baseCommit: tested, mergeReport } = job.metadata;
+  const runs = seenRunsSchema.safeParse(evidence).data;
+  const report = { evidence, runs, tested, verdicts: mergeReport };
+  return queueResults(job, report, true);
+}
+
+/** Keep which tests passed and failed on this commit, as this job and earlier
+ * ones of it tell together.
+ * @param {ServiceDeps} deps - Database
+ * @param {Job} job - Check job whose commit is on the branch
+ * @param {string} branch - Where the queue lands
+ * @param {StepResult[]} results - What it says */
+async function rememberFlakes(deps, job, branch, results) {
+  await deps.tx.run(async () => {
+    const old = await isOfOldRepository(deps, job);
+    if (old) {
+      return;
+    }
+    const observed = [{ job, results }];
+    const found = await earlierJobs(deps, job, results);
+    for (const earlier of found) {
+      const stale = await isOfOldRepository(deps, earlier);
+      // Its rows can be of an attempt before, which ran on another node.
+      const here = earlier.leaseNode === job.leaseNode;
+      if (!stale && here && isCounted(earlier, earlier.baseRef)) {
+        observed.push({ job: earlier, results: landedResults(earlier) });
+      }
+    }
+    const flakes = flakesIn(observed).slice(0, JOB_TESTS_MAX);
+    const rows = flakes.flatMap(({ step, test, job: failed }) => {
+      const source = {
+        ...sourceOf(failed, { branch, at: Number(failed.finishedAt) }),
+        run: FLAKE_RUN,
+        sha: job.baseRef,
+      };
+      /** @type {TestResult} */
+      const row = {
+        ...test,
+        test: `${test.test}.${job.baseRef}`,
+        result: 'flaky',
+        durationMs: null,
+      };
+      return rowsOf(source, [], [{ step, test: row }]);
+    });
+    if (!rows.length) {
+      return;
+    }
+    // A later failure on the same commit moves the date.
+    const at = COLUMNS.indexOf('at');
+    for (const row of rows) {
+      await deps.store.run(
+        'DELETE FROM check_history WHERE project_id=? AND item=? AND run=? AND test=? AND at<?',
+        [...row.slice(0, KEY_COLUMNS), row[at]]
+      );
+    }
+    await saveResults(deps, rows);
+    await trimFlakes(deps, job.projectId);
+  });
+}
+
+/** @param {Job} job - As stored
+ * @param {string|null|undefined} commit - That is on the branch
+ * @returns {boolean} Whether it is a check job of the queue that ran it to its end */
+const isCounted = (job, commit) => {
+  const { baseRef, state, finishedAt } = job;
+  return (
+    isCheckRun(job) &&
+    !isProofRun(job) &&
+    state === 'succeeded' &&
+    Boolean(finishedAt) &&
+    Boolean(baseRef) &&
+    baseRef === commit
+  );
+};
+
 /** Count a check that the merge queue ran itself, once its commit is on the
  * branch. Losing a result must not stop the queue.
  * @param {ServiceDeps} deps - Database
@@ -339,22 +318,12 @@ export async function recordLost(deps, rows) {
  * @param {string} branch - Where the queue lands
  * @param {(string|undefined)[]} commits - Commits that are on it */
 async function countLanded(deps, job, branch, commits) {
-  const { baseRef, metadata, state, finishedAt } = job;
-  if (
-    !isCheckRun(job) ||
-    isProofRun(job) ||
-    state !== 'succeeded' ||
-    !finishedAt ||
-    !baseRef ||
-    !commits.includes(baseRef)
-  ) {
+  const { baseRef, finishedAt } = job;
+  if (!isCounted(job, baseRef) || !commits.includes(String(baseRef))) {
     return;
   }
-  const { checkRuns: evidence, baseCommit: tested, mergeReport } = metadata;
-  const runs = seenRunsSchema.safeParse(evidence).data;
-  const report = { evidence, runs, tested, verdicts: mergeReport };
-  const results = queueResults(job, report, true);
-  const source = sourceOf(job, { branch, at: finishedAt });
+  const results = landedResults(job);
+  const source = sourceOf(job, { branch, at: Number(finishedAt) });
   try {
     await deps.tx.run(async () => {
       const old = await isOfOldRepository(deps, job);
@@ -363,6 +332,8 @@ async function countLanded(deps, job, branch, commits) {
         await saveResults(deps, rowsOf(source, results, passes));
       }
     });
+    // On its own, so that it can lose no result.
+    await rememberFlakes(deps, job, branch, results);
   } catch (error) {
     const reason = scrubError(error);
     deps.log.warn({ jobId: job.id, reason }, 'Could not keep check results');

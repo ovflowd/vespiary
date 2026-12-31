@@ -204,9 +204,9 @@ which took more than 30 seconds. There is nothing to set. It reads:
 - **Playwright** with its `list`, `line`, `dot` or `github` reporter. Only `list`, the default outside of
   CI, prints times. They are rounded (`1.5m`), so the page says "about"
 
-Such a test can be **Slow**. It is never called flaky, because the output does not prove that a test
-ran in another run. That is also true of the tests that Playwright counts as flaky: one that failed and
-was then skipped is among them. The names are for people: the exit code and the output of a check decide
+Such a test can be **Slow**, and, as [below](#tests-that-failed-by-chance) says, **Known flaky**. Being
+counted as flaky by Playwright is not enough for that: a test that failed and was then skipped is among
+them. The names are for people: the exit code and the output of a check decide
 as before, and no token without a person gets them. Vespiary says nothing about the tests of a run if
 the exit code, the totals and the list of failed tests do not agree, for example if:
 
@@ -223,6 +223,30 @@ only the suites that hold all tests of the file are named, and `…` says that i
 output does not prove it. The folder of a test is shown if the output names it with its whole path. In Vitest with
 several projects the file is a part of the name instead. A run that nothing could read, or that printed no
 times, does not end the label **Slow**.
+
+### Tests that failed by chance
+
+Vespiary learns this from second runs that happen anyway, and runs nothing for it. Such a run is the
+check of the target after a change failed, a **Retry** of the same commit, or the retry of a test by a
+check with a [reader](merge-queue.md#compare-individual-tests). When a commit is on the branch,
+Vespiary compares what its checks said on one node, and keeps each test that failed in one run and
+passed in another:
+
+- With a reader, the report says that the test passed.
+- With Node's own test runner and no reader, the output names no test that passed. So both runs must
+  have run tests of the same names, the other run must name all of its failures, and the test must not
+  be one of them. A skipped test, a `todo` and an expected failure do not count as passed. A test whose name another
+  test has, or that a skipped suite could hold, is never proven this way, and a run with a name of several
+  lines, or with more than 50,000 tests, proves nothing. Vitest and Playwright prove no pass yet.
+
+This is remembered for 90 days, the newest 1,000 of a project. A test is **Known flaky** if it did so
+on two commits or more, the last time within 30 days, and its check has five results. **Projects →
+Checks** shows beside the badge when that was last. It is for people who are signed in: a token without
+a person gets the labels as the runs alone give them, the note beside a failed check does not use it,
+and no result, landing or agent reads it.
+
+Vespiary has only the word of the check. A project that prints its own lines can give one of its own
+tests a wrong badge.
 
 A changed command or job name starts a new row, and a project that gets another repository starts
 without results.

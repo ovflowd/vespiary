@@ -173,8 +173,11 @@ const Tests = ({ tests }) =>
         test =>
           html`<li key=${test.id}>
             <span class="break-anywhere"
-              >${test.name} <${Labels} labels=${test.labels}
-            /></span>
+              >${test.name}
+              <${Labels}
+                labels=${test.labels}
+              />${test.labels.includes('flaky') && test.flakedAt ? html` <span class="small muted">last <${Time} at=${test.flakedAt} /></span>` : ''}</span
+            >
             <span class="small muted break-anywhere"
               >${[test.folder, testLine(test)].filter(Boolean).join(' · ')}</span
             >

@@ -31,6 +31,8 @@ export interface ShownTest {
   failed: number;
   flaky: number;
   longestMs: number | null;
+  /** When it last passed and failed on one commit. Only people are told. */
+  flakedAt?: number;
   /** Only the runner printed its name, and its time as exactly as it does. */
   seen?: boolean;
 }
