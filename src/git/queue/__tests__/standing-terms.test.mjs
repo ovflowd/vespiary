@@ -217,6 +217,8 @@ const projectReview = {
   enabled: [false, true],
   maxRounds: [3, false, true],
   autoExtend: [false, false],
+  autoExtendRounds: [1, false],
+  maxTotalRounds: [3, false, true],
   autoFix: [false, false],
   autoQueue: [false, false],
   reviewer: [{ provider: 'claude' }, true],

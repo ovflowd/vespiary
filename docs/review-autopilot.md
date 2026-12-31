@@ -187,7 +187,8 @@ In **Settings → Swarm → Review**, **Give more rounds without asking** (`auto
 default. A project can turn it on or off for itself. While it is on and fixes are automatic,
 Vespiary goes on without a person: at the initial limit it adds `autoExtendRounds` (3 by default,
 range 1–8) and can do so again at the new limit. `maxTotalRounds` (12 by default, range 1–20) caps
-all unattended rounds, even if a project sets a higher initial limit. With defaults, the daemon
+all unattended rounds, even if a project sets a higher initial limit. A project can set both for
+itself, in its review settings, and then its own values count instead. With defaults, the daemon
 extends seven rounds to ten and then to twelve. Neither the triage limit (`softLimit`) nor what
 triage recommends asks anybody by itself.
 

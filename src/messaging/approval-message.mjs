@@ -17,6 +17,7 @@ import {
 } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { actorOf, senderById } from '#web/lib/actors.mjs';
+import { approvalRisk, RISK_LABELS } from '#web/lib/approval-risk.mjs';
 import {
   kindLabel,
   summaryVoice,
@@ -364,6 +365,18 @@ const absentNotes = approval => {
 };
 
 /**
+ * A review loop's risk is in accepting its findings, which chat cannot do.
+ *
+ * @param {Approval} approval - The approval
+ * @returns {string[]} What a yes risks, in Vespiary's words
+ */
+const riskLines = approval => {
+  const risk = isReviewChoice(approval) ? null : approvalRisk(approval);
+
+  return risk ? [`**${RISK_LABELS[risk.category]}**: ${risk.why}`] : [];
+};
+
+/**
  * @param {Services} services - Settings
  * @param {Approval} approval - The approval
  * @returns {Promise<string>} Where the whole of it is
@@ -438,6 +451,7 @@ export const announcement = async (services, approval, options) => {
     title,
     askedLine(approval),
     briefLine(approval),
+    ...riskLines(approval),
     ...absentNotes(approval),
     details,
     todo(`${howToAnswer(approval, options)} ${expires}`),

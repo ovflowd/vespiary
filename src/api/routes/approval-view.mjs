@@ -19,6 +19,11 @@ import { landingView } from './landing-view.mjs';
 /** @import {Auth} from '../types.d.ts' */
 /** @import {ApprovalScope} from '#services/approval-decision.mjs' */
 /** @import {Viewed} from './landing-view.mjs' */
+/** @import {Entry} from '#git/queue/merge.mjs' */
+/**
+ * @typedef {Viewed & { changesProtected?: { path: string | null } }}
+ * LandingDetails The protected file is null when that could not be checked
+ */
 /**
  * @typedef {object} MayDo
  * @property {boolean} approve - Say yes; false for a decision
@@ -32,10 +37,30 @@ import { landingView } from './landing-view.mjs';
 const GONE =
   'This work changed or landed, so there is nothing to approve. The request closes on its own.';
 
+/** What the queue noted about the files of waiting work. A note of another
+ * head, base or candidate says nothing about this one.
+ * @param {Entry} entry - Tested work
+ * @returns {Pick<LandingDetails,'changesProtected'>} Nothing when the work
+ * changes no protected file */
+const protectedFile = ({
+  head,
+  reviewedBase,
+  candidate,
+  protectedChange: note,
+}) => {
+  const current = note?.head === head && note.base === reviewedBase;
+  if (current && note.path) {
+    return { changesProtected: { path: note.path } };
+  }
+  return current && note.path === '' && note.candidate === candidate
+    ? {}
+    : { changesProtected: { path: null } };
+};
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
  * @param {Approval} approval - Visible approval
- * @returns {Promise<Approval & Viewed>} The approval, with the reason if this caller cannot land its work */
+ * @returns {Promise<Approval & LandingDetails>} The approval, with the reason if this caller cannot land its work and the protected file it changes */
 export const viewLanding = async (ctx, auth, approval) => {
   if (
     approval.state !== 'pending' ||
@@ -50,7 +75,7 @@ export const viewLanding = async (ctx, auth, approval) => {
       return { ...approval, landingDenied: GONE };
     }
     const view = await landingView(ctx, auth, work.lane, work.entry);
-    return { ...approval, ...view };
+    return { ...approval, ...view, ...protectedFile(work.entry) };
   } catch (error) {
     // The list must open even if the project has broken settings.
     if (!isVespiaryError(error)) {
@@ -128,7 +153,7 @@ const viewMay = (auth, approval, scope, dismiss) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
  * @param {readonly Approval[]} approvals - Visible approvals
- * @returns {Promise<(Approval & Viewed & { may?: MayDo, approveDenied?: string })[]>}
+ * @returns {Promise<(Approval & LandingDetails & { may?: MayDo, approveDenied?: string })[]>}
  * The approvals, in the same order
  */
 export const viewEach = async (ctx, auth, approvals) => {

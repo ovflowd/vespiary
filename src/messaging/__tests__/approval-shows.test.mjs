@@ -201,10 +201,11 @@ describe('chat approval messages', () => {
         command: 'git push --force origin main',
       },
     });
-    assert.deepEqual(text.split('\n').slice(1, 5), [
+    assert.deepEqual(text.split('\n').slice(1, 6), [
       '*Run a command*',
       'Asked by j_1.',
       'Command: `git push --force origin main`',
+      '*Security risk*: It deletes something on GitHub, which may be a protection.',
       `Details: https://v.example.test/approvals/${approval.ref}`,
     ]);
   });

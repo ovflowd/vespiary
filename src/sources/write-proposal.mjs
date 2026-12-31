@@ -79,6 +79,13 @@ const openedWrite = async (deps, job) => {
 };
 
 /**
+ * @param {{ action: string }[]} changes - What a write back changes
+ * @returns {number} How many files it deletes
+ */
+const deletions = changes =>
+  changes.filter(change => change.action === 'delete').length;
+
+/**
  * Opens the approval for writing a finished job's changes back to its file
  * remote, with the change list in Vespiary's own words. No changes, no
  * approval; a write already opened for the same job and head commit is
@@ -131,6 +138,7 @@ export const proposeWrite = async (deps, job) => {
         project: project.name,
         remote: remote.name,
         files: set.changes.length,
+        deletes: deletions(set.changes),
         skipped: set.skipped.length,
         baseCommit: job.baseCommit,
         headCommit: job.headCommit,

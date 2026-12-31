@@ -435,6 +435,8 @@ describe('what somebody who is no owner may set', () => {
     'providerOverrides.review.softLimit',
     'providerOverrides.review.maxRounds',
     'providerOverrides.review.autoExtend',
+    'providerOverrides.review.autoExtendRounds',
+    'providerOverrides.review.maxTotalRounds',
     ...['reviewer', 'fix'].flatMap(target =>
       ['provider', 'model', 'effort'].map(
         key => `providerOverrides.review.${target}.${key}`

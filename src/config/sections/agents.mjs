@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   LOCAL_PROVIDER_IDS,
   MAX_CONCURRENT_JOBS,
+  MAX_EXTEND_ROUNDS,
   MAX_JOB_ATTEMPTS,
   MAX_REVIEW_ROUNDS,
 } from '../constants.mjs';
@@ -204,7 +205,7 @@ export const swarmSchema = z
         paused: z.boolean().default(false),
         maxRounds: positiveInt.max(MAX_REVIEW_ROUNDS).default(7),
         autoExtend: z.boolean().default(true),
-        autoExtendRounds: positiveInt.max(8).default(3),
+        autoExtendRounds: positiveInt.max(MAX_EXTEND_ROUNDS).default(3),
         maxTotalRounds: positiveInt.max(MAX_REVIEW_ROUNDS).default(12),
         convergence: z.enum(['strict', 'converge']).default('converge'),
         autoShipWhenTriaged: z.boolean().default(false),

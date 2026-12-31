@@ -134,6 +134,39 @@ it('audits a clipped grant once, escalates at the ceiling and applies three owne
   assert.equal(resumed.autopilot?.status, 'fixing');
 });
 
+it("goes on to a project's own ceiling in steps of its own", async () => {
+  await using t = await createTestServices();
+  const { settings, reviews, jobs, audit } = t.services;
+  await settings.update('swarm', { review: { maxTotalRounds: 2 } }, by);
+  const work = await setup(t, {
+    maxRounds: 2,
+    autoExtend: true,
+    autoExtendRounds: 1,
+    maxTotalRounds: 3,
+  });
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  for (const commit of [next, 'c'.repeat(40)]) {
+    await finish(t, 'B1 fixed: regression\nChecks: passed', { commit });
+    await reviews.tick();
+    await finish(
+      t,
+      changes.replace(head, commit).replace('crash', `failure ${commit[0]}`),
+      { baseCommit: commit }
+    );
+    await reviews.tick();
+    await reviews.tick();
+  }
+
+  const root = await jobs.get(work.id);
+  const grants = await audit.list({ action: 'review.extended' });
+  assert.equal(grants.length, 1);
+  assert.equal(grants[0]?.data?.limit, 3);
+  assert.equal(root.autopilot?.limit, 3);
+  assert.equal(root.autopilot?.status, 'needs owner');
+});
+
 it('extends at seven and ten, then asks once at the ceiling', async () => {
   await using t = await createTestServices();
   const { reviews, jobs, approvals } = t.services;

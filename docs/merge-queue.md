@@ -1230,7 +1230,8 @@ grant may land:
   without `repairModels` of its own, the instance's `swarm.mergeQueue.repair.models`.
 - The review settings that make work reviewed, from the project or the instance: `enabled`,
   `convergence`, `autoShipWhenTriaged`, the project's `reviewer` and its `template`, `triage` and
-  `checks` texts. While `autoShipWhenTriaged` is on, also `maxRounds` and `softLimit`.
+  `checks` texts. While `autoShipWhenTriaged` is on, also `maxRounds`, `softLimit` and a project's
+  own `maxTotalRounds` where that is lower than `maxRounds`.
 - For a project whose `reviewer` names no provider, the provider that reviews instead: the
   instance's `swarm.review.provider`, or `swarm.provider` where that is not set.
 

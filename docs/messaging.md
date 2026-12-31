@@ -241,7 +241,8 @@ Vespiary checks each message in this order:
    set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`).
 
    The message is a short notice: a title, who asked, at most 200 characters of the command, tool,
-   file or the summary's first line, and a link to the Approvals page. A yes approves even what it cuts or leaves
+   file or the summary's first line, the [risk](dashboard.md#approvals) where a fixed rule names
+   one, and a link to the Approvals page. A yes approves even what it cuts or leaves
    out, such as a file's change or a tool call's arguments
    ([what that means](security.md#approvals)). A group post or a digest holds only the kind of action
    and the ref. On WhatsApp, a reaction or quote in the group counts only on the bot's own message. What only owners decide, an owner can answer in chat too. Chat can only deny what needs

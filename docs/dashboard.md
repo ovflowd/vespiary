@@ -436,6 +436,15 @@ closes the one before, and only the open one shows its main answer in colour. A 
 requester gave a kind but no title quotes the first line of its summary, marked as the requester's
 words.
 
+Some pending approvals carry a risk, **Security risk** or **Can break things**, with one sentence
+why in its tooltip and in the open request. The sentence is one of Vespiary's own, never text
+from a model or the requester. It is chosen by the kind of the request and, for a question of
+[the gate](security.md#the-confirmation-gate), by the reasons the question names. A gate question
+with a reason Vespiary has no rule for is a security risk. An approval without a badge is not known
+to be safe: Vespiary shows none for a kind a requester chose. A decision about a landing is a
+security risk when the change touches a file that decides how work is checked, which it names, or
+when that could not be checked.
+
 Short decision choices appear as buttons. **Options** opens a menu with the full labels
 when the choices are long or numerous.
 
@@ -575,6 +584,12 @@ beside the tree; the filter keeps the files whose path holds it. A binary file s
 long one is cut short; a long tree or diff shows its start and a button for the rest. The files a
 write leaves out are listed under the tree with why. On a phone the tree sits above the diff and
 folds away.
+
+**Rules** under a project's name opens its rules in sentences: what lands by itself and what asks a
+person, how review rounds go on, what happens to red checks after landing, where job branches are
+pushed and whether they get a pull request and, for who operates the project, what waits in its
+merge queue. The sentences come from the project's settings and those of all projects, and nothing
+is changed there. **Change them** opens the project's settings.
 
 ## Integrations
 

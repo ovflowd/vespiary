@@ -29,6 +29,7 @@ import { ReviewLoopsPage } from './pages/overview/reviews.mjs';
 import { PrimaryPage } from './pages/primary.mjs';
 import { ProfilePage } from './pages/profile.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
+import { ProjectRulesPage } from './pages/projects/rules.mjs';
 import { QueuePage } from './pages/queue.mjs';
 import { ReferenceProfile } from './pages/reference-profile.mjs';
 import { RequestsPage } from './pages/requests.mjs';
@@ -100,6 +101,11 @@ const ROUTES = [
   ['/primary', 'Primary', () => html`<${PrimaryPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
+  [
+    '/projects/:id/rules',
+    'Project rules',
+    params => html`<${ProjectRulesPage} id=${params.id} />`,
+  ],
   [
     '/integrations/marketplace/:id',
     'Marketplace',

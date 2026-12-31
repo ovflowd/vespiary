@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { MAX_REVIEW_ROUNDS, PROVIDER_IDS } from '#config/constants.mjs';
+import {
+  MAX_EXTEND_ROUNDS,
+  MAX_REVIEW_ROUNDS,
+  PROVIDER_IDS,
+} from '#config/constants.mjs';
 import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 
@@ -33,6 +37,8 @@ export const reviewPolicy = z.strictObject({
   enabled: z.boolean().optional(),
   autoExtend: z.boolean().optional(),
   maxRounds: z.int().min(1).max(MAX_REVIEW_ROUNDS).optional(),
+  autoExtendRounds: z.int().min(1).max(MAX_EXTEND_ROUNDS).optional(),
+  maxTotalRounds: z.int().min(1).max(MAX_REVIEW_ROUNDS).optional(),
   autoFix: z.boolean().default(true),
   autoQueue: z.boolean().default(true),
   reviewer: target.optional(),

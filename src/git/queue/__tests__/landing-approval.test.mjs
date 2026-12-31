@@ -450,6 +450,52 @@ for (const driver of DRIVERS) {
       assert.match(String(viewed.landingDenied), /changed or landed/);
     });
 
+    it('names the protected file a waiting change touches', async () => {
+      await using t = await createUpgradedServices({ driver });
+      const me = await person(t, 'Ada');
+      const { ctx, project, approval } = await asking(t, {
+        author: 'token:agent',
+        requester: 'merge-queue',
+      });
+      const pending = await approval();
+      const changes = async () => {
+        const viewed = await viewLanding(ctx, session(t, me), pending);
+        return viewed.changesProtected;
+      };
+      const note = async (/** @type {object} */ fields) => {
+        const before = await readLane(ctx, project);
+        const lane = structuredClone(before);
+        const [waiting] = lane.entries;
+        assert.ok(waiting?.candidate);
+        const { head, candidate } = waiting;
+        const base = 'c'.repeat(40);
+        waiting.reviewedBase = base;
+        waiting.protectedChange = {
+          head,
+          base,
+          path: '',
+          candidate,
+          ...fields,
+        };
+        await saveLane(ctx, before, lane);
+      };
+
+      const unnoted = await changes();
+      assert.deepEqual(unnoted, { path: null });
+      await note({});
+      const untouched = await changes();
+      assert.equal(untouched, undefined);
+      await note({ path: '.github/workflows/ci.yml' });
+      const touched = await changes();
+      assert.deepEqual(touched, { path: '.github/workflows/ci.yml' });
+      await note({ path: null });
+      const unread = await changes();
+      assert.deepEqual(unread, { path: null });
+      await note({ head: '0'.repeat(40) });
+      const stale = await changes();
+      assert.deepEqual(stale, { path: null });
+    });
+
     it('tells callers without a passkey session where to approve', async () => {
       await using t = await createUpgradedServices({ driver });
       const { ctx, lane, entry, approval } = await asking(t, {

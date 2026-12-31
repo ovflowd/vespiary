@@ -10,6 +10,7 @@ import {
 } from '../approval-card.mjs';
 import { Lock } from '../approval-refusals.mjs';
 import { CommitChip, Evidence, ReviewDetails } from '../approval-review.mjs';
+import { RiskBadge, RiskLine } from '../approval-risk.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
 import { pricingChanges, PRICING_FILES } from './pricing-changes.mjs';
 
@@ -67,6 +68,8 @@ export default {
     Evidence,
     Lock,
     ReviewDetails,
+    RiskBadge,
+    RiskLine,
   },
   args: { onDecide: async () => {} },
 };
@@ -957,5 +960,54 @@ export const LongReview = {
     );
     await userEvent.click(more);
     await expect(more).toHaveAttribute('aria-expanded', 'true');
+  },
+};
+
+/**
+ * A rule names what a yes risks, on the row and in the open request. A kind a
+ * requester chose has none.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const Risks = {
+  render: () =>
+    html`<div class="stack">
+      <${ApprovalCard}
+        approval=${approval({
+          ref: 'RSK1',
+          kind: 'gate',
+          summary: 'git history rewrite: git filter-repo --path secrets.txt',
+          detail: {
+            why: 'git history rewrite',
+            command: 'git filter-repo --path secrets.txt',
+          },
+        })}
+        onDecide=${async () => {}}
+      />
+      <${ApprovalCard}
+        approval=${approval({ ref: 'RSK2', kind: 'mcp-server', summary: 'Start the issue tracker server.', detail: {} })}
+      />
+      <${ApprovalCard} approval=${approval({ ref: 'RSK3' })} />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const [breaking, securityRisk, unknown] = [
+      ...canvasElement.querySelectorAll('article'),
+    ];
+    const first = within(/** @type {HTMLElement} */ (breaking));
+
+    await expect(
+      first.getByText('Can break things', { selector: '.badge' })
+    ).toBeVisible();
+    await userEvent.click(first.getByText('Details'));
+    await expect(breaking?.querySelector('.approval-risk')).toHaveTextContent(
+      'Can break things: It rewrites Git history, which can lose work.'
+    );
+    await expect(securityRisk).toHaveTextContent('Security risk');
+    await expect(unknown).not.toHaveTextContent(/risk|break/i);
+    for (const card of [breaking, securityRisk, unknown]) {
+      await expect(card?.scrollWidth).toBeLessThanOrEqual(
+        (card?.clientWidth ?? 0) + 1
+      );
+    }
   },
 };

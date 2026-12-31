@@ -39,6 +39,7 @@
 @import './approvals/board.css';
 @import './approvals/changes.css';
 @import './projects/import-and-filters.css';
+@import './projects/rules.css';
 @import './integrations/cards.css';
 @import './components/values-and-logs.css';
 @import './chat/panel.css';

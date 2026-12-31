@@ -1,0 +1,9 @@
+/* Sentences of a project's rules page, one below the other. */
+.rule-lines {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.rule-lines + p {
+  margin-block-start: 0.75rem;
+}
