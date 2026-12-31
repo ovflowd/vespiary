@@ -7,7 +7,12 @@ import { assignments } from '#store/sql.mjs';
 import { createAuditService } from '../audit.mjs';
 import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { outcomesOf, verifiedLanding, workIds } from './followup-outcomes.mjs';
+import {
+  fixedBy,
+  outcomesOf,
+  verifiedLanding,
+  workIds,
+} from './followup-outcomes.mjs';
 import {
   followupOutcomes,
   KEEPER,
@@ -73,12 +78,6 @@ const release = row => ({
   tries: Number(row.tries) + 1,
 });
 
-/** @param {Work} work - Job that fixed it
- * @param {string} evidence - Its reviewer's or its own word
- * @returns {string} Note saying which work fixed the record. */
-const fixedBy = (work, evidence) =>
-  `Fixed by “${work.title}”. ${evidence}`.trim();
-
 /** @typedef {{outcomes:ReturnType<typeof followupOutcomes>,hidden:boolean}} Answers A job's report, and whether it may quote personal notes */
 
 /** Quote the job, unless that would show personal notes on a shared record.
@@ -120,7 +119,7 @@ function answered(row, work, answers, now) {
     return release(row);
   }
   return work.state === 'landed'
-    ? close(fixedBy(work, detail), now)
+    ? close(fixedBy(work.title, detail), now)
     : { evidence: detail };
 }
 
@@ -146,7 +145,7 @@ function settle(row, work, answers, now) {
     return answered(row, work, answers, now);
   }
   if (work.state === 'landed') {
-    return close(fixedBy(work, row.evidence ?? ''), now);
+    return close(fixedBy(work.title, row.evidence ?? ''), now);
   }
   // Work nobody touched for so long will not land either, and nor will work
   // whose review a person dismissed, unless it was approved or queued anyway.
@@ -325,7 +324,7 @@ async function sweep(deps, inspect) {
     const now = clock.now();
     const verified = verifiedLanding(row, works);
     if (verified) {
-      return close(fixedBy(verified.work, verified.detail), now);
+      return close(fixedBy(verified.work.title, verified.detail), now);
     }
     if (row.job_id !== null) {
       const work = works.get(row.job_id);

@@ -362,6 +362,108 @@ for (const driver of DRIVERS) {
     assert.equal(after.jobId, null);
   });
 
+  for (const dismissal of /** @type {const} */ ([
+    'same fix',
+    'human',
+    'exported',
+    'export in progress',
+    'different commit',
+    'different claim',
+    'unrelated automatic dismissal',
+  ])) {
+    it(`corrects only its own landed fix in a later manual review (${driver}, ${dismissal})`, async () => {
+      await using t = await services();
+      const { followups, reviews } = t.services;
+      const item = outside('claimed');
+      const reporter = await reviewed(t, [item]);
+      const [card] = await listed(t);
+      const { jobId } = await followups.queueJob(all, [card.id], by);
+      await finish(t, 'Done', { commit: next });
+      await reviews.control(jobId, 'cancel');
+      const ref = refOf(item.id);
+      await approveByHand(t, jobId, next, `Follow-up ${ref} fixed: verified`);
+      if (dismissal === 'human') {
+        await followups.update(all, card.id, 'owner', { reason: 'Accepted' });
+      }
+      await land(t, jobId);
+      await pass(t);
+      const closed = await followups.get(all, card.id);
+      assert.equal(
+        closed.dismissedBy,
+        dismissal === 'human' ? 'owner' : 'vespiary'
+      );
+      assert.equal(closed.jobId, jobId);
+      assert.equal(closed.evidence, 'verified');
+      if (dismissal === 'exported') {
+        await followups.update(all, card.id, 'owner', {
+          issueUrl: 'https://example.test/issues/1',
+        });
+      }
+      const patch = {
+        'same fix': null,
+        human: null,
+        exported: null,
+        'export in progress': ['export_started_at', t.clock.now()],
+        'different commit': [
+          'review_outcomes',
+          toJson({
+            [jobId]: {
+              status: 'fixed',
+              detail: 'verified',
+              workId: jobId,
+              head,
+            },
+          }),
+        ],
+        'different claim': ['job_id', reporter],
+        'unrelated automatic dismissal': [
+          'dismissal_reason',
+          'Nobody reported it again for 30 days',
+        ],
+      }[dismissal];
+      if (patch) {
+        const [column, value] = patch;
+        await t.store.run(
+          `UPDATE review_followups SET ${column}=? WHERE id=?`,
+          [value, card.id]
+        );
+      }
+      const before = await t.store.get(
+        'SELECT * FROM review_followups WHERE id=?',
+        [card.id]
+      );
+      await approveByHand(
+        t,
+        jobId,
+        next,
+        `Follow-up ${ref} open: still reproducible`
+      );
+      await pass(t);
+      const after = await t.store.get(
+        'SELECT * FROM review_followups WHERE id=?',
+        [card.id]
+      );
+      if (dismissal === 'same fix') {
+        assert.equal(after?.dismissed_at, null);
+        assert.equal(after?.dismissed_by, null);
+        assert.equal(after?.dismissal_reason, null);
+        assert.equal(after?.job_id, null);
+        assert.equal(after?.evidence, null);
+        assert.deepEqual(fromJson(after?.review_outcomes, {}), {
+          ...fromJson(before?.review_outcomes, {}),
+          [jobId]: {
+            status: 'open',
+            detail: 'still reproducible',
+            workId: jobId,
+            head: next,
+          },
+        });
+      } else {
+        assert.deepEqual(after, before);
+      }
+    });
+  }
+
   it(`keeps what replaced work left while its approval by hand can land (${driver})`, async () => {
     await using t = await services();
     const root = await reviewed(t, [

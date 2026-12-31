@@ -4,7 +4,12 @@ import { fromJson } from '#store/columns.mjs';
 import { assignments, forUpdate } from '#store/sql.mjs';
 
 import { matchingReport } from './followup-match.mjs';
-import { followupOutcomes, refOf } from './followup-rules.mjs';
+import {
+  followupOutcomes,
+  KEEPER,
+  refOf,
+  REOPENED,
+} from './followup-rules.mjs';
 import { reportersOf } from './followup-work.mjs';
 
 /** @import {Context} from './followup-filing.mjs' */
@@ -17,6 +22,12 @@ import { reportersOf } from './followup-work.mjs';
 /** @param {Row} row - Canonical card
  * @returns {Record<string,ReviewOutcome>} Latest review evidence per branch */
 export const outcomesOf = row => fromJson(row.review_outcomes, {});
+
+/** @param {string} title - Job that fixed the follow-up
+ * @param {string} evidence - Its reviewer's or its own word
+ * @returns {string} Reason stored when the fix lands */
+export const fixedBy = (title, evidence) =>
+  `Fixed by “${title}”. ${evidence}`.trim();
 
 /** @param {Row[]} rows - Records due for upkeep
  * @returns {string[]} Branches that can settle those records */
@@ -47,6 +58,24 @@ export function verifiedLanding(row, works) {
   }
 }
 
+/** Other automatic closures can leave a claim and its review evidence behind.
+ * @param {Row} row - Dismissed canonical card
+ * @param {Context['root']} root - Work item that owns the outcome
+ * @param {Omit<ReviewOutcome,'detail'>} verdict - New verdict
+ * @param {ReviewOutcome|undefined} prior - Previous outcome for this work
+ * @returns {boolean} Whether this review corrects the fix that closed the card */
+function correctsDismissal(row, root, verdict, prior) {
+  return (
+    row.dismissed_by === KEEPER &&
+    row.job_id === root.id &&
+    verdict.status === 'open' &&
+    prior?.status === 'fixed' &&
+    prior.workId === verdict.workId &&
+    prior.head === verdict.head &&
+    row.dismissal_reason === fixedBy(root.title, prior.detail)
+  );
+}
+
 /** Save the latest verdict for this card on this branch, independently of
  * any job that already claimed the card.
  * @param {Context} ctx - Locked work item
@@ -59,23 +88,23 @@ async function recordOutcome(
   row,
   { status, detail: text, hidden }
 ) {
-  if (
-    row.dismissed_at !== null ||
-    row.issue_url !== null ||
-    row.export_started_at !== null
-  ) {
+  if (row.issue_url !== null || row.export_started_at !== null) {
     return;
   }
   const { store, clock } = ctx.deps;
-  const id = ctx.root.id;
-  const detail = hidden ? 'A later review says so.' : scrubText(text, 500);
+  const { id } = ctx.root;
   const outcomes = outcomesOf(row);
-  outcomes[id] = {
+  const verdict = {
     status,
-    detail,
     workId: round.workId,
     head: String(round.reviewedSha),
   };
+  const reopens = row.dismissed_at !== null;
+  if (reopens && !correctsDismissal(row, ctx.root, verdict, outcomes[id])) {
+    return;
+  }
+  const detail = hidden ? 'A later review says so.' : scrubText(text, 500);
+  outcomes[id] = { ...verdict, detail };
   const change = {
     review_outcomes: JSON.stringify(outcomes),
     checked_at: 0,
@@ -88,6 +117,7 @@ async function recordOutcome(
       seen_at: clock.now(),
       ...(row.job_id === id && { evidence: null }),
     }),
+    ...(reopens && { ...REOPENED, landed: 1 }),
   };
   const { set, params } = assignments(change);
   await store.run(`UPDATE review_followups SET ${set} WHERE id=?`, [

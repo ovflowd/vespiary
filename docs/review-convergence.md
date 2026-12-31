@@ -167,8 +167,10 @@ missing tests and findings nobody can reach. A later round can still fix those.
   and which are still there. One the change causes or makes worse is reported
   like any other finding, so it can block.
 - When a manual review approves work after its loop ends, explicit follow-up outcomes
-  still count in later approvals of that commit. A later explicit outcome can change
-  the result. Put each outcome on its own line outside code blocks and quotes.
+  still count in later approvals of that commit. If Vespiary closed a follow-up
+  because its fix landed, an explicit `open` outcome reviewing that same fix
+  and commit reopens the card. Put each outcome on its own line outside code
+  blocks and quotes.
 - A blocker you or triage let through is always filed, with the severity
   triage gave it.
 - A failed check that the change did not cause is never a follow-up. It counts
