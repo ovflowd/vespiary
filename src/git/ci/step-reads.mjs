@@ -86,8 +86,8 @@ const verdictOf = (client, item) => {
 
 /** @param {CiHost['client']} client - GitHub
  * @param {string} commit - Exact commit
- * @returns {Promise<StepRun[]|null>} The repository's own runs that a push of it
- * started and that ended with a verdict, null while one still runs */
+ * @returns {ReturnType<StepHost['at']>} The repository's own runs that a push of
+ * it started and that ended with a verdict, and whether one still runs */
 async function runsAt(client, commit) {
   const items = await part(`Runs of ${commit.slice(0, 7)}`, () =>
     pages(
@@ -100,9 +100,10 @@ async function runsAt(client, commit) {
   const own = items.filter(
     item => item.head_sha === commit && item.event === 'push' && isOwn(item)
   );
-  return own.some(item => item.status !== 'completed')
-    ? null
-    : own.flatMap(item => verdictOf(client, item));
+  return {
+    runs: own.flatMap(item => verdictOf(client, item)),
+    running: own.some(item => item.status !== 'completed'),
+  };
 }
 
 /** @param {CiHost} host - Read-only adapter

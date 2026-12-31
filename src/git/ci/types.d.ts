@@ -148,7 +148,7 @@ export interface StepJob {
 export interface StepHost {
   finished(branch: string, workflows: string[]): Promise<StepRun[]>;
   jobs(run: StepRun): Promise<StepJob[]>;
-  at(sha: string): Promise<StepRun[] | null>;
+  at(sha: string): Promise<{ runs: StepRun[]; running: boolean }>;
   workflow(run: StepRun): Promise<string>;
   cause(failure: { id: number; ran: boolean }): Promise<Cause>;
   contains(branch: string, sha: string): Promise<boolean>;

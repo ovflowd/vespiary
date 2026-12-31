@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 
+import { repairUsage } from '#services/ci-repair-limits.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { BILLING, fakeActions, LOST_RUNNER } from '#test/fake-actions.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -29,10 +30,11 @@ const LOG = 'ECONNRESET while the registry was asked';
 
 /** A queue whose required check `test` is red on every candidate.
  * @param {TestServices} t - Scratch services
- * @param {{job?:Partial<FakeJob>,answer?:string,run?:{event?:string},once?:boolean,direct?:boolean,drops?:boolean}} scene -
+ * @param {{job?:Partial<FakeJob>,answer?:string,run?:{event?:string,status?:string},once?:boolean,direct?:boolean,drops?:boolean,also?:string}} scene -
  * What GitHub says about the job, what the job that looks answers, whether a
  * second run of the checks passes, whether the reviewed commit is the candidate,
- * and whether the connection drops once while the candidate is built again
+ * whether the connection drops once while the candidate is built again, and the
+ * status of another workflow of the candidate
  * @returns {Promise<Scene>} The queue and how to move it on */
 async function red(t, scene) {
   const { job = {}, answer = '', run = {}, once = false } = scene;
@@ -107,6 +109,10 @@ async function red(t, scene) {
         jobs: [{ name: 'test', conclusion: 'failure', log: LOG, ...job }],
         ...run,
       });
+      if (scene.also) {
+        const id = state.runs.length + 1;
+        state.runs.push({ id, name: 'Deploy', sha, status: scene.also });
+      }
     }
     // Commits of one second can be the same, so build the next on another base.
     if (!scene.direct && !advanced) {
@@ -424,6 +430,69 @@ for (const driver of DRIVERS) {
       const entry = await scene.entry();
       assert.ok(entry.fix);
       assert.doesNotMatch(String(entry.reason), /finding out why/);
+      const [look] = await scene.looks();
+      assert.equal(look.state, 'cancelled');
+    });
+
+    for (const action of /** @type {const} */ ([
+      'remove',
+      'retry',
+      'remove-failed',
+      'retry-failed',
+    ])) {
+      it(`drops the queued look on ${action}, which then counts for nothing`, async () => {
+        await using t = await createTestServices({ driver });
+        const scene = await red(t, {});
+        const look = await scene.untilLooked();
+        const { id } = await scene.entry();
+        const target = action.endsWith('-failed') ? scene.repo.p.id : id;
+        await control(
+          scene.repo.ctx,
+          { action, id: target },
+          'person:operator',
+          true
+        );
+        const dropped = await scene.repo.jobs.get(look.id);
+        assert.equal(dropped.state, 'cancelled');
+        const used = await repairUsage(
+          { store: t.store, clock: t.clock },
+          scene.repo.p.id,
+          ''
+        );
+        assert.equal(used.looks, 0);
+        assert.equal(used.day, 1);
+      });
+    }
+
+    it('keeps the queued look when a person pauses the queue', async () => {
+      await using t = await createTestServices({ driver });
+      const scene = await red(t, {});
+      const look = await scene.untilLooked();
+      const command = { action: /** @type {const} */ ('pause') };
+      await control(
+        scene.repo.ctx,
+        { ...command, id: scene.repo.p.id },
+        'person:operator',
+        true
+      );
+      const kept = await scene.repo.jobs.get(look.id);
+      assert.equal(kept.state, 'queued');
+    });
+
+    it('does not wait for another run that still goes', async () => {
+      await using t = await createTestServices({ driver });
+      const scene = await red(t, { also: 'waiting' });
+      await scene.untilLooked();
+      const looks = await scene.looks();
+      assert.equal(looks.length, 1);
+    });
+
+    it('waits while the run of the check still goes', async () => {
+      await using t = await createTestServices({ driver });
+      const scene = await red(t, { run: { status: 'in_progress' } });
+      await scene.passes(3);
+      const entry = await scene.entry();
+      assert.equal(entry.needsPerson, undefined, entry.reason);
     });
 
     it('leaves what failed before the setting was on', async () => {
@@ -449,6 +518,26 @@ for (const driver of DRIVERS) {
       assert.ok(entry.reason?.endsWith(WHY.unsure), entry.reason);
       const looks = await scene.looks();
       assert.equal(looks.length, 0);
+    });
+
+    it('leaves the looks after a landing out of its three', async () => {
+      await using t = await createTestServices({ driver });
+      const scene = await red(t, {});
+      for (let i = 0; i < 3; i++) {
+        await t.services.queue.enqueue(
+          {
+            project: scene.repo.p.id,
+            title: 'look after a landing',
+            prompt: 'look',
+            mode: 'ro',
+            metadata: { ciRepair: `repair-${i}` },
+          },
+          { by: 'ci-repair' }
+        );
+      }
+      await scene.passes(6);
+      const { ciCause, reason } = await scene.entry();
+      assert.ok(ciCause?.job, reason);
     });
 
     it('starts no job beyond the causes of a day', async () => {

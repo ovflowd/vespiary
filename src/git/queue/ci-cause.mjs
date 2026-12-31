@@ -75,19 +75,17 @@ function judge({ report, jobs, logless }) {
 /** @param {ReturnType<typeof stepReaders>} readers - GitHub
  * @param {string} commit - Candidate
  * @param {string} check - Name of the required check
- * @returns {Promise<Red[]|null>} Its failed jobs, null while a run goes on */
+ * @returns {Promise<Red[]|null>} Its failed jobs, null while a run that may
+ * still bring one goes on */
 async function redJobs(readers, commit, check) {
-  const runs = await readers.at(commit);
-  if (!runs) {
-    return null;
-  }
+  const { runs, running } = await readers.at(commit);
   const red = [];
   for (const run of runs.filter(item => item.failing)) {
     const jobs = await readers.jobs(run);
     const own = jobs.filter(job => job.failing && job.name === check);
     red.push(...own.map(job => ({ ...job, run })));
   }
-  return red;
+  return !red.length && running ? null : red;
 }
 
 /** Ask GitHub, and where it does not say why, start the job that reads the log.

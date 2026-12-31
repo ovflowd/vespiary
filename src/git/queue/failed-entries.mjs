@@ -1,5 +1,6 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
+import { dropLooks } from './drop-looks.mjs';
 import { edit, sortEntries } from './edit-entry.mjs';
 import { activeWork, effortsOf } from './entry-work.mjs';
 import { policyFor } from './policy.mjs';
@@ -117,6 +118,7 @@ export async function changeFailed(
   }
   sortEntries(lane.entries);
   await saveLane(ctx, old, lane);
+  await dropLooks(ctx, old, lane);
   for (const { id } of failed) {
     await ctx.services.audit.record({
       actor,

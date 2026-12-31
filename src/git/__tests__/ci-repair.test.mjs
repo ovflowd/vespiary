@@ -417,6 +417,26 @@ for (const driver of DRIVERS) {
       assert.equal(messages.filter(m => m.includes(TOLD.causes)).length, 1);
     });
 
+    it('leaves the looks of the merge queue out of its three', async () => {
+      for (const ciEntry of ['one', 'two', 'three']) {
+        await s.queue.enqueue(
+          {
+            project,
+            title: 'Look',
+            prompt: 'p',
+            mode: 'ro',
+            metadata: { ciEntry },
+          },
+          { by }
+        );
+        await finish('Step 1: code');
+      }
+      push(1, [red('Stories')]);
+      await look();
+      const all = await modes();
+      assert.deepEqual(all, ['ro', 'ro', 'ro', 'ro']);
+    });
+
     it('counts the jobs of all repairs of a day', async () => {
       for (const id of [1, 3]) {
         const name = `Flow ${id}`;

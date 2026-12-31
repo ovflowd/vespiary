@@ -187,22 +187,27 @@ export async function repairHold(deps, row) {
 /** @param {Pick<ServiceDeps,'store'|'clock'>} deps - Job store
  * @param {string} project - Project id
  * @param {string} repair - Repair
- * @returns {Promise<{jobs:number,day:number,causes:number}>} Jobs of this repair,
- * and those of all repairs of the project in the last day */
+ * @returns {Promise<{jobs:number,day:number,causes:number,looks:number}>} Jobs of
+ * this repair, and in the last day those of all repairs of the project, its cause
+ * jobs after a landing and the merge queue's. A look dropped before it started
+ * cost nothing */
 export async function repairUsage({ store, clock }, project, repair) {
   const since = clock.now() - DAY_MS;
   const row = await store.get(
     `SELECT COUNT(CASE WHEN (metadata ->> 'ciRepair') = ? THEN 1 END) AS jobs,
        COUNT(CASE WHEN created_at > ? THEN 1 END) AS day,
-       COUNT(CASE WHEN created_at > ? AND created_by = ? AND mode = 'ro' THEN 1 END) AS causes
+       COUNT(CASE WHEN created_at > ? AND created_by = ? AND mode = 'ro' AND (metadata ->> 'ciRepair') IS NOT NULL THEN 1 END) AS causes,
+       COUNT(CASE WHEN created_at > ? AND created_by = ? AND (metadata ->> 'ciEntry') IS NOT NULL
+         AND (state <> 'cancelled' OR started_at IS NOT NULL) THEN 1 END) AS looks
      FROM jobs WHERE project_id = ?
      AND ((metadata ->> 'ciRepair') IS NOT NULL OR (metadata ->> 'ciEntry') IS NOT NULL)`,
-    [repair, since, since, CI_REPAIR, project]
+    [repair, since, since, CI_REPAIR, since, CI_REPAIR, project]
   );
   return {
     jobs: Number(row?.jobs),
     day: Number(row?.day),
     causes: Number(row?.causes),
+    looks: Number(row?.looks),
   };
 }
 

@@ -49,7 +49,7 @@ export async function causeState(deps, project, failure) {
   const row = await deps.store.get(`${columns} ${where}`, values);
   if (!row) {
     const used = await repairUsage(deps, project.id, '');
-    const causes = used.causes >= LIMITS.causes ? 'causes' : undefined;
+    const causes = used.looks >= LIMITS.causes ? 'causes' : undefined;
     return { over: causes ?? (overLimit(used, 1) && 'day') };
   }
   const id = String(row.id);

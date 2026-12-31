@@ -313,8 +313,10 @@ GitHub about the failed job of the candidate. Only runs of this repository that 
 
 Running the checks once more means the queue builds the candidate again. Where the candidate is the
 reviewed commit itself, GitHub does not run again, so the queue tells you. The job that looks gets no
-access to GitHub or Vespiary, and the fix job never sees the log. These jobs count against the daily
-limits of [CI repairs](ci-observe.md), whether or not that switch is on. The queue also tells you when
+access to GitHub or Vespiary, and the fix job never sees the log. The queue starts at most three such
+jobs a day in a project, apart from the three of [CI repairs](ci-observe.md), and they count towards
+the 16 jobs a day there, whether or not that switch is on. A required check that is no GitHub Actions
+run of a push, such as an app or a commit status, gets no automatic fix. The queue also tells you when
 it cannot find out within six hours, or when a node of another Vespiary release held the search back
 that long. **Queue fix** and **Retry** stay yours at any time.
 

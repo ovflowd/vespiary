@@ -17,6 +17,7 @@ import {
 } from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
 import { dropGrant } from './declined.mjs';
+import { dropLooks } from './drop-looks.mjs';
 import {
   assertIdle,
   edit,
@@ -397,6 +398,7 @@ async function persistControl(
       },
     });
   });
+  await dropLooks(ctx, old, lane);
 }
 
 /** @param {Lane} old - Stored queue

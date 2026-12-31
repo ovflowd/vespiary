@@ -123,7 +123,8 @@ Vespiary stops and sends one message when it reaches a limit:
 - two repair jobs, or eight jobs in all for one repair, with the job that looked for the cause, reviews
   and fix rounds. A repair starts only if there is room for its review. A step that is red again within
   a day belongs to the same repair, and a step that turns red meanwhile joins it;
-- three jobs a day that look for a cause, or 16 jobs a day for all repairs of the project;
+- three jobs a day that look for a cause, or 16 jobs a day for all repairs of the project. The
+  [merge queue](merge-queue.md) has three cause jobs of its own, which count towards the 16;
 - three repairs of a step in seven days. Numbers in its name do not make it another step.
 
 These numbers count what Vespiary and its agents start. Agent jobs of the merge queue for a repair
