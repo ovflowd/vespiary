@@ -252,3 +252,13 @@ export interface ErrorResponse {
   status: number;
   body: { error: { code: string; message: string; details?: unknown } };
 }
+
+/** Finished JSON of slow pages, for routes only (`page-cache.mjs`). */
+export interface PageCache {
+  cached(
+    page: string,
+    scope: readonly string[] | null,
+    params: Record<string, string | undefined>,
+    compute: () => Promise<Record<string, unknown>>
+  ): Promise<string>;
+}

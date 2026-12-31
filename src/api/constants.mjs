@@ -306,3 +306,22 @@ export const IN_LINE_GETS = new Set([
   '/api/v1/sources/git/:account/branches',
   '/api/v1/sources/remotes/:id/browse',
 ]);
+
+/**
+ * The page cache (`page-cache.mjs`). A page is kept only when computing it took
+ * this long, so a small install never sees old numbers.
+ */
+export const PAGE_CACHE_SLOW_MS = 15;
+
+/** How old a kept page may be and be answered as it is. */
+export const PAGE_CACHE_FRESH_MS = 30_000;
+
+/**
+ * How old it may be and still be answered, while it is computed again. An older
+ * one makes the caller wait.
+ */
+export const PAGE_CACHE_STALE_MS = 5 * 60_000;
+
+/** How many pages are kept, and the largest one, in bytes. */
+export const PAGE_CACHE_ENTRIES = 100;
+export const PAGE_CACHE_MAX_BYTES = 1_000_000;

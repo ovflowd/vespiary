@@ -181,7 +181,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Report tokens and cost',
     description:
-      'Grouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
+      'Grouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days. A report that takes long to compute is answered from memory for up to 30 seconds, and once more up to 5 minutes old while it is computed again; `asOf` is when its numbers were read, in ms.',
     roles: READ,
     projects: 'scoped',
     query: usageQuery(DOCS_CLOCK),

@@ -128,6 +128,7 @@ const VOLATILE = new Set([
   'at',
   'uptime',
   'uptimeSec',
+  'asOf',
   'startedAt',
   'lastSeenAt',
   'lastSeenAgoMs',

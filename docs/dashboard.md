@@ -464,6 +464,13 @@ passkey confirmation; one of the last ten minutes counts. Requests use their def
 The page lists any skipped requests and why they were skipped. Decisions
 without a default need an explicit choice.
 
+## Usage
+
+On a large database, adding up a long period takes a while, so Vespiary answers such a report from
+[memory](architecture.md#reports-kept-in-memory) for a while. The numbers can then be up to 30
+seconds old, or 5 minutes old the first time you come back to them, and the page says **As of** with
+their time.
+
 ## Logs
 
 Logs lists what happened across the cluster, newest first: jobs, requests, approvals, the

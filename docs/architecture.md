@@ -219,6 +219,23 @@ each would hold one of the six connections a browser opens to a host over HTTP/1
 drops opens again by itself, and the streams that have event ids go on after the last one the page
 got. Where it cannot open at all, the page follows the same routes as server-sent events.
 
+### Reports kept in memory
+
+`GET /usage` adds up every usage row of its period, which takes a while on a large database, so the
+daemon keeps a slow report in memory, with SQLite and with PostgreSQL:
+
+- Only a report that took 15 ms or more to compute is kept. A small install computes every one.
+- It is kept per query and per set of projects, read from the database on every request. Whoever
+  loses a project gets another entry with their next request; callers with the same projects share
+  one, as their answer is the same.
+- Up to 30 seconds old it is answered as it is. Up to 5 minutes it is answered at once and computed
+  again behind. An older one is computed while the caller waits. `asOf` in the answer is when its
+  numbers were read, and the Usage page says so from 30 seconds on.
+- At most 100 reports of up to 1 MB each, the oldest first out. A restart drops them.
+
+It is for showing only: budgets, limits, `vespiary status` and the agents' tools read the database.
+A test fails if anything but a route imports it (`src/api/page-cache.mjs`).
+
 ## The queue
 
 ```mermaid
