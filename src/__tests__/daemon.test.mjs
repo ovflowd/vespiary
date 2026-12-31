@@ -23,6 +23,7 @@ import { DAY_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { processExists } from '#core/proc.mjs';
 import { runCommand } from '#core/process.mjs';
+import { createSecrets, parseMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { startDaemon } from '#src/daemon.mjs';
@@ -342,10 +343,15 @@ describe('daemon', () => {
     const text = `This master key does not open every stored secret. Put the original key back at ${file} and restart. If it is lost or already there, enter the credentials that stopped working again.`;
     const lost = await start(({ secrets }) => secrets.update(ids[0], 'again'));
     const partly = await start(({ secrets }) => secrets.remove(ids[0]));
+    const theirs = createSecrets(parseMasterKey(original)).keyId;
     for (const open of [lost, partly]) {
-      assert.deepEqual(
-        open.map(alert => alert.data.text),
-        [text]
+      const [master, chat, ...rest] = open.map(alert => alert.data);
+      assert.deepEqual(rest, []);
+      assert.equal(master?.text, text);
+      assert.equal(chat?.kind, 'chat_key');
+      assert.match(
+        String(chat?.text),
+        new RegExp(`not the one for private chats \\(theirs: ${theirs},`)
       );
     }
     await writeFile(file, original);

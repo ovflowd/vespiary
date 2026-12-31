@@ -464,6 +464,19 @@ export const PRIVATE_DECISION =
 /** Why a request left the orchestrator's queue when it was too slow. */
 export const LATE_NOTE = 'The orchestrator did not answer.';
 
+/** What a plain column holds when its text is in the sealed one beside it. */
+export const SEALED_MARKER = '[Encrypted. Update Vespiary to read this.]';
+/** What sealed text reads as under another master key. */
+export const UNREADABLE =
+  '[Cannot be read: encrypted with another master key.]';
+/** A private chat's request title: never the first line of its text. */
+export const PRIVATE_TITLE = 'Private chat';
+/** The kv namespace and key that hold the id of the key chats are sealed with. */
+export const CHAT_KEY = /** @type {const} */ ({
+  namespace: 'private-text',
+  key: 'key-id',
+});
+
 export const PROGRESS_TEXT_MAX = 2000;
 export const OUTPUT_TAIL_LINES = 200;
 /** Finished jobs `unacked` scans, newest first. */

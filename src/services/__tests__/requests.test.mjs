@@ -22,7 +22,8 @@ describe('requests service', () => {
       fromLabel: 'Alice',
       priority: 5,
     });
-    assert.equal(posted.title, 'Please deploy the docs');
+    // A private chat's title never takes its words.
+    assert.equal(posted.title, 'Private chat');
     assert.equal(posted.status, 'open');
     assert.deepEqual(posted.replies, []);
     const agent = await t.services.requests.post({
@@ -31,6 +32,7 @@ describe('requests service', () => {
       fromLabel: 'agent',
       sessionId: 's1',
     });
+    assert.equal(agent.title, 'need a key');
 
     const second = await t.services.requests.list({ offset: 1, limit: 1 });
     assert.deepEqual(

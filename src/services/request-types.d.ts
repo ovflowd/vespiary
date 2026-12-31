@@ -24,6 +24,8 @@ export interface UndeliveredReply extends Reply {
   chatKind: string | null;
   chatId: string | null;
   personId: string | null;
+  /** Its text is sealed with another master key than this node's. */
+  unreadable?: boolean;
 }
 
 export interface HumanRequest {

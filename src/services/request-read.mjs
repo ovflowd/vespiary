@@ -2,8 +2,14 @@ import { invalid, notFound } from '#core/errors.mjs';
 import { num } from '#store/columns.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 
-import { MAX_MINE_LIMIT, MINE_LIMIT, PRIVATE_DECISION } from './constants.mjs';
+import {
+  MAX_MINE_LIMIT,
+  MINE_LIMIT,
+  PRIVATE_DECISION,
+  UNREADABLE,
+} from './constants.mjs';
 import { clampLimit } from './pagination.mjs';
+import { aadOf, openColumn, readColumn } from './private-text.mjs';
 import { seesProject } from './read-scope.mjs';
 import { countMatching, oldestFirst, requestFilter } from './request-query.mjs';
 import { routing } from './request-thread.mjs';
@@ -23,10 +29,11 @@ import { routing } from './request-thread.mjs';
 /**
  * Maps a `requests` row, without its replies.
  *
+ * @param {ServiceDeps['secrets']} secrets - Opens a private chat's text
  * @param {Row} row - The row
  * @returns {HumanRequest} The request
  */
-const toRequest = row => ({
+const toRequest = (secrets, row) => ({
   id: row.id,
   kind: row.kind,
   waitingOn: row.waiting_on,
@@ -36,7 +43,12 @@ const toRequest = row => ({
   closeReason: row.close_reason ?? null,
   title: row.title,
   parentRequestId: row.parent_request_id ?? null,
-  text: row.text,
+  text: readColumn(
+    secrets,
+    row.text,
+    row.text_sealed,
+    aadOf.request(row.id, row.person_id)
+  ),
   ...routing(row),
   fromLabel: row.from_label,
   sessionId: row.session_id ?? null,
@@ -52,15 +64,29 @@ const toRequest = row => ({
 });
 
 /**
+ * @param {ServiceDeps['secrets']} secrets - Opens a private chat's text
+ * @param {Row} row - A `replies` row
+ * @returns {string | null} Its text, or null when it cannot be opened
+ */
+const replyText = (secrets, row) =>
+  openColumn(
+    secrets,
+    row.text,
+    row.text_sealed,
+    aadOf.reply(row.id, row.request_id)
+  );
+
+/**
  * Maps a `replies` row.
  *
  * @param {Row} row - The row
+ * @param {string | null} text - What `replyText` gave for it
  * @returns {Reply} The reply
  */
-const toReply = row => ({
+const toReply = (row, text) => ({
   id: row.id,
   requestId: row.request_id,
-  text: row.text,
+  text: text ?? UNREADABLE,
   by: row.by,
   at: Number(row.at),
   deliveredAt: num(row.delivered_at),
@@ -69,13 +95,13 @@ const toReply = row => ({
 /**
  * Maps request rows and attaches their replies, oldest first.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ServiceDeps} deps - The store and master key
  * @param {Row[]} rows - The `requests` rows
  * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
  * @returns {Promise<HumanRequest[]>} The requests with their replies
  */
-const withReplies = async ({ store }, rows, scope = null) => {
-  const requests = rows.map(toRequest);
+const withReplies = async ({ store, secrets }, rows, scope = null) => {
+  const requests = rows.map(row => toRequest(secrets, row));
 
   if (requests.length === 0) {
     return requests;
@@ -89,7 +115,10 @@ const withReplies = async ({ store }, rows, scope = null) => {
   const visible = replyRows.filter(
     row => row.project_id === null || seesProject(scope, row.project_id)
   );
-  const replies = Map.groupBy(visible.map(toReply), reply => reply.requestId);
+  const replies = Map.groupBy(
+    visible.map(row => toReply(row, replyText(secrets, row))),
+    reply => reply.requestId
+  );
 
   return requests.map(request => ({
     ...request,
@@ -227,7 +256,7 @@ export const mine = async (deps, who, scope = null) => {
  * @returns {Promise<HumanRequest[]>} The requests, without replies
  */
 export const unanswered = async (
-  { store, clock },
+  { store, clock, secrets },
   olderThanMs,
   waitingOn = 'agent'
 ) => {
@@ -237,7 +266,7 @@ export const unanswered = async (
     [waitingOn, clock.now() - olderThanMs]
   );
 
-  return rows.map(toRequest);
+  return rows.map(row => toRequest(secrets, row));
 };
 
 /**
@@ -249,7 +278,7 @@ export const unanswered = async (
  * their source, and whether to also relay replies to dashboard posters
  * @returns {Promise<UndeliveredReply[]>} The replies
  */
-export const undeliveredReplies = async ({ store }, options = {}) => {
+export const undeliveredReplies = async ({ store, secrets }, options = {}) => {
   const dashboard = options.includeDashboard
     ? " OR (r.source = 'web' AND r.person_id IS NOT NULL)"
     : '';
@@ -269,11 +298,17 @@ export const undeliveredReplies = async ({ store }, options = {}) => {
     ]
   );
 
-  return rows.map(row => ({
-    ...toReply(row),
-    ...routing(row),
-    projectId: row.project_id,
-  }));
+  return rows.map(row => {
+    const text = replyText(secrets, row);
+
+    return {
+      ...toReply(row, text),
+      ...routing(row),
+      projectId: row.project_id,
+      // The notice stands in for the words: the relay must not send it.
+      ...(text === null && { unreadable: true }),
+    };
+  });
 };
 
 /**

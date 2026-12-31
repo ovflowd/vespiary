@@ -24,7 +24,11 @@ import { DEFAULT_INTERVALS, PIDFILE_MODE } from './constants.mjs';
 import { handleSignals } from './daemon-signals.mjs';
 import { startTimers } from './daemon-timers.mjs';
 import { createDefaultModules, createModuleRegistry } from './modules.mjs';
-import { assertNotRunning, checkHome, checkStart } from './start-checks.mjs';
+import {
+  assertNotRunning,
+  checkBeforeListening,
+  checkStart,
+} from './start-checks.mjs';
 import { prepareStore, storeClockFor } from './start-store.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -137,8 +141,9 @@ const startLeadership = async (elector, registry, { log, shutdown }) => {
  *
  * @param {DaemonOptions} options - The daemon options
  * @returns
- * {Promise<Omit<ModuleContext, 'services' | 'clock' | 'isLeader' | 'leaderEpoch' | 'verifyLeader' | 'url'> & { env: NodeJS.ProcessEnv, sink: LogSink | null }>}
- * The node's base context, and the sink of its errors when it made its log
+ * {Promise<Omit<ModuleContext, 'services' | 'clock' | 'isLeader' | 'leaderEpoch' | 'verifyLeader' | 'url'> & { env: NodeJS.ProcessEnv, sink: LogSink | null, keyCreated: boolean }>}
+ * The node's base context, the sink of its errors when it made its log, and
+ * whether this start created the master key
  */
 export const loadNode = async options => {
   const env = options.env ?? process.env;
@@ -200,6 +205,7 @@ export const loadNode = async options => {
     nodeId,
     events,
     secrets: createSecrets(masterKey.key),
+    keyCreated: masterKey.created,
     sink,
   };
 };
@@ -319,7 +325,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
 
   const api = { url: /** @type {string | null} */ (null) };
   const ctx = createContext(node, { services, clock, elector, api });
-  await checkHome(ctx);
+  await checkBeforeListening(ctx, node.keyCreated);
   const modules = options.modules ?? createDefaultModules();
   const registry = createModuleRegistry({ modules, ctx });
   const server = await createApiServer({ ctx, modules });

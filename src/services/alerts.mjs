@@ -25,6 +25,7 @@ const summaries = new Map([
   ['agent_unit', 'The agent unit is from an earlier release'],
   ['branch.conflict', 'Branch conflicts with its target'],
   ['branch.unsaved', 'Branch not pushed'],
+  ['chat_key', 'Private chats are not encrypted: wrong master key'],
   ['empty_store', 'This may be the wrong database'],
   ['executor.git_sandbox', 'No jobs start: the Git sandbox does not work'],
   ['executor.git_sandbox_works', 'The Git sandbox works again'],

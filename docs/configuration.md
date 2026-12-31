@@ -145,6 +145,23 @@ missing recipients and retire the original entry and marker together.
 Every member of a cluster needs the same key. Generate one with `openssl rand -base64 32` and give
 it to each node with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.
 
+The text of [private chats](security.md#private-chats) is encrypted with the key too. The first node
+records the id of the key, and each node compares its own at every start. A node with another key
+starts and raises an alert. It writes new chats in plain text, shows the older ones as unreadable and
+holds back their unsent answers. Put the original key back and restart it. A key that Vespiary made
+at a start on a database that already had private chats is not recorded as theirs, also not at later
+starts.
+
+If the key is lost, the encrypted chats are lost with it, like the stored secrets. To accept a new
+key, stop every node and run this on the database, with the id of the new key, which the alert names
+as `this one`:
+
+```sql
+DELETE FROM kv WHERE namespace = 'private-text' AND key = 'key-id';
+INSERT INTO kv (namespace, key, value, updated_at)
+VALUES ('private-text', 'key-id', '"<key id>"', 0);
+```
+
 ### Seed
 
 For new accounts, local models or channels, first apply the file with

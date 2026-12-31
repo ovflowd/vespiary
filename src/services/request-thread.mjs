@@ -8,6 +8,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { LATE_NOTE, PRIVATE_DECISION } from './constants.mjs';
 import { NOTE_CHOICE } from './decision-input.mjs';
+import { aadOf, sealWhen } from './private-text.mjs';
 import {
   isFollowUp,
   MISSED,
@@ -212,9 +213,15 @@ export const reply = async (deps, id, text, options) => {
     const sentAt = own ? NEVER_SENT : null;
     const now = await replyTime(deps, id);
 
+    const columns = sealWhen(
+      deps,
+      row.chat_kind === 'dm',
+      body,
+      aadOf.reply(replyId, id)
+    );
     await store.run(
-      'INSERT INTO replies (id, request_id, text, by, at, project_id, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [replyId, id, body, options.by, now, projectId, sentAt]
+      'INSERT INTO replies (id, request_id, text, text_sealed, by, at, project_id, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [replyId, id, ...columns, options.by, now, projectId, sentAt]
     );
     const returned = !closing && (own || answersHandOff(row, options));
     await moveThread(store, row, options, { now, own, returned });

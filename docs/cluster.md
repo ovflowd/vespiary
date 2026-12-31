@@ -202,7 +202,8 @@ the indexes are there, no member can write jobs or events, so the leader would l
 ([other cases](configuration.md#bootstrap-config)).
 
 Generate the master key before the first `init`, which otherwise creates a new one. A member with a
-different key cannot read the secrets the others stored.
+different key cannot read the secrets the others stored, and writes private chats unencrypted
+([the master key](configuration.md#the-master-key)).
 
 Give the dashboard one address that reaches any member, such as a load balancer or a Kubernetes
 Service, and list it in `dashboard.origins`.

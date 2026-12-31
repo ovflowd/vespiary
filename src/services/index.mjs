@@ -32,6 +32,7 @@ import { inboxOf } from './notifications.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { checkedWrites } from './people-basics.mjs';
 import { createPeopleService } from './people.mjs';
+import { createPrivateTextService } from './private-text.mjs';
 import { createProjectsService } from './projects.mjs';
 import { createPushDevices } from './push-devices.mjs';
 import { createQueueService } from './queue.mjs';
@@ -124,6 +125,7 @@ export const createServices = options => {
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
     ...createConversations(deps, services, { paths, inbox }),
+    privateText: createPrivateTextService({ ...deps, secretsService }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     runners: createRunnersService(deps, {

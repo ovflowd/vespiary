@@ -75,6 +75,29 @@ const report = async ({ services, log, nodeId }, kind, text) => {
 };
 
 /**
+ * Finds out whether this node's key is the one private chats are sealed with.
+ * On another key it writes them plain and raises an alert.
+ *
+ * @param {ModuleContext} ctx - Daemon services
+ * @param {boolean} keyCreated - Whether this start created the master key
+ * @returns {Promise<void>}
+ */
+const checkChatKey = async (ctx, keyCreated) => {
+  const { services, config } = ctx;
+  const { ok, stored, own } = await services.privateText.claim({ keyCreated });
+  if (ok) {
+    return;
+  }
+  const { masterKey } = config;
+  const place = 'file' in masterKey ? masterKey.file : masterKey.env;
+  await report(
+    ctx,
+    'chat_key',
+    `This master key is not the one for private chats (theirs: ${stored ?? 'unknown'}, this one: ${own}). Chats written on this node are not encrypted, and older ones cannot be read here. Put the original key back at ${place} and restart. If it is lost, see docs/configuration.md.`
+  );
+};
+
+/**
  * What the owner has to do about files that the daemon cannot change. A job
  * can have made and named them, so no sentence is a command with their path.
  *
@@ -109,7 +132,7 @@ export const homeProblems = ({ foreign, failed, toJobs }) => {
  * @param {ModuleContext} ctx - Daemon services
  * @returns {Promise<void>} When it is done, or the start need not wait longer
  */
-export const checkHome = ctx =>
+const checkHome = ctx =>
   stripHomeWrites(ctx, async writes => {
     const problems = homeProblems(writes);
     if (problems.length > 0) {
@@ -120,6 +143,19 @@ export const checkHome = ctx =>
       );
     }
   });
+
+/**
+ * What has to be done before the API listens: the programs the daemon runs, and
+ * the key, so that a node with another one never seals a chat.
+ *
+ * @param {ModuleContext} ctx - Daemon services
+ * @param {boolean} keyCreated - Whether this start created the master key
+ * @returns {Promise<void>}
+ */
+export const checkBeforeListening = async (ctx, keyCreated) => {
+  await checkHome(ctx);
+  await checkChatKey(ctx, keyCreated);
+};
 
 /**
  * Finds a Git that is too old. A satellite that only shares files or hosts

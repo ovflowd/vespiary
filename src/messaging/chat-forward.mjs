@@ -12,7 +12,6 @@ import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
   DM_CONTEXT_CHARS,
   DM_CONTEXT_MS,
-  DM_CONTEXT_NAMESPACE,
   OWNER_PRIORITY,
   QUOTE_CHARS,
   RECEIVED,
@@ -188,7 +187,7 @@ const collectAttachments = async (deps, sent) => {
 const dmContext = async ({ services, clock }, { runtime, person, message }) => {
   const last = await (runtime.id === WEB_CHANNEL_ID
     ? services.webChat.chatContext(person.id, message.messageId)
-    : services.kv.get(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`));
+    : services.privateText.lastDm(`${runtime.id}:${person.id}`));
 
   if (!last?.text || clock.now() - Number(last.at) > DM_CONTEXT_MS) {
     return '';

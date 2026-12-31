@@ -98,6 +98,7 @@ import * as jobWaits from './102_job_waits.mjs';
 import * as textSearch from './103_text_search.mjs';
 import * as pageSums from './104_page_sums.mjs';
 import * as checkHistoryStopped from './105_check_history_stopped.mjs';
+import * as encryptedChats from './106_encrypted_chats.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -203,4 +204,5 @@ export const MIGRATIONS = [
   textSearch,
   pageSums,
   checkHistoryStopped,
+  encryptedChats,
 ];

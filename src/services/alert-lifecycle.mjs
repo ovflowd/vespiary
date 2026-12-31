@@ -223,6 +223,7 @@ const subjectOutcome = (alert, current) => {
     case 'node':
       return [
         'agent_unit',
+        'chat_key',
         'executor.git_sandbox',
         'git_version',
         'home',

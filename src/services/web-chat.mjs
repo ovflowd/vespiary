@@ -6,19 +6,21 @@ import { toJson } from '#store/columns.mjs';
 
 import { postKind } from './notification-posts.mjs';
 import {
+  aadOf,
+  openColumn,
+  sealColumn,
+  sealField,
+  sealWhen,
+} from './private-text.mjs';
+import {
   conversations,
   changeConversation,
   nameConversation,
   pruneConversations,
   selectedChat,
 } from './web-chat-conversations.mjs';
-import {
-  chatContext,
-  messageOf,
-  list,
-  readState,
-  notices,
-} from './web-chat-history.mjs';
+import { chatContext, list, readState, notices } from './web-chat-history.mjs';
+import { messageOf } from './web-chat-message.mjs';
 import {
   deletedUploads,
   deleteUploads,
@@ -32,7 +34,6 @@ import {
  *   ServiceDeps,
  *   WebChatMessage,
  *   WebChatMessageInput,
- *   WebChatPart,
  *   WebChatUpload,
  *   WebChatUploadInput,
  * } from './types.d.ts'
@@ -42,10 +43,11 @@ import {
 /**
  * An upload row, with where it is stored.
  *
+ * @param {ServiceDeps['secrets']} secrets - Opens the file's name
  * @param {Row} row - The row
  * @returns {WebChatUpload} The upload
  */
-const uploadOf = row => ({
+const uploadOf = (secrets, row) => ({
   id: row.id,
   personId: row.person_id,
   messageId: row.message_id === null ? null : Number(row.message_id),
@@ -53,7 +55,14 @@ const uploadOf = row => ({
   path: row.path,
   mime: row.mime,
   size: Number(row.size),
-  original: row.original,
+  // Without its name the download is called by the upload's id.
+  original:
+    openColumn(
+      secrets,
+      row.original,
+      row.original_sealed,
+      aadOf.upload(row.id)
+    ) ?? '',
   createdAt: Number(row.created_at),
   attachedAt: row.attached_at === null ? null : Number(row.attached_at),
 });
@@ -88,6 +97,24 @@ const destination = async (deps, input) => {
 };
 
 /**
+ * What a person wrote, and the answer on their request, are sealed.
+ *
+ * @param {ServiceDeps} deps - The master key and store
+ * @param {WebChatMessageInput} input - The message
+ * @returns {[string, string | null]} The `text` and `text_sealed` columns
+ */
+const textColumns = (deps, input) => {
+  const { direction, requestId, notificationKeys, kind, personId } = input;
+
+  return sealWhen(
+    deps,
+    direction === 'in' || Boolean(requestId),
+    notificationKeys || kind === 'approval' ? '' : input.text,
+    aadOf.chat(personId)
+  );
+};
+
+/**
  * Adds a message to a person's thread.
  *
  * @param {ServiceDeps} deps - The store and clock
@@ -95,20 +122,21 @@ const destination = async (deps, input) => {
  * @returns {Promise<WebChatMessage>} The stored message
  */
 const append = async (deps, original) => {
-  const { store, clock } = deps;
+  const { store, clock, secrets } = deps;
   const { id, cleared } = await destination(deps, original);
   const input = cleared
     ? { ...original, text: '', parts: [], notificationKeys: undefined }
     : original;
+  const body = textColumns(deps, input);
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects, notification_kind, required_permission, conversation_id, cleared)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, text_sealed, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects, notification_kind, required_permission, conversation_id, cleared)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
       input.notificationKeys ? 'digest' : input.kind,
-      input.notificationKeys || input.kind === 'approval' ? '' : input.text,
+      ...body,
       toJson(input.notificationKeys ?? input.parts ?? []),
       input.requestId ?? null,
       clock.now(),
@@ -124,7 +152,7 @@ const append = async (deps, original) => {
     ]
   );
 
-  return messageOf(/** @type {Row} */ (row));
+  return messageOf(secrets, /** @type {Row} */ (row));
 };
 
 /**
@@ -203,37 +231,40 @@ const linkRequest = async ({ store }, personId, messageId, requestId) => {
  * @param {WebChatUploadInput} input - The file
  * @returns {Promise<WebChatUpload>} The upload
  */
-const addUpload = async ({ store, clock }, input) => {
+const addUpload = async (deps, input) => {
+  const { store, clock, secrets } = deps;
   const now = clock.now();
+  const id = newId(ID_PREFIX.webUpload, now);
+  const original = sealColumn(deps, input.original, aadOf.upload(id));
   const row = await store.get(
     `INSERT INTO web_chat_uploads
-       (id, person_id, kind, path, mime, size, original, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (id, person_id, kind, path, mime, size, original, original_sealed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
-      newId(ID_PREFIX.webUpload, now),
+      id,
       input.personId,
       input.kind,
       input.path,
       input.mime,
       input.size,
-      input.original,
+      ...original,
       now,
     ]
   );
 
-  return uploadOf(/** @type {Row} */ (row));
+  return uploadOf(secrets, /** @type {Row} */ (row));
 };
 
 /**
  * One of a person's uploads.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ServiceDeps} deps - The store and master key
  * @param {string} personId - Whose
  * @param {string} id - The upload
  * @returns {Promise<WebChatUpload | null>} The upload, or null when it is
  * not theirs or gone
  */
-const upload = async ({ store }, personId, id) => {
+const upload = async ({ store, secrets }, personId, id) => {
   const row = await store.get(
     `SELECT * FROM web_chat_uploads WHERE id = ? AND person_id = ?
        AND (message_id IS NULL OR EXISTS (
@@ -242,7 +273,7 @@ const upload = async ({ store }, personId, id) => {
     [id, personId]
   );
 
-  return row ? uploadOf(row) : null;
+  return row ? uploadOf(secrets, row) : null;
 };
 
 /**
@@ -339,7 +370,6 @@ const post = (deps, { personId, text, uploadIds, conversationId }) =>
       text,
     });
     const uploads = await attach(deps, personId, uploadIds, message.id);
-    /** @type {WebChatPart[]} */
     const parts = uploads.map(file => ({
       type: file.kind,
       uploadId: file.id,
@@ -349,9 +379,13 @@ const post = (deps, { personId, text, uploadIds, conversationId }) =>
     }));
 
     if (parts.length > 0) {
+      const stored = parts.map(part => ({
+        ...part,
+        ...sealField(deps, 'name', part.name, aadOf.upload(part.uploadId)),
+      }));
       await deps.store.run(
         'UPDATE web_chat_messages SET parts = ? WHERE id = ?',
-        [toJson(parts), message.id]
+        [toJson(stored), message.id]
       );
     }
 
@@ -388,7 +422,7 @@ const prune = (deps, { before, pendingBefore }) =>
     // A message whose answer may still come keeps saying where it goes, without
     // its text: 2 is past the retention, 1 is what the person cleared.
     await deps.store.run(
-      `UPDATE web_chat_messages SET cleared = 2, text = '', parts = '[]'
+      `UPDATE web_chat_messages SET cleared = 2, text = '', text_sealed = NULL, parts = '[]'
        WHERE created_at < ? AND cleared = 0 AND ${awaited}`,
       [before]
     );

@@ -2,7 +2,6 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import {
-  DM_CONTEXT_NAMESPACE,
   DM_CONTEXT_STORED_CHARS,
   REPLY_BATCH,
   REPLY_MAX_AGE_MS,
@@ -90,7 +89,7 @@ const sendDirect = async (deps, target, reply) => {
   if (runtime.id === WEB_CHANNEL_ID) {
     return sent;
   }
-  await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
+  await services.privateText.rememberDm(`${runtime.id}:${person.id}`, {
     at: clock.now(),
     kind: 'info',
     // Follow-up requests have no project scope. Clear any previous context.
@@ -273,6 +272,19 @@ const chatOf = reply => {
   return `${reply.channelId}:${chat}`;
 };
 
+/**
+ * @param {RelayDeps['services']} services - Knows whether this node's key opens
+ * private chats
+ * @param {PendingReply} reply - The reply
+ * @param {Set<string>} blocked - Channels and chats that wait
+ * @returns {boolean} Whether this sweep leaves it undelivered
+ */
+const waits = ({ privateText }, reply, blocked) =>
+  blocked.has(String(reply.channelId)) ||
+  blocked.has(chatOf(reply)) ||
+  // Another node may read it: here it is neither sent nor given up.
+  Boolean(reply.unreadable && privateText.locked());
+
 /** @param {ChannelRuntime|null} runtime - Channel after terms review
  * @param {number} at - Original reply timestamp
  * @returns {number} The earliest delivery timestamp to consider.
@@ -319,9 +331,7 @@ const sweepOnce = async deps => {
       continue;
     }
 
-    const chat = chatOf(reply);
-
-    if (blocked.has(reply.channelId) || blocked.has(chat)) {
+    if (waits(services, reply, blocked)) {
       continue;
     }
 
@@ -336,6 +346,11 @@ const sweepOnce = async deps => {
       continue;
     }
 
+    // Never the notice in place of the answer, and no hold on later ones.
+    if (reply.unreadable) {
+      continue;
+    }
+
     const leading = await hub.leading();
 
     if (!leading) {
@@ -345,7 +360,7 @@ const sweepOnce = async deps => {
     const outcome = await attempt(deps, reply);
 
     if (outcome === 'retry') {
-      blocked.add(chat);
+      blocked.add(chatOf(reply));
     } else if (outcome === 'later') {
       blocked.add(reply.channelId);
     } else {

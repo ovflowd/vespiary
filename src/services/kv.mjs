@@ -1,6 +1,7 @@
 import { bindOperations } from '#core/operations.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { KvEntry, KvService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
 const SEALED = 'sealed:';
@@ -29,6 +30,16 @@ const openValue = (secrets, stored, bound) =>
       ? secrets.openString(stored.slice(SEALED.length), bound).toString('utf8')
       : stored
   );
+
+/**
+ * Opens one stored row, for a check of the master key against it.
+ *
+ * @param {ServiceDeps['secrets']} secrets - The master key
+ * @param {Row} row - A `kv` row, with its namespace, key and value
+ * @returns {any} The value
+ */
+export const openRow = (secrets, { namespace, key, value }) =>
+  openValue(secrets, value, aad(namespace, key));
 
 /**
  * Reads a value from the store, opening it when sealed.

@@ -9,13 +9,10 @@ import { initialWaitingOn } from '#core/request-routing.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import {
-  MAX_OPEN_PER_ACCOUNT,
-  PRIVATE_DECISION,
-  REQUEST_TITLE_MAX,
-} from './constants.mjs';
+import { MAX_OPEN_PER_ACCOUNT, PRIVATE_DECISION } from './constants.mjs';
 import { prioritySchema } from './input-schemas.mjs';
 import { requestNotices as notices } from './notification-query.mjs';
+import { aadOf, openColumn, sealWhen } from './private-text.mjs';
 import { markDelivered, parentOf } from './request-delivery.mjs';
 import {
   answerBacklog,
@@ -46,6 +43,7 @@ import {
   restoreOwed,
 } from './request-sla.mjs';
 import { reply, requestTextSchema } from './request-thread.mjs';
+import { titleOf } from './request-title.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 
@@ -82,22 +80,6 @@ export const postSchema = z.strictObject({
 });
 
 /**
- * A title from the first line of a request's text.
- *
- * @param {string} text - The request's text
- * @returns {string} The title, shortened with an ellipsis when long
- */
-const titleFrom = text => {
-  const line = text.split('\n', 1)[0]?.trim() ?? '';
-
-  if (line.length > REQUEST_TITLE_MAX) {
-    return `${line.slice(0, REQUEST_TITLE_MAX - 3)}...`;
-  }
-
-  return line || 'request';
-};
-
-/**
  * Refuses a post from a caller that already has too many open requests.
  *
  * @param {ServiceDeps} deps - The store
@@ -127,14 +109,22 @@ const insertRequest = async (
   data,
   { id, title, now, parentRequestId, waitingOn }
 ) => {
+  const [text, textSealed] = sealWhen(
+    deps,
+    data.chatKind === 'dm',
+    data.text,
+    aadOf.request(id, data.personId)
+  );
+
   await deps.store.run(
-    `INSERT INTO requests (id, title, text, source, channel_id, chat_kind, chat_id, person_id, from_label,
+    `INSERT INTO requests (id, title, text, text_sealed, source, channel_id, chat_kind, chat_id, person_id, from_label,
          session_id, account_ref, status, priority, created_at, updated_at, parent_request_id, kind, job_id, requester_id, waiting_on)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       title,
-      data.text,
+      text,
+      textSealed,
       data.source,
       data.channelId ?? null,
       data.chatKind ?? null,
@@ -210,7 +200,7 @@ const post = async (deps, input) => {
   }
   const id = newId(ID_PREFIX.request);
   const now = clock.now();
-  const title = data.title ?? titleFrom(data.text);
+  const title = titleOf(data);
   const queue = await waitingOnFor(deps, data);
   // No owner reads a private chat, so none could answer it: the orchestrator
   // asks them in its own words, and may not answer it itself.
@@ -305,10 +295,16 @@ const reopenQueue = async (deps, row) => {
     return 'human';
   }
   const fromOwner = await postedByAdmin(deps, row);
+  const text = openColumn(
+    deps.secrets,
+    row.text,
+    row.text_sealed,
+    aadOf.request(row.id, row.person_id)
+  );
 
   return waitingOnFor(deps, {
     kind: row.kind,
-    text: row.text,
+    text: text ?? '',
     title: row.title,
     source: row.source,
     personId: row.person_id,

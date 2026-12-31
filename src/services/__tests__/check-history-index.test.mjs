@@ -60,7 +60,7 @@ for (const driver of DRIVERS) {
       await migrate(t.store, { migrations: BEFORE });
       const { project, jobs } = await filled(t);
       const applied = await migrate(t.store);
-      assert.deepEqual(applied, [ID]);
+      assert.equal(applied[0], ID);
       const [check] = await t.services.checkHistory.overview(project);
       assert.equal(check.stopped, 40);
       const { failures } = await t.services.checkHistory.explain(
