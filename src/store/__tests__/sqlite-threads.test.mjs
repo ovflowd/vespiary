@@ -634,6 +634,9 @@ describe('what crosses between the threads', () => {
   });
 });
 
+/** More questions than a thread answers before it is gone. */
+const ENDLESS = 1_000_000;
+
 describe('a database thread that ends', () => {
   for (const readOnly of [false, true]) {
     it(`fails what waits for it and is reported once (${readOnly ? 'reader' : 'writer'})`, async () => {
@@ -645,19 +648,23 @@ describe('a database thread that ends', () => {
       const { store } = opened;
       // The writer, or a reader: the first only runs heavy reads.
       const thread = started[readOnly ? 2 : 0];
-      /** @returns {Promise<any>} Work on the thread that ends */
+      /**
+       * Work that only the end of its thread stops: a few questions could all
+       * be answered before the thread is gone.
+       *
+       * @returns {Promise<any>} It
+       */
       const work = () =>
         readOnly
-          ? readForPage(() =>
-              Promise.all(
-                Array.from({ length: 9 }, (_, i) =>
-                  store.get(`SELECT ${i} FROM t`)
-                )
-              )
-            )
+          ? readForPage(async () => {
+              for (let i = 0; i < ENDLESS; i += 1) {
+                await store.get('SELECT count(*) FROM t');
+              }
+            })
           : store.tx(async db => {
-              await db.run('INSERT INTO t (v) VALUES (1)');
-              await count(store);
+              for (let i = 0; i < ENDLESS; i += 1) {
+                await db.run('INSERT INTO t (v) VALUES (1)');
+              }
             });
 
       const pending = work();
