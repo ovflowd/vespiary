@@ -17,18 +17,17 @@ export const lockfileFirst = (
   command,
   { generateFrom, regenerate, prior } = {}
 ) => {
-  const scopes = lockfileScopes(command).get('npm');
-  const rule =
-    generateFrom &&
-    regenerate?.find((/** @type {{paths:string[]}} */ { paths }) =>
-      paths.some(
-        path =>
-          lockfileManager(path) === 'npm' &&
-          prior?.files.includes(path) &&
-          (!scopes || scopes.has(dirname(path)))
-      )
-    );
-  return rule ? `${shellJoin(rule.command)} || exit; ${command}` : command;
+  if (!generateFrom || !regenerate || !prior) {
+    return command;
+  }
+  const [candidate] = lockfileCandidates(
+    command,
+    regenerate,
+    (path, manager) => manager === 'npm' && prior.files.includes(path)
+  );
+  return candidate
+    ? `${shellJoin(candidate.rule.command)} || exit; ${command}`
+    : command;
 };
 
 /** A frozen install would fail before the writer could repair the lock.
@@ -55,12 +54,31 @@ export async function prepareLock(
     return command;
   }
   const policy = await queuePolicy(runtime.ctx, project);
+  const candidates = lockfileCandidates(
+    command,
+    policy.enabled ? policy.regenerate : []
+  );
+  for (const { rule, path } of candidates) {
+    const exists = await pathExists(join(workspace.cwd, path));
+    if (exists) {
+      return `${shellJoin(rule.command)} || exit; ${command}`;
+    }
+  }
+  return command;
+}
+
+/** Prefer explicit directories, named paths, then the manager's root lockfile.
+ * @param {string} command - Project setup script
+ * @param {{paths:string[],command:string[]}[]} rules - Regeneration rules
+ * @param {(path:string,manager:string)=>boolean} [allows] - Eligible outputs
+ * @returns {{rule:{paths:string[],command:string[]},path:string,rank:number}[]} Ranked lockfile outputs */
+function lockfileCandidates(command, rules, allows = () => true) {
   const words = command.split(/[\s'";&|]+/);
   const scopes = lockfileScopes(command);
-  const candidates = (policy.enabled ? policy.regenerate : []).flatMap(rule =>
+  const candidates = rules.flatMap(rule =>
     rule.paths.flatMap(path => {
       const manager = lockfileManager(path);
-      if (!manager) {
+      if (!manager || !allows(path, manager)) {
         return [];
       }
       const directory = dirname(path);
@@ -77,19 +95,15 @@ export async function prepareLock(
           rule,
           path,
           rank: directories
-            ? 4
-            : Number(named) * 2 + Number(words.includes(manager)),
+            ? 8
+            : Number(named) * 4 +
+              Number(words.includes(manager)) * 2 +
+              Number(directory === '.'),
         },
       ];
     })
   );
-  for (const { rule, path } of candidates.toSorted((a, b) => b.rank - a.rank)) {
-    const exists = await pathExists(join(workspace.cwd, path));
-    if (exists) {
-      return `${shellJoin(rule.command)} || exit; ${command}`;
-    }
-  }
-  return command;
+  return candidates.toSorted((a, b) => b.rank - a.rank);
 }
 
 const directoryFlags = new Map([

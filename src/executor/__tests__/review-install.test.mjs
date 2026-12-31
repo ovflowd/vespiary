@@ -470,16 +470,18 @@ for (const [command, lockfile, directory] of [
   ['bun --cwd=app install --frozen-lockfile', 'bun.lock', 'app'],
 ]) {
   it(`selects ${directory}/${lockfile} for ${command}`, async t => {
-    const path = directory === '.' ? lockfile : `${directory}/${lockfile}`;
     const h = await createExecutorHarness();
     t.after(() => h.cleanup());
     const cwd = h.paths.worktree('local', 'j_lock');
-    await mkdir(join(cwd, directory), { recursive: true });
-    await writeFile(join(cwd, path), '');
+    const subdir = directory === '.' ? 'app' : directory;
+    const scopedPath = `${subdir}/${lockfile}`;
+    await mkdir(join(cwd, subdir), { recursive: true });
+    await writeFile(join(cwd, scopedPath), '');
     await writeFile(join(cwd, lockfile), '');
     const rootRule = { paths: [lockfile], command: ['echo', 'root'] };
-    const scopedRule = { paths: [path], command: ['echo', directory] };
-    const rules = directory === '.' ? [rootRule] : [rootRule, scopedRule];
+    const scopedRule = { paths: [scopedPath], command: ['echo', subdir] };
+    const rules =
+      directory === '.' ? [scopedRule, rootRule] : [rootRule, scopedRule];
     const project = await h.services.projects.create({
       name: 'local',
       sourceKind: 'git',
@@ -515,6 +517,17 @@ for (const [command, lockfile, directory] of [
     const fix = await setupSpec(runtime, { job, project, workspace });
     const expected = `${shellJoin(rules.at(-1)?.command ?? [])} || exit; ${command}`;
     assert.equal(fix?.command, expected);
+    const retry = await setupSpec(runtime, {
+      job: {
+        ...job,
+        createdBy: 'operator',
+        metadata: {},
+        error: 'setup command failed (1): No entry for pkg@1 in the lockfile',
+      },
+      project,
+      workspace,
+    });
+    assert.equal(retry?.command, expected);
     const review = await setupSpec(runtime, {
       job: { ...job, kind: 'review', mode: 'ro' },
       project,
@@ -529,7 +542,7 @@ for (const [command, lockfile, directory] of [
           metadata: {
             generateFrom: 'a'.repeat(40),
             regenerate: rules,
-            prior: { files: [lockfile, path] },
+            prior: { files: [lockfile, scopedPath] },
           },
         },
         project,
