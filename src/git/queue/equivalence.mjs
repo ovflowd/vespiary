@@ -1,11 +1,11 @@
 /** @import { Entry as EntryType } from './types.d.ts' */
 
 import { conflict } from '#core/errors.mjs';
-import { git, gitTry } from '#executor/git.mjs';
+import { gaveNoAnswer, git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
-import { coverage } from './containment.mjs';
+import { coverage, givesUp } from './containment.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import {
   linkRemoved,
@@ -121,7 +121,13 @@ export async function contains(options, target, entry) {
     (args, input) => git(args, { ...options, input }),
     range,
     tree
-  ).catch(() => false);
+  ).catch(error => {
+    // A no settles the work, and it is withdrawn if its branch is gone.
+    if (gaveNoAnswer(error)) {
+      throw error;
+    }
+    return false;
+  });
   const { files = 0, contained = 0 } = covered ?? {};
   if (!found && contained < files && contained * 2 > files) {
     entry.overlap = covered;
@@ -321,6 +327,9 @@ async function compare(ctx, options, target, entry) {
     }
   } catch (error) {
     ctx.log.warn({ err: error, job: entry.id }, 'Could not compare work');
+    if (gaveNoAnswer(error) && givesUp(entry, target.tip)) {
+      entry.inspected = target.tip;
+    }
   }
 }
 

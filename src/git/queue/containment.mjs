@@ -1,5 +1,6 @@
 import { git } from '#executor/git.mjs';
 
+/** @import {Entry} from './merge.mjs' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @typedef {{files:number,contained:number}} Coverage */
 
@@ -34,3 +35,18 @@ export async function coverage(options, { base, head, tip }) {
   ).length;
   return { files: paths.length, contained };
 }
+
+/** How often to compare work with the same target when Git gives no answer. */
+const COMPARISONS = 3;
+
+/** A Git that was killed once answers the next time. One that takes too long
+ * may do so each time, and the work must not wait for it for ever.
+ * @param {Entry} entry - Reviewed work
+ * @param {string} tip - Protected branch
+ * @returns {boolean} Whether to go on without an answer */
+export const givesUp = (entry, tip) => {
+  const { stopped } = entry;
+  const times = stopped?.tip === tip ? stopped.times + 1 : 1;
+  entry.stopped = { tip, times };
+  return times >= COMPARISONS;
+};

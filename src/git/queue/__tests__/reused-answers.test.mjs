@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { runCommand } from '#core/process.mjs';
 import { git, gitTry, runGit } from '#executor/git.mjs';
 import { isContained, mergeReviewed } from '#executor/landing-rule.mjs';
 import { sharedVersion } from '#executor/shared-version.mjs';
@@ -27,6 +28,7 @@ import { repository } from './merge-repo.mjs';
 import { activateGrant, entriesOf, submitAll } from './queue-lab.mjs';
 import { ADA, BEA, queued, twoOwners } from './waiting-aside-lab.mjs';
 
+/** @import { TestContext } from 'node:test' */
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Run } from '#executor/conflict-hunks.mjs' */
@@ -553,4 +555,66 @@ it('builds approved work again if the target moves in the middle of a pass', asy
   await repo.lands('one');
   const done = await repo.entry();
   assert.notEqual(done.candidate, candidate);
+});
+
+/** Work that a person put on the target with an edit of their own, before they
+ * deleted its branch. Git dies whenever it compares it.
+ * @param {TestContext} test - To put the path back
+ * @param {TestServices} t - Scratch home
+ * @returns {Promise<{repo:Awaited<ReturnType<typeof queued>>,dying:string}>} The
+ * queue, and the file that makes Git die */
+const compared = async (test, t) => {
+  const bin = join(t.paths.home, 'bin');
+  const dying = join(t.paths.home, 'dying');
+  await mkdir(bin);
+  const path = String(process.env.PATH);
+  const { stdout } = await runCommand('which', ['git']);
+  await writeFile(
+    join(bin, 'git'),
+    `#!/bin/sh\ncase " $* " in *" merge-tree "*) [ ! -e '${dying}' ] || kill -KILL $$;; esac\nexec '${stdout.trim()}' "$@"\n`
+  );
+  await chmod(join(bin, 'git'), 0o755);
+  process.env.PATH = `${bin}:${path}`;
+  test.after(() => {
+    process.env.PATH = path;
+  });
+  const files = { one: { shared: text({ 2: 'mine' }) } };
+  const seed = { shared: text({}) };
+  const repo = await queued(t, ['one'], {}, { files, seed });
+  await repo.work('fetch', '-q', 'origin');
+  await repo.work('switch', '-qC', 'squash', 'origin/main');
+  const shared = text({ 2: 'mine', 25: 'theirs' });
+  await repo.commit('squash', { one: 'one\n', shared });
+  await repo.publish('HEAD');
+  const { sourceBranch } = await repo.entry('one');
+  await repo.run('update-ref', '-d', `refs/heads/${sourceBranch}`);
+
+  await writeFile(dying, '');
+  return { repo, dying };
+};
+
+it('looks again at work on the target when Git was killed while it compared', async test => {
+  await using t = await createTestServices();
+  const { repo, dying } = await compared(test, t);
+  await processProject(repo.ctx, repo.p);
+  const undecided = await repo.entry('one');
+  assert.notEqual(undecided.state, 'retired', undecided.reason);
+
+  await rm(dying);
+  await processProject(repo.ctx, repo.p);
+  const entry = await repo.entry('one');
+  assert.equal(entry.state, 'landed-equivalent', entry.reason);
+});
+
+it('gives up on a comparison that Git never finishes', async test => {
+  await using t = await createTestServices();
+  const { repo } = await compared(test, t);
+  const tip = await repo.run('rev-parse', 'refs/heads/main');
+  let entry = await repo.entry('one');
+  for (let pass = 0; pass < 6 && entry.inspected !== tip; pass++) {
+    await processProject(repo.ctx, repo.p);
+    entry = await repo.entry('one');
+  }
+  assert.deepEqual(entry.stopped, { tip, times: 3 });
+  assert.equal(entry.inspected, tip);
 });

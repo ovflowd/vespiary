@@ -150,6 +150,8 @@ export type Entry = {
   };
   gate?: Gate;
   comparedAt?: number;
+  /** How often Git was stopped while it compared this with one target. */
+  stopped?: { tip: string; times: number };
   overlap?: Coverage;
   needsPerson?: boolean;
   failedAt?: number;
