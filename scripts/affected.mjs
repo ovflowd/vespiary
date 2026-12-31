@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
-import { affected } from './node-es-modules.mjs';
+import { affected, PACKAGES } from './node-es-modules.mjs';
 export { affected };
 
 // The full suite can take close to an hour on a small job node.
@@ -69,18 +69,58 @@ export function comparisonBase() {
 }
 
 /**
+ * @param {string} [list] - File with the seconds of each slow test
+ * @returns {Set<string>} The slow tests, none if nobody can read the list, so
+ * that the quick choice then leaves nothing out
+ */
+export function slowTests(
+  list = join(import.meta.dirname, '../test/slow-files.json')
+) {
+  try {
+    return new Set(Object.keys(JSON.parse(readFileSync(list, 'utf8'))));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * @param {string[]} leftOut - Slow tests the quick choice did not run
+ * @param {string[]} [shared] - Changed files that any test can depend on
+ * @returns {string} What a reader must know before trusting the result
+ */
+export function quickNote(leftOut, shared = []) {
+  const notes = [
+    `--quick left out ${leftOut.length} slow test file(s), so this is not the full check. npm run gate -- --changed and GitHub run them.`,
+  ];
+  if (shared.length) {
+    const more = shared.length > 3 ? ` and ${shared.length - 3} more` : '';
+    notes.push(
+      `Any test can depend on ${shared.slice(0, 3).join(', ')}${more}: every fast test ran, but only the nearest slow ones.`
+    );
+  }
+  if (shared.some(path => PACKAGES.test(path))) {
+    notes.push(
+      'Nothing tells which slow tests a changed package reaches, so it can still break them.'
+    );
+  }
+  return notes.join(' ');
+}
+
+/**
  * Fall back to the original commands on missing history or graph errors.
+ * Quick does so too, but for shared files, whose reach is known.
  *
- * @returns {{ test: string[]; 'test:storybook': string[]; } | null}
+ * @param {boolean} [quick] - Leave out slow tests that are not near the change
+ * @returns {ReturnType<typeof affected>}
  * Affected files by runner, or null to run both original commands.
  */
-export function selection() {
-  // The merge queue and anyone who wants the whole suite set this.
+export function selection(quick) {
+  // For whoever wants the whole suite, a merge queue's check for example.
   if (process.env.VESPIARY_TEST_FULL) {
     return null;
   }
   try {
-    return affected(changes());
+    return affected(changes(), quick ? slowTests() : undefined);
   } catch {
     return null;
   }
@@ -105,7 +145,9 @@ const NODE_TEST = [
  * Arguments to Node, or an empty list when the runner has no affected files.
  */
 export function command(step, selected) {
-  if (!selected || (step !== 'test' && step !== 'test:storybook')) {
+  // The stories have no quick choice, so a shared file runs all of them.
+  const stories = step === 'test:storybook' && !selected?.shared?.length;
+  if (!selected || (step !== 'test' && !stories)) {
     return ['--run', step];
   }
   const files = selected[step];
@@ -129,7 +171,8 @@ if (import.meta.main) {
   if (step !== 'test' && step !== 'test:storybook') {
     throw new Error('Unknown suite');
   }
-  const args = command(step, selection());
+  const selected = selection(process.argv[3] === '--quick');
+  const args = command(step, selected);
   if (args.length) {
     const child = spawnSync(process.execPath, args, {
       stdio: 'inherit',
@@ -145,5 +188,8 @@ if (import.meta.main) {
     process.exitCode = child.status ?? 1;
   } else {
     process.stdout.write('No affected files\n');
+  }
+  if (step === 'test' && selected?.leftOut?.length) {
+    process.stdout.write(`${quickNote(selected.leftOut, selected.shared)}\n`);
   }
 }

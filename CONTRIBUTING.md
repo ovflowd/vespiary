@@ -32,6 +32,10 @@ Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
 read the whole source tree are listed in `scripts/node-es-modules.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
+While working, `npm run test:quick` or `npm run gate -- --quick` leaves out the slow tests of
+`test/slow-files.json` that are not near your change and says how many, also for shared setup,
+programs, scripts and packages. It is not the full check: run the changed gate before finishing, and
+never put the quick one into `mergeQueue.checks`.
 Documents, style sheets, workflow files and type files run what names them (the `ASSETS`
 table there), and a style sheet every story. Shared setup, preview dependencies, package or
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.

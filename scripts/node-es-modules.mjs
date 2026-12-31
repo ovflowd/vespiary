@@ -1,5 +1,5 @@
 import { globSync, readFileSync } from 'node:fs';
-import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parse } from 'es-module-lexer/minimal';
@@ -265,6 +265,83 @@ function spread(changed, parents) {
   }
 }
 
+/** Programs and setup of many tests. */
+const SETUP = /\/fixtures([./-]|$)|\/(setup|preview|config)\.|\.config\.mjs$/;
+
+/**
+ * Any test can depend on these, so the usual choice runs everything. The
+ * quick one knows their readers. It does not know those of any other file, and
+ * a changed list of slow tests must not choose what checks it.
+ */
+const SHARED = [
+  SETUP,
+  /^(bin|scripts|deploy|\.storybook)\//,
+  /\.test\.mjs$/,
+  /^(package(-lock)?\.json|THIRD_PARTY_NOTICES|test\/slow-stories\.json)$/,
+];
+
+/** No text tells which tests a package reaches. */
+export const PACKAGES = /^package(-lock)?\.json$/;
+
+/**
+ * @param {string} path - Changed file
+ * @returns {boolean} Whether imports show everything that depends on it
+ */
+const isSource = path =>
+  /^(src|web\/js)\/[\w./-]+\.mjs$/.test(path) && !SETUP.test(path);
+
+/**
+ * Programs and files of a deployment are started or read by their name.
+ *
+ * @param {string[]} paths - Changed shared files
+ * @param {Graph} graph - Gets the modules that name one as its importers
+ */
+function linkNames(paths, { modules, parents }) {
+  const named = paths.filter(path => !PACKAGES.test(path));
+  if (!named.length) {
+    return;
+  }
+  for (const file of modules) {
+    const text = readFileSync(file, 'utf8').replaceAll(MENTIONS, '');
+    for (const path of named) {
+      const name = basename(extname(path) ? path : dirname(path));
+      if (file !== path && new RegExp(`\\b${literal(name)}\\b`).test(text)) {
+        parents.set(path, [...(parents.get(path) ?? []), file]);
+      }
+    }
+  }
+}
+
+/** How many tests the quick choice keeps for a module, however slow. */
+const NEAREST = 3;
+
+/**
+ * Goes from importer to importer until enough tests are found, and takes all
+ * that are equally near. A test is the nearest one to itself. The test named
+ * after the module is near too, as it can load it through a whole daemon.
+ *
+ * @param {string} path - Changed module
+ * @param {Graph} graph - Who imports what
+ * @returns {string[]} The nearest tests, fewer when no more can load it. The
+ * one with its name may not exist.
+ */
+function nearest(path, { tests, parents }) {
+  const seen = new Set([path]);
+  let edge = [path];
+  /** @type {string[]} */
+  let found = [];
+  while (edge.length && found.length < NEAREST) {
+    const importers = new Set(edge.flatMap(file => parents.get(file) ?? []));
+    edge = [...importers.difference(seen)];
+    edge.forEach(file => seen.add(file));
+    found = tests.filter(file => seen.has(file));
+  }
+  return [
+    ...found,
+    `${dirname(path)}/__tests__/${basename(path, '.mjs')}.test.mjs`,
+  ];
+}
+
 /**
  * @param {string[]} assets - Changed files that no import shows
  * @param {Set<string>} modules - Every module of the graph
@@ -328,10 +405,13 @@ function graphOf(paths) {
  * Walk from every runner entry point, then propagate changes back through
  * importers. A visited set in each direction handles circular imports.
  * @param {string[]} paths - Repository-relative changed files
- * @returns {{ test: string[]; 'test:storybook': string[]; } | null}
+ * @param {Set<string>} [slow] - Tests to leave out, unless they changed or are
+ * among the nearest to a changed module. With them, a shared file selects
+ * every other test
+ * @returns {{ test: string[]; 'test:storybook': string[]; leftOut?: string[]; shared?: string[] } | null}
  * Affected files by runner, or null when selection would be unsafe.
  */
-export function affected(paths) {
+export function affected(paths, slow) {
   const assets = paths.filter(assetOf);
   const inputs = paths.filter(path => !assetOf(path));
   if (
@@ -339,10 +419,7 @@ export function affected(paths) {
     assets.some(path => !pathExistsSync(path)) ||
     inputs.some(
       path =>
-        !/^(src|web\/js)\/[\w./-]+\.mjs$/.test(path) ||
-        /\/fixtures([./-]|$)|\/(setup|preview|config)\.|\.config\.mjs$/.test(
-          path
-        ) ||
+        !(isSource(path) || (slow && SHARED.some(kind => kind.test(path)))) ||
         !pathExistsSync(path)
     )
   ) {
@@ -359,11 +436,11 @@ export function affected(paths) {
     ...inputs.flatMap(scansOf),
     ...graph.always,
   ]);
-  if (inputs.some(path => !modules.has(path))) {
+  if (inputs.some(path => isSource(path) && !modules.has(path))) {
     return null;
   }
   spread(changed, parents);
-  if (shared.some(file => changed.has(file))) {
+  if (!slow && shared.some(file => changed.has(file))) {
     return null;
   }
   // Stories run in a browser, which reads no file of the checkout but what
@@ -375,8 +452,23 @@ export function affected(paths) {
     changed.add(file);
   }
   spread(changed, parents);
+  const test = tests.filter(file => changed.has(file));
+  if (!slow) {
+    return { test, 'test:storybook': drawn };
+  }
+  const common = inputs.filter(path => {
+    const reached = new Set([path]);
+    spread(reached, parents);
+    return !isSource(path) || shared.some(file => reached.has(file));
+  });
+  linkNames(common, graph);
+  const near = new Set(inputs.flatMap(path => nearest(path, graph)));
+  const all = common.length ? tests : test;
+  const leftOut = all.filter(file => slow.has(file) && !near.has(file));
   return {
-    test: tests.filter(file => changed.has(file)),
-    'test:storybook': drawn,
+    test: all.filter(file => !leftOut.includes(file)),
+    'test:storybook': common.length ? stories : drawn,
+    leftOut,
+    shared: common,
   };
 }
