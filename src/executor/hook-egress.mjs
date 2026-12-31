@@ -86,13 +86,15 @@ const forward = reach => (incoming, outgoing) => {
     return;
   }
   const { host, port, path, authority } = target;
+  // Node throws later, outside any handler, where it cannot send a trailer.
+  const { trailer: _, ...headers } = incoming.headers;
   const upstream = request(
     {
       host,
       port,
       path,
       method: incoming.method,
-      headers: { ...incoming.headers, host: authority },
+      headers: { ...headers, host: authority },
       agent: false,
     },
     answer => {

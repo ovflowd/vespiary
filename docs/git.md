@@ -153,7 +153,7 @@ With `allowlist`, the sandbox still has no network of its own: its one way out i
 Vespiary runs, named in `HTTP_PROXY` and `HTTPS_PROXY`. A program that ignores these, such as `ssh`,
 reaches nothing. Node.js, npm, curl and Git over HTTPS use them. A host is an exact name or IPv4
 address, without wildcard or port, and every port of it is open, so list a registry's download hosts
-too. The job's log names each host that was refused. The proxy connects directly, also on a machine
+too. A listed name is trusted with whatever address it resolves to, this machine's own included. The job's log names each host that was refused. The proxy connects directly, also on a machine
 that needs a proxy of its own to get out.
 
 A [satellite](cluster.md#rules-from-the-primary) applies its own `hookNetwork` as well, so allow the
