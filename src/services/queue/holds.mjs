@@ -20,6 +20,7 @@ import { isFileProject } from '../projects.mjs';
 import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
 import { boundToNode } from './job-node.mjs';
+import { LANDING } from './landing-wait.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
@@ -328,6 +329,8 @@ const queuedRows = async (deps, query) => {
   }
   const { where, params } = whereClause([
     ["state = 'queued'"],
+    // Waiting for a landing is what was asked for, not a hold to act on.
+    ["COALESCE(followup_wait_for, '') <> ?", LANDING],
     project ? ['project_id = ?', project.id] : null,
     inProjects('project_id', query.projectIds),
     jobSearch(query.q),

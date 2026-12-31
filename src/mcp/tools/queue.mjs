@@ -28,7 +28,7 @@ import {
 } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { searchInput } from './history.mjs';
-import { jobId } from './input-schemas.mjs';
+import { jobId, waitInput } from './input-schemas.mjs';
 import {
   WHOLE_JOB,
   jobLine,
@@ -102,6 +102,7 @@ const queueEnqueueInput = z.strictObject({
   parent_id: jobId
     .optional()
     .describe('the job this one reviews or follows up'),
+  ...waitInput,
   account_id: enqueueSchema.shape.accountId,
   account_failover: enqueueSchema.shape.accountFailover,
   provider: enqueueSchema.shape.provider,
@@ -203,6 +204,8 @@ export const queueTools = [
         prompt: args.prompt,
         kind: args.kind,
         parentId: args.parent_id,
+        dependsOn: args.depends_on,
+        startAfter: args.start_after,
         accountId: args.account_id,
         accountFailover: args.account_failover,
         provider: args.provider,

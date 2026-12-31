@@ -311,3 +311,25 @@ it('gives no way out of an account pin', async t => {
   const child = await d.services.jobs.get(res.data.created[0].id);
   assert.equal(child.accountId, account);
 });
+
+it('makes spawned and queued jobs wait until other work has landed', async t => {
+  const { d, root, client } = await orchestratorSpawn(t);
+  const part = { title: 'Docs', prompt: 'Describe it', mode: 'ro' };
+  const wait = { depends_on: [root.id], start_after: 'landed' };
+  const split = await ok(client, 'job_split', {
+    job: root.id,
+    parts: [{ ...part, ...wait }],
+  });
+  const queued = await ok(client, 'queue_enqueue', {
+    project: root.projectId,
+    ...part,
+    ...wait,
+  });
+
+  for (const id of [split.data.created[0].id, queued.data.job.id]) {
+    const job = await d.services.jobs.get(id);
+    assert.equal(job.metadata.startAfter, 'landed');
+    const reason = await d.services.queue.landingWait(id);
+    assert.equal(reason, '“Build” to land');
+  }
+});

@@ -10,7 +10,7 @@ import { policy } from '#services/queue/relations.mjs';
 
 import { audit } from './audit.mjs';
 import { defineTool } from './definition.mjs';
-import { jobId } from './input-schemas.mjs';
+import { jobId, waitInput } from './input-schemas.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { result } from './result.mjs';
 
@@ -19,7 +19,7 @@ import { result } from './result.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
-const { title, prompt, mode, priority, provider, model, reason, dependsOn } =
+const { title, prompt, mode, priority, provider, model, reason } =
   enqueueSchema.shape;
 const part = z.strictObject({
   title,
@@ -29,7 +29,7 @@ const part = z.strictObject({
   provider,
   model,
   reason,
-  depends_on: dependsOn,
+  ...waitInput,
 });
 // Not for a worker: its jobs stay on the branch its own job is for.
 const configurable = part.extend({
@@ -58,7 +58,7 @@ const workerActor = (call, job) => ({
 /** A worker's job runs as its own job does. On another provider it takes that
  * provider's model, and no account.
  * @param {Job} job - The job that asks
- * @param {Omit<z.output<typeof part>,'depends_on'>} fields - What it asks for
+ * @param {Omit<z.output<typeof part>,'depends_on'|'start_after'>} fields - What it asks for
  * @returns {Partial<z.input<typeof enqueueSchema>>} Where and how its job runs */
 const workerTarget = (job, fields) => {
   const own = !fields.provider || fields.provider === job.provider;
@@ -95,8 +95,8 @@ async function spawn(call, origin, parts, follow) {
   const actor = worker ? workerActor(call, job) : call.actor;
   const created = [];
   for (const wanted of parts) {
-    const { depends_on, account_id, account_failover, base_ref, ...fields } =
-      wanted;
+    const { account_id, account_failover, base_ref, ...rest } = wanted;
+    const { depends_on, start_after, ...fields } = rest;
     if (worker) {
       checkScope(job, fields, swarm);
     }
@@ -106,6 +106,7 @@ async function spawn(call, origin, parts, follow) {
       accountFailover: account_failover,
       project: project.id,
       dependsOn: depends_on,
+      startAfter: start_after,
       baseRef: base_ref,
       ...(follow ? { followUpOf: origin } : { parent: origin }),
       ...(worker && workerTarget(job, fields)),
@@ -223,7 +224,7 @@ export const spawnTools = [
 /** A worker may name a provider that the settings already send swarm work to.
  * A job held to its account or provider stays there, and so do its jobs.
  * @param {Job} job - Worker
- * @param {Omit<z.output<typeof part>,'depends_on'>} fields - Hints
+ * @param {Omit<z.output<typeof part>,'depends_on'|'start_after'>} fields - Hints
  * @param {Settings['swarm']} swarm - Where swarm work may go */
 function checkScope(job, fields, swarm) {
   const asked = fields.mode ?? job.mode;

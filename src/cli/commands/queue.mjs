@@ -40,6 +40,13 @@ const providerFields = spec => {
 };
 
 /**
+ * @param {Record<string, any>} opts - The parsed options
+ * @returns {Record<string, unknown>} What `--after-landed` asks for
+ */
+const waitFields = opts =>
+  opts.afterLanded ? { dependsOn: opts.afterLanded, startAfter: 'landed' } : {};
+
+/**
  * The optional job fields the flags set.
  *
  * @param {Record<string, any>} opts - The parsed options
@@ -49,6 +56,7 @@ const optionalFields = opts => ({
   parent: opts.parent,
   followUpOf: opts.followUpOf,
   ...(opts.reviewOf ? { kind: 'review', parentId: opts.reviewOf } : {}),
+  ...waitFields(opts),
   ...providerFields(opts.provider),
   ...accountBody(opts),
   effort: opts.effort,
@@ -233,6 +241,11 @@ export const registerQueueCommands = (io, program) => {
 
 /** @param {Command} add - Enqueue command */
 function placementOptions(add) {
+  add.option(
+    '--after-landed <job-id>',
+    'start once the work of this job has landed (repeatable)',
+    collect
+  );
   add.option('--node <id>', 'run only on this node');
   add
     .option(

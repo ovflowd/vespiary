@@ -340,3 +340,25 @@ it('displays sub-jobs and follow-ups in jobs tree', async () => {
     [root.id, sub.id, follow.id]
   );
 });
+
+it('queues a job that starts after other work has landed', async () => {
+  await d.services.projects.create({
+    name: 'landing',
+    sourceKind: 'path',
+    source: '/srv/landing',
+  });
+  const first = await json(['queue', 'add', 'build', '-p', 'landing']);
+  const next = await json([
+    'queue',
+    'add',
+    'document',
+    '-p',
+    'landing',
+    '--after-landed',
+    first.id,
+  ]);
+  assert.equal(next.metadata.startAfter, 'landed');
+  const shown = await ok(['queue', 'show', next.id]);
+  assert.match(shown.stdout, /waits for:\s+“build” to land/);
+  assert.doesNotMatch(shown.stdout, /account hold:.*to land/);
+});

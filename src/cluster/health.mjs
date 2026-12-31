@@ -436,7 +436,9 @@ async function checkQueue(ctx, nodes) {
   const previous = await kv.get(KV_NAMESPACE, key);
   const counts = await jobs.counts();
   let message = '';
-  if (counts.queued) {
+  // A job that waits for a landing is not stuck.
+  const waiting = await queue.landingWaiting();
+  if (counts.queued > waiting) {
     const held = await queue.holds(nodes);
     if (held.total) {
       // Alerts reach chat channels: leave account names out.

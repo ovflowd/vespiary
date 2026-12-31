@@ -11,6 +11,7 @@ export const DEFAULT_INTERVALS = {
   eventTailMs: 1_000,
   clockSyncMs: 15_000,
   sealChatsMs: 10 * MINUTE_MS,
+  landingWaitsMs: 30_000,
 };
 
 /**

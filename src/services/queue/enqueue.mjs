@@ -30,6 +30,7 @@ import { startReview } from '../review/completion.mjs';
 import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
+import { holdForLanding, keepLandingBase } from './landing-wait.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
@@ -58,6 +59,7 @@ export const enqueueSchema = z.strictObject({
   followUpOf: z.string().min(1).optional(),
   reason: z.string().trim().min(1).max(500).optional(),
   dependsOn: z.array(z.string().min(1)).max(32).default([]),
+  startAfter: z.literal('landed').optional(),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
   model: modelId.nullable().optional(),
@@ -188,6 +190,7 @@ export const enqueue = async (deps, input, actor, within) => {
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
     const target = await jobTarget(deps, data, actor, at);
     await keepTarget(deps, project, data, origin);
+    await keepLandingBase(deps, project, data);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
 
@@ -380,6 +383,7 @@ async function lineage(deps, data, created, sources) {
     project: project.id,
     actor: actor.by,
   });
+  await holdForLanding(deps, id, data);
   if (data.parent || data.followUpOf) {
     sources.add(data.parent ?? data.followUpOf);
   }
@@ -424,6 +428,7 @@ function jobMetadata(data, actor, kept, internal) {
 
   return toJson({
     ...initialMetadata(data.metadata),
+    ...(data.startAfter && { startAfter: data.startAfter }),
     ...internal[retryWork],
     ...(refused && { refusalTargets: refused }),
     ...(byHand && { byHand: true }),

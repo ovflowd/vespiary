@@ -257,11 +257,13 @@ const resourceRows = r => {
  * @param {any} job - The job
  * @returns {[string,unknown][]} One row for each answer it waits for
  */
-const waitRows = job =>
-  (job.waits ?? []).map((/** @type {JobWait} */ wait) => [
+const waitRows = job => [
+  ...(job.waitsForLanding ? [['waits for', job.waitsForLanding]] : []),
+  ...(job.waits ?? []).map((/** @type {JobWait} */ wait) => [
     'waits for',
     `${wait.kind === 'runner' ? 'runner approval' : 'approval'} ${wait.ref ?? wait.id}${wait.state ? ` (${wait.state})` : ''}`,
-  ]);
+  ]),
+];
 
 /**
  * Prints one job in detail.

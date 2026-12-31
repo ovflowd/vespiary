@@ -152,6 +152,8 @@ export const rerunInput = async (deps, id, options = {}) => {
     priority: job.priority,
     maxAttempts: job.maxAttempts,
     dependsOn: dependencies.map(edge => edge.related_id),
+    ...(job.metadata.startAfter === 'landed' &&
+      dependencies.length > 0 && { startAfter: 'landed' }),
     cpu: jobCpuSchema.safeParse(job.metadata.cpu).data,
     metadata: {
       rerunOf: id,

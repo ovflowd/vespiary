@@ -471,6 +471,7 @@ without targets to turn fallback off.
 
 ```sh
 vespiary queue add -p web --priority 10 @task.md
+vespiary queue add -p web --after-landed j_example "Document the new field"
 vespiary queue add -p web --cpu-cores 2.5 --cpu-affinity 0-3 "Check the build"
 vespiary queue add -p ml --gpu "Benchmark the model in a CUDA container"
 vespiary queue move j_01... top

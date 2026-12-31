@@ -15,6 +15,11 @@ import { enqueue } from './queue/enqueue.mjs';
 import { heartbeats } from './queue/heartbeats.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
 import { setNode } from './queue/job-node.mjs';
+import {
+  landingWait,
+  landingWaiting,
+  releaseLanded,
+} from './queue/landing-wait.mjs';
 import { lease } from './queue/lease/transaction.mjs';
 import { list, page } from './queue/listing.mjs';
 import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
@@ -57,8 +62,10 @@ const defaultBackoffMs = attempt =>
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
  * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
  * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page,
- * holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
- * typeof heartbeat, heartbeats: typeof heartbeats, waits: typeof waits, markRunning: typeof markRunning,
+ * holds: typeof holds, jobHold: typeof jobHold, releaseLanded: typeof
+ * releaseLanded, landingWait: typeof landingWait, landingWaiting: typeof
+ * landingWaiting, lease: typeof lease,
+ * heartbeat: typeof heartbeat, heartbeats: typeof heartbeats, waits: typeof waits, markRunning: typeof markRunning,
  * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
  * reclaimExpired, recordFinalCommit: typeof recordFinalCommit,
  * memoryHistoryStatus: typeof memoryHistoryStatus, resetMemoryHistory: typeof
@@ -87,6 +94,9 @@ export const createQueueService = (deps, services, options = {}) =>
       page,
       holds,
       jobHold,
+      releaseLanded,
+      landingWait,
+      landingWaiting,
       lease,
       heartbeat,
       heartbeats,

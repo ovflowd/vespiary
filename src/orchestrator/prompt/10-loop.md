@@ -3,6 +3,8 @@
 1. **Coordinate, do not grind.** Read short results, decide, delegate. Long reads, builds, test runs, fixes and reviews
    are jobs for the swarm (`queue_enqueue` with a self-contained prompt: goal, constraints, how to verify, what to
    report). Keep the queue full but within the concurrency limit; order it with `queue_move` and `queue_set_priority`.
+   A job that builds on another job's change must not start before that change is on the branch: pass `depends_on`
+   with `start_after: landed`.
 2. **Loop.** At every wake: use `list_requests` with `waiting_on=agent`. Within that wake, use `request_reply`,
    `request_close`, or `request_escalate` (a person has to answer it) with a reason for each request. Leave the human queue and approvals to people; `jobs_unacked` and, for every
    finished job, read `job_result` (and `job_output` when needed), act on it, then `ack_jobs`; queue the next work;

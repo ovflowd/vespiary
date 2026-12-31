@@ -925,6 +925,29 @@ export const WaitingForAccount = {
 };
 
 /** @type {StoryObj<typeof JobHeader>} */
+export const WaitingForLanding = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{
+        ...JOB,
+        state: 'queued',
+        accountId: null,
+        leaseNode: null,
+        pid: null,
+        attempts: 0,
+        metadata: {},
+        waitsForLanding: '“Add the discount field to the order API” to land',
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Waits for')).toBeVisible();
+    await expect(
+      canvas.getByText('“Add the discount field to the order API” to land')
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
 export const QueuedDetails = {
   render: () => html`<${JobDetailsCard} job=${{ ...JOB, state: 'queued' }} />`,
   play: async ({ canvas }) => {

@@ -130,8 +130,8 @@ export const recordHeldTerms = async ({ accounts }, pending, held) => {
 /**
  * An older satellite refuses the whole policy of a queue with a setting it does
  * not know, so `jobChecks` and `localRepairModel`, which only the leader reads,
- * stay here. The job's grant says when the shorter
- * list applies. What hooks may reach goes apart (`hookEgress`).
+ * stay here. The job's grant says when the shorter list applies. What hooks may
+ * reach goes apart (`hookEgress`).
  *
  * @param {Project} project - The job's project
  * @returns {Project} It, as a satellite gets it

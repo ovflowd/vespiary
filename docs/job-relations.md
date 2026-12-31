@@ -44,14 +44,41 @@ the job can start. A failed, cancelled or deleted dependency parks the job
 at scheduling time. Resume it after resolving the dependency. A dependency only sets the order. The
 new job starts from the project's default branch unless you name another one.
 
+## Wait until other work has landed
+
+A dependency that succeeded has not reached the branch yet: its change is still to be reviewed and
+merged. Add `startAfter: "landed"` to `dependsOn` to wait for that, so that the new job starts from
+the state that has the change. On the command line:
+
+```sh
+vespiary queue add -p web --after-landed j_example 'Document the new field'
+```
+
+Repeat `--after-landed` to wait for several jobs. The new job is for the same branch as the work it
+waits for, and Vespiary refuses it if you name another one, or if the branch of that work is not
+known. It starts within half a minute after all of that work has landed. Work that changed nothing
+counts as landed. The job's page and `vespiary queue show` say what it waits for.
+
+If the work will not land, for example because it was cancelled, its review was stopped or it was
+taken out of the merge queue, the waiting job is parked with the reason. Sort that out and resume
+the job, and it waits again. To start it without the landing, cancel it and resume it. It then
+starts as soon as the other job has succeeded. A rerun of a finished job that waited for a landing
+waits too.
+
+Vespiary sees a landing through its [merge queue](merge-queue.md), or a pull request that the Git
+host reports as merged at exactly that commit. A branch that somebody merges by hand in another way
+is not seen, and the job keeps waiting.
+
 ## Agent tools and limits
 
 The orchestrator can call `job_split` with `job` and `parts` or `job_create_followup` with
 `from_job`. Both take a `base_ref` for work on another branch and answer with the `baseRef` of each
 job. A split queues every part, or none when one is refused. A running worker can call
 `job_spawn` with `kind` set to `sub` or `followup`, a title and prompt, and optional `depends_on`,
-priority, mode, reason, provider and model. Its jobs keep its node affinity and cannot name another
-base branch. A read-only worker can only request read-only work.
+`start_after`, priority, mode, reason, provider and model. All three tools, and `queue_enqueue`,
+take `start_after: "landed"` to [wait for the landing](#wait-until-other-work-has-landed) of the
+`depends_on` jobs. Workers retain the node affinity and cannot name another base branch. A read-only
+worker can only request read-only work.
 
 A worker's job runs on the worker's provider, account and model unless the request names something
 else. It may name the swarm provider or a provider listed in `swarm.fallbacks`. Such a job uses that

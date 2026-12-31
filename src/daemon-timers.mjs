@@ -15,10 +15,42 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 /** @import { Shutdown } from './shutdown.mjs' */
 
 /**
+ * Starts the tasks of a node that keeps the store: a satellite does not.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {typeof DEFAULT_INTERVALS} intervals - The intervals
+ * @param {(name: string, ms: number, task: () => Promise<unknown>) => void} periodic - Runs a task periodically
+ * @returns {void}
+ */
+const startPrimaryTimers = (ctx, intervals, periodic) => {
+  const { services, log } = ctx;
+
+  periodic('landing-waits', intervals.landingWaitsMs, async () => {
+    if (!ctx.isLeader()) {
+      return;
+    }
+
+    const failed = await services.queue.releaseLanded();
+
+    if (failed.length) {
+      log.warn({ failed }, 'could not start jobs that wait for a landing');
+    }
+  });
+  periodic('unknown-uploads', intervals.housekeepingMs, () =>
+    dropUnknownUploads(ctx)
+  );
+  // Not at start: an update can still be rolled back then, to a version that
+  // cannot read what this seals.
+  periodic('seal-chats', intervals.sealChatsMs, () =>
+    services.privateText.sealHistory()
+  );
+};
+
+/**
  * Starts the core periodic tasks: lease reclaim, approval expiry, the node
  * heartbeat, housekeeping, the check of the store's files, the cleanup of
- * dashboard chat files, the sealing of old private chats, clock sync and the
- * remote event tail.
+ * dashboard chat files, the sealing of old private chats, jobs that wait for
+ * a landing, clock sync and the remote event tail.
  *
  * @param {ModuleContext} ctx - The module context
  * @param
@@ -84,14 +116,7 @@ export const startTimers = (ctx, core) => {
   );
 
   if (ctx.config.cluster.mode !== 'satellite') {
-    periodic('unknown-uploads', intervals.housekeepingMs, () =>
-      dropUnknownUploads(ctx)
-    );
-    // Not at start: an update can still be rolled back then, to a version that
-    // cannot read what this seals.
-    periodic('seal-chats', intervals.sealChatsMs, () =>
-      services.privateText.sealHistory()
-    );
+    startPrimaryTimers(ctx, intervals, periodic);
   }
 
   if (storeClock) {

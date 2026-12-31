@@ -11,6 +11,7 @@ import { retainUsageLease } from '../usage-lease.mjs';
 import { changeAccount } from './account.mjs';
 import { lockForResume } from './continuation.mjs';
 import { releaseHold } from './job-waits.mjs';
+import { dropLandingWait } from './landing-wait.mjs';
 import { requeuers, unfinishedWork } from './metadata.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import {
@@ -171,6 +172,7 @@ export const resume = async (deps, id, actor, options = {}) => {
     await assertReviewActive(deps, row.kind, row.id);
     await lockProject(deps, row.project_id);
     const metadata = await releaseHold(deps, row, options, actor.by);
+    await dropLandingWait(deps, row, metadata);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
       metadata,
@@ -220,6 +222,7 @@ export const retry = async (deps, id, actor, options = {}) => {
     await assertReviewActive(deps, row.kind, row.id);
     await lockProject(deps, row.project_id);
     const metadata = await releaseHold(deps, row, options, actor.by);
+    await dropLandingWait(deps, row, metadata);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
       metadata,

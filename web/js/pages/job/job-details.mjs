@@ -302,6 +302,7 @@ export const JobDetailsCard = ({
             /><//>`
           : null
       }
+      ${job.waitsForLanding && html`<${Entry} term="Waits for">${job.waitsForLanding}<//>`}
       <${JobAccount} job=${job} accounts=${accounts} reload=${reload} />
       <${Entry} term="Model"
         ><${JobModelButton} key=${job.id} job=${job} reload=${reload}
