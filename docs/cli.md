@@ -192,7 +192,10 @@ The rest are groups of subcommands:
   the job tries to [recover them on the previous node](architecture.md#jobs). The daemon reports
   `resumed` for parked jobs and jobs cancelled while waiting, keeping their place. Failed jobs
   and other cancellations with attempts left go to the end of their priority with the same ID
-  and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs
+  and attempt count (`retried`). Otherwise you get a `new` job and its ID. `queue show <id>` has one
+  `waits for` line for each approval the job
+  [still waits for](architecture.md#waiting-for-somebodys-answer), such as
+  `runner approval A-12 (pending)`; only an admin can run such a job again, without that answer. Successful jobs
   start from the current tip of the branch they were for. The job page also offers the original
   base commit when recorded. Use Ctrl+K or Cmd+K to find a job in the dashboard.
   The old `resume`, `retry` and `rerun` commands and REST routes retain their original

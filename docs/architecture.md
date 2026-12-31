@@ -126,6 +126,19 @@ or down changes its rank, and moving it past a job of another priority gives it 
 [of the merge queue itself](merge-queue.md#place-in-the-job-queue) go before that order, and a job
 [too large for the free memory](capacity.md#jobs-that-do-not-fit) lets others pass for a while.
 
+### Waiting for somebody's answer
+
+A parked job can wait for an answer that somebody else has to give, today a
+[runner approval](runners.md#jobs-that-follow-a-runners-request-need-approval). Its `waits` lists
+each one: the `kind`, the approval's `ref` and `state`, and `since` when. The job is queued once
+every one of them got a yes, and cancelled on a no. No node leases it before that. Parking a job
+yourself, its dependencies and the pauses between attempts are not waits: a job you parked stays
+parked after the yes.
+
+While a job waits, `resume`, `retry` and **Run again** are refused. An admin can run it anyway where
+the kind allows that, which runner approvals do. A job that waits for two or more answers also stays
+unleased on a cluster member that runs an older release.
+
 Leasing is atomic, and each lease carries a random token that every later call (heartbeat, running,
 complete, fail) must present. A node that lost its lease, after a network split for example, can
 never overwrite a job another node now holds. Every 15 seconds, each node sends jobs whose lease ran

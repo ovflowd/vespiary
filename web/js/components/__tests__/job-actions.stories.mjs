@@ -670,6 +670,67 @@ export const Denied = {
   },
 };
 
+const approvals = [
+  { kind: 'runner', id: 'ap_1', ref: 'A-12', state: 'pending', since: now },
+  { kind: 'runner', id: 'ap_2', ref: 'A-13', state: 'denied', since: now },
+];
+
+/**
+ * @param {Record<string, unknown>[]} waits - What the parked job waits for
+ * @returns {VNode} Its controls
+ */
+const waiting = waits =>
+  html`<${JobActions}
+      labelled
+      job=${{ ...job, state: 'parked', waits }}
+      reload=${fn()}
+    /><${ConfirmHost} />`;
+
+/** @type {StoryObj<typeof JobActions>} */
+export const WaitsForApprovals = {
+  render: () => waiting(approvals),
+  parameters: {
+    rights: { admin: false, actions: ['queue'], projects: null },
+  },
+  play: async ({ canvas }) => {
+    const again = canvas.getByRole('button', { name: /^Run again:/ });
+    await expect(again).toHaveAttribute('aria-disabled', 'true');
+    again.focus();
+    const hint = await canvas.findByRole('tooltip');
+    await expect(hint).toHaveTextContent(
+      'Waiting for runner approval A-12. Runner approval A-13 was denied.'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof JobActions>} */
+export const OwnerSkipsRunnerApproval = {
+  render: () => waiting(approvals),
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: /^Run again:/ }));
+    const dialog = await canvas.findByRole('dialog', { name: 'Run again?' });
+    await expect(dialog).toHaveTextContent(
+      'releases the job without waiting for runner approval'
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
+};
+
+/** @type {StoryObj<typeof JobActions>} */
+export const WaitsForWhatNobodySkips = {
+  render: () =>
+    waiting([{ kind: 'packages', id: 'ap_3', ref: 'A-14', state: 'pending' }]),
+  play: async ({ canvas }) => {
+    const again = canvas.getByRole('button', { name: /^Run again:/ });
+    await expect(again).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(again);
+    const hint = await canvas.findByRole('tooltip');
+    await expect(hint).toHaveTextContent('Waiting for approval A-14.');
+  },
+};
+
 /** @type {StoryObj<typeof JobActions>} */
 export const InDialog = {
   render: () =>

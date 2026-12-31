@@ -223,7 +223,8 @@ Telegram and the rest) can approve or deny it, although its message does not hol
 that with `vespiary queue show` or on the dashboard first. Approved, the job is queued; denied,
 withdrawn or expired (`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces
 this; the orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or
-rerun a held job, before or after a denial: only its approval or an admin releases it. A rerun of
+rerun a held job, before or after a denial: only its approval or an admin releases it. The job shows
+[what it waits for](architecture.md#waiting-for-somebodys-answer). A rerun of
 any other job is held like a job the orchestrator queues. Jobs a person's MCP client queues or
 reruns are held the same way, whatever its role, since it is a model reading the same requests
 ([mcp.md](mcp.md#roles)), and no MCP client can release a held job. Jobs people queue themselves, on

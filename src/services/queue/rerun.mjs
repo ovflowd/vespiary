@@ -10,9 +10,9 @@ import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { manualReviewStatuses } from '../review/state.mjs';
 import { assertRepeatable, rerunSource } from './continuation.mjs';
-import { releaseHold } from './control.mjs';
 import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
+import { assertReleasable } from './job-waits.mjs';
 import { unfinishedWork } from './metadata.mjs';
 import { chosenTarget } from './node-target.mjs';
 import { assertReviewActive } from './review-stop.mjs';
@@ -108,7 +108,7 @@ export const rerunInput = async (deps, id, options = {}) => {
 
   // A job cancelled because its runner approval was denied or expired must
   // not come back as a copy, or a rerun would get around the human.
-  releaseHold(row, options);
+  await assertReleasable(deps, row, options);
   await assertReviewActive(deps, job.kind, job.id);
 
   // A parent deleted from the history since would make enqueue reject the

@@ -15,6 +15,7 @@ import { toJob } from './job-model.mjs';
 import { annotate, relationFilter } from './job-relations.mjs';
 import { jobSearch } from './job-search.mjs';
 import { clampLimit } from './pagination.mjs';
+import { withWaits } from './queue/job-waits.mjs';
 import { seriesSummary } from './review/metrics.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
@@ -63,6 +64,7 @@ export const get = async (deps, id) => {
     }
   }
   await annotate({ store }, [job], true);
+  await withWaits(store, [job]);
   return job;
 };
 
@@ -139,6 +141,7 @@ export const list = async (deps, query = {}) => {
   );
   const jobs = rows.map(toJob);
   await annotate(deps, jobs);
+  await withWaits(deps.store, jobs);
 
   return query.after ? jobs.toReversed() : jobs;
 };

@@ -2,18 +2,26 @@ import { z } from 'zod';
 
 import { actorName } from '#core/actors.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { RUNNER_JOB_KIND } from './constants.mjs';
-import { reload } from './queue/rows.mjs';
+import {
+  addWait,
+  closeWait,
+  eachAlone,
+  reconcileWaits,
+  withWaits,
+} from './queue/job-waits.mjs';
+import { lockJob, reload } from './queue/rows.mjs';
 
 /** @import { z as zod } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { RunnerMessage } from '#runners/types.d.ts' */
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
-/** @import { Actor, Job, RunnersDeps } from './types.d.ts' */
+/** @import { Actor, Approval, Job, RunnersDeps } from './types.d.ts' */
 
 /** Requests runner sessions post are filed under `runner:...`. */
 const RUNNER_REF_LIKE = 'runner:%';
@@ -171,15 +179,20 @@ const parkForApproval = async (deps, id, actor, hold) => {
   const metadata = {
     ...fromJson(row?.metadata, {}),
     parkReason: 'approval',
-    runnerHold: { approvalId: approval.id, requestIds: hold.requestIds },
   };
 
   await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
     toJson(metadata),
     queued.id,
   ]);
+  await addWait(deps, queued.id, {
+    kind: 'runner',
+    ref: approval.id,
+    requestIds: hold.requestIds,
+  });
 
   const job = await reload(deps, queued.id);
+  await withWaits(deps.store, [job]);
 
   return { job, approvalRef: approval.ref };
 };
@@ -207,62 +220,163 @@ export const holdJob = async (deps, input, actor, hold) => {
 };
 
 /**
- * Releases or cancels parked jobs whose runner approval was decided: queued
- * again when approved, cancelled when denied, withdrawn or expired.
+ * The approval a runner wait names, when it is one filed for that job. An old
+ * or copied hold must not be freed by the yes to something else.
+ *
+ * @param {RunnersDeps} deps - The approvals
+ * @param {string} jobId - The job that waits
+ * @param {string} ref - The approval the wait names
+ * @returns {Promise<Approval | null>} The approval, or null
+ */
+const ownApproval = async (deps, jobId, ref) => {
+  try {
+    const approval = await deps.approvals.get(ref);
+
+    return approval.kind === RUNNER_JOB_KIND && approval.jobId === jobId
+      ? approval
+      : null;
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw error;
+    }
+
+    return null;
+  }
+};
+
+/**
+ * Whether a parked job no longer keeps its project. Releasing it would be
+ * refused.
+ *
+ * @param {RunnersDeps} deps - The store
+ * @param {Row} job - The job
+ * @returns {Promise<boolean>} True when the project was removed
+ */
+const projectGone = async ({ store }, job) => {
+  const project = await store.get('SELECT id FROM projects WHERE id = ?', [
+    job.project_id,
+  ]);
+
+  return !project;
+};
+
+/**
+ * Closes the wait of a yes, and queues the job once nothing else holds it.
+ *
+ * @param {RunnersDeps} deps - The queue
+ * @param {Row} job - The locked job
+ * @param {string} ref - The approval the wait names
+ * @param {string} by - Who approved
+ * @returns {Promise<'released' | null>} Whether the job was queued
+ */
+const release = async (deps, job, ref, by) => {
+  const open = await closeWait(deps, job.id, { kind: 'runner', ref }, by);
+  const parkReason = fromJson(job.metadata, {}).parkReason;
+
+  if (open.length || job.state !== 'parked' || parkReason === 'held') {
+    return null;
+  }
+
+  await deps.queue.resume(job.id, { by });
+
+  return 'released';
+};
+
+/**
+ * What a decided runner approval does to the job that waits for it, in one
+ * transaction, so that no node leases the job half way.
+ *
+ * @param {RunnersDeps} deps - The store, transactor, queue and approvals
+ * @param {Row} wait - The job and the approval the open wait names
+ * @returns {Promise<'released' | 'cancelled' | null>} What happened to the job
+ */
+const settleWait = (deps, { job_id: jobId, ref }) =>
+  deps.tx.run(async () => {
+    const job = await lockJob(deps, jobId);
+    const open = await deps.store.get(
+      "SELECT 1 AS one FROM job_waits WHERE job_id = ? AND kind = 'runner' AND ref = ? AND done_at IS NULL",
+      [jobId, ref]
+    );
+
+    if (!open || !['parked', 'queued'].includes(job.state)) {
+      return null;
+    }
+
+    const approval = await ownApproval(deps, jobId, ref);
+
+    if (!approval || approval.state === 'pending') {
+      return null;
+    }
+
+    const gone = await projectGone(deps, job);
+    const by = approval.decidedBy ?? 'approval';
+    const { ok, reason } = deps.approvals.answerStands(approval);
+
+    if (ok && !gone) {
+      return release(deps, job, ref, by);
+    }
+
+    const denied =
+      approval.state === 'approved'
+        ? reason
+        : `runner approval ${approval.ref} ${approval.state}`;
+    await deps.queue.cancel(jobId, {
+      by,
+      reason: gone ? 'its project was removed' : denied,
+    });
+
+    return 'cancelled';
+  });
+
+/**
+ * @param {RunnersDeps} deps - The log
+ * @param {{ id: string, error: unknown }[]} failed - The jobs a sweep left
+ * @returns {void}
+ */
+const warnUnsettled = (deps, failed) => {
+  for (const { id, error } of failed) {
+    deps.log.warn({ err: error, jobId: id }, 'settling a held job failed');
+  }
+};
+
+/**
+ * Brings the waits in line with what an older member did. A member that does
+ * not lead runs this too: an older one that leads keeps none of them.
+ *
+ * @param {RunnersDeps} deps - The store, transactor and clock
+ * @returns {Promise<void>}
+ */
+export const repairHeldJobs = async deps => {
+  const failed = await reconcileWaits(deps);
+  warnUnsettled(deps, failed);
+};
+
+/**
+ * Releases or cancels jobs whose runner approval was decided: queued again when
+ * approved and nothing else holds them, cancelled when denied, withdrawn or
+ * expired.
  *
  * @param {RunnersDeps} deps - The store, queue and approvals
  * @returns {Promise<{ released: string[], cancelled: string[] }>} The jobs
  */
 export const settleHeldJobs = async deps => {
-  const rows = await deps.store.all(
-    `SELECT id, metadata,
-       (SELECT COUNT(*) FROM projects p WHERE p.id = jobs.project_id) AS projects
-     FROM jobs WHERE state = 'parked'`
+  const unreconciled = await reconcileWaits(deps);
+  const waits = await deps.store.all(
+    `SELECT w.job_id, w.ref FROM job_waits w JOIN jobs j ON j.id = w.job_id
+      WHERE w.done_at IS NULL AND w.kind = 'runner' AND j.state IN ('parked', 'queued')
+      ORDER BY w.created_at, w.ref`
   );
   /** @type {{ released: string[], cancelled: string[] }} */
   const outcome = { released: [], cancelled: [] };
+  const unsettled = await eachAlone(waits, async wait => {
+    const done = await settleWait(deps, wait);
 
-  for (const row of rows) {
-    const hold = fromJson(row.metadata, {}).runnerHold;
-
-    if (
-      typeof hold?.approvalId !== 'string' ||
-      !hold.approvalId ||
-      hold.released === true
-    ) {
-      continue;
+    if (done) {
+      outcome[done].push(String(wait.job_id));
     }
+  });
 
-    const approval = await deps.approvals
-      .get(hold.approvalId)
-      .catch(() => null);
-    const id = String(row.id);
-
-    if (!approval) {
-      continue;
-    }
-
-    // A parked job does not keep its project. Releasing it would be refused
-    // and leave the jobs after it unsettled.
-    const gone = Number(row.projects) === 0;
-
-    if (approval.state === 'approved' && !gone) {
-      await deps.queue.resume(
-        id,
-        { by: approval.decidedBy ?? 'approval' },
-        { release: true }
-      );
-      outcome.released.push(id);
-    } else if (approval.state !== 'pending') {
-      await deps.queue.cancel(id, {
-        by: approval.decidedBy ?? 'approval',
-        reason: gone
-          ? 'its project was removed'
-          : `runner approval ${approval.ref} ${approval.state}`,
-      });
-      outcome.cancelled.push(id);
-    }
-  }
+  warnUnsettled(deps, [...unreconciled, ...unsettled]);
 
   return outcome;
 };

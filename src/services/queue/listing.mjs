@@ -7,6 +7,7 @@ import { annotate, relationFilter } from '../job-relations.mjs';
 import { jobSearch } from '../job-search.mjs';
 import { seriesSummary } from '../review/metrics.mjs';
 import { queueCursor } from './cursor.mjs';
+import { withWaits } from './job-waits.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { queuedOrder } from './rows.mjs';
 /** @import {Row, SqlValue} from '#store/types.d.ts' */
@@ -82,6 +83,7 @@ export const page = async (deps, query = {}) => {
   }
   const jobs = await positioned(deps, rows, query);
   await annotate(deps, jobs);
+  await withWaits(deps.store, jobs);
   const last = rows.at(-1);
   return {
     jobs,

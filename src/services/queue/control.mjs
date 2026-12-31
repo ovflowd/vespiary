@@ -1,5 +1,5 @@
 import { actorName } from '#core/actors.mjs';
-import { conflict, forbidden, invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, num, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
@@ -10,6 +10,7 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
 import { changeAccount } from './account.mjs';
 import { lockForResume } from './continuation.mjs';
+import { releaseHold } from './job-waits.mjs';
 import { unfinishedWork } from './metadata.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import {
@@ -19,7 +20,6 @@ import {
   lockProject,
   reload,
   revokeJobTokens,
-  unparkedMetadata,
 } from './rows.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -146,40 +146,6 @@ export const park = async (deps, id, actor) => {
 };
 
 /**
- * Refuses to queue again a job parked behind a remote runner's approval,
- * unless the caller releases it: the approval settling it, or an admin. The
- * orchestrator that queued it may be acting on the runner session's words,
- * so it must not resume or retry the job around the human, before or after a
- * denial.
- *
- * @param {Row} row - The job's row
- * @param {ReleaseOptions} options - Whether the caller may release it
- * @param {string} [by] - Who queues it again
- * @returns {Record<string, unknown>} The metadata to write, with the hold
- * marked released when it was
- * @throws {VespiaryError} `E_FORBIDDEN` for a held job the caller may not
- * release
- */
-export const releaseHold = (row, options, by) => {
-  const metadata = unparkedMetadata(row, by);
-  const hold = /** @type {{ released?: boolean } | undefined} */ (
-    metadata.runnerHold
-  );
-
-  if (!hold || hold.released === true) {
-    return metadata;
-  }
-
-  if (!options.release) {
-    throw forbidden(
-      `job ${row.id} waits for a human to approve a remote runner's work: decide its approval instead`
-    );
-  }
-
-  return { ...metadata, runnerHold: { ...hold, released: true } };
-};
-
-/**
  * Queues a parked or cancelled job again at its old place, with its
  * attempts reset.
  *
@@ -204,7 +170,7 @@ export const resume = async (deps, id, actor, options = {}) => {
 
     await assertReviewActive(deps, row.kind, row.id);
     await lockProject(deps, row.project_id);
-    const metadata = releaseHold(row, options, actor.by);
+    const metadata = await releaseHold(deps, row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
       metadata,
@@ -252,7 +218,7 @@ export const retry = async (deps, id, actor, options = {}) => {
 
     await assertReviewActive(deps, row.kind, row.id);
     await lockProject(deps, row.project_id);
-    const metadata = releaseHold(row, options, actor.by);
+    const metadata = await releaseHold(deps, row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
       metadata,

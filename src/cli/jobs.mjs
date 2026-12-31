@@ -13,6 +13,7 @@ import {
 } from './format.mjs';
 import { onInterrupt } from './interrupt.mjs';
 
+/** @import { JobWait } from '#services/queue/types.d.ts' */
 /**
  * @import {
  *   Client,
@@ -253,6 +254,16 @@ const resourceRows = r => {
 };
 
 /**
+ * @param {any} job - The job
+ * @returns {[string,unknown][]} One row for each answer it waits for
+ */
+const waitRows = job =>
+  (job.waits ?? []).map((/** @type {JobWait} */ wait) => [
+    'waits for',
+    `${wait.kind === 'runner' ? 'runner approval' : 'approval'} ${wait.ref ?? wait.id}${wait.state ? ` (${wait.state})` : ''}`,
+  ]);
+
+/**
  * Prints one job in detail.
  *
  * @param {Output} out - The output
@@ -270,6 +281,7 @@ export const printJob = (out, job, names) => {
     ['id', job.id],
     ['title', job.title],
     ['state', readPush(job) ? `${job.state}, not pushed` : job.state],
+    ...waitRows(job),
     ['project', names.get(job.projectId) ?? job.projectId],
     ['kind', job.kind],
     ['provider', formatProvider(job)],

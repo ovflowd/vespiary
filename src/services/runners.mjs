@@ -23,6 +23,7 @@ import {
   inbox,
   pruneMessages,
   sendMessage,
+  repairHeldJobs,
   settleHeldJobs,
 } from './runner-work.mjs';
 import { refToId } from './secrets.mjs';
@@ -530,7 +531,8 @@ const recordStatus = async (deps, poolId, status, slots) => {
  * slotsInUse: typeof slotsInUse, setSlotToken: typeof setSlotToken,
  * sendMessage: typeof sendMessage, inbox: typeof inbox, pruneMessages: typeof
  * pruneMessages, exposure: typeof exposure, holdJob: typeof holdJob,
- * settleHeldJobs: typeof settleHeldJobs }>} The bound runner operations
+ * repairHeldJobs: typeof repairHeldJobs, settleHeldJobs: typeof
+ * settleHeldJobs }>} The bound runner operations
  */
 export const createRunnersService = (deps, services) =>
   bindOperations(
@@ -559,6 +561,7 @@ export const createRunnersService = (deps, services) =>
       pruneMessages,
       exposure,
       holdJob,
+      repairHeldJobs,
       settleHeldJobs,
     }
   );

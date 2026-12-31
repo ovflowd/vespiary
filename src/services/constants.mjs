@@ -42,6 +42,11 @@ export const FAILURE_KINDS = /** @type {const} */ ([
 ]);
 /** ACTIVE_STATES as an SQL list, for `state IN ${ACTIVE_STATES_SQL}`. */
 export const ACTIVE_STATES_SQL = `(${ACTIVE_STATES.map(state => `'${state}'`).join(', ')})`;
+
+/** Condition on `jobs`: nobody else has to answer before the job may run. */
+export const NO_OPEN_WAIT =
+  'NOT EXISTS (SELECT 1 FROM job_waits w WHERE w.job_id=jobs.id AND w.done_at IS NULL)';
+
 export const FINISHED_STATES = /** @type {const} */ ([
   'succeeded',
   'failed',

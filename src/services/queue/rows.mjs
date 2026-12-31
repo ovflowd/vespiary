@@ -2,7 +2,12 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { ACTIVE_STATES, ACTIVE_STATES_SQL, RANK_STEP } from '../constants.mjs';
+import {
+  ACTIVE_STATES,
+  ACTIVE_STATES_SQL,
+  NO_OPEN_WAIT,
+  RANK_STEP,
+} from '../constants.mjs';
 import { toJob, toLeasedJob } from '../job-model.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -204,7 +209,7 @@ export const claim = async (
 ) => {
   const result = await store.run(
     `UPDATE jobs SET state = 'leased', memory_estimate = ?, memory_ceiling = ?, failure_kind = NULL, model = ?, effort = ?, lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
-     WHERE id = ? AND state = 'queued' AND provider = ? AND updated_at = ?`,
+     WHERE id = ? AND state = 'queued' AND provider = ? AND updated_at = ? AND ${NO_OPEN_WAIT}`,
     [
       memoryEstimate ?? null,
       memoryCeiling ?? null,
