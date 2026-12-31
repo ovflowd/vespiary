@@ -104,7 +104,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Answer a request',
     description:
-      'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.',
+      "With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers. A person's reply on the request they wrote in chat or on the dashboard does not answer it: it goes to the orchestrator as their next message and its `deliveredAt` is `0`. An agent answering before the orchestrator was told of that reply gets 409 once.",
     roles: ORCHESTRATOR,
     person:
       'may `manage` in every project, for a request that does not wait for an owner',

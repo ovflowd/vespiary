@@ -91,7 +91,6 @@ export const createServices = options => {
   } = services;
   const kv = createKvService(deps);
   const { audit, people } = services;
-  const requestServices = { paths, projects, settings, approvals, audit };
 
   /**
    * @param {Person} person - Current thread owner
@@ -104,7 +103,7 @@ export const createServices = options => {
     ci: createCiService(deps),
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
-    requests: createRequestsService({ ...deps, ...requestServices, people }),
+    ...createConversations(deps, services, { paths, inbox }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     runners: createRunnersService(deps, {
@@ -115,7 +114,6 @@ export const createServices = options => {
     fileRemotes: createFileRemotesService({ ...deps, secretsService }),
     sourceWrites: createSourceWritesService(deps),
     integrationCache: createIntegrationCacheService(deps),
-    webChat: createWebChatService({ ...deps, people, inbox }),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),
@@ -219,6 +217,22 @@ const createWorkflowServices = (deps, options, actions) => {
       approvals,
       queue,
     }),
+  };
+};
+
+/** Requests and the dashboard chat, which shows what its people write on theirs.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @param {ReturnType<typeof createWorkflowServices>} services - What requests use
+ * @param {{ paths: CreateServicesOptions['paths'], inbox: Parameters<typeof createWebChatService>[0]['inbox'] }} chat - Paths and inbox
+ * @returns {Pick<Services,'requests'|'webChat'>} The services */
+const createConversations = (deps, services, { paths, inbox }) => {
+  const { projects, settings, approvals, audit, people } = services;
+  const webChat = createWebChatService({ ...deps, people, inbox });
+  const requestDeps = { paths, projects, settings, approvals, audit, people };
+
+  return {
+    requests: createRequestsService({ ...deps, ...requestDeps, webChat }),
+    webChat,
   };
 };
 

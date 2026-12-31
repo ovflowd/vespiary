@@ -4,6 +4,22 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+## 0.2.2 (2026-12-31)
+
+Two fixes on top of 0.2.1: your own reply on your own request reaches the orchestrator, and pre-push hooks run on hosts that refuse a fresh `/proc`.
+
+### Upgrading
+
+Back up first, then update the primary and then the other nodes. There is no database migration, no service unit changed and there is nothing to configure. Coming from 0.1.3, read the upgrade notes of 0.2.1 below too.
+
+### Changes
+
+- Make the account-row Storybook tests use a fresh login-tools fixture for each
+  story so the missing-program scenario passes regardless of story order.
+- A reply you write on your own request, such as on the Requests page, now reaches the orchestrator as your next message. Before, it was only marked as answered and then came back to your chat as if Vespiary had written it. In the dashboard chat it shows as your own message.
+- Let sandboxed pre-push hooks run with an empty private `/proc` on hosts that refuse to mount a fresh one.
+- Keep the missing-signer CLI test's socket path short when the temporary directory path is long.
+
 ## 0.2.1 (2026-12-30)
 
 This release follows 0.1.3. There is no 0.2.0: an earlier release had that number and was

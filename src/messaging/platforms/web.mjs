@@ -95,6 +95,8 @@ export class WebPlatform extends PlatformBase {
   #events;
   /** @type {{ now(): number }} */
   #clock;
+  /** @type {(() => void) | undefined} */
+  #unfollow;
 
   /**
    * Creates a stopped web chat.
@@ -114,11 +116,18 @@ export class WebPlatform extends PlatformBase {
   }
 
   /**
-   * Connects at once.
+   * Connects at once, and refreshes the panels of someone who writes on their
+   * request from the Requests page: the transcript holds it by then.
    *
    * @returns {Promise<void>}
    */
   async start() {
+    this.#unfollow?.();
+    this.#unfollow = this.#events.on('request.replied', ({ data }) => {
+      if (data.own && typeof data.personId === 'string') {
+        this.announce(data.personId);
+      }
+    });
     this.setStatus('connected');
   }
 
@@ -128,6 +137,7 @@ export class WebPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async stop() {
+    this.#unfollow?.();
     this.setStatus('stopped');
   }
 

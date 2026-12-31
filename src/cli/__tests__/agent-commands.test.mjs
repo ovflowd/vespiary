@@ -184,7 +184,8 @@ const invoke = async (options, preload = {}) => {
     value
       .replace('HOME', home)
       .replace('URL', `http://127.0.0.1:${port}`)
-      .replace('SIGNER', signer);
+      .replace('SIGNER', signer)
+      .replace('MISSING_SOCKET', () => socketPath(dir, 'none'));
   const env = Object.entries({
     PATH: `${join(dir, 'bin')}:/usr/bin:/bin`,
     VESPIARY_HOME: 'HOME/data',
@@ -365,7 +366,7 @@ const CASES = {
   },
   'sign: no signer': {
     args: ['sign', ...SSH, 'commit'],
-    env: { VESPIARY_SIGNER_SOCKET: 'HOME/none' },
+    env: { VESPIARY_SIGNER_SOCKET: 'MISSING_SOCKET' },
     code: 1,
     stderr: /vespiary sign: connect ENOENT/,
   },
