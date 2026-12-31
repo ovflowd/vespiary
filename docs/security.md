@@ -106,6 +106,9 @@ the server. The orchestrator does, as it answers.
   where the start is not known, as for one begun before an update, every private chat counts.
 - No [shared folder](#node-file-sharing) reaches `~/.claude/projects` or `~/.codex/sessions`,
   where Claude Code and Codex keep their sessions.
+- The audit log does not name a file sent in private. A person's MCP client can
+  [drop](#node-file-sharing) a chat file on a node only when it is that person's own dashboard
+  upload, so none that came over a chat platform. The orchestrator can drop any.
 
 In the database, and so in its backups, the text of a private chat is encrypted with the
 [master key](configuration.md#the-master-key): what the person writes, the answers on their
@@ -520,7 +523,8 @@ its person confirms again, the browser gets a new cookie and the stolen one stop
 | **Ways in, and what speaks in one's name:** passkeys, sign-in links, chat identities and codes that link one, Git accounts and their credentials, signing keys                                                                                                                                                                                                                                                                                                      | no                        |
 | **Turning on browser notifications**                                                                                                                                                                                                                                                                                                                                                                                                                                | no                        |
 | **Tokens and MCP clients**                                                                                                                                                                                                                                                                                                                                                                                                                                          | no                        |
-| **Accepting a review's open findings,** with a passkey used after the request. And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                    | no                        |
+| **Accepting a review's open findings,** with a passkey used after the request. A person's [token](review-convergence.md) with `approve` and `manage` can do it too, without a passkey                                                                                                                                                                                                                                                                               | only a person's own token |
+| **[Landing](#job-pushes-and-experimental-land):** approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                                                                                                   | no                        |
 | **Saying yes to new MCP servers and unsigned skills,** which only owners may                                                                                                                                                                                                                                                                                                                                                                                        | only a person's own token |
 | **Other approvals only owners may give:** [an agent's questions about changing Vespiary itself](#the-confirmation-gate), adding [checks an agent proposes](merge-queue.md#let-agents-propose-checks), approving many requests at once, and standing approvals. One more review round, a write to an issue and [a job's call of an MCP tool](mcp-servers.md#tool-approvals) are not on the list                                                                      | no                        |
 | **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                       |
@@ -548,8 +552,10 @@ show it.
   confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
 - **A person's own token answers a little more.** With "Everything an owner can do", an owner's may
   approve a new MCP server and an unsigned skill. With `approve`
-  for the whole server, anybody's may approve a system upgrade. A token of nobody, such as an older
-  `admin` token, may not approve the first two. No token answers what it asked for itself.
+  for the whole server, anybody's may approve a system upgrade. With `approve` and `manage` in the
+  project, anybody's may [accept a review's open findings](review-convergence.md), which puts the
+  work up for landing without a passkey. A token of nobody, such as an older `admin` token, may not
+  approve a server or a skill, nor accept findings. No token answers what it asked for itself.
 - **The CLI on the server is never asked.** Whoever can open its socket already has the server.
   A landing and checks an agent proposes still need an owner's own session.
 - **Whoever may talk to the orchestrator** talks to an agent with Vespiary's own rights on the
@@ -968,11 +974,13 @@ that passkey ends it.
 
 [**Allow orchestrator to approve**](merge-queue.md#allow-the-orchestrator-to-approve) is the one way
 work lands that no person approved and no grant covers. It is off by default, only an owner with a
-passkey turns it on, and it needs GitHub's required checks. It trusts the review instead of you: the
-work's own code runs during that review, another job on the same machine can influence it, and where
-the push credential may change workflows, a job's own workflow can report a required check. Over chat,
-who asked for work is known only with the `request_id` of a message that is still open. A failure that the target shows too
-asks a person, which is stricter than for your own approval.
+passkey turns it on, and it needs GitHub's required checks, which also pass
+[when they are skipped or neutral](merge-queue.md#queue-and-review). It trusts the review instead of
+you: the work's own code runs during that review, another job on the same machine can influence it,
+and where the push credential may change workflows, a job's own workflow can report a required
+check. Over chat, who asked for work is known only with the `request_id` of a message that is still
+open. A failure that the target shows too asks a person, which is stricter than for your own
+approval.
 
 A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
 way of the project or its repository. These need the same passkey confirmation on the dashboard as

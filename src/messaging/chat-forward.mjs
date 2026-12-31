@@ -51,8 +51,11 @@ const transcribe = async ({ transcriber, log }, sent, file) => {
   try {
     transcript = await transcriber.transcribe(file.path, file.mime);
   } catch (error) {
+    // The error of a failed command names the file, and owners read the log.
+    const why = sent.message.chatKind === 'dm' ? {} : { err: error };
+
     log.warn(
-      { err: error, channel: sent.runtime.id },
+      { ...why, channel: sent.runtime.id },
       'voice note transcription failed'
     );
 
@@ -149,7 +152,8 @@ const collectOne = async (deps, sent, attachment) => {
 
   await auditChat(deps, sent, {
     action: 'attachment.save',
-    target: file.name,
+    // The name of a file sent in private is the way to it.
+    target: sent.message.chatKind === 'dm' ? null : file.name,
     data: { mime: file.mime, size: file.size },
   });
 

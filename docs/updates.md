@@ -60,6 +60,22 @@ so the updater will not offer the first release. Install 0.1.0 explicitly.
    If Claude Code blocks every Bash call, check for a [stale hook](security.md#recovering-a-stale-hook).
    Undrain each ready node with `vespiary nodes undrain <id>`.
 
+## Upgrade to 0.3.0
+
+Skip this section for a new installation.
+
+1. [Back up the database, master key and configuration](deployment/bare-metal.md#backups).
+2. [Move to Node.js 26](#move-to-nodejs-26) first. The version you have runs on it too.
+3. With PostgreSQL, stop every member sharing the database before starting any on 0.3.0.
+
+You can go back to 0.2.2 without restoring the backup. Keep Node.js 26, or go back to 24 with it.
+On 0.2.2:
+
+- Private chat text that 0.3.0 encrypted, older chats included, reads as
+  `[Encrypted. Update Vespiary to read this.]`.
+- **Allow orchestrator to approve** does nothing. The switch stays saved and works again after you
+  upgrade again.
+
 ## Move to Node.js 26
 
 Vespiary 0.3.0 needs Node.js 26.13 or later. The Docker image has it, so Docker, Compose and Helm

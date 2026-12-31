@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { basename, relative, sep } from 'node:path';
 
 import { forbidden, notFound, unavailable } from '#core/errors.mjs';
 import { withoutOwner } from '#services/web-chat-uploads.mjs';
@@ -16,6 +16,7 @@ import {
   stageSource,
 } from './transfer.mjs';
 
+/** @import { Auth } from '#api/types.d.ts' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
@@ -39,6 +40,9 @@ const DEFAULT_FILES_POLICY = Object.freeze({
   disabledRoots: [],
   queueWhileAsleep: true,
 });
+
+/** Folders of `files/` that hold nothing a person sent in a chat. */
+const OPEN_FOLDERS = new Set(['outgoing', 'nodes']);
 
 /** A file op over a tunnel can take longer than a status call. */
 const FILE_CALL_TIMEOUT_MS = 60_000;
@@ -190,15 +194,45 @@ export const fetchAccess = (policy, target) => {
 };
 
 /**
+ * The orchestrator sends any file. A person sends their own dashboard uploads
+ * and what no chat brought: private chats are nobody else's, and a file of
+ * another chat platform does not say whose it is.
+ *
+ * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
+ * @param {Auth} auth - The caller
+ * @param {{ path: string, uploader: string | null }} file - The file and who
+ * sent it in the dashboard chat
+ * @returns {void}
+ */
+const assertMaySend = (ctx, auth, { path, uploader }) => {
+  if (auth.role === 'orchestrator') {
+    return;
+  }
+
+  const [folder, ...inside] = relative(ctx.paths.files, path).split(sep);
+  const allowed =
+    uploader === null
+      ? inside.length > 0 && OPEN_FOLDERS.has(String(folder))
+      : uploader === auth.personId;
+
+  if (!allowed) {
+    throw forbidden(
+      'Only the orchestrator sends a chat file that is not your own upload'
+    );
+  }
+};
+
+/**
  * Stages a file under `files/` for a drop. A chat file that was deleted, as
  * its person was removed, stays on the disk for up to a minute.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {string} source - The file
+ * @param {Auth} auth - Who sends it
  * @returns {Promise<{ size: number, sha256: string, name: string, uploader: string | null }>}
  * The staged copy, and who sent the file in the dashboard chat
  */
-const stageFile = async (ctx, source) => {
+const stageFile = async (ctx, source, auth) => {
   const { webChat } = ctx.services;
   const deleted = await webChat.deletedUploads([basename(source)]);
 
@@ -206,8 +240,12 @@ const stageFile = async (ctx, source) => {
     throw notFound(`${source} was deleted`);
   }
 
-  const { path, ...staged } = await stageSource(ctx, source);
-  const uploader = await webChat.uploaderOf(path);
+  /** @type {string | null} */
+  let uploader = null;
+  const { path: _, ...staged } = await stageSource(ctx, source, async path => {
+    uploader = await webChat.uploaderOf(path);
+    assertMaySend(ctx, auth, { path, uploader });
+  });
 
   return { ...staged, name: withoutOwner(staged.name), uploader };
 };
@@ -221,7 +259,7 @@ const stageFile = async (ctx, source) => {
  * callers: the MCP tools ask a human, admins on the API and CLI act at once.
  *
  * @param {ModuleContext} ctx - The module context
- * @returns {{ list: () => Promise<NodeShare[]>; sharingNode: (ref: string) => Promise<NodeInfo>; policyOf: (nodeId: string) => Promise<FilesPolicy>; setPolicy(ref: string, patch: Partial<FilesPolicy>): Promise<FilesPolicy>; roots(ref: string): Promise<object>; look(ref: string, op: 'files.ls' | 'files.stat', params: { root: string; } & Record<string, unknown>): Promise<any>; fetch(ref: string, params: { root: string; path: string; sha256?: string | null; }): ReturnType<typeof fetchFile>; put(ref: string, params: { root: string; name: string; sha256: string; uploader?: string | null; }, by?: Requester): Promise<any>; deliver(entry: QueuedDrop): Promise<any>; stageSource: (source: string) => ReturnType<typeof stageFile>; stageBytes: (bytes: Buffer) => ReturnType<typeof stageBytes>; }}
+ * @returns {{ list: () => Promise<NodeShare[]>; sharingNode: (ref: string) => Promise<NodeInfo>; policyOf: (nodeId: string) => Promise<FilesPolicy>; setPolicy(ref: string, patch: Partial<FilesPolicy>): Promise<FilesPolicy>; roots(ref: string): Promise<object>; look(ref: string, op: 'files.ls' | 'files.stat', params: { root: string; } & Record<string, unknown>): Promise<any>; fetch(ref: string, params: { root: string; path: string; sha256?: string | null; }): ReturnType<typeof fetchFile>; put(ref: string, params: { root: string; name: string; sha256: string; uploader?: string | null; }, by?: Requester): Promise<any>; deliver(entry: QueuedDrop): Promise<any>; stageSource: (source: string, auth: Auth) => ReturnType<typeof stageFile>; stageBytes: (bytes: Buffer) => ReturnType<typeof stageBytes>; }}
  * Operations for listing, granting, revoking, and reading node shares.
  */
 export const createNodeFiles = ctx => ({
@@ -378,9 +416,10 @@ export const createNodeFiles = ctx => ({
    * Stages a file under `files/` for a drop.
    *
    * @param {string} source - The file
+   * @param {Auth} auth - Who sends it
    * @returns {ReturnType<typeof stageFile>} The staged copy
    */
-  stageSource: source => stageFile(ctx, source),
+  stageSource: (source, auth) => stageFile(ctx, source, auth),
 
   /**
    * Stages uploaded bytes for a drop.

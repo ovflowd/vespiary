@@ -313,7 +313,8 @@ const nodePutTool = defineTool({
   title: 'Drop a file on a node',
   description:
     "Drop a file from the primary's files/ folder (chat attachments, files/outgoing/, earlier fetches) into a node's " +
-    "inbox root as a new file: never an overwrite, never an executable. Always needs a human's approval: the first " +
+    'inbox root as a new file: never an overwrite, never an executable. Only the orchestrator sends a chat file ' +
+    "that is not the caller's own dashboard upload. Always needs a human's approval: the first " +
     'call requests it and returns its ref (optionally waiting wait_sec), call again with approval_ref once approved. ' +
     'An approval covers exactly this file, content, node, root and name, once. Status dropped: it landed; held: it ' +
     'waits for the person on the node to accept it; queued: the node is asleep and gets it when it is back.',
@@ -348,7 +349,7 @@ const nodePutTool = defineTool({
     };
     await assertMayDrop();
 
-    const staged = await files.stageSource(args.source);
+    const staged = await files.stageSource(args.source, call.auth);
     const name = args.name ?? staged.name;
 
     /**
@@ -361,7 +362,7 @@ const nodePutTool = defineTool({
       await assertMayDrop();
       // During the wait the file may have been deleted with its person, and
       // another drop of the same content takes the staged copy with it.
-      const { uploader } = await files.stageSource(args.source);
+      const { uploader } = await files.stageSource(args.source, call.auth);
       const landed = await files.put(
         node.id,
         { root: args.root, name, sha256: staged.sha256, uploader },

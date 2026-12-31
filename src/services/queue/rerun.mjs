@@ -156,6 +156,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     metadata: {
       rerunOf: id,
       ...(job.metadata.providerLocked === true && { providerLocked: true }),
+      ...(job.metadata.retargeted === true && { retargeted: true }),
     },
   };
 };

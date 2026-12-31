@@ -337,6 +337,11 @@ The queue combines required status checks from classic branch protection and all
 that apply to the base branch. If a rule specifies a GitHub App, that app must report the check.
 If either source cannot be read, the queue cannot confirm that CI passed.
 
+A protected check passes as it does on GitHub: a run that ends as `success`, `neutral` or
+`skipped` counts, so a job that a workflow skips passes too. A check you name under
+**Required GitHub checks** passes with `success` only. This holds for standing and automatic
+approvals and for [the orchestrator's](#allow-the-orchestrator-to-approve).
+
 If classic checks are disabled and no ruleset names a check, add a required status check
 to a ruleset or classic protection for that branch. To allow a person to land without required CI,
 turn off `waitForRequiredCI`. A standing approval always needs at least one required check.
@@ -1033,7 +1038,8 @@ It leaves an entry to a person, whose request says why, when:
   gone.
 
 It needs a required status check on GitHub, as a [standing approval](#standing-approvals) does, also
-when the queue has no `checks` of its own. On another host, on a branch that requires no check or
+when the queue has no `checks` of its own. A required check that is skipped or neutral
+[passes](#queue-and-review). On another host, on a branch that requires no check or
 after a failed check, it does not approve. A failure that the target shows too asks a person on
 purpose. **Revoke** of a standing or automatic approval also turns the project's switch off. The
 queue and the audit log show such a landing as **Approved by the orchestrator**, with its review,

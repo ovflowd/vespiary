@@ -32,7 +32,8 @@ const HOUR = 3_600_000;
  * in-memory one. People: Alice (owner), Bob (approver), Carol (member), Dave
  * (observer), all on WhatsApp.
  * @param {{ channels?: any[], messaging?: Record<string, unknown>, people?: boolean,
- *   transcriber?: Transcriber, created?: (platform: MemoryPlatform) => void }} [options]
+ *   transcriber?: Transcriber, created?: (platform: MemoryPlatform) => void,
+ *   log?: ReturnType<typeof createLogger> }} [options]
  *   `created` gets every adapter before the hub starts it.
  * @returns
  * {Promise<{ hub: Hub;
@@ -112,7 +113,7 @@ export async function createHarness(options = {}) {
     config: /** @type {any} */ ({}),
     services: t.services,
     events: t.events,
-    log: createLogger({ level: 'silent' }),
+    log: options.log ?? createLogger({ level: 'silent' }),
     paths: t.paths,
     nodeId: t.nodeId,
     isLeader: () => true,

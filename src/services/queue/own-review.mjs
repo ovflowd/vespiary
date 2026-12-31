@@ -209,7 +209,7 @@ export const wasApproved = async ({ store }, work, commit) => {
   const row = await store.get(
     `SELECT id FROM jobs WHERE project_id=? AND kind='review' AND state='succeeded'
        AND metadata ->> 'reviewCommit'=? AND metadata ->> 'verdict'='APPROVED'
-       AND metadata ->> 'ownWork' IS NULL LIMIT 1`,
+       AND metadata ->> 'ownWork' IS NULL AND metadata ->> 'retargeted' IS NULL LIMIT 1`,
     [work.projectId, commit]
   );
   return Boolean(row);

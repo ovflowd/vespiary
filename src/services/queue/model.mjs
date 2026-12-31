@@ -416,6 +416,28 @@ async function resolveModelEdit(deps, row, provider, { patch, partial }) {
   });
 }
 
+/**
+ * A review that was retargeted after it was queued vouches for nothing on its
+ * own: whoever may queue could pick who reviews their own work.
+ *
+ * @param {Row} row - Job before the edit
+ * @param {Record<string, unknown>} metadata - Metadata to save
+ * @param {Pick<Row, 'provider'|'model'|'effort'|'node_targets'>} next - Target
+ * @returns {void}
+ */
+const noteRetarget = (row, metadata, next) => {
+  const changed = /** @type {const} */ ([
+    'provider',
+    'model',
+    'effort',
+    'node_targets',
+  ]).some(column => (next[column] ?? null) !== (row[column] ?? null));
+
+  if (row.kind === 'review' && changed) {
+    metadata.retargeted = true;
+  }
+};
+
 /** Change the target under the same row lock as other queue controls.
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job id
@@ -445,6 +467,12 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     });
     const { model, effort: level, targets } = edit;
     const available = resetProviderWait(row, metadata, provider);
+    noteRetarget(row, metadata, {
+      provider,
+      model,
+      effort: level,
+      node_targets: targets,
+    });
     await deps.store.run(
       'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [

@@ -209,10 +209,12 @@ const copyExclusive = async (source, path, digest) => {
  *
  * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
  * @param {string} source - The file, absolute or relative to `files/`
+ * @param {(path: string) => Promise<void>} [admit] - Throws to refuse the
+ * file, before it is read
  * @returns {Promise<{ size: number, sha256: string, name: string, path: string }>}
  * The staged copy, and where the file is
  */
-export const stageSource = async (ctx, source) => {
+export const stageSource = async (ctx, source, admit) => {
   const filesDir = await realpath(ctx.paths.files);
   const wanted = resolve(filesDir, source);
   const rel = relative(filesDir, wanted);
@@ -237,6 +239,9 @@ export const stageSource = async (ctx, source) => {
     throw conflict(`${source} is too large`);
   }
 
+  const file = join(ctx.paths.files, rel);
+  await admit?.(file);
+
   await using handle = await openRegular(real, link);
   const sha256 = await sha256Of(handle);
   const dir = await pinDirectory(stack, stagingDir(ctx), true);
@@ -244,12 +249,7 @@ export const stageSource = async (ctx, source) => {
     copyExclusive(handle, path, sha256)
   );
 
-  return {
-    size: link.size,
-    sha256,
-    name: basename(real),
-    path: join(ctx.paths.files, rel),
-  };
+  return { size: link.size, sha256, name: basename(real), path: file };
 };
 
 /**
