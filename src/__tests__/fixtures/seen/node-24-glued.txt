@@ -1,0 +1,12 @@
+▶ cart
+  ✔ waits for the bank (31060.053678ms)
+  ✔ ready  ✔ pays (31120.107471ms)
+✔ cart (31120.713557ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31150.889884

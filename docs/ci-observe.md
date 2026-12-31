@@ -204,8 +204,9 @@ code, the totals and the list of failed tests do not agree, for example if:
 - Node reports an error beside the tests, such as a missed limit of the coverage
 - the output is larger than 64 MiB, or reading it takes too long: a second for all checks of a job
 
-A name that holds a secret or has several lines is left out. The folder of a test is shown if the error
-of a failed test in that run names it. A run that nothing could read does not end the label **Slow**.
+A name is left out if it holds a secret, has several lines or more than 600 characters, or if a test
+printed something in front of it without a line end. The folder of a test is shown if the error of a failed test in that
+run names it. A run that nothing could read does not end the label **Slow**.
 
 A changed command or job name starts a new row, and a project that gets another repository starts
 without results.

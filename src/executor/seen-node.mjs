@@ -5,7 +5,8 @@ import { DAY_MS } from '#core/constants.mjs';
 
 import { SLOW_MS } from './check-evidence.mjs';
 
-/** `odd` says that the name has several lines, of which only the first is known.
+/** `odd` says that nobody knows the name: it has several lines, of which this is
+ * only the first, or a test printed a part of it.
  * @typedef {{name:string,odd:boolean}} Titled */
 /** @typedef {Titled & {ms:number,suites:Titled[]}} Result */
 /** `names` has a number for each name, `failed` nothing for two equal lines, and
@@ -20,6 +21,9 @@ import { SLOW_MS } from './check-evidence.mjs';
 
 /** Characters of a line, and of a name with those of the suites around it. */
 export const LINE_MAX = 4096;
+/** Characters of a whole name. A longer one is left out: a page shows 300, and
+ * looking for secrets in all of it takes long. */
+export const PATH_MAX = 600;
 /** Lines kept of each kind. */
 const LINES_MAX = 200;
 const DEPTH_MAX = 32;
@@ -38,6 +42,9 @@ const TOTALS = [
 const TOTAL = new RegExp(`^ℹ (${TOTALS.join('|')}) (\\d+(?:\\.\\d+)?)$`);
 const FAILING = '✖ failing tests:';
 const MARK = /^( *)([✔✖﹣⚠▶]) (.*)$/;
+/** Inside of a name it can be the real start of the line: a test printed what stands
+ * before it, without a line end. */
+const SIGN = /[✔✖﹣⚠▶] /;
 const LOCATION = /^test at (.+):\d+:\d+$/;
 /** A line of the reporter, also if only its start is known. */
 const REPORTED = /^(?: *[✔✖﹣⚠▶]|ℹ|test at) /;
@@ -73,8 +80,18 @@ function timed(title) {
 }
 
 /** @param {Titled[]} titles - Suites and maybe a test
- * @returns {string} The whole name */
-const pathOf = titles => titles.map(({ name }) => name).join(' / ');
+ * @returns {string|undefined} The whole name, unless it is too long */
+function pathOf(titles) {
+  const length = titles.reduce((sum, { name }) => sum + name.length + 3, -3);
+  return length <= PATH_MAX
+    ? titles.map(({ name }) => name).join(' / ')
+    : undefined;
+}
+
+/** A part of a string can keep all of it, here a whole chunk of the output.
+ * @param {string} text - To remember
+ * @returns {string} It, on its own */
+const alone = text => Buffer.from(text).toString();
 
 /** @param {string} text - Name
  * @returns {number} A small number that equal names share */
@@ -109,6 +126,35 @@ function close(tree, suite, title) {
   tree.last = suite;
 }
 
+/** @param {Tree} tree - What came before, with the suites around the test
+ * @param {string} name - Of the test, or with something printed before it */
+function addName({ open, names }, name) {
+  /** @param {string} text - The name, as far as it is known */
+  const add = text => {
+    const path = pathOf([...open, { name: text, odd: false }]);
+    if (path !== undefined) {
+      names.push(numberOf(path));
+    }
+  };
+  add(name);
+  if (SIGN.test(name)) {
+    add(name.split(SIGN).at(-1) ?? '');
+  }
+}
+
+/** The list at the end proves the names of failed tests, but nothing proves this
+ * one.
+ * @param {Tree} tree - What came before
+ * @param {Result} result - Test that passed
+ * @param {string} title - Its name and time */
+function addSlow(tree, result, title) {
+  if (result.ms > SLOW_MS) {
+    result.odd ||= SIGN.test(title);
+    result.name = alone(result.name);
+    tree.slow.push(result);
+  }
+}
+
 /** @param {Tree} tree - What came before
  * @param {string} line - Next line of the output */
 function readTree(tree, line) {
@@ -123,10 +169,13 @@ function readTree(tree, line) {
   const depth = indent.length / 2;
   const suite = tree.open[depth];
   requireProof(Number.isInteger(depth) && depth <= DEPTH_MAX);
-  requireProof(depth <= tree.open.length);
+  // A result closes the last open suite. All else is right below it, unless a
+  // test printed spaces in front of the line.
+  const closes = suite !== undefined && mark !== '▶';
+  requireProof(tree.open.length === depth + Number(closes));
   tree.open = tree.open.slice(0, depth);
   if (mark === '▶') {
-    tree.last = { name: title, odd: false };
+    tree.last = { name: alone(title), odd: false };
     tree.open.push(tree.last);
     return;
   }
@@ -136,13 +185,14 @@ function readTree(tree, line) {
   if (suite) {
     close(tree, suite, title);
   } else {
-    tree.names.push(numberOf(pathOf([...tree.open, result])));
+    addName(tree, result.name);
   }
   if (mark === '✖') {
     const key = `✖ ${title}`;
+    result.name = alone(result.name);
     tree.failed.set(key, tree.failed.has(key) ? null : result);
-  } else if (mark === '✔' && !suite && result.ms > SLOW_MS) {
-    tree.slow.push(result);
+  } else if (mark === '✔' && !suite) {
+    addSlow(tree, result, title);
   }
   requireProof(tree.failed.size <= LINES_MAX && tree.slow.length <= LINES_MAX);
 }
@@ -154,7 +204,8 @@ function readError(failure, line) {
   if (failure && at !== -1 && failure.folders.size < 2) {
     const before = line.slice(0, at);
     const start = Math.max(before.lastIndexOf(' '), before.lastIndexOf('('));
-    failure.folders.add(before.slice(start + 1).replace(/^file:\/\//, ''));
+    const folder = before.slice(start + 1).replace(/^file:\/\//, '');
+    failure.folders.add(alone(folder));
   }
 }
 
@@ -168,7 +219,7 @@ function readListing(listing, line) {
     return;
   }
   const at = LOCATION.exec(line);
-  listing.file = at?.[1] ?? '';
+  listing.file = alone(at?.[1] ?? '');
   if (at) {
     listing.naming = false;
     return;
@@ -180,7 +231,7 @@ function readListing(listing, line) {
   requireProof(/^[✖⚠] /.test(line));
   listing.naming = true;
   if (line.startsWith('✖')) {
-    failures.push({ line, file, folders: new Set() });
+    failures.push({ line: alone(line), file, folders: new Set() });
     requireProof(failures.length <= LINES_MAX);
   }
 }
@@ -200,16 +251,16 @@ const known = result =>
  * @param {Tree} tree - Lines before that
  * @param {Listing} listing - Lines after it
  * @returns {{ran:number,failed:Failed[],slow:Slow[]}} The tests to tell about */
-function agreed(totals, { results, names, failed, slow }, { failures }) {
+function agreed(totals, tree, { failures }) {
+  const { open, results, names, failed, slow } = tree;
   const { tests, suites, pass, fail, cancelled, skipped, todo } = totals;
   requireProof(cancelled === 0 && tests === pass + fail + skipped + todo);
   // Else a line is missing or invented, maybe that of a slow test.
-  requireProof(results === tests + suites);
+  requireProof(results === tests + suites && !open.length);
   requireProof(failures.length === fail);
   // The tree names no file, so nobody can tell two of one name apart.
-  const times = new Map(
-    slow.map(result => [numberOf(pathOf([...result.suites, result])), 0])
-  );
+  const paths = slow.map(known);
+  const times = new Map(paths.map(path => [numberOf(path ?? ''), 0]));
   for (const number of names) {
     const count = times.get(number);
     if (count !== undefined) {
@@ -218,10 +269,10 @@ function agreed(totals, { results, names, failed, slow }, { failures }) {
   }
   return {
     ran: tests - skipped,
-    slow: slow.flatMap(result => {
-      const path = known(result);
-      const alone = path !== undefined && times.get(numberOf(path)) === 1;
-      return alone && !FILE.test(path) ? [{ path, ms: result.ms }] : [];
+    slow: slow.flatMap(({ ms }, i) => {
+      const path = paths[i];
+      const only = path !== undefined && times.get(numberOf(path)) === 1;
+      return only && !FILE.test(path) ? [{ path, ms }] : [];
     }),
     failed: failures.map(({ line, file, folders }) => {
       const result = failed.get(line);

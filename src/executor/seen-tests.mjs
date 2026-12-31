@@ -166,8 +166,8 @@ function harmless(text, mask) {
     return;
   }
   const line = onOneLine(text);
-  const spellings = [text.replaceAll(UNSEEN, ''), line];
-  return spellings.every(value => mask(value) === value) ? line : undefined;
+  const spellings = new Set([text.replaceAll(UNSEEN, ''), line]);
+  return [...spellings].every(value => mask(value) === value) ? line : undefined;
 }
 
 /** @param {Known} test - What was read

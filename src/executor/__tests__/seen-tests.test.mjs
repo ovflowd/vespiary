@@ -212,6 +212,69 @@ it('leaves out a test or a suite whose name has several lines', () => {
   assert.deepEqual(names([...suites, '✔ a (90000ms)']), ['a']);
 });
 
+for (const version of ['24', '26']) {
+  it(`names no test of Node ${version} by what a test printed before its line`, () => {
+    // One printed "  ✔ ready" without a line end.
+    const text = recorded(`${version}-glued`);
+    const seen = read(text, 0);
+    assert.equal(seen?.ran, 2);
+    assert.deepEqual(named(seen), [
+      ['passed', '', 'cart / waits for the bank'],
+    ]);
+    for (const [part, by] of [
+      ...['✖', '⚠', '﹣', '▶'].map(sign => ['ready  ✔', `ready  ${sign}`]),
+      ['ready  ✔', '  ✔'],
+      ['ready  ✔', 'half a na  ✔'],
+      ['ready  ✔', 'ready (90000ms) #   ✔'],
+    ]) {
+      const other = text.replace(part, by);
+      assert.notEqual(other, text);
+      assert.deepEqual(read(other, 0), seen, by);
+    }
+    for (const sign of ['✖', '⚠', '﹣', '▶']) {
+      const other = text.replace('✔ ready', `${sign} ready`);
+      const left = named(read(other, 0)) ?? [];
+      assert.ok(left.length < 2, sign);
+      assert.ok(!JSON.stringify(left).includes('pays'), sign);
+    }
+    // Without a sign in front, a result is missing.
+    const half = text.replace('  ✔ ready  ✔', 'half a na  ✔');
+    assert.notEqual(half, text);
+    assert.equal(read(half, 0), undefined);
+  });
+
+  it(`takes no suite of Node ${version} for a test in itself`, () => {
+    // It printed two spaces, so its last line looks like one of its tests.
+    const text = recorded(`${version}-shifted`);
+    assert.equal(read(text, 0), undefined);
+    const right = text.replace('  ✔ cart', '✔ cart');
+    assert.deepEqual(named(read(right, 0)), [
+      ['passed', '', 'cart / waits a bit'],
+    ]);
+    // Neither does the next one begin where it should.
+    const next = right.replace('ℹ tests', '  ✔ x (1ms)\nℹ tests');
+    assert.equal(
+      read(next.replace('tests 2', 'tests 3').replace('pass 2', 'pass 3'), 0),
+      undefined
+    );
+    const open = text.replace('ℹ tests', '▶ cart\n✔ cart (1ms)\nℹ tests');
+    assert.equal(
+      read(open.replace('suites 1', 'suites 2'), 0),
+      undefined,
+      'a suite that begins while the last one is open'
+    );
+  });
+}
+
+it('names a failed test with a sign in it, but no slow one', () => {
+  const lines = ['✖ a ✔ b (2ms)', '✔ a ✔ b (40000ms)', '✔ ok✔! (50000ms)'];
+  const seen = read(output(lines, { fail: [lines[0]] }));
+  assert.deepEqual(seen?.tests.map(test => test.name).toSorted(), [
+    'a ✔ b',
+    'ok✔!',
+  ]);
+});
+
 it('says nothing if Node reports an error beside the tests', () => {
   for (const error of [
     '50.00% function coverage does not meet threshold of 90%.',
@@ -403,7 +466,12 @@ it('keeps the five slowest tests over 30 seconds, and no suite', () => {
   // A file without tests, as Node reports it.
   assert.deepEqual(read(output(['✔ a/b.test.mjs (90000ms)']), 0)?.tests, []);
   // Nobody can tell which file is slow.
-  for (const other of ['✔ a (50000ms)', '✔ a (1ms)', '﹣ a (1ms) # SKIP']) {
+  for (const other of [
+    '✔ a (50000ms)',
+    '✔ a (1ms)',
+    '✔ ready✔ a (1ms)',
+    '﹣ a (1ms) # SKIP',
+  ]) {
     const skipped = Number(other.startsWith('﹣'));
     const same = output(['✔ a (40000ms)', other], { skipped });
     assert.deepEqual(read(same, 0)?.tests, []);
