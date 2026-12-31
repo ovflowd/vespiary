@@ -86,6 +86,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '101_followup_filers',
   '102_job_waits',
   '103_text_search',
+  '104_page_sums',
   '105_check_history_stopped',
 ]);
 
@@ -703,6 +704,7 @@ for (const driver of DRIVERS) {
         '101_followup_filers',
         '102_job_waits',
         '103_text_search',
+        '104_page_sums',
         '105_check_history_stopped',
       ]);
       const repeated = await migrate(store);

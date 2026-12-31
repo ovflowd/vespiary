@@ -47,15 +47,32 @@ export function seriesMetrics(data) {
   return { counts, trend: trend(counts) };
 }
 
-/** @param {Partial<Series>} data - Stored work item
- * @returns {{reports:number,declined:number}} Finished review reports, and those whose reviewer declined */
-function declines({ history = [] }) {
-  return {
-    reports: history.filter(
-      round => round.reviewedSha || round.declined !== undefined
-    ).length,
-    declined: history.filter(round => round.declined).length,
-  };
+/** What every visible series came to, newest first. The store keeps these
+ * numbers next to the rounds (migration 104), which would take too long to read.
+ * @param {ServiceDeps} deps - Services
+ * @param {readonly string[]|null} projects - Visible projects
+ * @returns {Promise<{ approved: boolean, counts: number[], reports: number,
+ * declined: number }[]>} Blockers per reviewed round, finished reports, and
+ * those whose reviewer declined. */
+async function outcomes({ store }, projects) {
+  const { where, params } = whereClause([
+    ['review_status IS NOT NULL'],
+    inProjects('project_id', projects),
+  ]);
+  const row = await store.get(
+    `SELECT string_agg('[' || CASE review_status WHEN 'approved' THEN 1 ELSE 0 END || ','
+       || COALESCE(review_counts, '[[],0,0]') || ']', ',' ORDER BY updated_at DESC, id) AS outcomes
+     FROM jobs ${where}`,
+    params
+  );
+  /** @type {[number, [number[], number, number]][]} */
+  const stored = JSON.parse(`[${row?.outcomes ?? ''}]`);
+  return stored.map(([approved, [counts, reports, declined]]) => ({
+    approved: approved === 1,
+    counts,
+    reports,
+    declined,
+  }));
 }
 
 /** @param {Deps} deps - Services
@@ -66,21 +83,17 @@ function declines({ history = [] }) {
 export async function reviewMetrics(deps, projects) {
   const { review } = await deps.settings.get('swarm');
   const { paused } = review;
+  const loops = [...new Set([...needsAction, ...waiting])];
   const { where, params } = whereClause([
-    ['review_status IS NOT NULL'],
+    [`review_status IN ${sqlList(loops)}`, ...loops],
     inProjects('project_id', projects),
   ]);
   const rows = await deps.store.all(
     `SELECT id, project_id, title, review_status, review_data FROM jobs ${where} ORDER BY updated_at DESC,id`,
     params
   );
-  let reports = 0;
-  let refused = 0;
   const items = rows.map(row => {
     const data = /** @type {Series} */ (fromJson(row.review_data, {}));
-    const counts = declines(data);
-    reports += counts.reports;
-    refused += counts.declined;
     return {
       id: String(row.id),
       projectId: String(row.project_id),
@@ -100,25 +113,26 @@ export async function reviewMetrics(deps, projects) {
       ...seriesSummary(data),
     };
   });
-  const reviewed = items.filter(
-    item => item.counts.length > 0 || item.status === 'approved'
+  const all = await outcomes(deps, projects);
+  const reviewed = all.filter(
+    ({ approved, counts }) => approved || counts.length > 0
   );
-  const approvals = items.filter(item => item.status === 'approved');
+  const approvals = all.filter(({ approved }) => approved);
+  const reports = all.reduce((sum, series) => sum + series.reports, 0);
+  const refused = all.reduce((sum, series) => sum + series.declined, 0);
   return {
     paused,
-    items: items
-      .filter(item => item.needsAction || waiting.includes(item.status))
-      .toSorted(
-        (a, b) =>
-          Number(b.needsAction) - Number(a.needsAction) ||
-          Number(b.dismissible) - Number(a.dismissible)
-      ),
+    items: items.toSorted(
+      (a, b) =>
+        Number(b.needsAction) - Number(a.needsAction) ||
+        Number(b.dismissible) - Number(a.dismissible)
+    ),
     stuck: items.filter(item => item.needsAction).length,
     converging: items.filter(
       item => waiting.includes(item.status) && item.trend === 'converging'
     ).length,
-    roundsToApproval: approvals.map(item => item.counts.length),
-    blockersPerRound: items.flatMap(item => item.counts),
+    roundsToApproval: approvals.map(({ counts }) => counts.length),
+    blockersPerRound: all.flatMap(({ counts }) => counts),
     refusedPer100: reports ? (100 * refused) / reports : null,
     approvalRate: reviewed.length ? approvals.length / reviewed.length : null,
   };

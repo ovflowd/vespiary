@@ -242,8 +242,10 @@ async function parksOnFailure({ projects, settings }, id) {
  * @param {QueueDeps} deps - Lease transaction */
 export async function parkBlocked(deps) {
   const { store, tx, clock } = deps;
+  // CROSS JOIN makes SQLite begin with the links: it would otherwise try each
+  // queued job with each failed one.
   const rows = await store.all(
-    `SELECT j.id,j.project_id,r.related_id,r.relation FROM job_relations r JOIN jobs j ON j.id=r.job_id LEFT JOIN jobs p ON p.id=r.related_id WHERE j.state='queued' AND r.relation='dependsOn' AND (p.id IS NULL OR p.state IN ('failed','cancelled')) UNION ALL SELECT parent.id,parent.project_id,r.job_id,r.relation FROM job_relations r JOIN jobs parent ON parent.id=r.related_id JOIN jobs child ON child.id=r.job_id WHERE r.relation='parent' AND child.state='failed' AND parent.state='queued'`
+    `SELECT j.id,j.project_id,r.related_id,r.relation FROM job_relations r JOIN jobs j ON j.id=r.job_id LEFT JOIN jobs p ON p.id=r.related_id WHERE j.state='queued' AND r.relation='dependsOn' AND (p.id IS NULL OR p.state IN ('failed','cancelled')) UNION ALL SELECT parent.id,parent.project_id,r.job_id,r.relation FROM job_relations r CROSS JOIN jobs parent CROSS JOIN jobs child WHERE parent.id=r.related_id AND child.id=r.job_id AND r.relation='parent' AND child.state='failed' AND parent.state='queued'`
   );
   for (const item of rows) {
     if (item.relation === 'parent') {

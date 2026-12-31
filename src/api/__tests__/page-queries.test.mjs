@@ -122,6 +122,11 @@ const SCANS = [
     why: 'the jobs that belong together, on the page of one',
   },
   {
+    pages: /^\/review\/metrics$/,
+    sql: /^SELECT string_agg\(.* AS outcomes FROM jobs WHERE review_status IS NOT NULL/,
+    why: 'adds up every reviewed job, for which it reads one short entry each in an index alone',
+  },
+  {
     sql: /^WITH prices.* FROM usage u /,
     why: 'the usage of each job, of all times',
   },

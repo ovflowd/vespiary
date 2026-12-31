@@ -84,6 +84,8 @@ const GROUP_COLUMNS = {
 // https://developers.openai.com/api/docs/pricing
 // https://platform.claude.com/docs/en/about-claude/pricing
 // https://docs.grok.com/developers/pricing
+// SQLite compares the model of each row with every price in the list, so the
+// list is first cut to the models that were used.
 const PRICED_USAGE = `WITH prices(model_id, prompt, completion, cache_read, cache_write) AS (VALUES
   ('grok-4.7', 2, 6, 0.5, 2),
   ('grok-4.6', 2, 6, 0.5, 2),
@@ -105,16 +107,18 @@ const PRICED_USAGE = `WITH prices(model_id, prompt, completion, cache_read, cach
   ('claude-sonnet-4-6', 3, 15, 0.3, 3.75),
   ('claude-sonnet-4-5', 3, 15, 0.3, 3.75),
   ('claude-haiku-4-5', 1, 5, 0.1, 1.25)
+), used AS MATERIALIZED (
+  SELECT * FROM prices WHERE EXISTS (SELECT 1 FROM usage WHERE model = model_id)
 ), priced AS (
   SELECT u.*,
     CASE WHEN u.provider IN ('codex', 'claude', 'grok', 'copilot')
       AND (a.auth_kind IN ('cli_login', 'oauth_token')
         OR (u.account_id IS NULL AND COALESCE(u.cost_usd, 0) = 0))
-      THEN 1 ELSE 0 END AS included,
+      THEN 1 ELSE 0 END AS included, prompt AS price,
     (input_tokens * prompt + output_tokens * completion +
       cache_read_tokens * cache_read + cache_write_tokens * cache_write) / 1000000.0 AS estimate
   FROM usage u LEFT JOIN accounts a ON u.account_id = a.id
-  LEFT JOIN prices ON u.model = prices.model_id
+  LEFT JOIN used ON u.model = used.model_id
 )`;
 
 // Stored output includes reasoning across all adapters and historical rows.
@@ -126,7 +130,7 @@ const SUMS = `SUM(input_tokens) AS input_tokens,
   SUM(cost_usd) FILTER (WHERE included = 0) AS cost_usd,
   COUNT(cost_usd) FILTER (WHERE included = 0) AS reported_records,
   SUM(included) AS subscription_records,
-  CASE WHEN COUNT(estimate) FILTER (WHERE included = 1) = SUM(included)
+  CASE WHEN COUNT(price) FILTER (WHERE included = 1) = SUM(included)
     THEN SUM(estimate) FILTER (WHERE included = 1) END AS estimated_cost_usd`;
 
 /**

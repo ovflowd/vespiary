@@ -96,6 +96,7 @@ import * as checkHistory from './100_check_history.mjs';
 import * as followupFilers from './101_followup_filers.mjs';
 import * as jobWaits from './102_job_waits.mjs';
 import * as textSearch from './103_text_search.mjs';
+import * as pageSums from './104_page_sums.mjs';
 import * as checkHistoryStopped from './105_check_history_stopped.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
@@ -200,5 +201,6 @@ export const MIGRATIONS = [
   followupFilers,
   jobWaits,
   textSearch,
+  pageSums,
   checkHistoryStopped,
 ];

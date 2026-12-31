@@ -379,3 +379,157 @@ it('finds the fix that a waiting job continues by its id at each lease', async (
   assert.match(plan, /SEARCH r USING INDEX sqlite_autoindex_jobs_1 \(id=\?\)/);
   assert.doesNotMatch(plan, /jobs_project/);
 });
+
+it('pages the jobs of a state in index order and counts them there', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  await enqueue(t);
+  const last = await enqueue(t);
+  /**
+   * Reads a page further down.
+   * @returns {ReturnType<typeof t.services.jobs.page>}
+   */
+  const read = () =>
+    t.services.jobs.page({ state: 'queued', before: last.id, limit: 1 });
+  const rows = await planOf(t, read, /SELECT jobs\.\*/);
+  assert.match(rows, /jobs_state_page \(state=\? AND id<\?\)/);
+  assert.doesNotMatch(rows, /TEMP B-TREE/);
+  const newer = await planOf(t, read, /COUNT\(\*\).* AND id > \?/);
+  assert.match(newer, /COVERING INDEX jobs_state_page \(state=\? AND id>\?\)/);
+  const page = await read();
+  assert.deepEqual([page.jobs.length, page.total, page.offset], [1, 2, 1]);
+});
+
+it('reads only the jobs of a project for its page of a state', async () => {
+  await using t = await createTestServices();
+  const { id } = await createProject(t.services);
+  await enqueue(t);
+  const last = await enqueue(t);
+  for (const own of [{ project: 'demo' }, { projectIds: [id] }]) {
+    /**
+     * Reads a page further down.
+     * @returns {ReturnType<typeof t.services.jobs.page>}
+     */
+    const read = () =>
+      t.services.jobs.page({
+        state: 'queued',
+        before: last.id,
+        limit: 1,
+        ...own,
+      });
+    const rows = await planOf(t, read, /SELECT jobs\.\*/);
+    assert.match(
+      rows,
+      /jobs_project_state_page \(project_id=\? AND state=\? AND id<\?\)/
+    );
+    assert.doesNotMatch(rows, /TEMP B-TREE/);
+    const newer = await planOf(t, read, /COUNT\(\*\).* AND id > \?/);
+    assert.match(
+      newer,
+      /COVERING INDEX jobs_project_state_page \(project_id=\? AND state=\? AND id>\?\)/
+    );
+  }
+});
+
+it('looks for parents of failed sub-jobs among the links at each lease', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  const plan = await planOf(
+    t,
+    () => t.services.queue.lease({ nodeId: 'node' }),
+    /child\.state='failed'/
+  );
+  // By state alone it would try each queued job with each failed one.
+  assert.match(plan, /SEARCH parent USING .* \(.*id=\?\)/);
+  assert.match(plan, /SEARCH child USING .* \(.*id=\?\)/);
+});
+
+it('counts the open sub-jobs of a held job from its links', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  await enqueue(t);
+  const held = await t.services.queue.lease({ nodeId: 'node' });
+  assert.ok(held);
+  await enqueue(t, { parentId: held.id });
+  /** @type {unknown[]} */
+  const answers = [];
+  const plan = await planOf(
+    t,
+    async () => {
+      const open = await t.services.queue.waits(held.id, held.leaseToken);
+      answers.push(open);
+    },
+    /AS sub_jobs/
+  );
+  assert.match(plan, /SEARCH r USING .* \(related_id=\? AND relation=\?\)/);
+  assert.match(plan, /SEARCH child USING .* \(.*id=\?\)/);
+  assert.deepEqual(answers, [{ subJobs: 1, approvals: 0 }]);
+});
+
+it('reads only the jobs with issues for the tasks', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  await enqueue(t);
+  const plan = await planOf(
+    t,
+    () => t.services.issues.tasks({ scope: null }),
+    /issue_links FROM jobs/
+  );
+  assert.match(plan, /^SCAN jobs USING INDEX jobs_linked$/);
+});
+
+it('compares used models only with prices of models that were used', async () => {
+  await using t = await createTestServices();
+  const { usage } = t.services;
+  const plan = await planOf(t, () => usage.totals(), /AS estimate/);
+  assert.match(
+    plan,
+    /usage EXISTS USING COVERING INDEX usage_model \(model=\?\)/
+  );
+  assert.match(plan, /SCAN used LEFT-JOIN/);
+  assert.doesNotMatch(plan, /SCAN prices LEFT-JOIN/);
+});
+
+it('reads the rounds of open review loops only for the review numbers', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  const data = JSON.stringify({
+    history: [
+      { reviewedSha: 'a', blockers: ['x', 'y'] },
+      { declined: true, blockers: [] },
+      { reviewedSha: 'b', blockers: [] },
+    ],
+  });
+  const jobs = [];
+  for (const status of ['approved', 'stopped', 'stuck', 'reviewing']) {
+    const job = await enqueue(t);
+    jobs.push(job.id);
+    await t.store.run(
+      'UPDATE jobs SET review_status=?, review_data=? WHERE id=?',
+      [status, data, job.id]
+    );
+  }
+  /** @type {Awaited<ReturnType<typeof t.services.reviews.metrics>>[]} */
+  const answers = [];
+  /** Reads the numbers. */
+  const read = async () => {
+    const metrics = await t.services.reviews.metrics(null);
+    answers.push(metrics);
+  };
+  const reads = await readsOf(t, read);
+  const loops = reads.flatMap(({ rows }) =>
+    rows.filter(row => 'review_data' in row).map(row => row.id)
+  );
+  assert.deepEqual(loops.toSorted(), jobs.slice(2).toSorted());
+  const [metrics] = answers;
+  assert.deepEqual(
+    metrics?.items.map(item => item.id),
+    jobs.slice(2)
+  );
+  assert.deepEqual(metrics?.roundsToApproval, [2]);
+  assert.deepEqual(metrics?.blockersPerRound, [2, 0, 2, 0, 2, 0, 2, 0]);
+  assert.equal(metrics?.refusedPer100, 100 / 3);
+  assert.equal(metrics?.approvalRate, 1 / 4);
+  const plan = await planOf(t, read, /string_agg/);
+  assert.match(plan, /SCAN jobs USING COVERING INDEX jobs_review_counts$/);
+});
