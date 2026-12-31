@@ -120,6 +120,35 @@ never overwrites an existing branch and starts the retention again. Use **Filter
 to find kept or archived branches by name, or archived branches by commit hash. Hover over
 an abbreviated hash or use its copy button to get the full value.
 
+## Queued GitHub Actions runs
+
+When Vespiary advances or deletes a generated job or integration branch, the leader looks for
+queued push runs on that branch at the displaced commit. It checks the run again before asking
+GitHub to cancel it. A branch restore, a landing that makes the commit a branch tip, or a merge
+queue still using it prevents cancellation. Custom branch names, manual dispatches, reruns and
+runs already in progress are left alone.
+
+When GitHub gives only a short ref name, Vespiary checks the workflow at the displaced commit
+for branch-only push filters. Workflows that also run on tag pushes stay queued.
+
+Vespiary keeps the run when the default branch or a merge queue target has required checks.
+Workflow and job token permissions cannot establish which checks a runner or script might
+publish using other credentials. Vespiary considers live queue entries and required checks,
+including `mergeQueue.requiredChecks`, across projects sharing the same GitHub repository.
+A project using a custom SSH port can share an installation with an HTTPS project.
+Vespiary uses the project's Git account mapping and keeps the run if it cannot establish that
+both endpoints serve the same repository.
+
+Vespiary also keeps runs that mention secret scanning in the workflow file, workflow name,
+jobs or steps. Give a scan hidden inside a script a descriptive job name such as **Secret scan**,
+or make it a required check. A later push may cover a different range of commits.
+
+Cancellation is best effort and does not block publication or landing. If GitHub cannot confirm
+an individual run, its jobs or workflow, Vespiary leaves that run queued and checks the others.
+An incomplete list of runs, missing branch protection evidence, lost access or a rate limit
+stops the cancellation sweep for that update. See
+[GitHub permissions](git-hosts.md#delivery-and-ci) for account setup.
+
 ## Hooks and landing
 
 For example, set `prePush` to

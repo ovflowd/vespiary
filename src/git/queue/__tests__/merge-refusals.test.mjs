@@ -70,7 +70,7 @@ async function reviewing(t) {
   /** @returns {Promise<string>} A second round */
   const round = async () => {
     const fix = await queue.enqueue(
-      { ...input, branch: `vespiary/${work.id}-r1` },
+      { ...input, parentId: work.id, branch: `vespiary/${work.id}-r1` },
       actor
     );
     await finish('Done', { commit: next, pushed: true });
@@ -106,7 +106,7 @@ const refusals = {
     await act('automatic', p.id);
     await approve();
     await t.services.queue.enqueue(
-      { ...input, branch: `vespiary/${work.id}-r1` },
+      { ...input, parentId: work.id, branch: `vespiary/${work.id}-r1` },
       actor
     );
     return [[work.id, 'Superseded by another fix round']];

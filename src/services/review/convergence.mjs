@@ -19,7 +19,7 @@ import { structuredVerdict } from './reports.mjs';
 /** @import {Round} from './prompts.mjs' */
 /** @import {Job} from '../types.d.ts' */
 /** @import {FindingDecision} from '#src/review/convergence.mjs' */
-/** @import {Finding} from '#src/review/contract.mjs' */
+/** @import {TriageEvidence} from '#src/review/triage.mjs' */
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Completed reviewer
@@ -174,7 +174,7 @@ export function independentReviewer(original, candidate) {
 
 /** Apply the same confirmed-defect rules to both triage protocols.
  * @param {FindingDecision} item - Report and pinned comparison evidence
- * @param {Pick<Finding,'severity'|'reachable'>} answer - Independent assessment
+ * @param {NonNullable<TriageEvidence['answers']>[number]} answer - Independent assessment
  * @param {Round} round - Review being triaged
  * @param {{history:Round[],base?:string}} pins - Series history and original target pin
  * @returns {boolean} Whether the defect bars acceptance */
@@ -188,9 +188,10 @@ export function blocksTriageAcceptance(item, answer, round, { history, base }) {
   }
   const observation = comparisonEvidence(item, round.head).primary?.head;
   const reproduced =
-    observation?.sha === round.head && observation.exit !== null
+    Boolean(answer.reproduction) ||
+    (observation?.sha === round.head && observation.exit !== null
       ? observation.exit === 1
-      : Boolean(item.reproduction);
+      : Boolean(item.reproduction));
   const { classes, second } = triageReleaseContext(item, round, history);
   return [...classes].some(kind => {
     const confirmed = { ...answer, class: kind };

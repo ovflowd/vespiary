@@ -21,6 +21,7 @@ const details = {
   severity,
   reachable: reachability,
   justification: z.string().trim().min(1).max(2000),
+  reproduction: z.string().trim().min(1).max(2000).optional(),
 };
 const outcome = z.enum([
   'fixed',
@@ -70,6 +71,7 @@ export function triagePrompt(history, base) {
     opinion
       ? 'Include outcome (fixed|base-existing|accepted-with-follow-up|upheld) in every answer.'
       : 'Include ship (boolean) in every answer.',
+    'If you independently reproduced the defect on the pinned head, include reproduction with the steps and the observed and expected results, even if you recommend a follow-up. Omit reproduction if you did not reproduce it.',
     'Set status to "complete" only after inspecting the source and reaching a decision on every blocker. Use "incomplete" otherwise.',
     inspectionInstructions(true),
     reportBudget,

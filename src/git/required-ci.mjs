@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { unavailable, VespiaryError } from '#core/errors.mjs';
+import { conflict, VespiaryError } from '#core/errors.mjs';
 
 import { pages, recordPage } from './github-pages.mjs';
 
@@ -42,9 +42,15 @@ export class RequiredCIFailed extends VespiaryError {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Target branch
  * @param {boolean} named - Whether a standing approval needs a named check
+ * @param {boolean} [protectWorkflows] - Refuse cancellation with required workflows
  * @returns {Promise<z.infer<typeof requirements>>} All required checks
  */
-export async function requiredChecks(get, base, named) {
+export async function requiredChecks(
+  get,
+  base,
+  named,
+  protectWorkflows = false
+) {
   const branch = encodeURIComponent(base);
   const classic = await get(
     `branches/${branch}/protection/required_status_checks`
@@ -53,6 +59,9 @@ export async function requiredChecks(get, base, named) {
     classic === undefined ? [] : requirements.parse(classic).checks;
   const active = await pages(get, `rules/branches/${branch}?`, branchRule);
   for (const rule of active) {
+    if (protectWorkflows && rule.type === 'workflows') {
+      throw conflict('Required workflows apply to this branch');
+    }
     if (rule.type !== 'required_status_checks') {
       continue;
     }
@@ -102,6 +111,17 @@ const statuses = z.object({
   statuses: z.array(z.object({ context: z.string(), state: z.string() })),
 });
 
+/** A successful GitHub response did not establish the complete result set. */
+export class IncompleteResults extends VespiaryError {
+  /** @param {string} path - Results endpoint */
+  constructor(path) {
+    super(
+      'E_UNAVAILABLE',
+      `GitHub returned incomplete results for ${path}. Retry the required CI check.`
+    );
+  }
+}
+
 /** Read a stable set of results before evaluating any required context.
  * @template {{total_count?: number}} Page
  * @template T
@@ -111,12 +131,14 @@ const statuses = z.object({
  * @param {(item:T)=>string|number} identity - Identify duplicate results
  * @returns {Promise<T[]>} Complete results
  */
-async function resultsFor(get, { path, schema }, items, identity) {
+export async function resultsFor(get, { path, schema }, items, identity) {
   const rows = [];
   const seen = new Set();
   let total;
   for (let page = 1; ; page++) {
-    const raw = await get(`${path}?per_page=100&page=${page}`);
+    const raw = await get(
+      `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`
+    );
     const data = schema.safeParse(raw);
     if (!data.success) {
       break;
@@ -141,9 +163,7 @@ async function resultsFor(get, { path, schema }, items, identity) {
       break;
     }
   }
-  throw unavailable(
-    `GitHub returned incomplete results for ${path}. Retry the required CI check.`
-  );
+  throw new IncompleteResults(path);
 }
 
 /** @typedef {z.infer<typeof requirements>['checks'][number]} Requirement */

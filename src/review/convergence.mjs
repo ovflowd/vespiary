@@ -18,25 +18,30 @@ const releaseClasses = new Set([
   'failing-check',
 ]);
 
-/** @typedef {Finding & {blocks:boolean,rule:string,linkedReview?:string,followupId?:string,followupOpen?:string,priorComparison?:Finding["comparison"],priorPassingComparison?:Finding["comparison"]}} FindingDecision */
+/** @typedef {Finding & {blocks:boolean,rule:string,linkedReview?:string,linkedFinding?:string,followupId?:string,followupOpen?:string,priorComparison?:Finding["comparison"],priorPassingComparison?:Finding["comparison"]}} FindingDecision */
 
-/** Whether a later finding is a blocker of the previous round. A claimed
- * origin alone is not enough: it must stay in the same file and keep either
- * the symbol or the class of a previous blocker.
+/** Match a carried blocker, preferring its fingerprint and then its symbol.
  * @param {Finding} item - Validated finding
  * @param {readonly Pick<Finding,'id'|'class'|'location'>[]} prior - Previous blockers
- * @returns {boolean}
- * Whether the finding corresponds to a blocker from the prior round.
+ * @returns {number} Index of the matching blocker
  */
-export const carried = (item, prior) =>
-  prior.some(
-    known =>
-      known.id === item.id ||
-      (item.origin === 'previous-unfixed' &&
-        known.location.file === item.location.file &&
-        (known.location.symbol === item.location.symbol ||
-          known.class === item.class))
+export function matchingBlocker(item, prior) {
+  const exact = prior.findIndex(entry => entry.id === item.id);
+  if (exact !== -1 || item.origin !== 'previous-unfixed') {
+    return exact;
+  }
+  const inFile = prior.filter(
+    entry => entry.location.file === item.location.file
   );
+  const sameSymbol = inFile.filter(
+    entry => entry.location.symbol === item.location.symbol
+  );
+  const match =
+    sameSymbol.length === 1
+      ? sameSymbol[0]
+      : (inFile.find(entry => entry.class === item.class) ?? sameSymbol[0]);
+  return prior.indexOf(match);
+}
 
 /** @param {Finding} item - Current finding
  * @param {boolean} baseConfirmed - Whether the out-of-scope claim can stand
@@ -91,7 +96,7 @@ export function classify(item, first, prior) {
   if (first) {
     return { ...item, ...firstVerdict(item) };
   }
-  if (carried(item, prior)) {
+  if (matchingBlocker(item, prior) !== -1) {
     return result(true, 'previous-unfixed');
   }
   if (origin === 'introduced-by-fix') {

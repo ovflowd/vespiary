@@ -507,7 +507,7 @@ it('reads an answered request without options as turned down, unless it expired'
   }
 });
 
-it('does not show a review the owner unticked as covered', () => {
+it('shows coverage for reviews inside the window or explicitly included', async t => {
   const entry = {
     id: 'j_unticked',
     head: 'a'.repeat(40),
@@ -517,15 +517,31 @@ it('does not show a review the owner unticked as covered', () => {
     priority: 0,
     depends: [],
   };
+  const older = { ...entry, reviewedAt: 4 };
   const grant = {
     actor: 'person:owner',
     since: 5,
     until: 100,
-    excluded: [reviewKey(entry)],
   };
-  assert.equal(grantReview(entry, grant, 10, 'standing'), 'waiting');
-  assert.equal(
-    grantReview(entry, { ...grant, excluded: [] }, 10, 'standing'),
-    'covered'
-  );
+  const included = { ...grant, covered: [reviewKey(older)] };
+  const empty = { ...grant, excluded: [] };
+  const excluded = { ...grant, excluded: [reviewKey(entry)] };
+  for (const [name, review, terms, now, expected] of /** @type {const} */ ([
+    ['inside the window with omitted exclusions', entry, grant, 10, 'covered'],
+    ['inside the window with empty exclusions', entry, empty, 10, 'covered'],
+    ['before the window without inclusion', older, grant, 10, 'waiting'],
+    ['before the window with inclusion', older, included, 10, 'covered'],
+    ['at expiry with inclusion', older, included, 100, 'waiting'],
+    [
+      'inside the window with a matching exclusion',
+      entry,
+      excluded,
+      10,
+      'waiting',
+    ],
+  ])) {
+    await t.test(name, () => {
+      assert.equal(grantReview(review, terms, now, 'standing'), expected);
+    });
+  }
 });

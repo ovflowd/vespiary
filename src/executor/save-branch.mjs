@@ -33,6 +33,7 @@ const PUSH_CREDENTIAL_RETRIES = 4;
 /** Only a pinned commit can delay completion for a credential. */
 export class PendingPush extends Error {}
 
+/** @import { Observer } from '#git/branches/ownership.mjs' */
 /** @typedef {{reason:string,credential:boolean}} Offline */
 /**
  * Raises an alert about a job on the events log.
@@ -135,6 +136,17 @@ const publicationResult = (runtime, item, result, offline) => {
   return result;
 };
 
+/** Capture only confirmed updates. This observer never verifies ownership.
+ * @param {Pick<FinalizeResult,'replacedCommit'>} receipt - Evidence for the primary
+ * @returns {Observer} Satellite observer */
+function satelliteObserver(receipt) {
+  return async (_branch, sha, move) => {
+    if (typeof move === 'object' && sha && sha !== move.previous) {
+      receipt.replacedCommit = move.previous;
+    }
+  };
+}
+
 /**
  * How a job's commits get their name and signature. Vespiary writes the final
  * ones in this process. Where a job signs its own, Git runs a program that
@@ -185,9 +197,10 @@ const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {GitGrant} grant - Its grant
+ * @param {Pick<FinalizeResult,'replacedCommit'>} receipt - Evidence for the primary
  * @returns {Pick<FinalizeInput,'owner'|'names'|'landings'|'observe'>} The records
  */
-const branchRecords = (runtime, item, grant) => {
+const branchRecords = (runtime, item, grant, receipt) => {
   const { services, config } = runtime.ctx;
   const { job } = item.state;
   const satellite = config.cluster.mode === 'satellite';
@@ -202,7 +215,7 @@ const branchRecords = (runtime, item, grant) => {
       remote ? () => remote.gitPublications(item.id, item.token) : undefined
     ),
     observe: satellite
-      ? undefined
+      ? satelliteObserver(receipt)
       : watchPush(services, job.projectId, item.id, grant),
   };
 };
@@ -232,10 +245,11 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       legacy: settings.signing,
       fetched: !unasked,
     });
+    const receipt = {};
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
-      ...branchRecords(runtime, item, grant),
+      ...branchRecords(runtime, item, grant, receipt),
       account: grant.transport,
       job,
       push: push && !offline,
@@ -253,6 +267,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
+    Object.assign(result, receipt);
     return publicationResult(runtime, item, result, offline);
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.
@@ -356,6 +371,7 @@ const branchMetadata = ({ state }, git) => ({
   replay: git.replay,
   committed: git.committed,
   pushed: git.pushed,
+  replacedCommit: git.replacedCommit,
   pushSkipped:
     state.localBranches && !git.error && git.commits > 0
       ? 'project-disabled'

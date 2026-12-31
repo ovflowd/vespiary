@@ -1,4 +1,4 @@
-import { carried, classify, releaseExclusion } from './convergence.mjs';
+import { classify, matchingBlocker, releaseExclusion } from './convergence.mjs';
 
 /** @import {Finding} from './contract.mjs' */
 /** @import {FindingDecision} from './convergence.mjs' */
@@ -63,18 +63,6 @@ function comparePrevious({ head: now, previous: before }, previous) {
   return now.output === before.output ? 'branch-defect' : 'inconclusive';
 }
 
-/** Prefer an exact blocker before using the carried-finding fallback.
- * @param {Finding} item - Current report
- * @param {FindingDecision[]} prior - Previous blockers
- * @returns {number} Index of the matching blocker
- */
-function matchingBlocker(item, prior) {
-  const exact = prior.findIndex(entry => entry.id === item.id);
-  return exact === -1
-    ? prior.findIndex(entry => carried(item, [entry]))
-    : exact;
-}
-
 /** Trace matched blockers in order, even when a fix changed the head.
  * @param {FindingDecision} item - Finding with its link to an earlier review
  * @param {Round[]} history - Structured reviews preceding the finding
@@ -85,7 +73,9 @@ function* linkedBlockers(item, history) {
     const round = history[i];
     if (round.reviewId === current.linkedReview) {
       const blockers = (round.findings ?? []).filter(entry => entry.blocks);
-      const match = matchingBlocker(current, blockers);
+      const match = current.linkedFinding
+        ? blockers.findIndex(entry => entry.id === current.linkedFinding)
+        : matchingBlocker(current, blockers);
       if (match === -1) {
         return;
       }
@@ -139,7 +129,10 @@ function comparisonsConflict(fresh, prior, pins) {
       earlier.sha === current.sha &&
       current.exit !== null &&
       earlier.exit !== null &&
-      current.exit !== earlier.exit
+      (current.exit !== earlier.exit ||
+        (current.exit === 1 &&
+          fresh?.command === prior?.command &&
+          current.output !== earlier.output))
     );
   });
 }
@@ -212,17 +205,16 @@ export function reconcile(item, history, { head, base, followupId }) {
   );
   const index = prior.findIndex(entry => entry.id === item.id);
   const matched = matchingBlocker(item, prior);
-  const sameHead = previous.head === head ? prior[matched] : undefined;
+  const blocker = prior[matched];
+  const sameHead = previous.head === head ? blocker : undefined;
   const { result, conflict } = compareRetry(item, sameHead, history, {
     head,
     base,
   });
-  const links = linkedEvidence(
-    sameHead,
-    matched !== -1 ? previous : known,
-    registry,
-    head
-  );
+  const links = {
+    ...linkedEvidence(sameHead, blocker ? previous : known, registry, head),
+    ...(blocker && { linkedFinding: blocker.id }),
+  };
   if (conflict && conflict.head.exit === 1) {
     links.priorComparison = conflict;
   }
@@ -292,7 +284,7 @@ function linkedEvidence(prior, linked, registry, head) {
 /** @param {Finding} item - Newly reported defect
  * @param {string|undefined} result - Comparison outcome
  * @param {boolean} late - At least two completed structured reviews
- * @param {Pick<FindingDecision,'linkedReview'|'followupId'>} links - Historical and registry links
+ * @param {Pick<FindingDecision,'linkedReview'|'linkedFinding'|'followupId'>} links - Historical and registry links
  * @returns {FindingDecision} Finding with the applicable release decision */
 function linkDecision(item, result, late, links) {
   const { linkedReview, followupId } = links;

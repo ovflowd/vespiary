@@ -1301,6 +1301,65 @@ const approveLanding = id => ({
   candidate: 'b'.repeat(40),
 });
 
+for (const enabled of [true, false]) {
+  it(`checks passkey enforcement for managed App enableCiWrite=${enabled}`, async () => {
+    const { git } = d.services;
+    const account = await git.createAccount({
+      label: `CI App ${enabled}`,
+      host: 'github.com',
+      hostType: 'github',
+      method: 'github-app',
+      appId: '123',
+      secret: 'fake-app-key',
+    });
+    const initial = enabled ? 'read' : 'write';
+    await git.updateAccount(
+      account.id,
+      {},
+      {
+        revision: 0,
+        state: {
+          baseUrl: 'https://github.com',
+          auth: 'app',
+          selection: { ci: initial },
+          inspection: {
+            login: 'example',
+            scopes: null,
+            expiresAt: null,
+            verifiedAt: 0,
+            repositories: null,
+            organizations: null,
+            grants: [],
+          },
+          requestedAt: null,
+          needs: {},
+        },
+      }
+    );
+    const path = `/git/accounts/${account.id}/permissions`;
+    const body = { enableCiWrite: enabled };
+    const call = inBrowser(browser);
+    await age(11 * MINUTE_MS);
+    const stale = await call('PATCH', path, body);
+    if (enabled) {
+      asks(stale, 'Allow CI write for the Git account “CI App true”');
+      const tokenAttempt = await withToken(ownToken, 'PATCH', path, body);
+      assert.equal(tokenAttempt.status, 403, JSON.stringify(tokenAttempt.body));
+      assert.equal(tokenAttempt.body.error.code, 'E_FORBIDDEN');
+      const unchanged = await git.getAccount(account.id);
+      assert.equal(unchanged.connection?.selection.ci, 'read');
+      const confirmation = await confirm(browser, olive.passkey);
+      assert.equal(confirmation.status, 200);
+      const fresh = await call('PATCH', path, body);
+      assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+    } else {
+      assert.equal(stale.status, 200, JSON.stringify(stale.body));
+    }
+    const saved = await git.getAccount(account.id);
+    assert.equal(saved.connection?.selection.ci, enabled ? 'write' : 'read');
+  });
+}
+
 describe('sudo mode: actions on the list', () => {
   it('has a case for every route that names a line', () => {
     const tried = new Set(cases().map(item => item.route));

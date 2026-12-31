@@ -149,36 +149,35 @@ export const Several = {
     if (!(card instanceof HTMLElement) || !cell) {
       throw new Error('Missing work cell');
     }
-    const heading = card.querySelector('.merge-toolbar h2');
-    const badge = card.querySelector('.merge-toolbar .badge');
-    if (!heading || !badge) {
+    const heading = card.querySelector('.merge-name h2');
+    const badge = card.querySelector('.merge-name .badge');
+    const rules = card.querySelector('.merge-rules');
+    if (!heading || !badge || !rules) {
       throw new Error('Missing merge queue header');
     }
-    // The status starts its own line, at the same inset as the name.
-    const [name, status] = [heading, badge].map(e => e.getBoundingClientRect());
-    await expect(Math.abs(status.left - name.left)).toBeLessThan(1);
-    await expect(status.top).toBeGreaterThanOrEqual(name.bottom);
+    const pause = canvas.getByRole('button', { name: 'Pause' });
+    const gear = canvas.getByRole('link', { name: 'Merge queue settings' });
     const narrow = matchMedia('(width < 720px)').matches;
     const original = card.style.width;
     try {
       const widths = narrow ? [320, 390] : [720, 820, 940];
       for (const width of widths) {
         card.style.width = `${width}px`;
-        if (narrow) {
-          const pause = canvas.getByRole('button', { name: 'Pause' });
-          const gear = canvas.getByRole('link', {
-            name: 'Merge queue settings',
-          });
-          const headingBottom = heading.getBoundingClientRect().bottom;
-          const gearRect = gear.getBoundingClientRect();
-          await expect(pause.getBoundingClientRect().top).toBeLessThan(
-            headingBottom
-          );
-          await expect(gearRect.top).toBeLessThan(headingBottom);
-          const inset = card.getBoundingClientRect().right - gearRect.right;
-          await expect(inset).toBeGreaterThanOrEqual(0);
-          await expect(inset).toBeLessThan(24);
+        const name = heading.getBoundingClientRect();
+        const status = badge.getBoundingClientRect();
+        if (width === 320 && status.top >= name.bottom) {
+          await expect(Math.abs(status.left - name.left)).toBeLessThan(1);
+        } else {
+          await expect(status.left).toBeGreaterThan(name.right);
+          await expect(status.top).toBeLessThan(name.bottom);
         }
+        const pauseRect = pause.getBoundingClientRect();
+        const gearRect = gear.getBoundingClientRect();
+        await expect(Math.abs(pauseRect.left - name.left)).toBeLessThan(1);
+        await expect(pauseRect.top).toBeGreaterThan(
+          rules.getBoundingClientRect().bottom
+        );
+        await expect(gearRect.left).toBeGreaterThan(pauseRect.right);
         const rect = title.getBoundingClientRect();
         await expect(rect.width).toBeGreaterThan(0);
         await expect(rect.right).toBeLessThanOrEqual(

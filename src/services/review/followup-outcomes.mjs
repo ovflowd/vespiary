@@ -1,7 +1,7 @@
 import { scrubText } from '#core/scrub.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { assignments, forUpdate } from '#store/sql.mjs';
+import { assignments, forUpdate, sqlList } from '#store/sql.mjs';
 
 import { matchingReport, visibleMatch } from './followup-match.mjs';
 import { followupOutcomes, refOf } from './followup-rules.mjs';
@@ -99,18 +99,36 @@ async function recordOutcome(
 
 /** Resolve an outcome against the same cards this work could have been shown.
  * @param {Context} ctx - Locked work item
- * @param {string} source - Repository digest
+ * @param {Round} round - Current review and validated links
  * @param {string} ref - Canonical or alias reference
  * @param {boolean} [lock] - Lock cards before updating them
  * @returns {Promise<Row[]>} Cards the reference could name */
-function outcomeCards({ deps: { store }, root }, source, ref, lock = true) {
+function outcomeCards(
+  { deps: { store }, root, project },
+  round,
+  ref,
+  lock = true
+) {
+  const source = digest(project.source);
+  const linked = (round.findings ?? []).flatMap(item =>
+    item.followupId && item.id.startsWith(ref) ? [item.followupId] : []
+  );
   return store.all(
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0
      AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
-       WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.source_digest=f.source_digest AND a.fingerprint LIKE ?))
+       WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.source_digest=f.source_digest AND a.fingerprint LIKE ?)
+       ${linked.length ? `OR f.id IN ${sqlList(linked)}` : ''})
      AND ((f.landed=1 AND f.private_context=0) OR f.job_id=? OR
        ',' || f.works || ',' LIKE ?) ${lock ? forUpdate(store) : ''}`,
-    [root.projectId, source, `${ref}%`, `${ref}%`, root.id, `%,${root.id},%`]
+    [
+      root.projectId,
+      source,
+      `${ref}%`,
+      `${ref}%`,
+      ...linked,
+      root.id,
+      `%,${root.id},%`,
+    ]
   );
 }
 
@@ -120,11 +138,10 @@ function outcomeCards({ deps: { store }, root }, source, ref, lock = true) {
  * @param {boolean} [lock] - Lock cards before updating them
  * @returns {Promise<Map<string,string>>} Open evidence keyed by canonical card ID */
 export async function openOutcomeCards(ctx, round, lock = true) {
-  const source = digest(ctx.project.source);
   const open = new Map();
   for (const [ref, outcome] of followupOutcomes(round.report ?? '')) {
     if (outcome.status === 'open') {
-      const rows = await outcomeCards(ctx, source, ref, lock);
+      const rows = await outcomeCards(ctx, round, ref, lock);
       if (rows.length === 1) {
         open.set(String(rows[0].id), outcome.detail);
       }
@@ -212,7 +229,7 @@ export async function recordOutcomes(ctx, round, hidden) {
     if (reportedRefs.has(ref) || (status !== 'fixed' && status !== 'open')) {
       continue;
     }
-    const rows = await outcomeCards(ctx, source, ref);
+    const rows = await outcomeCards(ctx, round, ref);
     const [row] = rows;
     if (rows.length === 1 && !reported.has(row.id)) {
       if (byCard.get(row.id)?.verdict.status !== 'open') {
@@ -249,7 +266,7 @@ export async function recordVerifiedFix(ctx, round, item, evidence) {
   if (match?.id !== item.followupId) {
     return;
   }
-  const rows = await outcomeCards(ctx, source, refOf(item.id));
+  const rows = await outcomeCards(ctx, round, refOf(item.id));
   const row = rows.find(card => card.id === item.followupId);
   if (row) {
     await recordOutcome(ctx, round, row, { status: 'fixed', ...evidence });

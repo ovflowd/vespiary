@@ -103,7 +103,7 @@ it('rejects forged review data, applies a manual queue policy and picks the last
     /pushed/
   );
   const fix = await queue.enqueue(
-    { ...input, branch: `vespiary/${root.id}-r1` },
+    { ...input, parentId: root.id, branch: `vespiary/${root.id}-r1` },
     { by: 'test' }
   );
   await finish('Done', { commit, pushed: true });
