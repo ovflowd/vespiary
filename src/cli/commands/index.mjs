@@ -34,6 +34,7 @@ import { registerRunnerCommands } from './runners.mjs';
 import { registerSecretCommands } from './secrets.mjs';
 import { registerSecurityCommands } from './security.mjs';
 import { registerSignerCommands } from './signer.mjs';
+import { registerStoreCommands } from './store.mjs';
 import { registerSwarmCommands } from './swarm.mjs';
 import { registerSystemCommands } from './system.mjs';
 import { registerTaskCommands } from './tasks.mjs';
@@ -48,6 +49,7 @@ const COMMAND_GROUPS = [
   registerInitCommand,
   registerSystemCommands,
   registerBackupCommand,
+  registerStoreCommands,
   registerConfigCommands,
   registerOrchestratorCommands,
   registerOrchestratorsCommands,

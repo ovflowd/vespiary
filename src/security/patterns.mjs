@@ -174,6 +174,8 @@ const VESPIARY_ADMIN = [
   'auth',
   // Only with a file, which the command needs: `cp -r vespiary backup` passes.
   String.raw`backup(?=\s+[^\s|;&])`,
+  String.raw`restore(?=\s+[^\s|;&])`,
+  'store (?:move|undo)',
   'config (?:add|edit|import|remove|reset|set|unset)',
   'git accounts (?:add|login|remove|rm|set)',
   'git hosts (?:connect|oauth-finish|replace)',

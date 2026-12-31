@@ -268,6 +268,8 @@ export const AUDIT_ACTIONS = new Map([
   ['source.write.conflict', 'Found a conflict writing files back'],
   ['source.write.denied', 'Was not allowed to write files back'],
   ['store.backup', 'Backed up the database'],
+  ['store.move', 'Moved the database'],
+  ['store.restore', 'Restored the database from a backup'],
   ['token.create', 'Created a token'],
   ['token.revoke', 'Revoked a token'],
   ['updates.apply', 'Requested an update'],

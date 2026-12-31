@@ -8,6 +8,7 @@ import { agentChecks, reportedAgentChecks } from './agents.mjs';
 import { cloudMetadataCheck } from './cloud-metadata.mjs';
 import { resolveEnvironment } from './daemon-environment.mjs';
 import { daemonChecks } from './daemon.mjs';
+import { oldDatabasesCheck } from './database.mjs';
 import { desktopChecks } from './desktop.mjs';
 import {
   configCheck,
@@ -169,6 +170,21 @@ export const homeCheck = (selection, home = selection.home, flag) => {
 };
 
 /**
+ * The checks of the data directory: who may read it, how full its disk is,
+ * and what it keeps of old databases.
+ *
+ * @param {BootstrapConfig} config - The bootstrap config
+ * @returns {Promise<Check[]>} The checks
+ */
+const dataChecks = async config => {
+  const permissions = await permissionsCheck(config);
+  const disk = await diskCheck(config.home);
+  const copies = await oldDatabasesCheck(config);
+
+  return [permissions, disk, ...(copies ? [copies] : [])];
+};
+
+/**
  * Runs every check of this installation, in a fixed order: the platform, the
  * environment the checks use, the tools, the config and its files, the
  * daemon and its store, the agent CLIs, what the daemon reports, and the
@@ -209,10 +225,9 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   ];
 
   if (config) {
-    const permissions = await permissionsCheck(config);
-    const disk = await diskCheck(config.home);
+    const files = await dataChecks(config);
 
-    checks.push(permissions, disk);
+    checks.push(...files);
   }
 
   const jobs = await jobChecks(daemon, environment);

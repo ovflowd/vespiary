@@ -1,0 +1,103 @@
+import type { BootstrapConfig } from '#config/types.d.ts';
+import type { Paths, Secrets } from '#core/types.d.ts';
+import type {
+  AccessEnded,
+  RightsKept,
+  WorkHeld,
+} from '#services/restore-types.d.ts';
+import type { StoreUse } from '#services/types.d.ts';
+import type { CopyReport } from '#store/types.d.ts';
+
+export interface OfflineOptions {
+  env: NodeJS.ProcessEnv;
+  home?: string;
+  configFile?: string;
+}
+
+/** A node whose daemon is stopped. */
+export interface OfflineNode {
+  config: BootstrapConfig;
+  env: NodeJS.ProcessEnv;
+  paths: Paths;
+  nodeId: string;
+  secrets: Secrets;
+  /** Lets the next move, undo or restore in. */
+  [Symbol.dispose]: () => void;
+}
+
+export type StoreSpec = BootstrapConfig['store'] & {
+  /** What config.yaml holds for it: a URL, a path, a ref, or nothing. */
+  written: string | null;
+};
+
+export interface ConfigChange {
+  written: boolean;
+  /** Why config.yaml was not written. */
+  reason: string | null;
+  before: string | null;
+}
+
+/** What `store-move.json` keeps of the last move, to undo it. */
+export interface MoveRecord {
+  at: number;
+  from: BootstrapConfig['store']['driver'];
+  to: { driver: BootstrapConfig['store']['driver']; written: string | null };
+  /** The old SQLite database under its new name. */
+  kept: string | null;
+  /** The old path of a SQLite database, which holds a note now. */
+  path: string | null;
+  config: ConfigChange;
+  use: StoreUse;
+}
+
+export interface MoveOptions {
+  to: string;
+  cwd: string;
+  check?: boolean;
+  replaceOld?: boolean;
+  membersStopped?: boolean;
+  acceptUnreadable?: boolean;
+}
+
+export interface MoveResult {
+  checked: boolean;
+  from: string;
+  to: string;
+  copied: CopyReport;
+  opened: number;
+  unreadable: string[];
+  kept: string | null;
+  keptBytes: number | null;
+  config: Omit<ConfigChange, 'before'> | null;
+  members: string[];
+}
+
+export interface RestoreOptions {
+  file: string;
+  cwd: string;
+  keepAccess?: boolean;
+  discardCurrent?: boolean;
+  acceptUnreadable?: boolean;
+  membersStopped?: boolean;
+  /**
+   * Asked where the database in use holds nothing yet, with the settings of the
+   * backup that run programs or decide who signs in. Rejects to stop.
+   */
+  askSettings: (names: string[]) => Promise<void>;
+}
+
+export interface RestoreResult {
+  into: string;
+  copied: CopyReport;
+  opened: number;
+  unreadable: string[];
+  /** The database as it was before the restore. */
+  kept: string | null;
+  access: AccessEnded | null;
+  /** What waits for a person, as it may have run or been taken back since. */
+  held: WorkHeld;
+  /** Null where nothing could tell what was taken away since. */
+  rights: RightsKept | null;
+  /** Settings kept as they were in use, where the backup had others. */
+  settings: string[];
+}

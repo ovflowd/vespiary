@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { invalid, conflict, hasErrorCode } from '#core/errors.mjs';
 import { serverUpdate } from '#web/lib/server-update.mjs';
 
+import { CATALOG_NAMESPACE } from '../constants.mjs';
 import { canonical } from './canonical.mjs';
 import { restoreHistory } from './history.mjs';
 import { inspectIndex, serverSchema } from './hub-index.mjs';
@@ -26,7 +27,7 @@ export {
 /** @typedef {{source:Hub,items:Preview[],index?:string,signer?:string,snapshot?:{url:string,ref?:string,index?:string,imported:boolean}|null}} HubPublication */
 /** @typedef {{sources?:Record<string,boolean>,registry?:Awaited<ReturnType<typeof registryPage>>,history?:Receipt[],servers:Record<string,{hub?:string,checksum?:string,server:Server,revision:string,approvalId:string,approved:boolean}>,hubs:Record<string,HubPublication>,skills:Record<string,{skill:Skill,hub:string,approvalId?:string,approved?:boolean,global:boolean,projects:Record<string,boolean>}>}} Catalog */
 
-export const namespace = 'agent-catalog';
+export const namespace = CATALOG_NAMESPACE;
 
 /**
  * @param {unknown} value - Untrusted display text

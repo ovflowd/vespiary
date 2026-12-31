@@ -191,6 +191,21 @@ export const inspectSqliteFiles = async path => {
 };
 
 /**
+ * Refuses a copy that `PRAGMA quick_check` found fault with.
+ *
+ * @param {Array<Record<string, unknown>>} rows - What it answered
+ * @returns {void}
+ * @throws {Error} When the copy is damaged
+ */
+export const assertSoundCopy = rows => {
+  const result = rows.map(row => String(row.quick_check)).join('; ');
+
+  if (result !== 'ok') {
+    throw new Error(`the copy failed its check: ${result}`);
+  }
+};
+
+/**
  * Checks a copy of the database with `PRAGMA quick_check`, on a connection
  * of its own that only reads it.
  *
@@ -202,12 +217,7 @@ export const checkSqliteCopy = file => {
   const copy = new DatabaseSync(file, { readOnly: true });
 
   try {
-    const rows = copy.prepare('PRAGMA quick_check').all();
-    const result = rows.map(row => String(row.quick_check)).join('; ');
-
-    if (result !== 'ok') {
-      throw new Error(`the copy failed its check: ${result}`);
-    }
+    assertSoundCopy(copy.prepare('PRAGMA quick_check').all());
   } finally {
     copy.close();
   }

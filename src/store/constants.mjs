@@ -227,3 +227,12 @@ export const PG_RETRY_MAX_MS = 500;
  * advisory lock.
  */
 export const PG_MIGRATION_LOCK = 770_001;
+
+/** The rows a copy of a store reads and writes at a time. */
+export const COPY_BATCH = 1000;
+
+/** The most values one statement of either database takes, with room to spare. */
+export const COPY_PARAMETERS = 30_000;
+
+/** Reads a store as it is at one moment, however long that takes. */
+export const SNAPSHOT = Object.freeze({ unlimited: true, snapshot: true });

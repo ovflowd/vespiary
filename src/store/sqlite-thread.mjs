@@ -1,5 +1,7 @@
 import { Worker } from 'node:worker_threads';
 
+import { conflict } from '#core/errors.mjs';
+
 import {
   SQLITE_CONSTRAINT_PRIMARYKEY,
   SQLITE_REWRITE,
@@ -7,6 +9,7 @@ import {
   SQLITE_THREAD_YOUNG_MB,
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
+import { readMovedNote } from './moved.mjs';
 
 /**
  * @import {
@@ -134,6 +137,24 @@ const createQuestions = () => {
 };
 
 /**
+ * Why a thread could not go on. A moved database leaves a note in its place,
+ * which says where it went: better told than "file is not a database".
+ *
+ * @param {string} path - The database file
+ * @param {Error} error - What the thread ended with
+ * @returns {Error} The error to tell whoever asks
+ */
+const failureOf = (path, error) => {
+  try {
+    const note = readMovedNote(path);
+
+    return note ? conflict(note, undefined, error) : error;
+  } catch {
+    return error;
+  }
+};
+
+/**
  * Creates the thread itself. It gets nothing of the daemon but the options.
  *
  * @param {SqliteThreadOptions} options - The database, and whether it only reads
@@ -223,7 +244,7 @@ export const startSqliteThread = (options, onDeath) => {
   });
 
   worker.on('error', error => {
-    ended = /** @type {Error} */ (error);
+    ended = failureOf(options.path, /** @type {Error} */ (error));
   });
 
   worker.on('exit', code => {

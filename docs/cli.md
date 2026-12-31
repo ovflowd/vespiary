@@ -111,7 +111,9 @@ Everybody can also make their own on the dashboard, under **Profile → API toke
 | `vespiary daemon`     | Runs the daemon in the foreground, one per home                                    |
 | `vespiary status`     | Node, leader, each orchestrator's state, queue counts, today's usage               |
 | `vespiary doctor`     | Checks the installation, the daemon and the agents' logins. Exits 1 on any failure |
-| `vespiary backup`     | Copies the SQLite store through the daemon, the only safe way while it runs        |
+| `vespiary backup`     | Copies the database through the daemon into one SQLite file                        |
+| `vespiary restore`    | Puts a backup in place of the database of a stopped node                           |
+| `vespiary store`      | `move` takes the database of a stopped node to SQLite or PostgreSQL, `undo` back   |
 | `vespiary setup-code` | Prints a one-time code for registering the first passkey                           |
 | `vespiary version`    | Prints the version                                                                 |
 | `vespiary events`     | Follows live events, or prints the newest with `--recent`                          |
@@ -143,7 +145,9 @@ the default `vespiary@localhost`, whose signatures no forge verifies, and adds t
 checks](#git): accounts whose test failed or whose token expires within 14 days, and profiles whose
 key the host does not list (a profile whose key nothing can check is `info`, not a warning). It
 warns while an installed component has a [security advisory](updates.md#security-advisories) a
-newer version fixes. On Linux it warns when the daemon holds no SQLite lock on its database, and
+newer version fixes. It names the database, its version and the age of the last backup, warning when
+there is none or it is older than a week, and the old databases that a move or a restore kept. On
+Linux it warns when the daemon holds no SQLite lock on its database, and
 fails when a file of it was deleted under the daemon. When the daemon does not answer, doctor checks
 a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running. It
 warns when the way to a PostgreSQL on another machine is [open to
@@ -154,12 +158,20 @@ their paths and what to do. It does not walk the home again: it shows what the s
 is still there. It also warns while the start is still looking, when it could not, and when the daemon
 is older than the CLI and does not say.
 
-`vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
-connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program
-may open a live `vespiary.db` ([bare-metal.md](deployment/bare-metal.md#backups)). With PostgreSQL,
-use `pg_dump`. Either copy holds the text of [private chats](security.md#private-chats) encrypted
-with the master key, so keep the key apart from it. That section lists what stays plain, which
-includes old chats in a copy made before they were encrypted.
+`vespiary backup <file>` writes a checked copy of the database as one SQLite file, made through the
+daemon's own connection, atomically and with mode 0600; `--force` replaces a file that exists. No
+other program may open a live `vespiary.db` ([bare-metal.md](deployment/bare-metal.md#backups)).
+The copy holds the text of [private chats](security.md#private-chats) encrypted with the master key,
+so keep the key apart from it. That section lists what stays plain, which includes old chats in a
+copy made before they were encrypted.
+
+`vespiary restore <file>`, `vespiary store move <to>` and `vespiary store undo` work on the database
+itself: run them on the server, as the user of the daemon, while it is stopped. They take `--home`
+and `--config`, and `move` and `restore` ask before they act unless you pass `--yes`. Restore only a
+backup that you made: where the database holds nothing yet, `restore` also asks about its settings
+that run programs or decide who signs in, which `--accept-settings` answers. See
+[restoring](deployment/bare-metal.md#restoring) and
+[moving](deployment/bare-metal.md#moving-between-sqlite-and-postgresql).
 
 `doctor` checks with what the daemon runs with, not with its own shell's environment, which a
 service's (its `PATH`, `VESPIARY_AGENT_USER` in a systemd unit) never reaches. Over the daemon's

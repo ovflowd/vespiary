@@ -565,3 +565,20 @@ export const SERIALIZABLE = Object.freeze({ serializable: true });
 
 /** The kv namespace of when each node was added, by node id. */
 export const NODE_JOINED = 'node-joined';
+
+/** kv namespace of what is installed from the catalog. */
+export const CATALOG_NAMESPACE = 'agent-catalog';
+
+/** kv namespace of the answers kept for tools that are asked about once a job. */
+export const CATALOG_DECISIONS = 'catalog-decisions';
+
+/**
+ * A node seen this recently still runs: two heartbeats of the cluster.
+ */
+export const LIVE_NODE_MS = 30_000;
+
+/** Where the kv table keeps when the last backup was made, for doctor. */
+export const LAST_BACKUP = Object.freeze({
+  namespace: 'store',
+  key: 'last-backup',
+});

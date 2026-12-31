@@ -177,7 +177,7 @@ export const registerBackupCommand = (io, program) => {
     .argument('<file>', 'where to write the copy (mode 0600)')
     .option('--force', 'replace the file if it exists')
     .description(
-      "copy the SQLite store through the daemon's own connection, the only safe way while it runs"
+      "copy the database through the daemon's own connection into one SQLite file, the only safe way while it runs"
     );
 
   examples(command, [

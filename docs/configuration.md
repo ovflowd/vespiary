@@ -60,6 +60,8 @@ seed: {} # see Seed below
   then misses its tunnel pings and drops. Use `NORMAL` there. Restart the daemon after a change.
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
   password.
+- Changing `store` alone does not take the data along: `vespiary store move`
+  [copies it and switches](deployment/bare-metal.md#moving-between-sqlite-and-postgresql).
 - For a PostgreSQL on another machine, end `store.url` with `?sslmode=verify-full`, and add
   `&sslrootcert=/path/ca.pem` when its certificate comes from an authority of your own. Without
   `sslmode` the connection is not encrypted. Where you trust the network between them, say so with

@@ -308,4 +308,20 @@ const storeHealth = store => ({
    * @returns {Promise<boolean>} False where a search reads all of it
    */
   searchIndex: () => hasSearchIndex(store),
+
+  /**
+   * The version of the database: of SQLite in this daemon, or of the server.
+   *
+   * @returns {Promise<string>} Such as `3.51.0` or `18.1`
+   */
+  version: async () => {
+    const row = await store.get(
+      store.driver === 'sqlite'
+        ? 'SELECT sqlite_version() AS version'
+        : "SELECT current_setting('server_version') AS version"
+    );
+
+    // A server adds the build of its distribution in brackets.
+    return String(row?.version).split(' ')[0] ?? '';
+  },
 });

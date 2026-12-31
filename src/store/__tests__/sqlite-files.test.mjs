@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   chmod,
+  mkdtempDisposable,
   open,
   readFile,
   rm,
@@ -8,12 +9,14 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
 import { hasErrorCode } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 import {
   findSqliteShell,
   runSqlitePeer,
@@ -336,14 +339,18 @@ describe('a SQLite backup', () => {
     );
   });
 
-  it('is refused by a PostgreSQL store, which pg_dump backs up', async () => {
+  it('fails when a PostgreSQL store does not answer', async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-backup-'));
     const postgres = openStore({
       driver: 'postgres',
       url: 'postgres://127.0.0.1:1/none',
     });
 
     try {
-      await assert.rejects(postgres.backup('/nowhere'), /pg_dump/);
+      await assert.rejects(
+        postgres.backup(join(dir.path, 'copy.db')),
+        isStoreAway
+      );
     } finally {
       await postgres.close();
     }

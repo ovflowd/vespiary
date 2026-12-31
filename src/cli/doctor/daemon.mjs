@@ -8,6 +8,8 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { openStore, pingStore } from '#store/index.mjs';
 import { storeExposure } from '#store/postgres-exposure.mjs';
 
+import { databaseCheck } from './database.mjs';
+
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Check, Client, DaemonRuntime } from '../types.d.ts' */
 /** @import { DaemonEnvironment } from './types.d.ts' */
@@ -135,6 +137,24 @@ export const searchIndexCheck = status =>
           'searching jobs and logs is slow with many of them, as PostgreSQL lacks the extension pg_trgm or the role of Vespiary may not use it. As an administrator, run CREATE EXTENSION IF NOT EXISTS pg_trgm in the database of Vespiary, and GRANT USAGE on the schema of the extension to that role. Then stop every node that shares the database, and start them again',
       }
     : null;
+
+/**
+ * The checks of the database, as the daemon sees it.
+ *
+ * @param {Client} client - The daemon
+ * @param {BootstrapConfig | null} config - The bootstrap config
+ * @param {any} status - `GET /status`
+ * @returns {Promise<Check[]>} The checks
+ */
+const storeChecks = async (client, config, status) => {
+  const ready = await readyCheck(client, config);
+  // A satellite's own database holds little that is worth a backup.
+  const database =
+    config?.cluster.mode === 'satellite' ? null : databaseCheck(status);
+  const others = [database, storeFilesCheck(status), searchIndexCheck(status)];
+
+  return [ready, ...others.filter(check => check !== null)];
+};
 
 /**
  * Every settings section's value.
@@ -293,9 +313,7 @@ const readDaemon = async (client, config, state) => {
     body => body
   );
 
-  const store = await readyCheck(client, config);
-  const files = storeFilesCheck(state.status);
-  const search = searchIndexCheck(state.status);
+  const store = await storeChecks(client, config, state.status);
   const stale = state.status?.requests?.stale;
   if (stale) {
     state.checks.push({
@@ -306,7 +324,7 @@ const readDaemon = async (client, config, state) => {
     });
   }
 
-  state.checks.push(store, ...[files, search].filter(check => check !== null));
+  state.checks.push(...store);
   const count = await optional(
     client.post('/memories', { action: 'list', limit: 1 }),
     body => body.reviewCount

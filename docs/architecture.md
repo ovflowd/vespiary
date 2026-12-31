@@ -55,6 +55,12 @@ The store is SQLite (`$VESPIARY_HOME/vespiary.db`) on one node, or PostgreSQL wh
 share state. The API, MCP, chat, the CLI and the modules all go through the same services, so an
 action does the same thing wherever you start it.
 
+`restore`, `store move` and the backup of a PostgreSQL store share one copy of all of it
+(`store/copy.mjs`), from either database into either, in one transaction of the target: it gets the
+schema there, the rows are compared table by table, and triggers build what is derived, such as the
+search index. The tables and columns are listed in `store/copy-tables.mjs`, which a test holds
+against the migrated schema. A backup of SQLite is made with `VACUUM INTO`.
+
 No other program may open a live `vespiary.db`; `vespiary backup` copies it through a connection of
 the daemon ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
 it with POSIX locks, which belong to a process and a file, not to a descriptor: if the daemon

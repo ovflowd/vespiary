@@ -134,7 +134,9 @@ The limits, which no setting removes:
   `vespiary orchestrator attach`, the session itself. So does a job that runs as the daemon's user
   without isolation, and whoever runs such a job.
 - **Copies made before old chats were encrypted hold them in plain text,** also backups taken after
-  the upgrade but before then, so delete those. File system snapshots do too, as do PostgreSQL's
+  the upgrade but before then, so delete those. So do the databases that
+  [a move or a restore](deployment/bare-metal.md#moving-between-sqlite-and-postgresql) keeps, and
+  file system snapshots, as do PostgreSQL's
   files, its write-ahead log, replicas and base backups until the database has written over the old
   rows.
 - **Encryption does not stop whoever can write the database** from deleting rows or putting plain
@@ -1342,7 +1344,8 @@ The gate checks each Bash, Monitor and PowerShell command, file read and file ed
       and MCP servers
     - settings, stored secrets, tokens, people, sign-ins, signing keys, orchestrators, projects and
       the git account each project uses
-    - `vespiary backup`, which copies the database out of its protected place
+    - `vespiary backup`, which copies the database out of its protected place, and `vespiary
+      restore` and `vespiary store`, which replace or move it
     - `vespiary providers conform`, which spends an account's tokens
     - what lets something in or loosens a rule: a new node, the setup code, how chat answers
       approvals, standing approvals, the Git policy, and what a node does and its shared files allow

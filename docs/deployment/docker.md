@@ -183,7 +183,10 @@ inside the container.
   `docker run`) only while the container is stopped, and keep a separate copy of the `master.key`
   in it. While it runs, nothing else may open or copy `vespiary.db`: run
   `docker exec vespiary vespiary backup /var/lib/vespiary/backup.db`, `docker cp` the copy out and
-  delete it. For PostgreSQL use `pg_dump` as in the [backup guide](bare-metal.md#backups).
+  delete it. This works for PostgreSQL too. To restore or to
+  [move the database](bare-metal.md#moving-between-sqlite-and-postgresql), stop the container and run
+  the command in a new one on the same volume, such as
+  `docker compose run --rm vespiary restore /var/lib/vespiary/backup.db`.
 
 ## Upgrades
 

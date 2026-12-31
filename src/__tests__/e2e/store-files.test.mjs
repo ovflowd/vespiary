@@ -51,8 +51,12 @@ describe(
       /** @type {any} */
       const body = await status.json();
 
-      assert.deepEqual(body.store, {
+      const { version, ...store } = body.store;
+
+      assert.match(version, /^3\.\d+/);
+      assert.deepEqual(store, {
         driver: 'sqlite',
+        backupAt: null,
         files: HELD,
         searchIndex: true,
       });

@@ -6,6 +6,7 @@ import type { Settings, SettingsSection } from '#config/types.d.ts';
 import type { EventBus } from '#core/events.mjs';
 import type { Clock, Paths, Secrets, VespiaryEvent } from '#core/types.d.ts';
 import type {
+  Row,
   SqlValue,
   Store,
   StoreFileHealth,
@@ -315,6 +316,8 @@ export interface Services extends ReviewServices, MachineServices {
     files(): Promise<StoreFileHealth | null>;
     /** Whether searches of jobs and logs have an index: PostgreSQL needs `pg_trgm` and the right to use it. */
     searchIndex(): Promise<boolean>;
+    /** The version of SQLite, or of the PostgreSQL server. */
+    version(): Promise<string>;
   };
   backup: BackupService;
 }
@@ -415,4 +418,14 @@ export interface LogEntry {
   /** Who made an audited change, and through what. */
   actor: { name: string; via: string; personId?: string } | null;
   data: Record<string, unknown>;
+}
+
+/** What moves on when a daemon runs on a database. */
+export interface StoreUse {
+  /** The newest heartbeat of a node. */
+  seen: number;
+  /** The newest event. */
+  events: number;
+  /** The newest audit entry. */
+  audit: number;
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { MAX_OPEN_ASKS } from '#services/constants.mjs';
+import { CATALOG_DECISIONS, MAX_OPEN_ASKS } from '#services/constants.mjs';
 
 /** @import {Services} from '#services/types.d.ts' */
 /** @import {Server} from '#services/catalog/hub-index.mjs' */
@@ -81,7 +81,7 @@ export function toolGate(services, jobId, servers) {
        */
       const decide = async () => {
         if (policy === 'once') {
-          const saved = await services.kv.get('catalog-decisions', key);
+          const saved = await services.kv.get(CATALOG_DECISIONS, key);
           if (typeof saved === 'boolean') {
             return saved;
           }
@@ -103,7 +103,7 @@ export function toolGate(services, jobId, servers) {
         });
         const approved = state === 'approved';
         if (policy === 'once' && (approved || state === 'denied')) {
-          await services.kv.set('catalog-decisions', key, approved);
+          await services.kv.set(CATALOG_DECISIONS, key, approved);
         }
         return approved;
       };

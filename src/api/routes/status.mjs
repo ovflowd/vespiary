@@ -134,7 +134,8 @@ const fleetSummary = (specs, states, limited) =>
   });
 
 /**
- * The store's driver and the files it holds, the daemon's event loop delay,
+ * The store's driver, version, last backup and files, the daemon's event loop
+ * delay,
  * and the dashboard chat for this caller: whether it is on, and whether their
  * person may attach files.
  *
@@ -148,11 +149,19 @@ const storeAndChat = async (ctx, auth, projectIds) => {
   const redMain = await ctx.services.ci.red(projectIds);
   const files = await ctx.services.health.files();
   const searchIndex = await ctx.services.health.searchIndex();
+  const version = await ctx.services.health.version();
+  const backupAt = await ctx.services.backup.lastAt();
   const messaging = await ctx.services.settings.get('messaging');
 
   return {
     redMain,
-    store: { driver: ctx.config.store.driver, files, searchIndex },
+    store: {
+      driver: ctx.config.store.driver,
+      version,
+      backupAt,
+      files,
+      searchIndex,
+    },
     eventLoop: loopDelays.get(ctx.services) ?? null,
     chat: {
       enabled: webChatOn(messaging),

@@ -14,7 +14,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
 import { hasErrorCode } from '#core/errors.mjs';
-import { createBackupService } from '#services/backup.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { saveBackup } from '../commands/backup.mjs';
@@ -22,7 +21,6 @@ import { cli, tempDir } from './fixtures/cli.mjs';
 
 /** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { SavedBackup } from '../commands/backup.mjs' */
-/** @import { Store } from '#store/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const LINUX = process.platform === 'linux';
@@ -229,15 +227,6 @@ describe('saving a backup', () => {
 });
 
 describe('the backup service', () => {
-  it('sends a PostgreSQL store to pg_dump', async () => {
-    const service = createBackupService({
-      store: /** @type {Store} */ ({ driver: 'postgres' }),
-      paths: /** @type {any} */ ({ run: '/nonexistent' }),
-    });
-
-    await assert.rejects(service.create(), /pg_dump/);
-  });
-
   it('makes one backup at a time, and clears what a stopped daemon left', async () => {
     await using d = await startTestDaemon();
     const leftover = join(d.home, 'run', 'backup-old');

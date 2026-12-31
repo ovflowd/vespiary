@@ -5,6 +5,7 @@ import { DatabaseError, types as pgTypes } from 'pg';
 
 import { conflict } from '#core/errors.mjs';
 
+import { copyToSqliteFile } from './backup-copy.mjs';
 import {
   PG_INT8_OID,
   PG_LIFT_LIMITS,
@@ -233,8 +234,11 @@ const rollback = async (send, client) => {
  * @param {TxOptions} options - Isolation, and whether the limits hold
  * @returns {string} The statements
  */
-const beginSql = ({ serializable, unlimited }) => {
-  const begin = serializable ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN';
+const beginSql = ({ serializable, snapshot, unlimited }) => {
+  let begin = snapshot ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN';
+  if (serializable) {
+    begin = 'BEGIN ISOLATION LEVEL SERIALIZABLE';
+  }
 
   return unlimited ? `${begin}; ${PG_LIFT_LIMITS}` : begin;
 };
@@ -362,14 +366,18 @@ export const openPostgresStore = ({
     },
 
     /**
-     * Refuses: PostgreSQL has its own backups.
+     * Copies the database into `file` as a SQLite database, read as it is at
+     * one moment. It needs none of PostgreSQL's programs.
      *
+     * @param {string} file - An empty file, or none
      * @returns {Promise<void>}
      */
-    async backup() {
-      throw conflict(
-        'the store is PostgreSQL: back it up with pg_dump, not through Vespiary'
-      );
+    async backup(file) {
+      if (context.getStore()) {
+        throw conflict('a backup cannot run inside a transaction');
+      }
+
+      await copyToSqliteFile(this, file);
     },
 
     /**

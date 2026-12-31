@@ -249,7 +249,7 @@ The instance at a glance, the orchestrator board, usage, the audit log and backu
 | `GET /audit`                        | admin        | Read the audit log                                                        |
 | `GET /audit/stream`                 | admin        | Follow the audit log                                                      |
 | `GET /logs`                         | read         | Read the log                                                              |
-| `GET /backup`                       | admin        | Download a backup of this node's SQLite store                             |
+| `GET /backup`                       | admin        | Download a backup of this node's store                                    |
 
 ### Events
 

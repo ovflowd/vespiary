@@ -36,6 +36,46 @@ export interface TxOptions {
   unlimited?: boolean;
   /** SQLite: how long it may take before it is undone (default 60 s). */
   limitMs?: number;
+  /** Postgres: every statement sees the database as it was at the first. */
+  snapshot?: boolean;
+}
+
+/** One table as a copy of the store carries it. */
+export interface CopyTable {
+  name: string;
+  columns: string[];
+  /** Columns that hold JSON text. */
+  json: string[];
+  /** Columns that must not be cleaned on the way, or all of them. */
+  strict: string[] | true;
+  /** The column that numbers new rows. */
+  serial?: string;
+  /** A reference of the table to itself. */
+  later?: string;
+}
+
+export interface CopyContext {
+  from: StoreDriver;
+  to: StoreDriver;
+  /** The rows and columns whose text lost a NUL or half a character. */
+  cleaned: Set<string>;
+}
+
+export interface CopyOptions {
+  /** Postgres: throw away what the target holds. */
+  replace?: boolean;
+  /** Keep nothing: do all of it, then roll back. */
+  rehearse?: boolean;
+  /** Runs in the target's transaction once all is copied and compared. */
+  finish?: (target: Store) => Promise<void>;
+}
+
+export interface CopyReport {
+  /** Rows by table. */
+  rows: Record<string, number>;
+  cleaned: string[];
+  /** Tables of the source that are not Vespiary's. */
+  left: string[];
 }
 
 /** What is wrong with this process's hold on a SQLite store's files, by file name. */
@@ -50,7 +90,7 @@ export interface Store extends Queryable {
   driver: StoreDriver;
   tx<T>(fn: (db: Queryable) => Promise<T>, options?: TxOptions): Promise<T>;
   inTx(): boolean;
-  /** SQLite: copies the database into `file` (new or empty) through this connection. Postgres refuses. */
+  /** Copies the database into `file`, a new or empty one, as a SQLite database. */
   backup(file: string): Promise<void>;
   /** SQLite on Linux: the files this process holds unlocked or deleted. Null elsewhere. */
   inspectFiles(): Promise<StoreFileHealth | null>;

@@ -13,6 +13,14 @@ import { DELIVERY_KINDS } from '#web/lib/notification-defaults.mjs';
 /** @import {Message,enrollBody} from '#messaging/push/sender.mjs' */
 /** @import {z} from 'zod' */
 
+/**
+ * What the sealed subscription of a browser is bound to.
+ *
+ * @param {string} id - The device
+ * @returns {string} The AAD of `push_devices.sealed`
+ */
+export const pushAad = id => `push-device:${id}`;
+
 /** @typedef {{id:string,label:string,createdAt:number,lastSentAt:number|null,broken:boolean}} Device */
 /** @typedef {{id:string,last:number|null,seen:Set<string>}} Due */
 /** @typedef {{complete:()=>Promise<boolean>}} Submission */
@@ -121,7 +129,7 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
     const id = existing?.id ?? newId(ID_PREFIX.pushDevice, now);
     const sealed = secrets.sealToString(
       JSON.stringify({ endpoint, ...keys }),
-      `push-device:${id}`
+      pushAad(id)
     );
     const row = await store.get(
       `INSERT INTO push_devices
@@ -214,7 +222,7 @@ async function finish(
  */
 function unseal(secrets, { id, sealed }) {
   try {
-    const text = secrets.openString(sealed, `push-device:${id}`).toString();
+    const text = secrets.openString(sealed, pushAad(id)).toString();
     return subscription.parse(JSON.parse(text));
   } catch {
     return null;

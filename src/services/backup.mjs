@@ -3,12 +3,15 @@ import { mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import {
   BACKUP_DIR_PREFIX,
   BACKUP_FILE_MODE,
   BACKUP_FILE_NAME,
+  LAST_BACKUP,
 } from './constants.mjs';
+import { setValue } from './kv.mjs';
 
 /** @import { FileHandle } from 'node:fs/promises' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -78,12 +81,14 @@ const copyInto = async (store, dir) => {
 };
 
 /**
- * Backups of a SQLite store, made through the daemon's own connection: no
- * other program may open a live database (store/sqlite-files.mjs says why).
+ * Backups of the store, always as a SQLite file, made through the daemon's own
+ * connection: no other program may open a live SQLite database
+ * (store/sqlite-files.mjs says why), and PostgreSQL needs no programs of its
+ * own for this.
  *
- * @param {{ store: Store, paths: Paths, clock?:{now:()=>number} }} deps - The store and the home's
- * paths
- * @returns {{ create: () => Promise<StoreBackup>, readonly failedAt:number|null }} The service
+ * @param {{ store: Store, paths: Paths, clock?:{now:()=>number} }} deps - The
+ * store, the home's paths and the clock
+ * @returns {{ create: () => Promise<StoreBackup>, lastAt: () => Promise<number|null>, readonly failedAt:number|null }} The service
  */
 export const createBackupService = ({ store, paths, clock = Date }) => {
   let busy = false;
@@ -98,6 +103,19 @@ export const createBackupService = ({ store, paths, clock = Date }) => {
       return failedAt;
     },
     /**
+     * When the last backup was made, by any daemon on this store.
+     *
+     * @returns {Promise<number | null>} The time, or null when none was
+     */
+    async lastAt() {
+      const row = await store.get(
+        'SELECT value FROM kv WHERE namespace = ? AND key = ?',
+        [LAST_BACKUP.namespace, LAST_BACKUP.key]
+      );
+
+      return fromJson(row?.value, null);
+    },
+    /**
      * Makes one copy of the store, checked, and returns it open with its
      * size and SHA-256. The file is already deleted from disk: the handle
      * keeps it until the caller closes it, so a copy that is never sent
@@ -106,12 +124,6 @@ export const createBackupService = ({ store, paths, clock = Date }) => {
      * @returns {Promise<StoreBackup>} The copy
      */
     async create() {
-      if (store.driver !== 'sqlite') {
-        throw conflict(
-          'the store is PostgreSQL: back it up with pg_dump, not through Vespiary'
-        );
-      }
-
       if (busy) {
         throw conflict('a backup is already being made');
       }
@@ -129,6 +141,14 @@ export const createBackupService = ({ store, paths, clock = Date }) => {
           const handle = opened.use(copy);
           const { size, sha256 } = await digest(handle);
 
+          // A plain value, which needs no key.
+          await setValue(
+            /** @type {any} */ ({ store, clock }),
+            {
+              ...LAST_BACKUP,
+              value: clock.now(),
+            }
+          );
           opened.move();
           failedAt = null;
 
