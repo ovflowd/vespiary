@@ -25,8 +25,7 @@ In a review export Vespiary sets `VESPIARY_GATE_REPO` to the read-only checkout 
 compares the reviewed files even when the export has different agent instructions.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
-HEAD and `origin/0.2.0` (on this branch), or `origin/main` if that is absent, falling back to
-local `main` when neither is there.
+HEAD and `origin/main`, falling back to local `main` when that is not there.
 For a pending merge the comparison includes the merge parent alongside HEAD.
 Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
@@ -41,7 +40,7 @@ table there), and a style sheet every story. Shared setup, preview dependencies,
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
 The changeset check still requires a shared commit. If none is available, restore
-`refs/remotes/origin/0.2.0` or `refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
+`refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
 target ref or commit that shares history with HEAD.
 
 The gate runs `changesets`, `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
@@ -275,6 +274,11 @@ SBOM of its runtime dependencies from `package-lock.json` (`npm sbom --omit dev`
 with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section of
 [CHANGELOG.md](CHANGELOG.md) as notes. A version with a pre-release part, such as `1.0.0-rc.1`, becomes a pre-release, which installs and update checks skip, and a version older than the current
 latest release, such as a `0.9.1` backport after `1.0.0`, is not marked latest.
+
+A version number works once. GitHub keeps the tag of an immutable release reserved after the
+release is deleted, and pushing it again fails with "creations being restricted", also for an
+admin. So never delete a release to redo it: take the next number, and add the deleted one to
+`scripts/__tests__/release-version.test.mjs`, which fails on it.
 
 To release:
 
