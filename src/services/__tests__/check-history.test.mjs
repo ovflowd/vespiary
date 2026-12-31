@@ -78,6 +78,29 @@ const verdictsOf = (checks, runs) =>
       : undefined;
     return last?.code ? `${last.code}-${'e'.repeat(64)}` : 'ok';
   });
+/** @param {number} failed - Tests that failed, beside a slow one
+ * @returns {NonNullable<CheckRun['seen']>} What a runner printed */
+const printed = failed => ({
+  format: 'node',
+  ran: 30,
+  failed,
+  flaky: 0,
+  tests: [
+    ...Array.from({ length: failed }, (_, n) => ({
+      id: testId(n),
+      file: `test/${n}.test.mjs`,
+      name: `case ${n}`,
+      result: /** @type {const} */ ('failed'),
+    })),
+    {
+      id: testId(99),
+      file: '',
+      name: 'slow',
+      result: /** @type {const} */ ('passed'),
+      durationMs: 40_000,
+    },
+  ],
+});
 const red = ran(1, { code: 1, compact: report(3, n => n === 1) });
 
 for (const driver of DRIVERS) {
@@ -241,6 +264,180 @@ for (const driver of DRIVERS) {
           ['npm test', 0],
         ])
       );
+    });
+
+    it('keeps the tests that a runner printed, as such', async () => {
+      const failed = await work();
+      await t.services.queue.fail(failed.id, failed.leaseToken, {
+        error: 'blocked: gate failing',
+        retryable: false,
+        checkRuns: [ran(1, { code: 1, seen: printed(1) })],
+      });
+      const own = await rows();
+      assert.deepEqual(
+        own.map(row => [row.kind, row.name, row.folder, row.result]),
+        [
+          ['seen', 'npm test', '', 'failed'],
+          ['seen', 'case 0', 'test', 'failed'],
+        ]
+      );
+      assert.equal(Number(own[0].failures), 1);
+      assert.ok(own.every(row => Number(row.landed) === 0));
+
+      await landed(commit('a'), [ran(0), ran(1, { seen: printed(0) })]);
+      const green = await rows('landed=1');
+      assert.deepEqual(
+        new Map(green.map(row => [row.name, [row.kind, row.failures]])),
+        new Map([
+          ['npm run lint', ['local', null]],
+          ['npm test', ['seen', 0]],
+          ['slow', ['seen', null]],
+        ])
+      );
+      // A report says more, so its tests keep the kind of the step.
+      await landed(commit('b'), [ran(0), red]);
+      const [test] = await rows("test<>'' AND result='failed' AND landed=1");
+      assert.equal(test.kind, 'local');
+    });
+
+    it('labels a test that only a runner named, and stays silent about the rest', async () => {
+      const { checkHistory } = t.services;
+      for (const letter of ['a', 'b', 'c', 'd', 'e']) {
+        await landed(commit(letter), [ran(0), ran(1, { seen: printed(0) })]);
+      }
+      // Nothing could read these, which ends no label.
+      for (const letter of ['1', '2', '3', '4', '5', '6']) {
+        await landed(commit(letter), [ran(0), ran(1)]);
+      }
+      const found = await checkHistory.overview(project);
+      const step = found.find(({ name }) => name === 'npm test');
+      assert.deepEqual(
+        step?.tests.map(({ name, labels, longestMs }) => [
+          name,
+          labels,
+          longestMs,
+        ]),
+        [['slow', ['slow'], 40_000]]
+      );
+      assert.equal(step?.kind, 'local');
+    });
+
+    it('calls no test flaky or broken because a runner printed its name', async () => {
+      // Red and green on each commit. Nobody knows whether it ran in the green ones.
+      for (const letter of ['a', 'b', 'c', 'd', 'e', 'f']) {
+        await landed(commit(letter), [
+          ran(0),
+          ran(1, { code: 1, seen: printed(1) }),
+        ]);
+        // Not even if a node says so: our reader gives these two ids.
+        const [, slow] = printed(1).tests;
+        const tests = [slow, { ...slow, id: testId(0), name: 'case 0' }];
+        const seen = { ...printed(0), tests };
+        await landed(commit(letter), [ran(0), ran(1, { seen })]);
+        t.clock.advance(1000);
+      }
+      const { checkHistory } = t.services;
+      const checks = await checkHistory.overview(project);
+      const step = checks.find(({ name }) => name === 'npm test');
+      assert.deepEqual(
+        step?.tests.map(({ name, labels, failed, flaky, seen }) => [
+          name,
+          labels,
+          failed,
+          flaky,
+          seen,
+        ]),
+        [
+          ['case 0', ['slow'], 6, 0, true],
+          ['slow', ['slow'], 0, 0, true],
+        ]
+      );
+      assert.deepEqual(step?.labels, ['flaky'], 'of the check itself it is so');
+      const { checks: known } = await checkHistory.explain(project, ['j']);
+      assert.deepEqual(
+        known.map(check => check.tests),
+        [[]]
+      );
+    });
+
+    it('never counts what a runner printed together with a report', async () => {
+      const id = testId(1);
+      const test = { id, file: 'a.js', name: 'one', durationMs: 40_000 };
+      const seen = {
+        ...printed(0),
+        tests: [{ ...test, result: /** @type {const} */ ('passed') }],
+      };
+      const letters = ['a', 'b', 'c', 'd', 'e', 'f', '1', '2'];
+      for (const [n, letter] of letters.entries()) {
+        // Slow in each run, but in only four of each kind.
+        const run = n % 2 ? { seen } : { compact: report(3), slow: [test] };
+        await landed(commit(letter), [ran(0), ran(1, run)]);
+      }
+      const checks = await t.services.checkHistory.overview(project);
+      const step = checks.find(({ name }) => name === 'npm test');
+      assert.deepEqual(
+        step?.tests.map(own => [own.name, own.labels, Boolean(own.seen)]),
+        [
+          ['one', [], false],
+          ['one', [], true],
+        ]
+      );
+    });
+
+    it('shows ten printed tests beside those of a report, not instead of them', async () => {
+      await landed(commit('a'), [ran(0), red]);
+      for (const letter of ['b', 'c']) {
+        const seen = printed(20);
+        await landed(commit(letter), [ran(0), ran(1, { code: 1, seen })]);
+      }
+      const checks = await t.services.checkHistory.overview(project);
+      const step = checks.find(({ name }) => name === 'npm test');
+      const tests = step?.tests ?? [];
+      assert.deepEqual(
+        tests.filter(test => !test.seen).map(test => test.name),
+        ['case 1']
+      );
+      assert.equal(tests.length, 11);
+    });
+
+    it('gives the tests of a report the first places of a job', async () => {
+      const checks = Array.from({ length: 12 }, (_, n) => ['check', `${n}`]);
+      await t.services.projects.update(project.id, {
+        providerOverrides: { mergeQueue: { checks } },
+      });
+      const failed = await work();
+      await t.services.queue.fail(failed.id, failed.leaseToken, {
+        error: 'red',
+        retryable: false,
+        checkRuns: checks.map((argv, index) => ({
+          ...ran(1, { code: 1 }),
+          index,
+          command: JSON.stringify(argv),
+          commandId: idOf(argv),
+          ...(index < 11 ? { seen: printed(20) } : { compact: red.compact }),
+        })),
+      });
+      const stored = await rows("test<>''");
+      assert.equal(stored.length, 200);
+      assert.equal(stored.filter(row => row.kind === 'local').length, 1);
+    });
+
+    it('names at most 20 tests of a run and says how many failed', async () => {
+      const failed = await work();
+      await t.services.queue.fail(failed.id, failed.leaseToken, {
+        error: 'blocked: gate failing',
+        retryable: false,
+        checkRuns: [
+          ran(1, { code: 1, seen: { ...printed(20), failed: 5000 } }),
+        ],
+      });
+      const [step, ...tests] = await rows();
+      assert.equal(Number(step.failures), 5000);
+      assert.equal(tests.length, 20);
+      const { failures } = await t.services.checkHistory.explain(project, [
+        failed.id,
+      ]);
+      assert.equal(failures[0].tests, null, 'nothing explains them');
     });
 
     it('takes the commit and the steps from its own job, not from the report', async () => {

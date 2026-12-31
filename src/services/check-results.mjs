@@ -13,11 +13,12 @@ import {
 import { fingerprintsOf, unrun } from '#git/queue/fingerprints.mjs';
 
 /** @import { CheckRun, Tests } from '#executor/check-report.mjs' */
+/** @import { Seen } from '#executor/check-evidence.mjs' */
 /** @import { FailureKind, Job } from './types.d.ts' */
 /** @typedef {'passed'|'failed'|'flaky'} Result */
 /** Names are as their repository or node wrote them until they are stored.
  * @typedef {{test:string,name:string,folder:string,result:Result,durationMs:number|null}} TestResult */
-/** @typedef {{item:string,kind:'local'|'github',name:string,result:Result|'unclear',durationMs:number|null,failures:number|null,tests:TestResult[],passed?:(test:string)=>boolean}} StepResult `passed` is there if a report says which tests ran */
+/** @typedef {{item:string,kind:'local'|'github',name:string,result:Result|'unclear',durationMs:number|null,failures:number|null,tests:TestResult[],passed?:(test:string)=>boolean,seen?:true}} StepResult `passed` is there if a report says which tests ran, `seen` if no report but the output of the runner names the tests */
 
 /** Tests kept of one run of a step. */
 const TESTS_MAX = 20;
@@ -62,11 +63,37 @@ const failedTests = run => {
  * @returns {number} An order that no other failure changes */
 const byId = (a, b) => (a.id < b.id ? -1 : Number(a.id > b.id));
 
+/** @param {string} file - Of a test
+ * @returns {string} Its folder, empty for the top one */
+const folderOf = file => {
+  const folder = posix.dirname(file);
+  return folder === '.' ? '' : folder;
+};
+
+/** @param {Seen} seen - What a run without a report printed
+ * @returns {{failures:number,tests:TestResult[],seen:true}} As `notable` gives it */
+const notableSeen = ({ failed, flaky, tests }) => ({
+  seen: true,
+  failures: failed + flaky,
+  tests: tests
+    .slice(0, TESTS_MAX)
+    .map(({ id, name, file, result, durationMs = null }) => ({
+      test: id,
+      name,
+      folder: folderOf(file),
+      result,
+      durationMs,
+    })),
+});
+
 /** The tests worth a row: failed, then flaky, then slow ones.
  * @param {CheckRun[]} attempts - One run of a step, with its retry
  * @param {boolean} flaky - Whether the retry passed
- * @returns {{failures:number|null,tests:TestResult[]}} At most 20, and how many failed, if a report says so */
+ * @returns {{failures:number|null,tests:TestResult[],seen?:true}} At most 20, and how many failed, if a report says so */
 function notable([first, retry], flaky) {
+  if (first.seen && !retry) {
+    return notableSeen(first.seen);
+  }
   const before = failedTests(first);
   const after = retry ? failedTests(retry) : before;
   const failed = after.length > 0 || flaky ? after : before;
@@ -84,11 +111,10 @@ function notable([first, retry], flaky) {
         return;
       }
       if (!tests.has(id)) {
-        const folder = posix.dirname(file);
         tests.set(id, {
           test: id,
           name,
-          folder: folder === '.' ? '' : folder,
+          folder: folderOf(file),
           result,
           durationMs: times.get(id) ?? null,
         });

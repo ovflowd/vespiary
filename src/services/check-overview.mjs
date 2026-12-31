@@ -9,10 +9,9 @@ import {
   labelsOf,
   perCommit,
   statsOf,
-  testRuns,
   testTimes,
 } from './check-labels.mjs';
-import { counted, KEPT_MS, RUNS_KEPT } from './check-runs.mjs';
+import { counted, KEPT_MS, kindOf, RUNS_KEPT } from './check-runs.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Label, Run, Stats } from './check-labels.mjs' */
@@ -21,7 +20,8 @@ import { counted, KEPT_MS, RUNS_KEPT } from './check-runs.mjs';
 /** @import { Counted } from './check-runs.mjs' */
 /** @typedef {{at:number,branch:string,result:Result|'unclear',durationMs:number|null,jobId:string|null,url:string|null,satellite:boolean}} ShownRun `satellite` says that nobody but such a node saw the result */
 /** @typedef {{jobId:string,title:string,at:number}} StoppedChange */
-/** @typedef {Pick<TestResult,'name'|'folder'> & Pick<Stats,'failed'|'flaky'|'longestMs'> & {id:string,labels:Label[]}} ShownTest */
+/** `seen` says that only the runner printed its name.
+ * @typedef {Pick<TestResult,'name'|'folder'> & Pick<Stats,'failed'|'flaky'|'longestMs'> & {id:string,labels:Label[],seen?:boolean}} ShownTest */
 /** @typedef {Pick<StepResult,'kind'|'name'> & {id:string,labels:Label[],share:{passed:number,of:number}|null,failed:number,flaky:number,usualMs:number|null,unclear:number,silent:Silence[],stopped:number,runs:ShownRun[],changes:StoppedChange[],tests:ShownTest[]}} CheckOverview */
 /** The newest commits on a branch, all without a result. The branch is only named if the check has several.
  * @typedef {{branch:string|null,commits:number}} Silence */
@@ -36,7 +36,8 @@ const SLOW_STEP_MS = 5 * 60_000;
 const SLOW_TEST_MS = 30_000;
 /** Commits in a row without a result before a check needs a look. */
 const SILENT_MIN = 3;
-/** Tests shown of one step, the ones with a label first. */
+/** Tests shown of one step, the ones with a label first. What a runner printed has
+ * places of its own, so that it takes none from a report. */
 const TESTS_SHOWN = 10;
 
 /** @param {Pick<Project,'source'|'sourceKind'>} project - Its repository
@@ -82,32 +83,78 @@ async function stoppedBy({ store, clock }, project) {
   return Map.groupBy(rows, row => row.item);
 }
 
+/** What is known of one test. A runner that only prints names proves a failure
+ * and a long time, and never that a test passed: it can have skipped it.
+ * @param {TestResult} test - As its newest run has it
+ * @param {Run[]} own - The runs that say how it went, newest first
+ * @param {{runs:Run[],seen:boolean,now:number,tried:boolean}} known - All runs that name tests in the same way, and whether the step has enough results
+ * @returns {ShownTest} It */
+function shownTest({ test, name, folder }, own, known) {
+  const { runs, seen, now, tried } = known;
+  const { failed, flaky, longestMs } = statsOf(own);
+  // Most tests never took long, and then the other runs say nothing new.
+  const timed = Number(longestMs) > SLOW_TEST_MS ? testTimes(runs, test) : own;
+  const limits = { now, slowMs: SLOW_TEST_MS, tried };
+  const labels = labelsOf(own, limits, timed);
+  const shown = { id: test, name, folder, failed, flaky, longestMs, labels };
+  return seen
+    ? {
+        ...shown,
+        seen,
+        failed: failed + flaky,
+        flaky: 0,
+        labels: labels.filter(label => label === 'slow'),
+      }
+    : shown;
+}
+
+/** @param {ShownTest} a - Test
+ * @param {ShownTest} b - Test
+ * @returns {number} The worse one first */
+const byTrouble = (a, b) =>
+  b.labels.length - a.labels.length ||
+  b.failed + b.flaky - (a.failed + a.flaky) ||
+  Number(b.longestMs) - Number(a.longestMs);
+
+/** @param {Run[]} runs - Counted runs of a step that name tests in the same way
+ * @param {{now:number,tried:boolean}} step - Clock, and whether the step has enough results
+ * @returns {ShownTest[]} Its notable tests, the worst first and not too many */
+function namedTests(runs, step) {
+  /** @type {Map<string,{test:TestResult,own:Run[]}>} */
+  const known = new Map();
+  // The newest run comes first and has the name of today.
+  for (const run of runs.toReversed()) {
+    for (const test of run.tests) {
+      const { result, durationMs } = test;
+      const { own = [] } = known.get(test.test) ?? {};
+      own.push({ ...run, result, durationMs });
+      known.set(test.test, { test, own });
+    }
+  }
+  const seen = runs.some(run => run.seen);
+  const tests = Array.from(known.values(), ({ test, own }) =>
+    shownTest(test, own.toReversed(), { runs, seen, ...step })
+  );
+  // Of some, only passes are left.
+  return tests
+    .filter(test => test.failed + test.flaky > 0 || test.longestMs !== null)
+    .toSorted(byTrouble)
+    .slice(0, TESTS_SHOWN);
+}
+
 /** @param {Run[]} runs - Counted runs of a step
  * @param {number} now - Clock
  * @returns {ShownTest[]} Its notable tests, the worst first */
 function testsOf(runs, now) {
-  const tried = enough(perCommit(runs));
-  // The newest run comes first and has the name of today.
-  const known = new Map(
-    runs.toReversed().flatMap(run => run.tests.map(test => [test.test, test]))
+  // A report and the output of a runner say different things, and each run has
+  // only one of them. So they are never counted together.
+  const alike = [false, true].map(seen =>
+    runs.filter(run => Boolean(run.seen) === seen)
   );
-  const tests = Array.from(known.values(), ({ test, name, folder }) => {
-    const own = testRuns(runs, test);
-    const { failed, flaky, longestMs } = statsOf(own);
-    const limits = { now, slowMs: SLOW_TEST_MS, tried };
-    const labels = labelsOf(own, limits, testTimes(runs, test));
-    return { id: test, name, folder, labels, failed, flaky, longestMs };
-  });
-  // Of some, only passes are left.
-  return tests
-    .filter(test => test.failed + test.flaky > 0 || test.longestMs !== null)
-    .toSorted(
-      (a, b) =>
-        b.labels.length - a.labels.length ||
-        b.failed + b.flaky - (a.failed + a.flaky) ||
-        Number(b.longestMs) - Number(a.longestMs)
-    )
-    .slice(0, TESTS_SHOWN);
+  const tried = enough(perCommit(runs));
+  return alike
+    .flatMap(own => namedTests(own, { now, tried }))
+    .toSorted(byTrouble);
 }
 
 /** @param {Counted} step - Its counted runs
@@ -200,7 +247,11 @@ export async function overview(deps, project) {
   const ran = new Set(steps.map(({ step }) => step.item));
   for (const [item, [{ kind, name }]] of stopped) {
     if (!ran.has(item)) {
-      steps.push({ step: { item, kind, name }, runs: [], unclear: [] });
+      steps.push({
+        step: { item, kind: kindOf(kind), name },
+        runs: [],
+        unclear: [],
+      });
     }
   }
   return steps
@@ -230,7 +281,10 @@ export async function overview(deps, project) {
 /** Of a run, at most 20 failed tests are stored, and 200 of a job.
  * @param {Row[]} rows - Failures of one check in a job, the check itself before its tests
  * @returns {JobFailure['tests']} The tests that failed */
-function namedTests(rows) {
+function failedTests(rows) {
+  if (rows.some(row => row.kind === 'seen')) {
+    return null;
+  }
   const runs = [...Map.groupBy(rows, row => row.run).values()];
   const failed = runs.map(([step]) => num(step.failures) ?? 0);
   const named = runs.map(([, ...tests]) => tests.map(row => row.test));
@@ -255,11 +309,11 @@ export async function explain(deps, { id }, jobs) {
     .map(step => known(step, clock.now()))
     .map(check => ({
       ...check,
-      tests: check.tests.filter(test => test.labels.length),
+      tests: check.tests.filter(test => test.labels.length && !test.seen),
     }))
     .filter(({ labels, tests }) => labels.length || tests.length);
   const rows = await store.all(
-    `SELECT job_id,item,run,test,failures FROM check_history
+    `SELECT job_id,item,run,test,kind,failures FROM check_history
     WHERE project_id=? AND landed=0 AND result='failed' AND job_id IN ${sqlList(jobs)}
     ORDER BY job_id,item,run,test`,
     [id, ...jobs]
@@ -268,7 +322,7 @@ export async function explain(deps, { id }, jobs) {
     Map.groupBy(rows, row => `${row.job_id} ${row.item}`).values(),
     own => {
       const [{ job_id: jobId, item: check }] = own;
-      return { jobId, check, tests: namedTests(own) };
+      return { jobId, check, tests: failedTests(own) };
     }
   );
   return { checks, failures };

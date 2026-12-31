@@ -33,16 +33,18 @@ export const indexedBy = ({ driver }, index) =>
  * other commit, and of no other result. Unclear runs have places of their own, and
  * no branch takes those of another.
  * Reading and cleaning up go by the same places.
+ * @param {ServiceDeps['store']} store - Database
  * @param {string} where - Which steps, and from when on
  * @returns {string} Query */
-const placedRuns = where => {
+const placedRuns = (store, where) => {
+  const index = indexedBy(store, 'check_history_counted');
   const lost = "CASE WHEN result='unclear' THEN 1 ELSE 0 END";
   return `SELECT item,run,at,lost,again,
     DENSE_RANK() OVER (PARTITION BY item,branch,lost ORDER BY latest DESC,sha) AS place
     FROM (SELECT item,run,at,branch,sha,${lost} AS lost,
       ROW_NUMBER() OVER (PARTITION BY item,branch,sha,node,event,result ORDER BY at DESC,run DESC) AS again,
       MAX(at) OVER (PARTITION BY item,${lost},branch,sha) AS latest
-      FROM check_history WHERE ${where} AND test='' AND landed=1
+      FROM check_history${index} WHERE ${where} AND test='' AND landed=1
     ) numbered`;
 };
 
@@ -56,10 +58,16 @@ const toTest = row => ({
   durationMs: num(row.duration_ms),
 });
 
+/** Another kind only says where the names of the tests are from.
+ * @param {string} kind - Of a stored step
+ * @returns {StepResult['kind']} Of the step itself */
+export const kindOf = kind => (kind === 'github' ? kind : 'local');
+
 /** @param {Row} row - Stored step
  * @returns {Omit<Run,'result'>} One run of it */
 const toRun = row => ({
   run: row.run,
+  seen: row.kind === 'seen',
   jobId: row.job_id,
   node: row.node,
   sha: row.sha,
@@ -83,7 +91,7 @@ export async function counted({ store, clock }, project, item) {
   const where = `project_id=? ${item ? 'AND item=?' : ''} AND at>=?`;
   // SQLite keeps the order of a cross join: few runs first, then their rows.
   const rows = await store.all(
-    `WITH placed AS (${placedRuns(where)})
+    `WITH placed AS (${placedRuns(store, where)})
     SELECT h.* FROM placed p CROSS JOIN check_history h
     WHERE p.place<=${RUNS_KEPT} AND p.again<=${REPEATS_KEPT}
     AND h.project_id=? AND h.item=p.item AND h.run=p.run AND h.landed=1
@@ -116,7 +124,7 @@ export async function counted({ store, clock }, project, item) {
     );
     const [{ item: id, kind, name }] = own;
     steps.push({
-      step: { item: id, kind, name },
+      step: { item: id, kind: kindOf(kind), name },
       runs,
       unclear: [...unclear.values()].filter(
         run => run.at >= (oldest.get(run.branch) ?? 0)
@@ -158,7 +166,7 @@ export async function prune({ store }, before) {
     }
     const beyond = await store.run(
       `DELETE FROM check_history WHERE project_id=? AND item=? AND landed=1 AND run IN (
-        SELECT run FROM (${placedRuns('project_id=? AND item=?')}) placed
+        SELECT run FROM (${placedRuns(store, 'project_id=? AND item=?')}) placed
         WHERE place>${RUNS_KEPT} OR again>${REPEATS_KEPT})`,
       [project, item, project, item]
     );

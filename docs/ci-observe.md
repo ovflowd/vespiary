@@ -188,6 +188,25 @@ the job and the merge queue show beside it whether that check or test is known f
 other tests failed than the flaky ones, nothing there speaks of chance. A flaky check can also stop work
 that did nothing wrong.
 
+**Names of single tests** come from the report of a check that has a
+[reader](merge-queue.md#compare-individual-tests). Only a report says that a test passed. A run that
+skipped a test, or ended before it, is no pass.
+
+Without a reader, Vespiary reads what Node's own test runner prints with its `spec` reporter, the
+default since Node 23: which tests failed and which took more than 30 seconds. There is nothing to set.
+Such a test can be **Slow**. It is never called flaky, because the output does not prove that a test
+ran in another run. The names are for people: the exit code and the output of a check decide as before,
+and no token without a person gets them. Vespiary says nothing about the tests of a run if the exit
+code, the totals and the list of failed tests do not agree, for example if:
+
+- the check prints something after its tests, or has two test runners
+- a test was cancelled, a file could not load, or a test failed because of a test inside it
+- Node reports an error beside the tests, such as a missed limit of the coverage
+- the output is larger than 64 MiB, or reading it takes too long: a second for all checks of a job
+
+A name that holds a secret or has several lines is left out. The folder of a test is shown if the error
+of a failed test in that run names it. A run that nothing could read does not end the label **Slow**.
+
 A changed command or job name starts a new row, and a project that gets another repository starts
 without results.
 

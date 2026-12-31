@@ -1,0 +1,282 @@
+/** Reads what the `spec` reporter of Node prints: a tree with times, the totals,
+ * and then the failed tests again, with their files. */
+
+import { DAY_MS } from '#core/constants.mjs';
+
+import { SLOW_MS } from './check-evidence.mjs';
+
+/** `odd` says that the name has several lines, of which only the first is known.
+ * @typedef {{name:string,odd:boolean}} Titled */
+/** @typedef {Titled & {ms:number,suites:Titled[]}} Result */
+/** `names` has a number for each name, `failed` nothing for two equal lines, and
+ * `last` is what an unmarked line can still belong to.
+ * @typedef {{open:Titled[],results:number,names:number[],failed:Map<string,Result|null>,slow:Result[],last?:Titled}} Tree */
+/** `folders` are those that its error names the file in.
+ * @typedef {{line:string,file:string,folders:Set<string>}} Failure */
+/** @typedef {{file:string,naming:boolean,failures:Failure[]}} Listing The list at the end */
+/** @typedef {{path:string,ms:number}} Slow */
+/** `file` is as the runner sees it from its own folder.
+ * @typedef {{path?:string,ms:number,file:string,folders:string[]}} Failed Without a path if nobody can tell its name */
+
+/** Characters of a line, and of a name with those of the suites around it. */
+export const LINE_MAX = 4096;
+/** Lines kept of each kind. */
+const LINES_MAX = 200;
+const DEPTH_MAX = 32;
+
+/** What Node prints after the tree, in this order. */
+const TOTALS = [
+  'tests',
+  'suites',
+  'pass',
+  'fail',
+  'cancelled',
+  'skipped',
+  'todo',
+  'duration_ms',
+];
+const TOTAL = new RegExp(`^ℹ (${TOTALS.join('|')}) (\\d+(?:\\.\\d+)?)$`);
+const FAILING = '✖ failing tests:';
+const MARK = /^( *)([✔✖﹣⚠▶]) (.*)$/;
+const LOCATION = /^test at (.+):\d+:\d+$/;
+/** A line of the reporter, also if only its start is known. */
+const REPORTED = /^(?: *[✔✖﹣⚠▶]|ℹ|test at) /;
+
+/** @param {unknown} condition - What has to be true to say anything */
+export function requireProof(condition) {
+  if (!condition) {
+    throw new Error('Nothing to say about these tests');
+  }
+}
+
+/** Finds ` (12.5ms)` at the end, or before a remark. Every character is looked
+ * at once, whatever the project prints.
+ * @param {string} title - End of a result
+ * @returns {{name:string,ms:number}|undefined} What stands before the last time, and it */
+function timed(title) {
+  let end = title.lastIndexOf('ms)');
+  while (
+    end > 0 &&
+    end + 3 < title.length &&
+    !title.startsWith(' # ', end + 3)
+  ) {
+    end = title.lastIndexOf('ms)', end - 1);
+  }
+  let start = end;
+  while (start > 0 && /[\d.]/.test(title[start - 1])) {
+    start--;
+  }
+  const time = title.slice(start, Math.max(start, end));
+  return title.startsWith(' (', start - 2) && /^\d+(?:\.\d+)?$/.test(time)
+    ? { name: title.slice(0, start - 2), ms: Number(time) }
+    : undefined;
+}
+
+/** @param {Titled[]} titles - Suites and maybe a test
+ * @returns {string} The whole name */
+const pathOf = titles => titles.map(({ name }) => name).join(' / ');
+
+/** @param {string} text - Name
+ * @returns {number} A small number that equal names share */
+function numberOf(text) {
+  let sum = 0;
+  for (let i = 0; i < text.length; i++) {
+    sum = Math.imul(sum + text.charCodeAt(i) + 1, 16_777_619);
+  }
+  return sum;
+}
+
+/** @param {string} title - Name and time
+ * @param {Titled[]} suites - Around it
+ * @returns {Result} It. Without a time, the name goes on in the next line */
+function resultOf(title, suites) {
+  const known = timed(title);
+  requireProof(!known || known.ms <= DAY_MS);
+  return {
+    name: known?.name ?? title,
+    ms: known?.ms ?? 0,
+    odd: !known,
+    suites,
+  };
+}
+
+/** @param {Tree} tree - What came before
+ * @param {Titled} suite - Suite that this line closes
+ * @param {string} title - Its name and time */
+function close(tree, suite, title) {
+  // Without a time, more lines of its name follow.
+  requireProof(title === suite.name || timed(title)?.name === suite.name);
+  tree.last = suite;
+}
+
+/** @param {Tree} tree - What came before
+ * @param {string} line - Next line of the output */
+function readTree(tree, line) {
+  const [, indent, mark, title] = MARK.exec(line) ?? [];
+  if (!mark) {
+    // The time of a name with several lines comes after the last one.
+    if (tree.last && timed(line)) {
+      tree.last.odd = true;
+    }
+    return;
+  }
+  const depth = indent.length / 2;
+  const suite = tree.open[depth];
+  requireProof(Number.isInteger(depth) && depth <= DEPTH_MAX);
+  requireProof(depth <= tree.open.length);
+  tree.open = tree.open.slice(0, depth);
+  if (mark === '▶') {
+    tree.last = { name: title, odd: false };
+    tree.open.push(tree.last);
+    return;
+  }
+  tree.results++;
+  const result = resultOf(title, tree.open);
+  tree.last = result;
+  if (suite) {
+    close(tree, suite, title);
+  } else {
+    tree.names.push(numberOf(pathOf([...tree.open, result])));
+  }
+  if (mark === '✖') {
+    const key = `✖ ${title}`;
+    tree.failed.set(key, tree.failed.has(key) ? null : result);
+  } else if (mark === '✔' && !suite && result.ms > SLOW_MS) {
+    tree.slow.push(result);
+  }
+  requireProof(tree.failed.size <= LINES_MAX && tree.slow.length <= LINES_MAX);
+}
+
+/** @param {Failure|undefined} failure - Whose error this is
+ * @param {string} line - Of the error, which names files with their whole path */
+function readError(failure, line) {
+  const at = failure ? line.indexOf(`/${failure.file}:`) : -1;
+  if (failure && at !== -1 && failure.folders.size < 2) {
+    const before = line.slice(0, at);
+    const start = Math.max(before.lastIndexOf(' '), before.lastIndexOf('('));
+    failure.folders.add(before.slice(start + 1).replace(/^file:\/\//, ''));
+  }
+}
+
+/** @param {Listing} listing - What came before
+ * @param {string} line - Next line of the output. Whoever only quotes Node goes on to say something else */
+function readListing(listing, line) {
+  const { file, naming, failures } = listing;
+  if (!line || /^\s/.test(line)) {
+    listing.naming &&= !line.startsWith('  ');
+    readError(failures.at(-1), line);
+    return;
+  }
+  const at = LOCATION.exec(line);
+  listing.file = at?.[1] ?? '';
+  if (at) {
+    listing.naming = false;
+    return;
+  }
+  // More lines of the name.
+  if (naming && !REPORTED.test(line)) {
+    return;
+  }
+  requireProof(/^[✖⚠] /.test(line));
+  listing.naming = true;
+  if (line.startsWith('✖')) {
+    failures.push({ line, file, folders: new Set() });
+    requireProof(failures.length <= LINES_MAX);
+  }
+}
+
+/** Node reports a file without tests as if it was one. */
+const FILE = /\.[cm]?[jt]sx?$/;
+
+/** @param {Result} result - Of the tree
+ * @returns {string|undefined} Its whole name, if all of it is known */
+const known = result =>
+  [...result.suites, result].some(({ odd }) => odd)
+    ? undefined
+    : pathOf([...result.suites, result]);
+
+/** Whatever does not add up is no result.
+ * @param {Record<string,number>} totals - What Node counted
+ * @param {Tree} tree - Lines before that
+ * @param {Listing} listing - Lines after it
+ * @returns {{ran:number,failed:Failed[],slow:Slow[]}} The tests to tell about */
+function agreed(totals, { results, names, failed, slow }, { failures }) {
+  const { tests, suites, pass, fail, cancelled, skipped, todo } = totals;
+  requireProof(cancelled === 0 && tests === pass + fail + skipped + todo);
+  // Else a line is missing or invented, maybe that of a slow test.
+  requireProof(results === tests + suites);
+  requireProof(failures.length === fail);
+  // The tree names no file, so nobody can tell two of one name apart.
+  const times = new Map(
+    slow.map(result => [numberOf(pathOf([...result.suites, result])), 0])
+  );
+  for (const number of names) {
+    const count = times.get(number);
+    if (count !== undefined) {
+      times.set(number, count + 1);
+    }
+  }
+  return {
+    ran: tests - skipped,
+    slow: slow.flatMap(result => {
+      const path = known(result);
+      const alone = path !== undefined && times.get(numberOf(path)) === 1;
+      return alone && !FILE.test(path) ? [{ path, ms: result.ms }] : [];
+    }),
+    failed: failures.map(({ line, file, folders }) => {
+      const result = failed.get(line);
+      requireProof(result !== undefined);
+      return {
+        path: result ? known(result) : undefined,
+        ms: result?.ms ?? 0,
+        file,
+        folders: [...folders],
+      };
+    }),
+  };
+}
+
+/** @returns {{line:(line:string,whole:boolean)=>void,result:()=>ReturnType<typeof agreed>}}
+ * Takes each line, or its start if it is too long. Both throw if there is nothing to say */
+export function nodeReader() {
+  /** @type {Tree} */
+  const tree = { open: [], results: 0, names: [], failed: new Map(), slow: [] };
+  /** @type {Listing} */
+  const listing = { file: '', naming: false, failures: [] };
+  /** @type {Record<string,number>} */
+  const totals = {};
+  let counted = 0;
+  let listed = false;
+  return {
+    /** @param {string} line - A line, or its start
+     * @param {boolean} whole - Whether it is all of it */
+    line: (line, whole) => {
+      // The error of a failed test can say anything, but it is indented.
+      if (listed && /^\s/.test(line)) {
+        readListing(listing, line);
+        return;
+      }
+      requireProof(!REPORTED.test(line) || (whole && !line.includes('\uFFFD')));
+      const [, name, count] = TOTAL.exec(line) ?? [];
+      if (name) {
+        requireProof(name === TOTALS[counted]);
+        counted++;
+        totals[name] = Number(count);
+      } else if (listed) {
+        readListing(listing, line);
+      } else if (counted === TOTALS.length) {
+        listed = line === FAILING;
+        requireProof(listed || !line.trim() || line.startsWith('ℹ '));
+        // A missed limit of the coverage, or a test that failed after its end.
+        requireProof(!line.startsWith('ℹ Error:'));
+      } else {
+        readTree(tree, line);
+      }
+    },
+    /** @returns {ReturnType<typeof agreed>} The tests to tell about */
+    result: () => {
+      requireProof(counted === TOTALS.length);
+      return agreed(totals, tree, listing);
+    },
+  };
+}

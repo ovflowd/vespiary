@@ -4,7 +4,10 @@ import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
 import { requireAction, requireRead } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
-import { visibleProject } from '#api/auth/scope/visibility.mjs';
+import {
+  visibleProject,
+  withoutSeenTests,
+} from '#api/auth/scope/visibility.mjs';
 import { queryList } from '#api/query-schemas.mjs';
 import { assertAsMcp } from '#api/routes/queue-links.mjs';
 import { idParams, validate } from '#api/validation.mjs';
@@ -64,13 +67,14 @@ const leave = async (ctx, request) => {
 const checks = async ({ services }, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { failed } = validate(checksQuery, request.query, 'query');
-  const p = await visibleProject(services, authOf(request), id);
+  const auth = authOf(request);
+  const p = await visibleProject(services, auth, id);
   if (failed) {
     const known = await services.checkHistory.explain(p, failed);
     return known;
   }
   const found = await services.checkHistory.overview(p);
-  return { checks: found };
+  return { checks: found.map(check => withoutSeenTests(auth, check)) };
 };
 
 /** @type {Route['handler']} */

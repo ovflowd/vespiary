@@ -1,0 +1,89 @@
+▶ cart
+  [32m✔ adds [90m(0.928894ms)[39m[39m
+  ▶ totals
+    [31m✖ shows the discount [90m(5.033405ms)[39m[39m
+    [33m⚠ has a plan [90m(0.224637ms)[39m # TODO[39m
+    [90m﹣ comes later [90m(0.104412ms)[39m # SKIP[39m
+  [31m✖ totals [90m(5.84465ms)[39m[39m
+  [31m✖ says
+more [90m(0.110104ms)[39m[39m
+[31m✖ cart [90m(9.682564ms)[39m[39m
+[31m✖ sends [90m(0.796587ms)[39m[39m
+[34mℹ tests 6[39m
+[34mℹ suites 2[39m
+[34mℹ pass 1[39m
+[34mℹ fail 3[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 1[39m
+[34mℹ todo 1[39m
+[34mℹ duration_ms 95.052045[39m
+
+[31m✖ failing tests:[39m
+
+test at red/cart.test.mjs:6:5
+[31m✖ shows the discount [90m(5.033405ms)[39m[39m
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> [90m(file:///work/shop/[39mred/cart.test.mjs:6:43[90m)[39m
+  [90m    at Test.runInAsyncScope (node:async_hooks:226:14)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1402:25)[39m
+  [90m    at Test.start (node:internal/test_runner/test:1262:17)[39m
+  [90m    at node:internal/test_runner/test:1903:71[39m
+  [90m    at node:internal/per_context/primordials:505:82[39m
+      at new Promise (<anonymous>)
+  [90m    at new SafePromise (node:internal/per_context/primordials:479:3)[39m
+  [90m    at node:internal/per_context/primordials:505:9[39m
+      at Array.map (<anonymous>) {
+    generatedMessage: [33mtrue[39m,
+    code: [32m'ERR_ASSERTION'[39m,
+    actual: [33m1[39m,
+    expected: [33m2[39m,
+    operator: [32m'strictEqual'[39m,
+    diff: [32m'simple'[39m
+  }
+
+test at red/cart.test.mjs:7:5
+[33m⚠ has a plan [90m(0.224637ms)[39m # TODO[39m
+  AssertionError [ERR_ASSERTION]: later
+      at TestContext.<anonymous> [90m(file:///work/shop/[39mred/cart.test.mjs:7:51[90m)[39m
+  [90m    at Test.runInAsyncScope (node:async_hooks:226:14)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1402:25)[39m
+  [90m    at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)[39m
+  [90m    at Test.postRun (node:internal/test_runner/test:1542:19)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1467:12)[39m
+      at async Promise.all (index 0)
+  [90m    at async Suite.run (node:internal/test_runner/test:1905:7)[39m
+  [90m    at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)[39m {
+    generatedMessage: [33mfalse[39m,
+    code: [32m'ERR_ASSERTION'[39m,
+    actual: [90mundefined[39m,
+    expected: [90mundefined[39m,
+    operator: [32m'fail'[39m,
+    diff: [32m'simple'[39m
+  }
+
+test at red/cart.test.mjs:10:3
+[31m✖ says
+more [90m(0.110104ms)[39m[39m
+  Error: a
+  ✖ quoted
+  test at x:1:1
+  ℹ fail 0
+      at TestContext.<anonymous> [90m(file:///work/shop/[39mred/cart.test.mjs:10:34[90m)[39m
+  [90m    at Test.runInAsyncScope (node:async_hooks:226:14)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1402:25)[39m
+  [90m    at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)[39m
+  [90m    at Suite.postRun (node:internal/test_runner/test:1542:19)[39m
+  [90m    at Suite.run (node:internal/test_runner/test:1921:10)[39m
+  [90m    at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)[39m
+
+test at red/mail.test.mjs:2:1
+[31m✖ sends [90m(0.796587ms)[39m[39m
+  Error: no server
+      at TestContext.<anonymous> [90m(file:///work/shop/[39mred/mail.test.mjs:2:29[90m)[39m
+  [90m    at Test.runInAsyncScope (node:async_hooks:226:14)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1402:25)[39m
+  [90m    at Test.start (node:internal/test_runner/test:1262:17)[39m
+  [90m    at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)[39m

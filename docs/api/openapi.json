@@ -24248,6 +24248,80 @@
                         "decision": {
                           "type": "string",
                           "maxLength": 500
+                        },
+                        "seen": {
+                          "type": "object",
+                          "properties": {
+                            "format": {
+                              "type": "string",
+                              "enum": [
+                                "node"
+                              ]
+                            },
+                            "ran": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "failed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "flaky": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "tests": {
+                              "maxItems": 25,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  },
+                                  "file": {
+                                    "type": "string",
+                                    "maxLength": 400
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  },
+                                  "result": {
+                                    "type": "string",
+                                    "enum": [
+                                      "failed",
+                                      "flaky",
+                                      "passed"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 86400000
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "file",
+                                  "name",
+                                  "result"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "format",
+                            "ran",
+                            "failed",
+                            "flaky",
+                            "tests"
+                          ]
                         }
                       },
                       "required": [
