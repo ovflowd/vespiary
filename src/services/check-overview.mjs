@@ -11,7 +11,13 @@ import {
   statsOf,
   testTimes,
 } from './check-labels.mjs';
-import { counted, KEPT_MS, kindOf, RUNS_KEPT } from './check-runs.mjs';
+import {
+  counted,
+  indexedBy,
+  KEPT_MS,
+  kindOf,
+  RUNS_KEPT,
+} from './check-runs.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Label, Run, Stats } from './check-labels.mjs' */
@@ -67,7 +73,7 @@ async function stoppedBy({ store, clock }, project) {
     `WITH failed AS (
       SELECT h.item,h.kind,h.name,h.at,COALESCE(r.id,w.id) AS job_id,COALESCE(r.title,w.title) AS title,
       COALESCE(w.review_root,w.id) AS change_id
-      FROM check_history h JOIN jobs j ON j.id=h.job_id
+      FROM check_history h${indexedBy(store, 'check_history_stopped')} JOIN jobs j ON j.id=h.job_id
       JOIN jobs w ON w.project_id=h.project_id AND w.id=CASE WHEN j.created_by='merge-queue' THEN j.metadata ->> 'blames' ELSE j.id END
       LEFT JOIN jobs r ON r.project_id=h.project_id AND r.id=w.review_root
       WHERE h.project_id=? AND h.landed=0 AND h.test='' AND h.result='failed' AND h.at>=?
@@ -313,9 +319,11 @@ export async function explain(deps, { id }, jobs) {
     }))
     .filter(({ labels, tests }) => labels.length || tests.length);
   const rows = await store.all(
-    `SELECT job_id,item,run,test,kind,failures FROM check_history
-    WHERE project_id=? AND landed=0 AND result='failed' AND job_id IN ${sqlList(jobs)}
-    ORDER BY job_id,item,run,test`,
+    `SELECT h.job_id,h.item,h.run,h.test,h.kind,h.failures
+    FROM check_history s CROSS JOIN check_history h
+    WHERE s.project_id=? AND s.landed=0 AND s.test='' AND s.job_id IN ${sqlList(jobs)}
+    AND h.project_id=s.project_id AND h.item=s.item AND h.run=s.run AND h.landed=0 AND h.result='failed'
+    ORDER BY h.job_id,h.item,h.run,h.test`,
     [id, ...jobs]
   );
   const failures = Array.from(
