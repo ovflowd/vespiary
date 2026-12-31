@@ -527,9 +527,6 @@ export const StandingApproval = {
     /** @param {string} answer - Button of the dialog */
     const ask = async answer => {
       await userEvent.click(
-        canvas.getByRole('button', { name: 'Standing approval actions' })
-      );
-      await userEvent.click(
         canvas.getByRole('button', { name: 'Approve for 8 h' })
       );
       const dialog = await screen.findByRole('dialog', {

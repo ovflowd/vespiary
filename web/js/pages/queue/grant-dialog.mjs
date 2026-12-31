@@ -3,11 +3,17 @@ import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { calendarDate, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { BulkItem } from '../../components/bulk-confirmation.d.ts' */
 /** @typedef {{id:string,key:string,reason?:string}} ReviewChoice */
+
+export const grantDateTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
 
 const githubPolicy =
   'Required GitHub checks must pass. GitHub must require at least one status check.';
@@ -66,6 +72,7 @@ function waitingReviews(entries, reviews, selected) {
   return reviews.map(({ id, key, reason }) => {
     const entry = byId.get(id);
     const title = mergeEntryName(entry);
+    const covered = entry.grantReview === 'covered';
     const reviewedOn = new Date(entry.reviewedAt).toISOString().slice(0, 10);
     return {
       title,
@@ -73,7 +80,7 @@ function waitingReviews(entries, reviews, selected) {
         ? undefined
         : html`<input
             type="checkbox"
-            aria-label=${`Include ${title}`}
+            aria-label=${covered ? `Keep ${title} covered` : `Include ${title}`}
             checked=${selected.has(key)}
             onChange=${(/** @type {Event} */ event) => {
               if (
@@ -87,9 +94,20 @@ function waitingReviews(entries, reviews, selected) {
           />`,
       detail: html`<code>${entry.head.slice(0, 8)}</code> ·
         <time dateTime=${reviewedOn}>${calendarDate(reviewedOn)}</time>
-        ${reason && html`<span class="grant-review-reason">Excluded · ${reason}</span>`}`,
+        ${reason ? html`<span class="grant-review-reason">Excluded · ${reason}</span>` : covered && html`<span class="grant-review-reason">Already covered by the current grant</span>`}`,
     };
   });
+}
+
+/** @param {{hours:number}} props - Duration of the standing approval
+ * @returns {Markup} An estimate that follows the clock while the dialog is open */
+function GrantExpiry({ hours }) {
+  useTick();
+  const until = grantDateTime.format(Date.now() + hours * 3600000);
+  return html`<p>
+    The approval window starts when the grant is saved. If confirmed now, it
+    ends around ${until}.
+  </p>`;
 }
 
 /** @param {{target:any,duration:string,includeWaiting:boolean}} props - What the grant covers
@@ -105,7 +123,7 @@ function GrantDetails({ target, duration, includeWaiting }) {
     aria-label="Landing grant details"
   >
     ${!includeWaiting && html`<p>Eligible new reviews can land automatically ${duration}.</p>`}
-    ${target.approvalMode !== 'automatic' && html`<p>The approval window starts when the grant is saved.</p>`}
+    ${target.approvalMode !== 'automatic' && html`<${GrantExpiry} hours=${target.approvalHours} />`}
     ${!includeWaiting && covered > 0 && html`<p>The ${plural(covered, 'waiting review')} covered by the current grant will need individual approval after renewal.</p>`}
     <p class="grant-target" tabindex="0">
       <strong>${target.name}</strong><span aria-hidden="true">→</span
@@ -124,11 +142,9 @@ function GrantDetails({ target, duration, includeWaiting }) {
 }
 
 /** @param {any} lane - Saved project and branch
- * @param {boolean} includeWaiting - Offer coverage for earlier reviews
  * @param {()=>Promise<void>} reload - Refresh a queue whose rules changed
- * @returns {Promise<Set<string>|undefined>} Jobs of the earlier reviews the
- * saved grant covers, or nothing if none was saved */
-export async function activateGrant(lane, includeWaiting, reload) {
+ * @returns {Promise<any>} Fresh queue data and its grant preview */
+async function loadGrantTarget(lane, reload) {
   const params = new URLSearchParams({
     grantProject: lane.project,
     grantBase: lane.base,
@@ -138,16 +154,36 @@ export async function activateGrant(lane, includeWaiting, reload) {
     (/** @type {any} */ item) =>
       item.project === lane.project && item.base === lane.base
   );
-  const preview = target?.grantPreview;
-  if (!preview) {
+  if (!target?.grantPreview) {
     await reload();
     throw new Error('The saved landing rules changed. Open the grant again.');
   }
+  return target;
+}
+
+/** @param {any} lane - Saved project and branch
+ * @param {boolean} includeWaiting - Offer coverage for earlier reviews
+ * @param {()=>Promise<void>} reload - Refresh a queue whose rules changed
+ * @returns {Promise<number|undefined>} Additional reviews covered by the
+ * saved grant, or undefined if none was saved */
+export async function activateGrant(lane, includeWaiting, reload) {
+  const target = await loadGrantTarget(lane, reload);
   const automatic = target.approvalMode === 'automatic';
   const duration = automatic
     ? 'until revoked'
     : `for ${target.approvalHours} hours`;
-  const reviews = /** @type {ReviewChoice[]} */ (preview.reviews);
+  const reviews = /** @type {ReviewChoice[]} */ (target.grantPreview.reviews);
+  const uncovered = new Set(
+    target.entries
+      .filter((/** @type {any} */ entry) => entry.grantReview === 'waiting')
+      .map((/** @type {any} */ entry) => entry.id)
+  );
+  if (includeWaiting && !reviews.some(review => uncovered.has(review.id))) {
+    await reload();
+    throw new Error(
+      'All waiting reviews are already covered or no longer waiting.'
+    );
+  }
   const selected = new Set(
     reviews.filter(item => !item.reason).map(item => item.key)
   );
@@ -156,7 +192,7 @@ export async function activateGrant(lane, includeWaiting, reload) {
     bulk: includeWaiting
       ? {
           description: `With your passkey, allow selected waiting reviews and eligible new reviews to land automatically ${duration}.`,
-          heading: 'Waiting reviews',
+          heading: 'Waiting reviews and existing coverage',
           items: waitingReviews(target.entries, reviews, selected),
         }
       : undefined,
@@ -178,11 +214,10 @@ export async function activateGrant(lane, includeWaiting, reload) {
     ...(includeWaiting && { reviewKeys: [...selected] }),
     hours: automatic ? undefined : target.approvalHours,
   });
-  return new Set(
-    includeWaiting
-      ? reviews.filter(item => selected.has(item.key)).map(item => item.id)
-      : []
-  );
+  return includeWaiting
+    ? reviews.filter(item => uncovered.has(item.id) && selected.has(item.key))
+        .length
+    : 0;
 }
 
 /** @param {any} target - Saved queue
