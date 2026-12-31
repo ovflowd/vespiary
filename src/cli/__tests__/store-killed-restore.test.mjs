@@ -23,9 +23,15 @@ import {
 
 useFilledStore();
 
+/**
+ * Each case runs the command once per step it can be killed at, which takes a
+ * slow machine far longer than a test is given by default.
+ */
+const SLOW = { timeout: 10 * 60_000 };
+
 // Each case runs processes of its own on files of its own: side by side.
 describe('an undo or a restore that is killed', { concurrency: true }, () => {
-  it('leaves an undo that can be run again', async () => {
+  it('leaves an undo that can be run again', SLOW, async () => {
     const steps = await everyStep(async at => {
       await using n = await node();
       const to = join(n.home, 'other.db');
@@ -57,7 +63,7 @@ describe('an undo or a restore that is killed', { concurrency: true }, () => {
     assert.ok(steps > 3, `${steps} steps`);
   });
 
-  it('leaves a restore with a database in place', async () => {
+  it('leaves a restore with a database in place', SLOW, async () => {
     const steps = await everyStep(async at => {
       await using n = await node();
       const plain = join(n.home, 'saved.db');

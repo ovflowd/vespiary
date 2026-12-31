@@ -103,12 +103,18 @@ const killedMoves = async target => {
   assert.ok(steps > 4, `${steps} steps`);
 };
 
+/**
+ * Each case runs the command once per step it can be killed at, which takes a
+ * slow machine far longer than a test is given by default.
+ */
+const SLOW = { timeout: 10 * 60_000 };
+
 // Each case runs processes of its own on files of its own: side by side.
 describe(
   'a command on the database that is killed',
   { concurrency: true },
   () => {
-    it('leaves a move that can be run again or undone', async () => {
+    it('leaves a move that can be run again or undone', SLOW, async () => {
       await killedMoves(async () => ({
         to: '',
         env: {},
@@ -119,7 +125,7 @@ describe(
 
     it(
       'leaves a move to PostgreSQL that can be run again or undone',
-      PG,
+      { ...PG, ...SLOW },
       async () => {
         await killedMoves(async () => {
           const schema = await createTestSchema(String(PG_URL));
@@ -136,45 +142,59 @@ describe(
       }
     );
 
-    it('leaves a move from PostgreSQL that can be run again', PG, async () => {
-      const steps = await everyStep(async at => {
-        await using schema = await createTestSchema(String(PG_URL));
-        await using n = await node({ TARGET: schema.url });
-        const old = { driver: 'postgres', url: schema.url };
-        const next = { driver: 'sqlite', url: n.database };
-        const there = await n.command(['store', 'move', 'env:TARGET', '--yes']);
-        const move = ['store', 'move', 'sqlite', '--yes'];
-        const first = await n.command(move, at);
-        const now = await configured(n);
-        const found = await startsOn(now);
+    it(
+      'leaves a move from PostgreSQL that can be run again',
+      { ...PG, ...SLOW },
+      async () => {
+        const steps = await everyStep(async at => {
+          await using schema = await createTestSchema(String(PG_URL));
+          await using n = await node({ TARGET: schema.url });
+          const old = { driver: 'postgres', url: schema.url };
+          const next = { driver: 'sqlite', url: n.database };
+          const there = await n.command([
+            'store',
+            'move',
+            'env:TARGET',
+            '--yes',
+          ]);
+          const move = ['store', 'move', 'sqlite', '--yes'];
+          const first = await n.command(move, at);
+          const now = await configured(n);
+          const found = await startsOn(now);
 
-        assert.equal(there.code, 0, there.stderr);
-        assert.ok(
-          found === 'refuses' || found === jobCount(),
-          `step ${at}: ${found}`
-        );
+          assert.equal(there.code, 0, there.stderr);
+          assert.ok(
+            found === 'refuses' || found === jobCount(),
+            `step ${at}: ${found}`
+          );
 
-        if (now.driver === 'sqlite') {
-          const left = await startsOn(old);
-          assert.equal(left, 'refuses', `step ${at}: two databases start`);
-        }
+          if (now.driver === 'sqlite') {
+            const left = await startsOn(old);
+            assert.equal(left, 'refuses', `step ${at}: two databases start`);
+          }
 
-        if (first.killed) {
-          const again = await n.command(move);
-          const done = again.code === 0 || /uses .* already/.test(again.stderr);
-          assert.ok(done, `step ${at}, again: ${again.stderr}`);
-        }
+          if (first.killed) {
+            const again = await n.command(move);
+            const done =
+              again.code === 0 || /uses .* already/.test(again.stderr);
+            assert.ok(done, `step ${at}, again: ${again.stderr}`);
+          }
 
-        const ended = await configured(n);
-        const inNew = await startsOn(next);
-        const inOld = await startsOn(old);
-        assert.equal(ended.driver, 'sqlite', `step ${at}`);
-        assert.deepEqual([inNew, inOld], [jobCount(), 'refuses'], `step ${at}`);
+          const ended = await configured(n);
+          const inNew = await startsOn(next);
+          const inOld = await startsOn(old);
+          assert.equal(ended.driver, 'sqlite', `step ${at}`);
+          assert.deepEqual(
+            [inNew, inOld],
+            [jobCount(), 'refuses'],
+            `step ${at}`
+          );
 
-        return first.killed;
-      });
+          return first.killed;
+        });
 
-      assert.ok(steps > 3, `${steps} steps`);
-    });
+        assert.ok(steps > 3, `${steps} steps`);
+      }
+    );
   }
 );
