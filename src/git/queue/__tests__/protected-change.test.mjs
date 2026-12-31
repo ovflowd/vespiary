@@ -52,6 +52,20 @@ const webManifest = JSON.stringify(
   2
 );
 
+const oneTest = "test('adds', () => {});\n";
+const twoTests = `${oneTest}test('takes', () => {});\n`;
+
+/** What a clean-up can do to tests, none of it in a protected file. */
+const takenTests = [
+  { name: 'gone', path: 'test/gone.test.mjs', text: null },
+  { name: 'fewer', path: 'test/sum.test.mjs', text: oneTest },
+  {
+    name: 'skipped',
+    path: 'test/skip.test.mjs',
+    text: oneTest.replace('test(', 'test.skip('),
+  },
+];
+
 /** Files that the changes below edit, move and delete.
  * @param {Lab} repo - Fixture
  * @returns {Promise<string>} The commit all work starts from */
@@ -66,6 +80,11 @@ async function seed(repo) {
     'scripts/gate.mjs': 'process.exit(1);\n',
     'tools/run.mjs': 'process.exit(1);\n',
     'run.sh': 'one\ntwo\nthree\nfour\nfive\nsix\n',
+    'checks.mjs': `${twoTests}// one\n// two\n// three\n// four\n// five\n// six\n`,
+    'test/gone.test.mjs': oneTest,
+    'test/sum.test.mjs': twoTests,
+    'test/skip.test.mjs': oneTest,
+    'test/old.test.mjs': oneTest,
   });
   const start = await repo.commit('seed', {});
   await repo.publish('HEAD');
@@ -234,6 +253,36 @@ for (const driver of DRIVERS) {
       assert.equal(entries.get(plain)?.selfStarted, true);
     });
 
+    it('asks a person where a clean-up takes tests away', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, { ...settings, approvalMode: 'automatic' });
+      const start = await seed(repo);
+      /** @type {string[]} */
+      const waiting = [];
+      for (const { name, path, text } of takenTests) {
+        const files = { [path]: text };
+        const id = await offer(repo, { start, name, files });
+        waiting.push(id);
+      }
+      const added = await offer(repo, {
+        start,
+        name: 'added',
+        files: { 'test/new.test.mjs': oneTest },
+      });
+      const asked = await offer(repo, {
+        start,
+        name: 'asked',
+        files: { 'test/old.test.mjs': null },
+        by: PERSON,
+      });
+
+      await settled(repo, [added, asked], waiting);
+
+      for (const [index, { path }] of takenTests.entries()) {
+        await asks(repo, waiting[index], path);
+      }
+    });
+
     it('asks about work built before the queue noted its changes', async () => {
       await using t = await createTestServices({ driver });
       const repo = await lab(t, settings);
@@ -345,6 +394,33 @@ for (const driver of DRIVERS) {
       const entries = await entriesOf(repo);
       assert.equal(entries.get(id)?.state, 'needs decision');
       await asks(repo, id, '.husky/run.sh');
+    });
+
+    it('asks where a test goes from a file the target made one', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, settings);
+      const start = await seed(repo);
+      const text = await repo.run('show', `${start}:checks.mjs`);
+      const id = await offer(repo, {
+        start,
+        name: 'fewer',
+        files: { 'checks.mjs': `${text.replace(twoTests, oneTest)}\n` },
+      });
+      await repo.work('switch', '-qC', 'target', start);
+      await repo.work('mv', 'checks.mjs', 'test/checks.mjs');
+      await repo.commit('target', {});
+      await repo.publish('HEAD');
+
+      for (let i = 0; i < 12; i++) {
+        await processProject(repo.ctx, repo.p);
+        await repo.serve(async job =>
+          job.title.startsWith('Lightweight review') ? 'APPROVED' : undefined
+        );
+      }
+
+      const entries = await entriesOf(repo);
+      assert.equal(entries.get(id)?.state, 'needs decision');
+      await asks(repo, id, 'test/checks.mjs');
     });
 
     for (const [title, extra, path] of /** @type {const} */ ([

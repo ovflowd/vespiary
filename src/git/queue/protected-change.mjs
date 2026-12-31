@@ -24,7 +24,7 @@ import { mayHoldTests, weakensTests } from './weakened-tests.mjs';
 /** @import { Job, Project } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{checks:string[][],regenerate:{command:string[]}[]}} Commands */
-/** @typedef {{from:string,to:string,commands:string[],repairs:boolean}} Range */
+/** @typedef {{from:string,to:string,commands:string[],unasked:boolean}} Range */
 
 /** @param {Pick<Project,'setupCommand'>} project - Project
  * @param {Commands} policy - Queue requirements
@@ -172,12 +172,12 @@ async function namedIn(options, commit) {
 
 /** @param {GitOptions} options - Private repo
  * @param {{old:string,next:string,path:string}} change - One changed file
- * @param {{run:string[],repairs:boolean}} judged - What runs the checks, and
- * whether the work repairs CI
+ * @param {{run:string[],unasked:boolean}} judged - What runs the checks, and
+ * whether nobody asked for the work, as for a CI repair or a clean-up
  * @returns {Promise<boolean>} Whether a person has to see it */
-async function holds(options, { old, next, path }, { run, repairs }) {
+async function holds(options, { old, next, path }, { run, unasked }) {
   const isManifest = posix.basename(path).toLowerCase() === 'package.json';
-  const tests = repairs && mayHoldTests(path);
+  const tests = unasked && mayHoldTests(path);
   if (!isManifest && !tests) {
     return isProtectedPath(path, { commands: run });
   }
@@ -194,10 +194,10 @@ async function holds(options, { old, next, path }, { run, repairs }) {
  * @param {GitOptions} options - Private repo with both commits
  * @param {Range} range - Change to read
  * @returns {Promise<string>} Its first protected path, empty if it has none */
-async function firstProtected(options, { from, to, commands, repairs }) {
+async function firstProtected(options, { from, to, commands, unasked }) {
   const changes = await changesIn(options, from, to);
   const named = await namedIn(options, from);
-  const judged = { run: [...commands, ...named], repairs };
+  const judged = { run: [...commands, ...named], unasked };
   for (const change of changes) {
     // Another commit of a submodule is other code, under any name.
     if (change.modes.includes(GITLINK)) {
@@ -242,8 +242,9 @@ export async function noteReviewedChange(
   }
   const { head, reviewedBase } = entry;
   const commands = commandsOf(p, policy);
-  const repairs = parts.some(part => part.ciRepairWork);
-  const range = { from: String(reviewedBase), to: head, commands, repairs };
+  const unasked =
+    Boolean(entry.selfStarted) || parts.some(part => part.ciRepairWork);
+  const range = { from: String(reviewedBase), to: head, commands, unasked };
   const path = await read(options, range);
   entry.protectedChange = { head, base: reviewedBase, path };
 }
@@ -275,7 +276,7 @@ export async function noteCandidateChange(options, { entry, project, policy }) {
     return;
   }
   const commands = commandsOf(project, policy);
-  const repairs = Boolean(entry.ciRepairWork);
-  note.path = await read(options, { from, to, commands, repairs });
+  const unasked = Boolean(entry.ciRepairWork || entry.selfStarted);
+  note.path = await read(options, { from, to, commands, unasked });
   note.candidate = to;
 }

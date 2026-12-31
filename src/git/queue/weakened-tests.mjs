@@ -1,5 +1,6 @@
-// A CI repair can turn a red step green by taking the test away. Its change
-// then needs a person, like one of what runs the tests.
+// Work that nobody asked for, such as a CI repair or a clean-up, can turn a
+// check green by taking the test away. Its change then needs a person, like one
+// of what runs the tests.
 
 /** Folders of tests, and the names runners pick test files by. */
 const TEST_PATHS = [

@@ -194,9 +194,11 @@ For what a job filed, the orchestrator has to name each bug in the `include` of
 `followups_clean_up`. `followups_list` shows those whole, with their full id.
 
 A fix job's prompt starts every line of a report with `> `, filed or from a
-review, so a report cannot pass for a person's words. Whoever's job filed a bug
-counts as a contributor of its fix, so where people may not approve their own
-work, they cannot approve it.
+review, so a report cannot pass for a person's words. Whoever's job filed a bug,
+or whose request the orchestrator passed on when it filed one, counts as a
+contributor of its fix and as having asked for it. So where people may not
+approve their own work, they cannot approve it, and the orchestrator approves it
+only if they may approve landings in the project.
 
 ### What is filed
 
@@ -294,9 +296,9 @@ loops are on. It uses your provider's usage: set `swarm.review.autoCleanUp` to
 `false` to start them yourself. While reviews are paused, one that is queued already
 waits too. It never takes what needs your decision, nor what
 a job [filed](#bugs-noticed-outside-a-review) where its spawns need approval. A person has to approve
-the landing where such a clean-up, or one the orchestrator queues without your request, changes
+the landing where such a clean-up, or any the orchestrator queues, changes
 [agent instructions, pipelines, hooks, ownership or what the checks
-run](merge-queue.md#work-that-vespiary-started-by-itself).
+run](merge-queue.md#work-that-vespiary-started-by-itself), or takes tests away.
 
 ### Commands
 

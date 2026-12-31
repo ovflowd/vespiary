@@ -1062,8 +1062,8 @@ A cluster member from before this setting ignores it. While it leads, such work 
 ### Work that Vespiary started by itself
 
 Nobody asked for a [clean-up of follow-ups](review-convergence.md#who-acts-on-them) that Vespiary
-starts by itself, or that the orchestrator queues without a request of a person, nor for a
-[repair of red CI](ci-observe.md#let-vespiary-repair-it). If such work changes
+starts by itself, or that the orchestrator queues, also when a request of a person led to it, nor
+for a [repair of red CI](ci-observe.md#let-vespiary-repair-it). If such work changes
 one of these files, no standing or automatic approval lands it, so a person has to approve it. The
 [orchestrator](#allow-the-orchestrator-to-approve) approves no work that changes one. They count in
 every folder, also when the work moves or deletes them.
@@ -1087,10 +1087,11 @@ knows only after building, so the entry leaves the batch and the rest is built a
 changes land as any work does. Work that a person queued, or other work the orchestrator queued, is
 not affected.
 
-A repair of red CI could also turn a step green by taking the test away. So it needs a decision too
-where it deletes or moves a test file, leaves fewer tests in one, or skips one, for example with
-`.skip(`, `.only(`, `t.Skip(`, `#[ignore]`, `@Disabled` or `pytest.mark.skip`. Vespiary counts what
-it can read in the files. A test that was made to assert less is for the review to see.
+Such work could also turn a check green by taking the test away, such as a clean-up or a repair of
+red CI. So it needs a decision too where it deletes or moves a test file, leaves fewer tests in one,
+or skips one, for example with `.skip(`, `.only(`, `t.Skip(`, `#[ignore]`, `@Disabled` or
+`pytest.mark.skip`. Vespiary counts what it can read in the files. A test that was made to assert
+less is for the review to see.
 
 Vespiary goes by file names. A file that a script imports or calls counts only in one of these
 folders or where a command, a `package.json`, a workflow, an action, a recipe or the settings of a

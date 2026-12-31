@@ -59,10 +59,14 @@ const personBehind = async (ctx, token) => {
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Job['metadata']} metadata - What the queue noted of a job
- * @returns {Promise<(string|undefined)[]>} Whose token queued it, and whom a program asked for when the orchestrator did */
-const askers = async (ctx, { tokenId, askedFor }) => {
+ * @returns {Promise<(string|undefined)[]>} Whose token queued it, whom a program asked for when the orchestrator did, and who reported the bugs it fixes */
+const askers = async (ctx, { tokenId, askedFor, filedFor }) => {
   const behind = await personBehind(ctx, tokenId);
-  return [behind, askedFor ? `person:${askedFor}` : undefined];
+  // A client can send the field along with a job.
+  const filers = Array.isArray(filedFor)
+    ? filedFor.filter(by => typeof by === 'string')
+    : [];
+  return [behind, askedFor ? `person:${askedFor}` : undefined, ...filers];
 };
 
 /** @param {ModuleContext} ctx - Daemon

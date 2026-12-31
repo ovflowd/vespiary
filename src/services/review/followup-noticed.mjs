@@ -18,7 +18,7 @@ import { filedRules, KEEPER } from './followup-rules.mjs';
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Followup} from './followups.mjs' */
 /** @typedef {{file:string,symbol:string,line:number,class:string,severity:string,problem:string,reproduction?:string}} Bug */
-/** @typedef {{project:Project,job:Job|null,bug:Bug,rule:string}} Filing Where it is, the job that noticed it, and how far it may be acted on */
+/** @typedef {{project:Project,job:Job|null,bug:Bug,rule:string,asker?:string}} Filing Where it is, the job that noticed it, how far it may be acted on, and who reported it */
 /** @typedef {{id:string,filed:boolean,rule:string,jobId:string|null,state:'open'|'queued'|'exported'|'dismissed'}} Filed */
 
 /** A job that finds more says so in its report. */
@@ -132,24 +132,28 @@ async function write(deps, { project, job, rule }, item) {
   return filedOf(/** @type {Row} */ (row), true);
 }
 
-/** Keep every job that filed it with the record, for whoever fixes it.
+/** Keep everyone who filed it with the record, for whoever fixes it.
  * @param {ServiceDeps} deps - Transaction
  * @param {string} id - Record
- * @param {string} job - Filing job */
-async function noteFiler({ store }, id, job) {
+ * @param {string} by - Filing job, or `person:<id>` who reported it */
+async function noteFiler({ store }, id, by) {
   const row = await store.get(
     'SELECT filed_by FROM review_followups WHERE id=?',
     [id]
   );
   const known = row?.filed_by ? String(row.filed_by).split(',') : [];
   await store.run('UPDATE review_followups SET filed_by=? WHERE id=?', [
-    [...new Set([...known, job])].join(','),
+    [...new Set([...known, by])].join(','),
     id,
   ]);
 }
 
-/** Note on the fix which jobs filed its bugs: their people had a part in it
- * (`contributors` in the merge queue).
+/** @param {string} by - Who filed a bug
+ * @returns {boolean} Whether a person reported it, not a job */
+const isPerson = by => by.startsWith('person:');
+
+/** Note on the fix which jobs filed its bugs, and who reported them: those
+ * people had a part in it (`contributors` in the merge queue).
  * @param {ServiceDeps} deps - Transaction
  * @param {string} job - The fix job
  * @param {Followup[]} items - What it claims */
@@ -163,12 +167,17 @@ export async function markFilers({ store }, job, items) {
   }
   const row = await store.get('SELECT metadata FROM jobs WHERE id=?', [job]);
   const metadata = fromJson(row?.metadata, {});
+  const filers = rows.flatMap(({ filed_by: ids }) => String(ids).split(','));
   const filedBy = new Set([
     ...(metadata.filedBy ?? []),
-    ...rows.flatMap(({ filed_by: ids }) => String(ids).split(',')),
+    ...filers.filter(by => !isPerson(by)),
+  ]);
+  const filedFor = new Set([
+    ...(metadata.filedFor ?? []),
+    ...filers.filter(isPerson),
   ]);
   await store.run('UPDATE jobs SET metadata=? WHERE id=?', [
-    toJson({ ...metadata, filedBy: [...filedBy] }),
+    toJson({ ...metadata, filedBy: [...filedBy], filedFor: [...filedFor] }),
     job,
   ]);
 }
@@ -213,8 +222,10 @@ async function add(deps, filing) {
     throw forbidden(`A ${job.kind} job files no bugs: put it in your report`);
   }
   const filed = await save(deps, filing);
-  if (job) {
-    await noteFiler(deps, filed.id, job.id);
+  for (const by of [job?.id, filing.asker]) {
+    if (by) {
+      await noteFiler(deps, filed.id, by);
+    }
   }
   return filed;
 }

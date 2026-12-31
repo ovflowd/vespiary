@@ -495,10 +495,10 @@ it('cleans up a bug reported outside any job on the default branch', async t => 
 });
 
 for (const [whose, asked] of /** @type {const} */ ([
-  ['its own', false],
+  ['itself', false],
   ['a request of a person', true],
 ])) {
-  it(`marks a clean-up the orchestrator queues as unasked by ${whose}`, async t => {
+  it(`marks a clean-up the orchestrator queues for ${whose} as unasked`, async t => {
     const env = await setup(t);
     const { services, open, records } = env;
     const owner = await services.people.create({
@@ -528,6 +528,10 @@ for (const [whose, asked] of /** @type {const} */ ([
     });
 
     const job = await services.jobs.get(queued.data.jobId);
-    assert.equal(job.metadata.selfStarted, asked ? undefined : true);
+    assert.equal(job.metadata.selfStarted, true);
+    assert.equal(
+      job.requesterPersonId ?? undefined,
+      asked ? owner.id : undefined
+    );
   });
 }

@@ -67,6 +67,18 @@ const addInput = z.strictObject({
     .describe('the chat request that reported it'),
 });
 
+/** Whoever asked for the fix has a part in it, as in work a request queues.
+ * @param {ToolCall} call - Authenticated caller
+ * @param {string|undefined} id - Request that reported the bug
+ * @returns {Promise<string|undefined>} The person, or else the job that asked */
+async function askerOf({ services }, id) {
+  if (!id) {
+    return;
+  }
+  const { personId, jobId } = await services.requests.get(id);
+  return personId ? `person:${personId}` : (jobId ?? undefined);
+}
+
 /** How far a filed bug may be acted on: never further than whoever reported it
  * could have had the work queued.
  * @param {ToolCall} call - Authenticated caller
@@ -218,11 +230,13 @@ export const followupTools = [
       const project = await projectFor(call, named);
       const job = await filingJob(call);
       const rule = await filingRule(call, { project, job }, id);
+      const asker = await askerOf(call, id);
       const filed = await call.services.followups.add({
         project,
         job,
         bug,
         rule,
+        asker,
       });
       await audit(call, 'followup.file', filed.id, {
         requestId: id ?? null,
@@ -257,9 +271,9 @@ export const followupTools = [
      */
     async run(args, call) {
       const actor = await authorizeEnqueue(call, args);
-      // The orchestrator's instructions have it queue these by itself.
-      const selfStarted =
-        call.auth.role === 'orchestrator' && !actor.personId && !actor.askedFor;
+      // The orchestrator's instructions have it queue these by itself, and a
+      // request it names need not be what the records came from.
+      const selfStarted = call.auth.role === 'orchestrator';
       const scope = await scopeFor(call.services, call.auth);
       /** @type {string|null} */
       let held = null;
