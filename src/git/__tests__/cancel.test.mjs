@@ -605,6 +605,20 @@ for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
   ['ssh://git@ssh.github.com:443/ACME/Demo.git', 'active candidate', true],
   ['https://github.com/acme/demo', 'configured check', true],
   ['https://www.github.com/acme/demo.git', 'release branch check', true],
+  [
+    'https://github.com./acme/demo.git',
+    'active candidate on an unverified endpoint',
+    true,
+  ],
+  ['https://www.github.com./acme/demo.git', 'unverified endpoint', true],
+  ['https://github.com./acme/other.git', 'active candidate', false],
+  ['https://github.com.:8443/acme/demo.git', 'active candidate', false],
+  [
+    'https://github.example.com.:8443/acme/demo.git',
+    'unverified endpoint',
+    true,
+    'github.example.com:8443',
+  ],
   ['https://other.invalid/acme/demo.git', 'active candidate', false],
   ['https://github.com/acme/other.git', 'configured check', false],
   [
@@ -717,6 +731,7 @@ for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
     api.set('/rules/branches/release', []);
     if (
       evidence === 'active candidate' ||
+      evidence === 'active candidate on an unverified endpoint' ||
       evidence === 'mapped candidate on an unverified endpoint' ||
       evidence === 'empty lane'
     ) {
