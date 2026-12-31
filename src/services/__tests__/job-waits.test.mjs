@@ -443,6 +443,34 @@ for (const driver of DRIVERS) {
       assert.equal(again.state, 'queued');
     });
 
+    it('reads of the cancelled jobs only one an older member released', async ctx => {
+      const denied = await hold(t.services, 'denied');
+      await answer(t, denied.approvalRef, false);
+      const released = await hold(t.services, 'released');
+      await olderReleases(t, released.job.id);
+      await t.services.queue.cancel(released.job.id, orchestrator);
+      /** @type {string[]} */
+      const read = [];
+      const all = t.store.all.bind(t.store);
+      ctx.mock.method(
+        t.store,
+        'all',
+        async (/** @type {string} */ sql, /** @type {any[]} */ ...params) => {
+          const rows = await all(sql, ...params);
+          if (sql.includes('FROM job_waits w JOIN jobs j')) {
+            read.push(...rows.map(row => String(row.job_id)));
+          }
+          return rows;
+        }
+      );
+
+      await t.services.runners.repairHeldJobs();
+
+      assert.deepEqual(read, [released.job.id]);
+      const kept = await openRefs(t, denied.job.id);
+      assert.deepEqual(kept, [denied.approvalRef]);
+    });
+
     it('parks again a job an older member queued while it waits', async () => {
       const { job, approvalRef } = await hold(t.services, 'queued');
       await t.store.run("UPDATE jobs SET state = 'queued' WHERE id = ?", [

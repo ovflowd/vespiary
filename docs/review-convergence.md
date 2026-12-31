@@ -72,6 +72,12 @@ cannot put changes-requested work in the queue. Somebody who may answer the revi
 findings with a passkey, or a new review has to approve the commit. The merge queue still applies its landing policy and required checks. To add
 approved work yourself, turn off [its switch](merge-queue.md#queue-and-review).
 
+A [personal access token](security.md) with the `approve` and `manage` rights can accept the findings too.
+It has to name the request: `POST /api/v1/approvals/A-12/approve` with
+`{ "reviewChoice": "land", "confirm": "A-12" }`. Revoking the token takes its yes back. An expired token keeps
+its yes until Vespiary removes the token, 7 days after it expired. Tokens of jobs, nodes and the orchestrator cannot accept findings. In a cluster with a member of
+another release, only a passkey can.
+
 The daemon retries failed fixes and reviews twice with backoff and marks the work
 item stuck if recovery fails. A finished fix that could not be committed, for
 example because the signing key is unavailable, waits for you instead. Publication

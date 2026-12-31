@@ -93,3 +93,20 @@ export const answerStands = (_deps, approval) => {
     reason: `${ref} was not approved in a way that counts for it`,
   };
 };
+
+/**
+ * @param {Pick<ApprovalsDeps, 'store'>} deps - The store
+ * @param {Pick<Approval, 'id'>} approval - One a token answered
+ * @returns {Promise<boolean>} Whether that token was revoked since, or is gone:
+ * revoking a stolen token takes its yes back. Expiry does not.
+ */
+export const tokenRevoked = async ({ store }, { id }) => {
+  const row = await store.get(
+    `SELECT t.revoked FROM approvals a
+       LEFT JOIN api_tokens t ON t.id = a.answered ->> 'token'
+      WHERE a.id = ?`,
+    [id]
+  );
+
+  return row?.revoked !== 0;
+};

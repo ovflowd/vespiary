@@ -21,6 +21,19 @@ import { clip, result } from './result.mjs';
 
 const approvalRef = z.string().min(1).max(100);
 
+/** @param {ToolCall['services']['approvals']} approvals - The queue
+ * @param {Approval} approval - One that is no longer pending
+ * @returns {string} What the caller may take from it */
+const endedAs = (approvals, approval) => {
+  const { ok, reason } = approvals.answerStands(approval);
+  if (approval.state === 'approved' && !ok) {
+    return `${reason}. Treat it as not approved.`;
+  }
+  const by = approval.decidedBy ? ` by ${approval.decidedBy}` : '';
+  const ended = approval.dismissed ? 'dismissed' : approval.state;
+  return `Approval ${approval.ref} was ${ended}${by}.`;
+};
+
 /**
  * One line describing an approval.
  *
@@ -119,11 +132,7 @@ export const approvalTools = [
         );
       }
 
-      const by = approval.decidedBy ? ` by ${approval.decidedBy}` : '';
-      const ended = approval.dismissed ? 'dismissed' : approval.state;
-      const text = `Approval ${approval.ref} was ${ended}${by}.`;
-
-      return result(text, { approval });
+      return result(endedAs(call.services.approvals, approval), { approval });
     },
   }),
 

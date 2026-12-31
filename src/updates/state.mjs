@@ -270,7 +270,8 @@ export const auditLateResult = async (services, nodeId, result) => {
  * request (the primary's for a satellite)
  * @param {UpdateRequest} request - The request as stored
  * @param {ApplyResult | null} result - The outcome, null when cancelled
- * @param {{ actor: string } & Behind} [by] - Who cancelled it
+ * @param {{ actor: string, reason?: string } & Behind} [by] - Who cancelled it,
+ * and why where Vespiary did
  * @returns {Promise<boolean>} Whether this call closed it
  */
 export const closeRequest = async (services, request, result, by) => {
@@ -293,9 +294,10 @@ export const closeRequest = async (services, request, result, by) => {
       });
     }
 
+    const { reason, ...who } = by ?? {};
     await services.audit.record({
       actor: request.requestedBy,
-      ...by,
+      ...who,
       via: 'updates',
       action: result ? 'updates.applied' : 'updates.cancel',
       target: `${request.nodeId}:${request.target}`,
@@ -306,7 +308,7 @@ export const closeRequest = async (services, request, result, by) => {
             to: result.to,
             error: result.error,
           }
-        : { version: request.version },
+        : { version: request.version, ...(reason && { reason }) },
     });
 
     return true;

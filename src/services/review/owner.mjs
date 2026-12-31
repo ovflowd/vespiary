@@ -1,11 +1,13 @@
 import { conflict, forbidden } from '#core/errors.mjs';
+import { withoutMarks } from '#core/text.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
+import { acceptanceRecorded } from '#git/queue/review-approval.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { personId } from '../approval-query.mjs';
 import { record } from '../audit.mjs';
+import { otherReleaseNode } from '../ci-repair-limits.mjs';
 import { toJob } from '../job-model.mjs';
 import { requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
@@ -59,15 +61,42 @@ async function lockOwnerRound(deps, approval) {
 
 /** @param {ApprovalDecision} decision - Authenticated response
  * @returns {boolean} Whether a person confirmed with a passkey */
-const confirmed = decision =>
+const withPasskey = decision =>
   decision.via === 'web' &&
   decision.passkeyConfirmed === true &&
   Boolean(personId(decision.principal));
 
 /** @param {ApprovalDecision} decision - Authenticated response
- * @returns {boolean} Whether this decision requires a remote observation */
+ * @returns {boolean} Whether a token named the request */
+const byToken = decision => decision.via === 'token' && decision.named === true;
+
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether this decision requires a remote observation. A
+ * token's person is not read yet here; the read checks the rights itself. */
 export const needsSourceProbe = decision =>
-  decision.approve && decision.reviewChoice === 'land' && confirmed(decision);
+  decision.approve &&
+  decision.reviewChoice === 'land' &&
+  (withPasskey(decision) || byToken(decision));
+
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether it may accept the findings of a review */
+const confirmed = decision =>
+  withPasskey(decision) || (byToken(decision) && Boolean(decision.personId));
+
+/** An older member stops the loop over a token's yes.
+ * @param {ApprovalsDeps} deps - Nodes
+ * @param {ApprovalDecision} decision - Authenticated response */
+async function assertMembersRead(deps, decision) {
+  if (decision.via !== 'token') {
+    return;
+  }
+  const node = await otherReleaseNode(deps);
+  if (node) {
+    throw conflict(
+      `${withoutMarks(node.name)} runs Vespiary ${node.version}, which cannot read what a token accepted. Update or remove it, or confirm with a passkey.`
+    );
+  }
+}
 
 /** Recheck the live series before storing a positive owner decision.
  * @param {ApprovalsDeps} deps - Approval services
@@ -114,9 +143,10 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
     await checkQueue(ctx, actions.land);
     if (!confirmed(decision)) {
       throw forbidden(
-        'Confirm Accept findings in the dashboard with a passkey, after the request.'
+        "Confirm Accept findings in the dashboard with a passkey, after the request, or with an owner's token that names it."
       );
     }
+    await assertMembersRead(deps, decision);
     assertSource(ctx, source);
   }
 }
@@ -237,7 +267,7 @@ export async function approve(ctx, job, owner) {
   data.approvedSha = head;
   delete data.pendingTargetReview;
   delete data.reason;
-  const accepted = Boolean(owner && passkeyAcceptance(owner, ctx.root.id));
+  const accepted = Boolean(owner && acceptanceRecorded(owner, ctx.root.id));
   if (owner) {
     data.ownerDecision = owner.id;
     data.ownerDecisionNeedsReview = !accepted;
@@ -264,6 +294,26 @@ export async function approve(ctx, job, owner) {
     ? 'Ready to land'
     : `${owner ? 'Findings accepted.' : 'Automatic triage alone cannot queue this commit.'} Request a fresh review.`;
   await save(ctx, 'approved', `${reason}${status}`);
+}
+
+/**
+ * @param {Context['deps']} deps - Approvals
+ * @param {Approval} approval - A yes to landing with open findings
+ * @returns {Promise<boolean>} Whether it still counts. Older socket and
+ * dashboard answers, with no record, still file their follow-ups.
+ */
+async function countsToLand(deps, approval) {
+  if (!approval.answered) {
+    return ['socket', 'web'].includes(String(approval.decidedVia));
+  }
+  if (!deps.approvals.answerStands(approval).ok) {
+    return false;
+  }
+  if (approval.answered.how !== 'token') {
+    return true;
+  }
+  const revoked = await deps.approvals.tokenRevoked(approval);
+  return !revoked;
 }
 
 /**
@@ -295,12 +345,12 @@ export async function resolveOwner(ctx) {
   }
   const actions = await available(ctx);
   if (approval.detail.choice === 'land') {
-    // Older socket and dashboard answers still file their follow-ups.
-    if (!['socket', 'web'].includes(String(approval.decidedVia))) {
+    const counts = await countsToLand(deps, approval);
+    if (!counts) {
       return save(
         ctx,
         'stopped',
-        'Owner passkey evidence missing. Request a fresh review.'
+        'Owner evidence missing. Request a fresh review.'
       );
     }
     if (!actions.land || actions.land.id !== approval.detail.reviewId) {

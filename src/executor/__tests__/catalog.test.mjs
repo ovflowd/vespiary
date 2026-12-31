@@ -234,6 +234,113 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
   assert.equal(denied, false);
 });
 
+it('asks again after a yes to a tool whose way does not count', async () => {
+  await using fixture = await createTestServices();
+  const { services, store } = fixture;
+  await createProject(services);
+  const job = await services.queue.enqueue(
+    { project: 'demo', title: 'test', prompt: 'test' },
+    { by: 'test' }
+  );
+  const server = /** @type {any} */ ({
+    name: 'docs',
+    tools: [{ name: 'write', description: 'Write', policy: 'once' }],
+  });
+  const gate = toolGate(services, job.id, [{ server, revision: 'v1' }]);
+  /**
+   * @param {string | null} answered - How the yes arrived
+   * @returns {Promise<boolean>} Whether the call went through
+   */
+  const call = async answered => {
+    const pending = gate({ server: 'docs', name: 'write' });
+    await waitUntil(async () => {
+      const rows = await services.approvals.pending();
+      return rows.length;
+    });
+    const [approval] = await services.approvals.pending();
+    await store.run(
+      "UPDATE approvals SET state = 'approved', answered = ? WHERE id = ?",
+      [answered, String(approval?.id)]
+    );
+
+    return pending;
+  };
+
+  const refused = await call('{"how":"mcp"}');
+  const allowed = await call(null);
+
+  assert.equal(refused, false);
+  assert.equal(allowed, true);
+});
+
+it('delivers no unsigned skill or server for a yes whose way does not count', async t => {
+  await using fixture = await createTestServices();
+  const { services, store } = fixture;
+  const skill = {
+    name: 'notes',
+    description: 'Notebook',
+    version: 'release',
+    publisher: 'example',
+    tags: [],
+    files: { 'SKILL.md': '# Notebook' },
+    checksum: '',
+  };
+  skill.checksum = hash('sha256', payload(skill));
+  t.mock.method(globalThis, 'fetch', async () => Response.json([skill]));
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: {
+      trustUnsigned: true,
+      name: 'example',
+      url: 'https://example.org/index.json',
+    },
+  });
+  await changeCatalog(services, { action: 'refresh', name: 'example' });
+  await changeCatalog(services, {
+    action: 'install',
+    hub: 'example',
+    name: skill.name,
+    checksum: skill.checksum,
+    global: true,
+    projects: {},
+  });
+  await changeCatalog(services, {
+    action: 'save',
+    server: {
+      name: 'docs',
+      publisher: 'example',
+      version: '1',
+      description: 'docs',
+      tags: [],
+      transport: 'http',
+      url: 'https://example.org',
+      global: true,
+      projects: {},
+      jobs: {},
+      tools: [{ name: 'read', description: 'Read' }],
+    },
+  });
+  /**
+   * @param {string | null} answered - How each yes arrived
+   * @returns {Promise<(boolean | undefined)[]>} Whether the skill and the
+   * server are approved
+   */
+  const approvedWith = async answered => {
+    await store.run("UPDATE approvals SET state = 'approved', answered = ?", [
+      answered,
+    ]);
+    const catalog = await readCatalog(services);
+
+    return [catalog?.skills.notes?.approved, catalog?.servers.docs?.approved];
+  };
+
+  const refused = await approvedWith('{"how":"mcp"}');
+  const old = await approvedWith(null);
+
+  assert.deepEqual(refused, [false, false]);
+  assert.deepEqual(old, [true, true]);
+});
+
 it('passes the exact tool request over the job socket and fails closed', async () => {
   await using fixture = await createTestServices();
   const root = fixture.paths.home;

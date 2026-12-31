@@ -23,7 +23,8 @@ const call = z.strictObject({
  * @param {Services} services - Daemon services
  * @param {string} jobId - Fixed by the executor
  * @param {Record<string,unknown>&{server:string,tool:string,policy:string}} detail - The call
- * @returns {Promise<"approved" | "cancelled" | "denied" | "expired" | "pending">} The state the approval ended in.
+ * @returns {Promise<"approved" | "cancelled" | "denied" | "expired" | "pending" | "refused">} The state the approval ended in, `refused` for a yes that
+ * does not count.
  */
 async function askOwner(services, jobId, detail) {
   const { server, tool, policy } = detail;
@@ -38,8 +39,12 @@ async function askOwner(services, jobId, detail) {
     },
     { system: true, repeatable: true }
   );
-  const { state } = await services.approvals.waitFor(approval.id, 50000);
-  return state;
+  const decided = await services.approvals.waitFor(approval.id, 50000);
+  if (decided.state !== 'approved') {
+    return decided.state;
+  }
+  // Not a no, so a `once` tool is asked about again.
+  return services.approvals.answerStands(decided).ok ? 'approved' : 'refused';
 }
 
 /** Bind remembered decisions to this job and the approved declaration.

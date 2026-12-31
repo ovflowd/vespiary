@@ -77,15 +77,21 @@ export function isRepairOn({ providerOverrides }) {
   return data?.enabled === true && ci?.observe !== false;
 }
 
-/** A member that may lead and is of another release: an older one would land a
- * repair without asking. It counts however long it is gone, as it can come back.
+/** A member that may lead and is of another release. It counts however long it
+ * is gone, as it can come back.
  * @param {Pick<ServiceDeps,'store'>} deps - Nodes
- * @returns {Promise<string|undefined>} What to do about it, if there is one */
-export async function otherRelease({ store }) {
-  const node = await store.get(
+ * @returns {Promise<Row|undefined>} Its name and version, if there is one */
+export const otherReleaseNode = ({ store }) =>
+  store.get(
     "SELECT name, version FROM nodes WHERE role <> 'satellite' AND version <> ? ORDER BY name LIMIT 1",
     [VERSION]
   );
+
+/** An older member would land a repair without asking.
+ * @param {Pick<ServiceDeps,'store'>} deps - Nodes
+ * @returns {Promise<string|undefined>} What to do about it, if there is one */
+export async function otherRelease(deps) {
+  const node = await otherReleaseNode(deps);
   return node
     ? `CI repairs wait: ${withoutMarks(node.name)} runs Vespiary ${node.version}. Update it, or remove it if it is gone for good`
     : undefined;

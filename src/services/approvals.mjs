@@ -9,6 +9,7 @@ import {
   answerStands,
   assertWayCounts,
   decidedDetail,
+  tokenRevoked,
 } from './approval-answer.mjs';
 import { create } from './approval-create.mjs';
 import {
@@ -389,7 +390,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, scopesOf: typeof scopesOf, answersTo: typeof answersTo, decide: typeof decide, approveSelected:
  * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
  * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, dismiss: typeof dismiss, mayDismiss: typeof mayDismiss, expireDue:
- * typeof expireDue, waitFor: typeof waitFor, answerStands: typeof answerStands, addMessage: typeof addMessage,
+ * typeof expireDue, waitFor: typeof waitFor, answerStands: typeof answerStands, tokenRevoked: typeof tokenRevoked, addMessage: typeof addMessage,
  * findByMessage: typeof findByMessage, countPending: typeof countPending,
  * projectOf: typeof projectOf, projectsOf: typeof projectsOf }>} The approval operations with their services
  * bound.
@@ -436,6 +437,7 @@ export const createApprovalsService = (
       expireDue,
       waitFor,
       answerStands,
+      tokenRevoked,
       addMessage,
       findByMessage,
       countPending,

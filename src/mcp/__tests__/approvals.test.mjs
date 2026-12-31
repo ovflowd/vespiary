@@ -5,6 +5,7 @@ import { landingDecision, notePasskey } from '#git/queue/landing-decision.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
+import { withStore } from '#test/sessions.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createMcpModule } from '../index.mjs';
@@ -206,6 +207,34 @@ describe('MCP server', () => {
     assert.match(decided.text, /was approved by owner/);
   });
 
+  it('tells a waiting caller when a yes does not count', async () => {
+    const waiting = call(clients.agent, 'request_approval', {
+      kind: 'git.push',
+      summary: 'Force push feature/y',
+      wait_sec: 10,
+    });
+    /** @type {Approval[]} */
+    let pending = [];
+    await waitUntil(
+      async () => {
+        pending = await d.services.approvals.pending();
+        return pending.length > 0;
+      },
+      { what: 'the approval request' }
+    );
+    await withStore(d, store =>
+      store.run(
+        `UPDATE approvals SET state = 'approved', answered = '{"how":"mcp"}'
+          WHERE id = ?`,
+        [pending[0].id]
+      )
+    );
+
+    const decided = await waiting;
+
+    assert.match(decided.text, /way that counts for it\. Treat it as not/);
+  });
+
   it('needs an approval, used once, before the orchestrator may clear the queue', async () => {
     await d.services.queue.enqueue(
       { project: 'demo', title: 'a', prompt: 'p' },
@@ -260,6 +289,37 @@ describe('MCP server', () => {
       approval_ref: asAdmin.data.ref,
     });
     assert.equal(direct.data.cancelled, 1);
+  });
+
+  it('clears nothing for a yes whose way does not count, and does for one with no record', async () => {
+    const job = await d.services.queue.enqueue(
+      { project: 'demo', title: 'd', prompt: 'p' },
+      { by: 'test' }
+    );
+    const asked = await ok(clients.orchestrator, 'queue_clear', {});
+    const args = { approval_ref: asked.data.ref };
+    /**
+     * @param {string | null} answered - The stored record
+     * @returns {Promise<unknown>} The write
+     */
+    const approved = answered =>
+      withStore(d, store =>
+        store.run(
+          "UPDATE approvals SET state = 'approved', answered = ? WHERE ref = ?",
+          [answered, asked.data.ref]
+        )
+      );
+
+    await approved('{"how":"mcp"}');
+    const refused = await ok(clients.orchestrator, 'queue_clear', args);
+    const kept = await d.services.jobs.get(job.id);
+    await approved(null);
+    const cleared = await ok(clients.orchestrator, 'queue_clear', args);
+
+    assert.equal(refused.data.status, 'refused');
+    assert.match(refused.text, /way that counts for it; nothing was done/);
+    assert.equal(kept.state, 'queued');
+    assert.equal(cleared.data.cancelled, 1);
   });
 
   it('files a confirmation for the project it acts on, and marks what is for owners', async () => {

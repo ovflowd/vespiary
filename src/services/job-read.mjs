@@ -4,11 +4,12 @@ import { readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { checkNote } from '#executor/check-report.mjs';
 import { named } from '#executor/landing-rule.mjs';
-import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
+import { acceptanceRecorded } from '#git/queue/review-approval.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
+import { tokenRevoked } from './approval-answer.mjs';
 import { get as getApproval } from './approval-read.mjs';
 import { JOB_STATES, OUTPUT_TAIL_LINES, SHORTER_CHECKS } from './constants.mjs';
 import { toJob } from './job-model.mjs';
@@ -21,6 +22,32 @@ import { seriesSummary } from './review/metrics.mjs';
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { Job, JobPage, JobQuery, JobsDeps, JobState, ServiceDeps, SqlCondition } from './types.d.ts' */
+
+/**
+ * @param {ServiceDeps} deps - The store
+ * @param {string} decisionId - What accepted the findings of a review
+ * @param {string} root - The review series
+ * @returns {Promise<boolean>} Whether a person's acceptance is recorded and
+ * was not taken back with its token
+ */
+const acceptanceStands = async (deps, decisionId, root) => {
+  try {
+    const decision = await getApproval(deps, decisionId);
+    if (!acceptanceRecorded(decision, root)) {
+      return false;
+    }
+    if (decision.answered?.how !== 'token') {
+      return true;
+    }
+    const revoked = await tokenRevoked(deps, decision);
+    return !revoked;
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw error;
+    }
+    return false;
+  }
+};
 
 /**
  * A job by id, with its stored prompt and result fields.
@@ -54,15 +81,11 @@ export const get = async (deps, id) => {
   }
   const pilot = job.autopilot;
   if (pilot?.ownerDecision) {
-    try {
-      const decision = await getApproval(deps, pilot.ownerDecision);
-      pilot.ownerAcceptanceConfirmed = passkeyAcceptance(decision, job.id);
-    } catch (error) {
-      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
-        throw error;
-      }
-      pilot.ownerAcceptanceConfirmed = false;
-    }
+    pilot.ownerAcceptanceConfirmed = await acceptanceStands(
+      deps,
+      pilot.ownerDecision,
+      job.id
+    );
   }
   await annotate({ store }, [job], true);
   await withWaits(store, [job]);

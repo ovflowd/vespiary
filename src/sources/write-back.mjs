@@ -142,11 +142,16 @@ const settleOne = async (deps, write) => {
     return null;
   }
 
-  if (write.state === 'pending' && state !== 'approved') {
+  const refused =
+    approval?.state === 'approved'
+      ? services.approvals.answerStands(approval).reason
+      : `approval ${approval?.ref ?? ''} was ${state}`.replace('  ', ' ');
+
+  if (write.state === 'pending' && refused) {
     return services.sourceWrites.transition(write.id, {
       from: ['pending'],
       to: 'denied',
-      error: `approval ${approval?.ref ?? ''} was ${state}`.replace('  ', ' '),
+      error: refused,
     });
   }
 

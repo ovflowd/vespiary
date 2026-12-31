@@ -20,11 +20,12 @@ export async function acceptedFindings(ctx, root, job, review) {
 
   if (
     decision.id !== pilot.ownerDecision ||
-    !passkeyAcceptance(decision, root.id)
+    !acceptanceRecorded(decision, root.id)
   ) {
     throw conflict('Cannot verify owner acceptance. Request a fresh review.');
   }
   assertSameReview(decision, root, job, review);
+  await assertNotRevoked(ctx, decision);
   const person = await ctx.services.people.get(decision.deciderPersonId, {
     idOnly: true,
   });
@@ -37,19 +38,42 @@ export async function acceptedFindings(ctx, root, job, review) {
   return true;
 }
 
-/** A dashboard session alone is not a fresh passkey, so only decisions that
- * stored the confirmation count.
- * @param {Approval} decision - Recorded approval
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Approval} decision - Recorded acceptance */
+async function assertNotRevoked(ctx, decision) {
+  if (decision.answered?.how !== 'token') {
+    return;
+  }
+  const revoked = await ctx.services.approvals.tokenRevoked(decision);
+  if (revoked) {
+    throw conflict(
+      'The token that accepted the findings was revoked or is gone. Request a fresh review.'
+    );
+  }
+}
+
+/** A dashboard session alone is not a fresh passkey, and a token must have
+ * named the request. An answer of an older version has no record of its way.
+ * @param {Approval} decision - Approved request
+ * @returns {boolean} Whether it was answered as a person */
+const inPerson = ({ answered, decidedVia, detail }) => {
+  if (answered?.how === 'token') {
+    return detail.namedRef === true;
+  }
+  const passkey = answered ? answered.how === 'passkey' : decidedVia === 'web';
+  return passkey && detail.passkeyConfirmed === true;
+};
+
+/** @param {Approval} decision - Recorded approval
  * @param {string} root - Review series ID
- * @returns {decision is Approval & {deciderPersonId:string}} Whether it records a person's passkey evidence */
-export function passkeyAcceptance(decision, root) {
+ * @returns {decision is Approval & {deciderPersonId:string}} Whether it records a person's acceptance */
+export function acceptanceRecorded(decision, root) {
   return (
     decision.kind === 'approval' &&
     decision.requestedBy === 'review-autopilot' &&
     decision.jobId === root &&
     decision.state === 'approved' &&
-    decision.decidedVia === 'web' &&
-    decision.detail.passkeyConfirmed === true &&
+    inPerson(decision) &&
     Boolean(decision.deciderPersonId) &&
     decision.detail.choice === 'land'
   );

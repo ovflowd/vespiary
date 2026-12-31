@@ -97,7 +97,7 @@ const standing = async ({ services, clock }, stored) => {
   }
 
   // A yes without the passkey came through an older Vespiary, so ask again.
-  return confirmed
+  return confirmed && services.approvals.answerStands(approval).ok
     ? { asked: stored, approval, action }
     : { asked: { answered } };
 };

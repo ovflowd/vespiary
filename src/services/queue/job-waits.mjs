@@ -456,10 +456,14 @@ const releasedBefore = (metadata, wait) =>
  * @returns {Promise<Row[]>} One row for each such job
  */
 const astray = async ({ store }) => {
+  // A denied job keeps its wait open for good, so of the cancelled ones only
+  // what an older member released is read.
   const rows = await store.all(
     `SELECT w.job_id, w.kind, w.ref, j.state, j.metadata
        FROM job_waits w JOIN jobs j ON j.id = w.job_id
-      WHERE w.done_at IS NULL`
+      WHERE w.done_at IS NULL
+        AND (j.state <> 'cancelled' OR CAST(
+          j.metadata -> 'runnerHold' ->> 'released' AS TEXT) IN ('true', '1'))`
   );
   const found = rows.filter(
     row =>

@@ -90,7 +90,7 @@ async function approvedSkill(services, entry) {
  * @param {Services} services - Approval queue
  * @param {string} [id] - Request for this pin
  * @returns {Promise<Approval | undefined>} The request, only while it is
- * approved.
+ * approved in a way that counts for it.
  */
 async function approvedRequest(services, id) {
   if (!id) {
@@ -98,7 +98,7 @@ async function approvedRequest(services, id) {
   }
   try {
     const approval = await services.approvals.get(id);
-    return approval.state === 'approved' ? approval : undefined;
+    return services.approvals.answerStands(approval).ok ? approval : undefined;
   } catch (error) {
     if (!hasErrorCode(error, 'E_NOT_FOUND')) {
       throw error;

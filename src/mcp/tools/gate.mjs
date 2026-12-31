@@ -201,6 +201,15 @@ export const onceApproved = async (call, approval, next) => {
     );
   }
 
+  const { ok, reason } = call.services.approvals.answerStands(approval);
+
+  if (!ok) {
+    return result(`${reason}; nothing was done.`, {
+      status: 'refused',
+      ref: approval.ref,
+    });
+  }
+
   await assertStillAllowed(call);
   await consume(call, approval);
 
