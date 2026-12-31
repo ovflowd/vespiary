@@ -496,6 +496,46 @@ describe('GitHub runner install', () => {
     );
   });
 
+  it('points the job hooks at scripts the runner accepts, and installs them there', () => {
+    const { manifest, steps } = planGithubInstall(
+      { maxSlots: 1, arch: 'x64' },
+      null
+    );
+    const unit = renderCiUnit(manifest);
+    const hooks = [
+      ...unit.matchAll(/^Environment=ACTIONS_RUNNER_HOOK_JOB_\w+=(.*)$/gm),
+    ].map(match => match[1]);
+    const paths = new Set(steps.map(step => /** @type {any} */ (step).path));
+
+    assert.equal(hooks.length, 2);
+
+    for (const hook of hooks) {
+      // The runner refuses a hook path without a script extension, and with
+      // it every job.
+      assert.match(hook, /\.sh$/);
+      assert.ok(paths.has(hook), hook);
+    }
+  });
+
+  it('makes readable what an older version left owner-only', () => {
+    const root = '/srv/runners';
+    const { steps } = planGithubInstall(
+      { maxSlots: 1, arch: 'x64', root },
+      null
+    );
+    const commands = new Set(
+      steps.map(step => (step.kind === 'run' ? step.argv.join(' ') : ''))
+    );
+
+    for (const command of [
+      `find ${join(root, 'ci', 'state')} -maxdepth 1 -type f -exec chgrp vespiary {} + -exec chmod 0640 {} +`,
+      // As the daemon, which owns the cache.
+      `runuser -u vespiary -- env --chdir=/ find ${join(root, 'ci', 'cache')} -maxdepth 1 -type f -name current -exec chmod 0640 {} +`,
+    ]) {
+      assert.ok(commands.has(command), command);
+    }
+  });
+
   it('installs only on a node that runs CI', () => {
     const { manifest } = planGithubInstall({ maxSlots: 1, arch: 'x64' }, null);
     assert.equal(manifest.orchestrator, undefined);

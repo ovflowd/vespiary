@@ -278,6 +278,66 @@ const dirSteps = (manifest, options) => {
 };
 
 /**
+ * Makes readable again what an earlier version wrote owner-only, under the
+ * units' `UMask=0077`.
+ *
+ * @param {RunnerManifest} manifest - The install
+ * @param {GithubInstallOptions} options - The options
+ * @returns {InstallStep[]} The steps
+ */
+const repairSteps = (manifest, options) => {
+  const layout = runnerLayout(manifest);
+  const daemon = options.vespiaryUser;
+
+  return [
+    // Records written owner-only fail the daemon's reads until the slot's next
+    // cleanup, which may never come. Only root writes here.
+    run('the cleanup records, readable by the daemon', [
+      'find',
+      join(layout.ciDir, 'state'),
+      '-maxdepth',
+      '1',
+      '-type',
+      'f',
+      '-exec',
+      'chgrp',
+      daemon,
+      '{}',
+      '+',
+      '-exec',
+      'chmod',
+      '0640',
+      '{}',
+      '+',
+    ]),
+    // Repairs a `current` left owner-only: a satellite never writes it again
+    // for a version it has. The daemon owns the cache, so it, not root,
+    // changes what is in it, from a folder it can open: else find fails.
+    run('the cached runner version, readable by slot users', [
+      'runuser',
+      '-u',
+      daemon,
+      '--',
+      'env',
+      '--chdir=/',
+      'find',
+      join(layout.ciDir, 'cache'),
+      '-maxdepth',
+      '1',
+      '-type',
+      'f',
+      '-name',
+      'current',
+      '-exec',
+      'chmod',
+      '0640',
+      '{}',
+      '+',
+    ]),
+  ];
+};
+
+/**
  * The unit, drop-ins, polkit rule, scripts and manifest.
  *
  * @param {RunnerManifest} manifest - The install
@@ -329,12 +389,12 @@ const fileSteps = (manifest, options) => {
       0o755
     ),
     file(
-      join(layout.ciBin, 'job-started'),
+      join(layout.ciBin, 'job-started.sh'),
       renderJobHook(manifest, 'started'),
       0o755
     ),
     file(
-      join(layout.ciBin, 'job-completed'),
+      join(layout.ciBin, 'job-completed.sh'),
       renderJobHook(manifest, 'completed'),
       0o755
     ),
@@ -367,6 +427,8 @@ export const planGithubInstall = (given, existing) => {
         layout.ciSkeleton
       ),
       ...fileSteps(manifest, options),
+      // After the new cleanup script, so no old one writes another such record.
+      ...repairSteps(manifest, options),
       ...denyScheduling(slots),
       run('systemd reads the new units', ['systemctl', 'daemon-reload']),
       ...(options.docker === 'rootless'

@@ -45,7 +45,12 @@ export interface BootstrapConfig {
   socket: string;
   logLevel: (typeof LOG_LEVELS)[number];
   /** SQLite: `url` is the database file path. */
-  store: { driver: 'sqlite' | 'postgres'; url: string };
+  store: {
+    driver: 'sqlite' | 'postgres';
+    url: string;
+    /** SQLite only: `PRAGMA synchronous`. */
+    synchronous?: 'FULL' | 'NORMAL';
+  };
   cluster: {
     mode: (typeof CLUSTER_MODES)[number];
     nodeName: string;
