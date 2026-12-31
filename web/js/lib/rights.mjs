@@ -70,10 +70,10 @@ const ADMIN_PAGES = [
 const MANAGER_PAGES = ['/people', '/messaging', '/settings', '/security'];
 
 /**
- * The paths of the runner pools, for who operates every project. A pool's own
- * page has its settings, which are an owner's.
+ * The runner pools and each pool's own page, for who operates every project,
+ * as `/integrations` is. What only an owner does there is left out.
  */
-const OPERATOR_PAGES = new Set(['/integrations', '/integrations/runners']);
+const OPERATOR_PAGES = ['/runners', '/integrations/runners'];
 
 /**
  * The pages a person limited to some projects does not open, as chat shows
@@ -203,7 +203,7 @@ export const pageRefusal = (path, current = rights.value) => {
     return null;
   }
 
-  if (OPERATOR_PAGES.has(path) || under(['/runners'], path)) {
+  if (path === '/integrations' || under(OPERATOR_PAGES, path)) {
     return mayEverywhere('operate', current) ? null : 'operate';
   }
 

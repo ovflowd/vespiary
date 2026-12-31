@@ -155,7 +155,9 @@ and Projects, and gets the controls of their permissions:
 A control you may not use is disabled with a tooltip that says why, or is not shown, and a setting
 only an owner changes shows greyed. The sidebar leaves out the pages you can't open: Tunnel,
 Updates, Security's sessions and the setup wizard are an owner's, Integrations shows runner pools to
-who has `operate` for every project, and People and Settings need `manage` for every project.
+who has `operate` for every project, and People and Settings need `manage` for every project. A
+pool's page shows them its Overview and Logs. Its Settings, its test, its Codex sign-in and pairing,
+and adding or removing a pool are an owner's.
 `GET /api/v1/auth/state` returns what the signed-in person may do as `user.rights`.
 
 When their permissions limit them to some projects, the dashboard shows them those only, as chat
@@ -178,9 +180,9 @@ eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 ## Lists
 
 Use numbered pages for records you compare or return to, including Queue history, tasks, the merge
-queue, open and closed requests, tokens, people, accounts, runner pools, passkeys, sessions and
-model catalogue results. Choose 10, 25, 50 or 100 rows per page. The address remembers the page
-and size, so links and Back work. Alerts, notifications, review loops and live activity use the
+queue, open and closed requests, tokens, people, accounts, runner pools, a runner pool's job
+history, passkeys, sessions and model catalogue results. Choose 10, 25, 50 or 100 rows per page. The
+address remembers the page and size, so links and Back work. Alerts, notifications, review loops and live activity use the
 same table layout as the queue. Open a grouped alert to see its occurrences and details.
 
 ### Select items
@@ -641,11 +643,12 @@ The management pages cover these groups.
   client id, choose **Device code with your own app (client ID)** ([CLI](cli.md#git)). An account's
   name opens its page.
 - **File remotes:** SFTP, SCP and Samba servers. A remote's name opens its page.
-- **Runners:** runner pools of every kind on your nodes ([runners.md](runners.md)). **Add pool**
+- **Runners:** the runner checks of this node, then runner pools of every kind on your nodes
+  ([runners.md](runners.md)). **Add pool**
   (Claude Code, Codex, GitHub Actions) and **Configure**, which opens the pool's page (size, label,
   MCP access, the kind's options, its secret or GitHub credential); start, drain and restart, with
   configure, stop and remove in the menu; each pool's slots, runners or instances and their live
-  work, a GitHub pool's recent jobs, Codex sign-in and pairing, and the runner checks of this node.
+  work, and Codex sign-in and pairing. A pool's name opens its page.
 - **Chat:** channels with guided setup per platform, the WhatsApp QR code, groups and test
   messages. **Edit** opens the channel's page.
 
@@ -672,7 +675,11 @@ of its kind, if there are any. The settings are:
   domain and the protection. **Pin** on its card pins the host key.
 - **Runner pool:** its size and options. **Test** on a GitHub Actions pool's page checks its
   credential and permissions; other pools have no test. The page says why a test failed and, while a
-  pool's slots are not installed, shows the command that installs them.
+  pool's slots are not installed, shows the command that installs them. A pool's page has three
+  tabs: **Overview** (state, actions and slots), **Logs** and **Settings**. **Logs** lists a GitHub
+  pool's last 50 jobs, 10 to a page unless you choose more, which you can search, filter by result
+  and slot, and sort; for other pools it names the command that reads their log. Who has `operate`
+  for every project and is no owner sees **Overview** and **Logs**.
 - **Chat channel:** label, token, issue link base and what it does. **Disable** and **Enable** are on
   its card.
 
@@ -730,7 +737,8 @@ group) and the card keeps its outcome until what it checked changes. Disconnect 
 something uses the integration; the dialog then offers to detach what can be detached (projects
 and profiles from a git account, orchestrators pinned to an account) and disconnect. Projects
 importing from a file remote and runner pools using a git account must be removed first. Runner
-pools appear only to owners, as in the Runners section, which keeps their slots, jobs and logs.
+pools appear in this list only to owners. The Runners section, with their slots, jobs and logs, also
+opens for who has `operate` for every project.
 
 The pages that moved keep working: `#/accounts` opens Integrations → Agents, `#/git` opens
 Integrations → Git (with its `?tab=`), and `#/runners` and the old CI section (`#/integrations/ci`)

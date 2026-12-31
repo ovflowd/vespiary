@@ -244,9 +244,18 @@ describe('dashboard rights', () => {
       assert.equal(pageRefusal(path, lead), 'manage', path);
     }
 
-    for (const path of ['/integrations', '/runners/ci']) {
+    for (const path of [
+      '/integrations',
+      '/integrations/runners',
+      '/integrations/runners/rn_1',
+      '/runners/ci',
+    ]) {
       assert.equal(pageRefusal(path, sre), null, path);
       assert.equal(pageRefusal(path, lead), 'operate', path);
+    }
+
+    for (const path of ['/integrations/git/ga_1', '/integrations/agents']) {
+      assert.equal(pageRefusal(path, sre), 'owner', path);
     }
 
     assert.equal(pageRefusal('/updates', admin), 'owner');

@@ -95,8 +95,10 @@ export interface KindView {
   facts: (pool: any) => [string, Markup][];
   /** The table of its slots, runners or instances. */
   Units: (props: UnitsProps) => Markup;
-  /** Anything below the table, such as recent jobs. */
-  Extra?: (props: { pool: any }) => Markup;
+  /** What its pools ran, in the Logs tab of a pool's page. */
+  History?: (props: { pool: any }) => Markup;
+  /** What `vespiary runners logs` takes, for a kind without a history. */
+  logTarget?: (pool: any) => string;
   /** The option values a form starts from, from a pool or the defaults. */
   options: (pool: any | null) => Record<string, any>;
   /** The credential inputs a form starts from; none are ever filled in. */

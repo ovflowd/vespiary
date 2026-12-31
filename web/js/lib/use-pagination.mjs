@@ -10,16 +10,20 @@ import { writePreference } from './storage.mjs';
  * @param {number|undefined} total - Matching rows
  * @param {string} [prefix] - Query key prefix
  * @param {string} [label] - Accessible name of the pager
+ * @param {number} [preset] - Rows per page of a table that starts with fewer
  * @returns {{ offset: number; size: number; anchor: any; footer: any }} The page offset, page size, focus anchor, and pagination controls.
  */
 export const usePagination = (
   total,
   prefix = '',
-  label = prefix ? `${prefix} pagination` : 'Pagination'
+  label = prefix ? `${prefix} pagination` : 'Pagination',
+  preset = undefined
 ) => {
   const { path, query } = location.value;
-  const { page, size } = readPage(query, prefix);
-  const resized = query.has(`${prefix}rows`);
+  const { page, size } = readPage(query, prefix, preset);
+  // A size saved over a table's own start keeps the selector that undoes it.
+  const resized =
+    query.has(`${prefix}rows`) || (preset !== undefined && size !== preset);
   const current =
     total === undefined
       ? page
@@ -42,8 +46,11 @@ export const usePagination = (
       change(current, size, true);
     }
     if (previous.current[0] !== page || previous.current[1] !== size) {
-      top.current?.focus({ preventScroll: true });
-      top.current?.scrollIntoView({ block: 'start' });
+      // A filter or a header that changes what is listed keeps the focus.
+      if (!document.activeElement?.closest('.filters, thead')) {
+        top.current?.focus({ preventScroll: true });
+        top.current?.scrollIntoView({ block: 'start' });
+      }
       previous.current = [page, size];
     }
   }, [page, size, current]);

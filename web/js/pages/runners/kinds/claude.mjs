@@ -148,6 +148,11 @@ export const claudeView = {
   label: 'Claude Code',
   hint: 'Runs claude.ai sessions for a self-hosted environment, each in its own slot and user. Needs the environment secret from claude.ai.',
   usesLabel: true,
+  /**
+   * @param {any} pool - The pool
+   * @returns {string} Its orchestrator's log
+   */
+  logTarget: pool => pool.name,
   facts,
   Units: SlotTable,
   options,

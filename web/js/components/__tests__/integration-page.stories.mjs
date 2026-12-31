@@ -531,6 +531,17 @@ const AtAddress = () => {
 };
 
 /**
+ * Opens a tab of a runner pool's page, once the page loaded.
+ *
+ * @param {any} canvas - The story
+ * @param {string} name - The tab
+ */
+const openTab = async (canvas, name) => {
+  const tab = await canvas.findByRole('tab', { name });
+  await userEvent.click(tab);
+};
+
+/**
  * Agrees to what the open confirmation asks.
  *
  * @param {any} canvas - The story
@@ -1569,6 +1580,7 @@ export const SambaRemote = {
 export const RunnerPool = {
   args: { section: 'runners', id: 'rn_1' },
   play: async ({ canvas }) => {
+    await openTab(canvas, 'Settings');
     const slots = await canvas.findByLabelText(/^Slots(?! kept)/);
     await expect(slots).toHaveValue(2);
     await expect(
@@ -1610,6 +1622,7 @@ export const RunnerPool = {
     server.pools = [{ ...POOL, instances: 3 }];
     emit('runner.updated');
     await waitFor(() => expect(slots).toHaveValue(3));
+    await openTab(canvas, 'Overview');
     await pick(canvas, 'phones', 'Remove');
     await agree(canvas, 'Remove pool', 'phones');
     await waitFor(() =>
@@ -1622,9 +1635,10 @@ export const RunnerPool = {
 export const AnotherPool = {
   args: { section: 'runners', id: 'rn_1' },
   play: async ({ canvas }) => {
+    await openTab(canvas, 'Settings');
     const label = await canvas.findByLabelText('Label');
     await userEvent.type(label, 'desk');
-    navigate('/integrations/runners/rn_3', { replace: true });
+    navigate('/integrations/runners/rn_3?tab=settings', { replace: true });
     await canvas.findByRole('heading', { name: 'pads (Claude Code)' });
     await expect(canvas.getByLabelText('Label')).toHaveValue('');
   },
@@ -2119,5 +2133,65 @@ export const FromRunners = {
     await waitFor(() =>
       expect(location.value.path).toBe('/integrations/runners/rn_1')
     );
+    await expect(location.value.query.get('tab')).toBe('settings');
+  },
+};
+
+/**
+ * The runner checks of the node come before everything else in the section.
+ *
+ * @type {StoryObj<typeof IntegrationPage>}
+ */
+export const RunnerChecksFirst = {
+  args: { section: 'runners', id: 'rn_1' },
+  render: () => html`<${RunnersPanel} />`,
+  play: async ({ canvas }) => {
+    const checks = await canvas.findByRole('region', {
+      name: 'Runner checks on this node',
+    });
+    const add = canvas.getByRole('button', { name: 'Add pool' });
+    await expect(checks.compareDocumentPosition(add)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+  },
+};
+
+/**
+ * Who operates and is no owner opens a pool's page from the list, runs it
+ * there, and has neither its test nor its settings. The server leaves runner
+ * pools out of their integrations.
+ *
+ * @type {StoryObj<typeof IntegrationPage>}
+ */
+export const PoolForOperator = {
+  args: { section: 'runners', id: 'rn_2' },
+  parameters: {
+    rights: { admin: false, actions: ['operate'], projects: null },
+  },
+  beforeEach: () => {
+    server.integrations = INTEGRATIONS.filter(item => item.group !== 'ci');
+    navigate('/integrations/runners', { replace: true });
+  },
+  render: () => {
+    const { path } = location.value;
+
+    return path === '/integrations/runners'
+      ? html`<${RunnersPanel} />`
+      : html`<${DraftProvider} scope="integration-page"
+          ><${AtAddress} /><${ConfirmHost}
+        /><//>`;
+  },
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', { name: CI.name });
+    await expect(link).toHaveAttribute('href', '#/integrations/runners/rn_2');
+    navigate('/integrations/runners/rn_2', { replace: true });
+    await canvas.findByRole('tab', { name: 'Logs' });
+    await expect(canvas.queryByRole('tab', { name: 'Settings' })).toBeNull();
+    await expect(canvas.queryByRole('button', { name: 'Test' })).toBeNull();
+    const [drain] = canvas.getAllByRole('button', { name: 'Drain' });
+    await userEvent.click(/** @type {HTMLElement} */ (drain));
+    await expect(api.post).toHaveBeenCalledWith(`/runners/${CI.name}/drain`, {
+      force: false,
+    });
   },
 };

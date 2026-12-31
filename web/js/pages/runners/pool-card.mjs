@@ -11,6 +11,7 @@ import { Time } from '../../components/ui/time.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
+import { href } from '../../lib/router.mjs';
 import { removePool, runAction } from './actions.mjs';
 import { kindView } from './kinds/index.mjs';
 import { useSlotActions } from './selection.mjs';
@@ -134,15 +135,16 @@ const PoolActions = ({ pool, kind, run, remove, configure, onTest }) => {
 };
 
 /**
- * One pool, whatever its kind: its state, facts, actions, slots and what
- * its kind adds below them.
+ * One pool, whatever its kind: its state, facts, actions and slots.
  *
  * @param {{ pool: any, check?: Markup, slots?: ReturnType<typeof
  * useSlotActions>, node?: string, kind: RunnerKind, reload: () =>
- * Promise<void>, configure?: () => void, onTest?: () => Promise<void>,
- * onRemoved?: () => unknown }} props - The pool, its selection controls, its
- * node's name, its kind, a reload, how to open its form (none where the form is
- * below the card), its test, and what to do once it is removed
+ * Promise<void>, page?: string, bare?: boolean, configure?: () => void,
+ * onTest?: () => Promise<void>, onRemoved?: () => unknown }} props - The
+ * pool, its selection controls, its node's name, its kind, a reload, the path
+ * of its own page for a list to link, `bare` on that page, which names it
+ * above, how to open its form (none on its page), its test, and what to do
+ * once it is removed
  * @returns {Markup} The card
  */
 export const PoolCard = ({
@@ -152,11 +154,14 @@ export const PoolCard = ({
   node,
   kind,
   reload,
+  page,
+  bare,
   configure,
   onTest,
   onRemoved = reload,
 }) => {
   const view = kindView(pool.kind);
+  const name = page ? html`<a href=${href(page)}>${pool.name}</a>` : pool.name;
 
   /**
    * Runs an action, then reloads.
@@ -184,8 +189,9 @@ export const PoolCard = ({
 
   return html`<${Card}
     class="stack pool-card"
-    title=${html`${check}${pool.name} (${view.label})`}
-    actions=${html`<${StateBadge} state=${pool.status?.state} startedAt=${pool.status?.startedAt} />`}
+    title=${bare ? undefined : html`${check}<span>${name} (${view.label})</span>`}
+    label=${pool.name}
+    actions=${bare ? undefined : html`<${StateBadge} state=${pool.status?.state} startedAt=${pool.status?.startedAt} />`}
   >
     ${view.Note ? html`<${view.Note} pool=${pool} node=${node} />` : null}
     <${TermsStatus}
@@ -204,7 +210,6 @@ export const PoolCard = ({
       />
     </div>
     ${pool.slots?.length > 0 && html`${slots?.bar}<${view.Units} active=${slots?.active} check=${slots?.check} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
-    ${view.Extra ? html`<${view.Extra} pool=${pool} />` : null}
   <//>`;
 };
 

@@ -138,8 +138,9 @@ const GITHUB = {
 };
 
 /**
- * The runners, their work and the last jobs fit the card at every width, and
- * the credential is the account's name.
+ * The runners and their work fit the card at every width, and the credential
+ * is the account's name. The card leads to the pool's page, which has the job
+ * history it leaves out.
  *
  * @type {StoryObj<typeof PoolCard>}
  */
@@ -164,14 +165,25 @@ export const Github = {
       node="build-1"
       kind=${{ ...KIND, id: 'github', mcp: false, work: 'workflow job' }}
       reload=${async () => {}}
+      page="/integrations/runners/rn_3"
       configure=${configure}
     />`,
   play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByRole('link', { name: 'ci-large' })
+    ).toHaveAttribute('href', '#/integrations/runners/rn_3');
     const account = await canvas.findByText('Git account acme-bot');
     await expect(account).toBeVisible();
-    await canvas.findByRole('table', { name: 'Recent jobs' });
+    // Nothing asks for the pool's detail, where its jobs are.
+    await expect(api.get).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^\/runners\//),
+      expect.anything()
+    );
+    await expect(
+      canvas.queryByRole('table', { name: 'Recent jobs' })
+    ).toBeNull();
     const tables = canvasElement.querySelectorAll('.table-wrap');
-    await expect(tables).toHaveLength(2);
+    await expect(tables).toHaveLength(1);
     for (const table of tables) {
       await expect(table.scrollWidth).toBeLessThanOrEqual(table.clientWidth);
     }

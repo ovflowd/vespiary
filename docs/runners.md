@@ -530,7 +530,8 @@ runner list, read at most every 30 seconds with ETags.
 Job details come from job hooks that run as the slot user and drop a small file for the daemon.
 That content is the job's, so the daemon keeps only a valid repository, workflow name and run id,
 drops a repository outside the scope, and builds the link itself
-(`https://github.com/<owner>/<repo>/actions/runs/<id>`). The last 50 jobs of each pool are kept.
+(`https://github.com/<owner>/<repo>/actions/runs/<id>`). The last 50 jobs of each pool are kept,
+and the **Logs** tab of the pool's page on the dashboard lists them.
 
 Alerts, each raised once and cleared once: cannot register (`runner.github.register`), a runner
 offline on GitHub while idle for two minutes (`offline`), the runner version within 14 days of its

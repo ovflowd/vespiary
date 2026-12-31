@@ -9,7 +9,6 @@ import { LogsPage } from '../../pages/logs.mjs';
 import { WriteRow } from '../../pages/projects/writes-panel.mjs';
 import { JobsTable } from '../../pages/queue.mjs';
 import { RequestList } from '../../pages/requests.mjs';
-import { JobHistory } from '../../pages/runners/kinds/github-runners.mjs';
 import { TokenRow } from '../../pages/security/tokens-panel.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { ThreadItems } from '../chat/thread.mjs';
@@ -38,7 +37,6 @@ export default {
     RequestList,
     WriteRow,
     TokenRow,
-    JobHistory,
   },
 };
 
@@ -155,12 +153,6 @@ export const Writes = states(
       columns=${['State', 'Project', 'Job', 'Files', 'Outcome', 'Updated']}
       ><${WriteRow} write=${write} projects=${new Map()}
     /><//>`
-);
-export const RunnerJobs = states(
-  () =>
-    html`<${JobHistory}
-      jobs=${[{ startedAt: now, slot: 1, workflow: 'Checks', result: 'passed' }]}
-    />`
 );
 export const Transcript = states(
   i =>
