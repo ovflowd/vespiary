@@ -165,6 +165,80 @@ async function approveByHand(t, parentId, commit = head, prose = '') {
   });
 }
 
+/** Select the landing, queuing a separate same-title fix for collision cases.
+ * @param {TestServices} t - Services
+ * @param {string} dismissal - Test case
+ * @param {string} jobId - Cleanup job that holds the claim
+ * @param {string} fixed - Review outcome shared by both fixes
+ * @returns {Promise<{landedId:string,landedHead:string}>} The work and head to land
+ */
+async function dismissalLanding(t, dismissal, jobId, fixed) {
+  if (
+    !dismissal.startsWith('different fix') &&
+    dismissal !== 'closing fix while another job holds the claim'
+  ) {
+    return { landedId: jobId, landedHead: next };
+  }
+  const { jobs, queue, reviews } = t.services;
+  const { title } = await jobs.get(jobId);
+  const { id: landedId } = await queue.enqueue(
+    { project: 'demo', title, prompt: 'Independent fix' },
+    by
+  );
+  const landedHead = dismissal.endsWith('and commit') ? next : head;
+  await finish(t, 'Done', { commit: landedHead });
+  await reviews.control(landedId, 'cancel');
+  await approveByHand(t, landedId, landedHead, fixed);
+  return { landedId, landedHead };
+}
+
+/** Prepare the record and reviewed work for the correction case.
+ * @param {TestServices} t - Services
+ * @param {string} dismissal - Test case
+ * @param {{cardId:string,jobId:string,landedId:string,landedHead:string}} state - Card, claim and landing
+ * @returns {Promise<{otherClaim:boolean,reviewedWork:string,reviewedHead:string}>} The correction's target
+ */
+async function prepareCorrection(
+  t,
+  dismissal,
+  { cardId, jobId, landedId, landedHead }
+) {
+  const { followups } = t.services;
+  if (dismissal === 'exported') {
+    await followups.update(all, cardId, 'owner', {
+      issueUrl: 'https://example.test/issues/1',
+    });
+  }
+  if (dismissal === 'export in progress') {
+    await t.store.run(
+      'UPDATE review_followups SET export_started_at=? WHERE id=?',
+      [t.clock.now(), cardId]
+    );
+  }
+  if (dismissal === 'legacy dismissal without exact evidence') {
+    await t.store.run(
+      'UPDATE review_followups SET dismissal_fix=NULL WHERE id=?',
+      [cardId]
+    );
+  }
+  const otherClaim =
+    dismissal === 'closing fix while another job holds the claim';
+  const reviewedWork = otherClaim ? landedId : jobId;
+  let reviewedHead = otherClaim ? landedHead : next;
+  if (dismissal === 'different commit') {
+    reviewedHead = head;
+    const row = await t.store.get('SELECT metadata FROM jobs WHERE id=?', [
+      jobId,
+    ]);
+    const metadata = fromJson(row?.metadata, {});
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      toJson({ ...metadata, commit: reviewedHead }),
+      jobId,
+    ]);
+  }
+  return { otherClaim, reviewedWork, reviewedHead };
+}
+
 /** @param {TestServices} t - Services
  * @param {{id:string,state:string}[]} entries - Merge queue of the project */
 async function setQueue(t, entries) {
@@ -364,28 +438,46 @@ for (const driver of DRIVERS) {
 
   for (const dismissal of /** @type {const} */ ([
     'same fix',
+    'different fix with the same title and note',
+    'different fix with the same title, note and commit',
+    'closing fix while another job holds the claim',
+    'agent result read after landing',
+    'agent result saved before landing',
     'human',
     'exported',
     'export in progress',
     'different commit',
-    'different claim',
-    'unrelated automatic dismissal',
+    'legacy dismissal without exact evidence',
   ])) {
     it(`corrects only its own landed fix in a later manual review (${driver}, ${dismissal})`, async () => {
       await using t = await services();
-      const { followups, reviews } = t.services;
+      const { followups, jobs, reviews } = t.services;
       const item = outside('claimed');
-      const reporter = await reviewed(t, [item]);
+      await reviewed(t, [item]);
       const [card] = await listed(t);
       const { jobId } = await followups.queueJob(all, [card.id], by);
-      await finish(t, 'Done', { commit: next });
-      await reviews.control(jobId, 'cancel');
       const ref = refOf(item.id);
-      await approveByHand(t, jobId, next, `Follow-up ${ref} fixed: verified`);
+      const fixed = `Follow-up ${ref} fixed: verified`;
+      const agent = dismissal.startsWith('agent result');
+      await finish(t, agent ? fixed : 'Done', { commit: next });
+      await reviews.control(jobId, 'cancel');
+      await approveByHand(t, jobId, next, agent ? '' : fixed);
+      if (dismissal === 'agent result saved before landing') {
+        await pass(t);
+        const waiting = await followups.get(all, card.id);
+        assert.equal(waiting.dismissedAt, null);
+        assert.equal(waiting.evidence, 'verified');
+      }
+      const { landedId, landedHead } = await dismissalLanding(
+        t,
+        dismissal,
+        jobId,
+        fixed
+      );
       if (dismissal === 'human') {
         await followups.update(all, card.id, 'owner', { reason: 'Accepted' });
       }
-      await land(t, jobId);
+      await land(t, landedId);
       await pass(t);
       const closed = await followups.get(all, card.id);
       assert.equal(
@@ -393,49 +485,38 @@ for (const driver of DRIVERS) {
         dismissal === 'human' ? 'owner' : 'vespiary'
       );
       assert.equal(closed.jobId, jobId);
-      assert.equal(closed.evidence, 'verified');
-      if (dismissal === 'exported') {
-        await followups.update(all, card.id, 'owner', {
-          issueUrl: 'https://example.test/issues/1',
+      if (!agent || dismissal === 'agent result saved before landing') {
+        assert.equal(closed.evidence, 'verified');
+      }
+      if (dismissal !== 'human') {
+        const { title } = await jobs.get(jobId);
+        assert.equal(closed.dismissalReason, `Fixed by “${title}”. verified`);
+      }
+      const saved = await t.store.get(
+        'SELECT dismissal_fix FROM review_followups WHERE id=?',
+        [card.id]
+      );
+      assert.ok(saved);
+      assert.deepEqual(
+        fromJson(saved.dismissal_fix, null),
+        dismissal === 'human' ? null : { workId: landedId, head: landedHead }
+      );
+
+      const { otherClaim, reviewedWork, reviewedHead } =
+        await prepareCorrection(t, dismissal, {
+          cardId: card.id,
+          jobId,
+          landedId,
+          landedHead,
         });
-      }
-      const patch = {
-        'same fix': null,
-        human: null,
-        exported: null,
-        'export in progress': ['export_started_at', t.clock.now()],
-        'different commit': [
-          'review_outcomes',
-          toJson({
-            [jobId]: {
-              status: 'fixed',
-              detail: 'verified',
-              workId: jobId,
-              head,
-            },
-          }),
-        ],
-        'different claim': ['job_id', reporter],
-        'unrelated automatic dismissal': [
-          'dismissal_reason',
-          'Nobody reported it again for 30 days',
-        ],
-      }[dismissal];
-      if (patch) {
-        const [column, value] = patch;
-        await t.store.run(
-          `UPDATE review_followups SET ${column}=? WHERE id=?`,
-          [value, card.id]
-        );
-      }
       const before = await t.store.get(
         'SELECT * FROM review_followups WHERE id=?',
         [card.id]
       );
       await approveByHand(
         t,
-        jobId,
-        next,
+        reviewedWork,
+        reviewedHead,
         `Follow-up ${ref} open: still reproducible`
       );
       await pass(t);
@@ -443,19 +524,22 @@ for (const driver of DRIVERS) {
         'SELECT * FROM review_followups WHERE id=?',
         [card.id]
       );
-      if (dismissal === 'same fix') {
-        assert.equal(after?.dismissed_at, null);
-        assert.equal(after?.dismissed_by, null);
-        assert.equal(after?.dismissal_reason, null);
-        assert.equal(after?.job_id, null);
-        assert.equal(after?.evidence, null);
-        assert.deepEqual(fromJson(after?.review_outcomes, {}), {
-          ...fromJson(before?.review_outcomes, {}),
-          [jobId]: {
+      assert.ok(before);
+      assert.ok(after);
+      if (dismissal === 'same fix' || agent || otherClaim) {
+        assert.equal(after.dismissed_at, null);
+        assert.equal(after.dismissed_by, null);
+        assert.equal(after.dismissal_reason, null);
+        assert.equal(after.dismissal_fix, null);
+        assert.equal(after.job_id, otherClaim ? jobId : null);
+        assert.equal(after.evidence, otherClaim ? 'verified' : null);
+        assert.deepEqual(fromJson(after.review_outcomes, {}), {
+          ...fromJson(before.review_outcomes, {}),
+          [reviewedWork]: {
             status: 'open',
             detail: 'still reproducible',
-            workId: jobId,
-            head: next,
+            workId: reviewedWork,
+            head: reviewedHead,
           },
         });
       } else {

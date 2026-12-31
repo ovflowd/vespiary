@@ -22,6 +22,7 @@ export const REOPENED = {
   dismissed_at: null,
   dismissed_by: null,
   dismissal_reason: null,
+  dismissal_fix: null,
   unlanded: 0,
   job_id: null,
   evidence: null,

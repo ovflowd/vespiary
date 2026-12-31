@@ -7,12 +7,7 @@ import { assignments } from '#store/sql.mjs';
 import { createAuditService } from '../audit.mjs';
 import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import {
-  fixedBy,
-  outcomesOf,
-  verifiedLanding,
-  workIds,
-} from './followup-outcomes.mjs';
+import { outcomesOf, verifiedLanding, workIds } from './followup-outcomes.mjs';
 import {
   followupOutcomes,
   KEEPER,
@@ -31,6 +26,7 @@ import { policyFor } from './policy.mjs';
 /** @import {Row,SqlValue} from '#store/types.d.ts' */
 /** @import {makeCleanUp} from './followup-jobs.mjs' */
 /** @import {Work} from './followup-work.mjs' */
+/** @import {LandedFix} from './followup-outcomes.mjs' */
 /** @typedef {{landed?:boolean,gone?:string}} Place What the target says of one record */
 /** @typedef {{id:string,projectId:string,file:string,symbol:string,head:string,base:string|null,onTarget:boolean,checkedAt:number,seenAt:number}} Site */
 /** @typedef {(sites:Site[])=>Promise<Map<string,Place>>} Inspect */
@@ -68,7 +64,29 @@ const close = (reason, now) => ({
   dismissed_at: now,
   dismissed_by: KEEPER,
   dismissal_reason: reason,
+  dismissal_fix: null,
 });
+
+/** Keep the exact work that closed the card alongside its display reason.
+ * @param {Work} work - Landed work
+ * @param {string} detail - Review or agent evidence
+ * @param {number} now - Current time
+ * @param {LandedFix} [fix] - Verified review of the landing, if available
+ * @returns {Change} Closes the record with exact evidence when available */
+function closeFixed(work, detail, now, fix) {
+  // Agent evidence alone only identifies the fix if one exact landing is known.
+  let landing = fix;
+  if (!landing && work.landedHeads.size === 1) {
+    const [[workId, head]] = work.landedHeads;
+    if (head) {
+      landing = { workId, head };
+    }
+  }
+  return {
+    ...close(`Fixed by “${work.title}”. ${detail}`.trim(), now),
+    dismissal_fix: landing ? JSON.stringify(landing) : null,
+  };
+}
 
 /** @param {Row} row - Claimed record
  * @returns {Change} Gives it back to the list */
@@ -119,7 +137,7 @@ function answered(row, work, answers, now) {
     return release(row);
   }
   return work.state === 'landed'
-    ? close(fixedBy(work.title, detail), now)
+    ? closeFixed(work, detail, now)
     : { evidence: detail };
 }
 
@@ -145,7 +163,7 @@ function settle(row, work, answers, now) {
     return answered(row, work, answers, now);
   }
   if (work.state === 'landed') {
-    return close(fixedBy(work.title, row.evidence ?? ''), now);
+    return closeFixed(work, row.evidence ?? '', now);
   }
   // Work nobody touched for so long will not land either, and nor will work
   // whose review a person dismissed, unless it was approved or queued anyway.
@@ -324,7 +342,7 @@ async function sweep(deps, inspect) {
     const now = clock.now();
     const verified = verifiedLanding(row, works);
     if (verified) {
-      return close(fixedBy(verified.work.title, verified.detail), now);
+      return closeFixed(verified.work, verified.detail, now, verified.fix);
     }
     if (row.job_id !== null) {
       const work = works.get(row.job_id);

@@ -17,17 +17,12 @@ import { reportersOf } from './followup-work.mjs';
 /** @import {Work} from './followup-work.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @typedef {{status:'fixed'|'open',detail:string}} Verdict */
-/** @typedef {Verdict & {workId:string,head:string}} ReviewOutcome */
+/** @typedef {{workId:string,head:string}} LandedFix */
+/** @typedef {Verdict & LandedFix} ReviewOutcome */
 
 /** @param {Row} row - Canonical card
  * @returns {Record<string,ReviewOutcome>} Latest review evidence per branch */
 export const outcomesOf = row => fromJson(row.review_outcomes, {});
-
-/** @param {string} title - Job that fixed the follow-up
- * @param {string} evidence - Its reviewer's or its own word
- * @returns {string} Reason stored when the fix lands */
-export const fixedBy = (title, evidence) =>
-  `Fixed by “${title}”. ${evidence}`.trim();
 
 /** @param {Row[]} rows - Records due for upkeep
  * @returns {string[]} Branches that can settle those records */
@@ -43,7 +38,7 @@ export const workIds = rows => [
 /** Match the exact reviewed work before closing a card another job may claim.
  * @param {Row} row - Canonical card
  * @param {Map<string,Work>} works - Reviewed branches
- * @returns {{work:Work,detail:string}|undefined} Verified landing, if there is one */
+ * @returns {{work:Work,detail:string,fix:LandedFix}|undefined} Verified landing, if there is one */
 export function verifiedLanding(row, works) {
   if (row.dismissed_at !== null || row.export_started_at !== null) {
     return;
@@ -52,27 +47,24 @@ export function verifiedLanding(row, works) {
     outcomesOf(row)
   )) {
     const work = works.get(id);
-    if (status === 'fixed' && work?.landedHeads.get(workId) === head) {
-      return { work, detail };
+    if (status === 'fixed' && head && work?.landedHeads.get(workId) === head) {
+      return { work, detail, fix: { workId, head } };
     }
   }
 }
 
-/** Other automatic closures can leave a claim and its review evidence behind.
+/** A closure without recorded landing evidence cannot be attributed to a review.
  * @param {Row} row - Dismissed canonical card
- * @param {Context['root']} root - Work item that owns the outcome
  * @param {Omit<ReviewOutcome,'detail'>} verdict - New verdict
- * @param {ReviewOutcome|undefined} prior - Previous outcome for this work
  * @returns {boolean} Whether this review corrects the fix that closed the card */
-function correctsDismissal(row, root, verdict, prior) {
+function correctsDismissal(row, verdict) {
+  /** @type {LandedFix|null} */
+  const fix = fromJson(row.dismissal_fix, null);
   return (
     row.dismissed_by === KEEPER &&
-    row.job_id === root.id &&
     verdict.status === 'open' &&
-    prior?.status === 'fixed' &&
-    prior.workId === verdict.workId &&
-    prior.head === verdict.head &&
-    row.dismissal_reason === fixedBy(root.title, prior.detail)
+    fix?.workId === verdict.workId &&
+    fix.head === verdict.head
   );
 }
 
@@ -100,7 +92,7 @@ async function recordOutcome(
     head: String(round.reviewedSha),
   };
   const reopens = row.dismissed_at !== null;
-  if (reopens && !correctsDismissal(row, ctx.root, verdict, outcomes[id])) {
+  if (reopens && !correctsDismissal(row, verdict)) {
     return;
   }
   const detail = hidden ? 'A later review says so.' : scrubText(text, 500);
@@ -117,7 +109,11 @@ async function recordOutcome(
       seen_at: clock.now(),
       ...(row.job_id === id && { evidence: null }),
     }),
-    ...(reopens && { ...REOPENED, landed: 1 }),
+    ...(reopens && {
+      ...REOPENED,
+      landed: 1,
+      ...(row.job_id !== id && { job_id: row.job_id, evidence: row.evidence }),
+    }),
   };
   const { set, params } = assignments(change);
   await store.run(`UPDATE review_followups SET ${set} WHERE id=?`, [
