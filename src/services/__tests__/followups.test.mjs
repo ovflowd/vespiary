@@ -1902,14 +1902,83 @@ it('starts a review follow-up on the branch that received the review', async () 
   assert.equal(job.baseRef, 'integration');
 });
 
+for (const [sourceKind, checkout] of /** @type {const} */ ([
+  ['path', 'local'],
+  ['git', 'verified'],
+  ['git', 'unverified'],
+])) {
+  it(`queues a second review follow-up (${sourceKind}, ${checkout} checkout)`, async () => {
+    await using t = await createTestServices();
+    const { projects, followups, jobs, queue, reviews } = t.services;
+    const source =
+      sourceKind === 'path'
+        ? { sourceKind, source: t.paths.home }
+        : { sourceKind, source: 'https://example.test/demo.git' };
+    await projects.create({
+      name: 'demo',
+      ...source,
+      defaultBranch: 'main',
+      providerOverrides: { review: converge },
+    });
+    await queue.enqueue(
+      {
+        project: 'demo',
+        title: 'work',
+        prompt: 'edit',
+        baseRef: 'integration',
+      },
+      by
+    );
+    await finish(t, 'Done', { commit: head });
+    await reviews.tick();
+    await finish(t, report(head, [outside('first')]), { baseCommit: head });
+    await reviews.tick();
+    const [first] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [first.id], by);
+    const firstJob = await jobs.get(jobId);
+    assert.equal(firstJob.baseRef, 'integration');
+    await finish(t, 'Done', {
+      commit: next,
+      baseCommit: head,
+      checkedOutBase: {
+        local: undefined,
+        verified: 'integration',
+        unverified: '',
+      }[checkout],
+    });
+    await reviews.tick();
+    await finish(t, report(next, [outside('second')]), { baseCommit: next });
+    await reviews.tick();
+    const cards = await listed(t);
+    const second = cards.find(
+      card => card.finding.location.symbol === 'second'
+    );
+    assert.ok(second);
+    assert.equal(second.workId, jobId);
+    if (checkout === 'unverified') {
+      await assert.rejects(
+        followups.queueJob(all, [second.id], by),
+        /one known base/
+      );
+    } else {
+      const later = await followups.queueJob(all, [second.id], by);
+      assert.notEqual(later.jobId, jobId);
+      const laterJob = await jobs.get(later.jobId);
+      assert.equal(laterJob.baseRef, 'integration');
+    }
+  });
+}
+
 for (const [work, checkout, tip] of /** @type {const} */ ([
   ['direct', 'matching', 'matching'],
   ['direct', 'different', 'matching'],
   ['direct', 'missing', 'matching'],
   ['continuation', 'matching', 'matching'],
+  ['continuation', 'matching', 'advanced'],
   ['continuation', 'different', 'matching'],
   ['continuation', 'missing', 'matching'],
   ['continuation', 'matching', 'different'],
+  ['continuation', 'matching', 'older'],
   ['continuation', 'matching', 'missing'],
 ])) {
   it(`enrolls formerly promoted follow-up work (${work}, ${checkout} branch, ${tip} tip)`, async () => {
@@ -1963,10 +2032,11 @@ for (const [work, checkout, tip] of /** @type {const} */ ([
       different: 'main',
       missing: undefined,
     }[checkout];
+    const followupTip = tip === 'advanced' || tip === 'older' ? next : head;
     let commit = 'c'.repeat(40);
     const completed = await finish(t, 'Done', {
       commit,
-      baseCommit: head,
+      baseCommit: followupTip,
       checkedOutBase: work === 'direct' ? checkedOutBase : branch,
       pushed: true,
       mergeBranch: `vespiary/${jobId}`,
@@ -1985,9 +2055,13 @@ for (const [work, checkout, tip] of /** @type {const} */ ([
       commit = 'd'.repeat(40);
       const fixed = await finish(t, 'Done', {
         commit,
-        baseCommit: { matching: head, different: next, missing: undefined }[
-          tip
-        ],
+        baseCommit: {
+          matching: head,
+          advanced: next,
+          different: next,
+          older: head,
+          missing: undefined,
+        }[tip],
         checkedOutBase,
         pushed: true,
         mergeBranch: `vespiary/${workId}`,
@@ -2015,7 +2089,9 @@ for (const [work, checkout, tip] of /** @type {const} */ ([
     await discover(ctx);
     const bases = await jobs.workBases(restored, [jobId, workId]);
     const expected =
-      checkout === 'matching' && tip === 'matching' ? branch : undefined;
+      checkout === 'matching' && (tip === 'matching' || tip === 'advanced')
+        ? branch
+        : undefined;
     assert.equal(bases.get(jobId), work === 'direct' ? expected : branch);
     assert.equal(bases.get(workId), expected);
     const queues = await lanes(ctx);

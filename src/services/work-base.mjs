@@ -15,7 +15,7 @@ import { DELETE_CHUNK } from './constants.mjs';
 
 const revision = /^[a-f\d]{40,64}$/i;
 
-/** @typedef {{from?:string,base?:string,stack?:string}} BaseStep */
+/** @typedef {{from?:string,base?:string,stack?:string,needsTarget?:boolean}} BaseStep */
 
 /** Follow a pinned checkout without guessing between jobs that produced the
  * same commit. A job name alone is never evidence across projects.
@@ -51,19 +51,22 @@ function checkoutBranch(row) {
 }
 
 /** Use the registry's lane only when the checkout agrees with it.
+ * @param {Project} project - Repository source
  * @param {Row} row - Job with a recorded follow-up target
  * @returns {{base?:string}} Validated branch */
-function followupBase(row) {
+function followupBase(project, row) {
   const target = requestedBranch(row.followup_target);
   const checked =
-    row.state === 'succeeded' ? row.checked_out_base : checkoutBranch(row);
+    row.state === 'succeeded' && project.sourceKind !== 'path'
+      ? row.checked_out_base
+      : checkoutBranch(row);
   return target && checked === target ? { base: target } : {};
 }
 
 /** Reviews and queue repairs pin a temporary candidate. Other jobs must
  * account for their recorded checkout even when they continue earlier work.
  * @param {ServiceDeps['store']} store - Job history
- * @param {string} project - Repository id
+ * @param {Project} project - Repository
  * @param {Row} row - Current hop
  * @returns {Promise<BaseStep>} Next job or terminal branch */
 async function step(store, project, row) {
@@ -78,7 +81,7 @@ async function step(store, project, row) {
   if (row.followup_target) {
     // The registry resolved where this work belongs before enqueue. A tip
     // shared with older work cannot turn that target into a stack.
-    return followupBase(row);
+    return followupBase(project, row);
   }
   const ref = checkoutBranch(row);
   if (!ref && !revision.test(row.base_ref)) {
@@ -88,10 +91,10 @@ async function step(store, project, row) {
     return { base: ref };
   }
   if (!ref) {
-    const from = await sourceOf(store, project, row, row.base_ref);
+    const from = await sourceOf(store, project.id, row, row.base_ref);
     return { from };
   }
-  return namedBase(store, project, row, ref);
+  return namedBase(store, project.id, row, ref);
 }
 
 /** @param {Row} row - Job with its enqueue record
@@ -124,7 +127,7 @@ async function namedBase(store, project, row, ref) {
     [project, ref, row.id, tip]
   );
   if (!sources.length) {
-    return branchJob(ref) ? {} : { base: ref };
+    return branchJob(ref) ? { needsTarget: true } : { base: ref };
   }
   const matches = complete
     ? sources.filter(source => tip && source.tip === tip)
@@ -138,13 +141,23 @@ async function namedBase(store, project, row, ref) {
     matches.length !== 1 ||
     (!complete && branchJob(ref) && !linked)
   ) {
-    return {};
+    return { needsTarget: true };
   }
   return { stack: source.id };
 }
 
-/** @typedef {{base?:string,target?:string,stack?:string,fix?:string,checkout?:string,sources:string[]}} Evidence */
-/** @typedef {{base:string,target?:string}} ResolvedBase */
+/** @typedef {{branch:string,tip:string}} Checkout */
+/** @typedef {{base?:string,target?:Checkout,stack?:string,fix?:string,checkout?:Checkout,needsTarget?:boolean,sources:string[]}} Evidence */
+/** @typedef {{base:string,target?:Checkout}} ResolvedBase */
+
+/** @param {Checkout|undefined} checkout - Continuation's verified checkout
+ * @param {Checkout|undefined} target - Checkout of the saved lane
+ * @returns {boolean} Whether both verified the same branch and tip */
+function sameCheckout(checkout, target) {
+  return Boolean(
+    target && checkout?.branch === target.branch && checkout.tip === target.tip
+  );
+}
 
 /** @param {Map<string,Evidence>} evidence - Recorded branches and dependencies
  * @param {string[]} ids - Requested jobs
@@ -174,11 +187,11 @@ function agreedBases(evidence, ids) {
         return;
       }
       branch = other.base;
-      if (source === item.fix && other.target === item.checkout) {
+      if (source === item.fix && sameCheckout(item.checkout, other.target)) {
         target ??= other.target;
       }
     }
-    if (branch) {
+    if (branch && (!item.needsTarget || target)) {
       const result = { base: branch, target };
       resolved.set(id, result);
       return result;
@@ -192,6 +205,56 @@ function agreedBases(evidence, ids) {
     }
   }
   return bases;
+}
+
+/** @param {Row} row - Job with checkout evidence
+ * @returns {Checkout|undefined} The verified branch and exact base tip */
+function verifiedCheckout(row) {
+  if (
+    row.state === 'succeeded' &&
+    row.checked_out_base &&
+    revision.test(row.base_commit)
+  ) {
+    return { branch: row.checked_out_base, tip: row.base_commit.toLowerCase() };
+  }
+}
+
+/** @param {Row} row - Job with its recorded lineage and checkout
+ * @param {BaseStep} step - Result of resolving its checkout request
+ * @returns {Evidence|undefined} Evidence to resolve alongside related jobs */
+function evidenceFor(row, { from, base, stack, needsTarget }) {
+  const checkout = verifiedCheckout(row);
+  // A continuation may have checked out the saved lane after it moved
+  // past the output of the job that originally created the branch.
+  if (!from && !base && !stack && !(needsTarget && row.fix && checkout)) {
+    return;
+  }
+  const sources = [
+    ...new Set(
+      [
+        from,
+        row.follow_up,
+        row.fix,
+        row.parent,
+        row.rerun,
+        row.review_root === row.id ? undefined : row.review_root,
+      ].filter(Boolean)
+    ),
+  ];
+  // Check the inferred stack last, after all recorded relationships.
+  const inferred = stack && !sources.includes(stack) ? stack : undefined;
+  if (inferred) {
+    sources.push(inferred);
+  }
+  return {
+    base,
+    target: row.followup_target && base ? checkout : undefined,
+    stack: inferred,
+    fix: row.fix,
+    checkout,
+    needsTarget,
+    sources,
+  };
 }
 
 /** Resolve from stored work, never from a review's pinned SHA or a caller's
@@ -221,40 +284,13 @@ export async function workBases({ store }, project, ids) {
         [project.id, ...chunk]
       );
       for (const row of jobs) {
-        const { from, base, stack } = await step(store, project.id, row);
-        if (!from && !base && !stack) {
+        const checked = await step(store, project, row);
+        const item = evidenceFor(row, checked);
+        if (!item) {
           continue;
         }
-        // Jobs stored by earlier versions took the default branch here.
-        const made = [row.parent, row.rerun];
-        const sources = [
-          ...new Set(
-            [
-              from,
-              row.follow_up,
-              row.fix,
-              ...made,
-              row.review_root === row.id ? undefined : row.review_root,
-            ].filter(Boolean)
-          ),
-        ];
-        // Check the inferred stack last, after all recorded relationships.
-        const inferred = stack && !sources.includes(stack) ? stack : undefined;
-        if (inferred) {
-          sources.push(inferred);
-        }
-        evidence.set(row.id, {
-          base,
-          target: row.followup_target ? base : undefined,
-          stack: inferred,
-          fix: row.fix,
-          checkout:
-            row.state === 'succeeded' && revision.test(row.base_commit)
-              ? row.checked_out_base
-              : undefined,
-          sources,
-        });
-        for (const source of sources.filter(id => !seen.has(id))) {
+        evidence.set(row.id, item);
+        for (const source of item.sources.filter(id => !seen.has(id))) {
           seen.add(source);
           pending.add(source);
         }
