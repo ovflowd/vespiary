@@ -327,11 +327,14 @@ export async function laneFor(ctx, p, target) {
   const pinned = pinnedTerms(p, base, policy);
   const formerKey = digest(JSON.stringify(pinned));
   const standing = await grantTerms(ctx, p, policy);
+  const { checkSteps } = p.providerOverrides;
   const terms = digest(
     JSON.stringify([
       ...pinned,
       ...standing,
       ...(policy.checkReaders?.length ? [policy.checkReaders] : []),
+      // As stored, so that a list nobody can read binds approvals too.
+      ...(checkSteps === undefined ? [] : [{ checkSteps }]),
     ])
   );
 

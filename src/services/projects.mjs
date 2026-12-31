@@ -15,6 +15,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { forgetResults } from './check-history.mjs';
+import { assertCheckSteps } from './check-steps.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import {
   assertProjectRemoval,
@@ -243,6 +244,7 @@ const create = async (deps, input, { check, confirmLoosening } = {}) => {
     }
 
     await validateProjectTargets(deps.settings, {}, data.providerOverrides);
+    await assertCheckSteps(deps.settings, undefined, data.providerOverrides);
     await assertProjectRules(deps, null, data, confirmLoosening);
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
@@ -300,6 +302,11 @@ const update = (deps, idOrName, patch, options = {}) =>
     }
     validateSource(current, data);
     await validateProjectTargets(
+      deps.settings,
+      current.providerOverrides,
+      data.providerOverrides
+    );
+    await assertCheckSteps(
       deps.settings,
       current.providerOverrides,
       data.providerOverrides

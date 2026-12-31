@@ -276,6 +276,10 @@ function withoutUnset(overrides) {
   const kept = { ...overrides };
   // Stored values of 0.3.0 development builds remain, so never use this name again.
   delete kept.checkSelection;
+  // An older release would read a stored `null` as a list it cannot read.
+  if (kept.checkSteps === null) {
+    delete kept.checkSteps;
+  }
   for (const key of ['mergeQueue', 'land']) {
     const policy = kept[key];
     if (isPlainObject(policy) && policy.jobChecks === null) {
@@ -325,6 +329,10 @@ export function storedOverrides(raw, includeLegacyCi = false) {
   const value = storedProjectReview({ ...parsed });
   // A setting of development builds of 0.3.0, which nothing reads any more.
   delete value.checkSelection;
+  // Anything but an object stays unreadable instead of hiding the project.
+  if (value.checkSteps !== undefined && !isPlainObject(value.checkSteps)) {
+    value.checkSteps = { unreadable: value.checkSteps };
+  }
   // Before CPU limits, projects could store arbitrary data under this key.
   if (
     value.cpu !== undefined &&

@@ -1,3 +1,5 @@
+import { tellUnreadableSteps } from '#services/check-steps.mjs';
+
 import { advertisedQueueBranch } from '../review-target.mjs';
 import { closeInactiveCheckIncidents } from './check-incidents.mjs';
 import { defaultBranchKey, laneBases, laneKey, policyFor } from './policy.mjs';
@@ -21,6 +23,7 @@ export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
     }
     active.set(p.id, undefined);
     try {
+      await tellUnreadableSteps(ctx.services, p);
       let policy = await policyFor(ctx, p);
       if (refreshDefaults && policy.enabled && !policy.baseBranches.length) {
         const changed = await refreshDefault(ctx, p);

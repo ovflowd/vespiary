@@ -76,6 +76,52 @@ vespiary merge-queue settings '{"jobChecks":null}'
 vespiary merge-queue settings --project demo '{"jobChecks":null}'
 ```
 
+### Say when each check is needed
+
+A project can describe the checks in `checks` in its `checkSteps` setting, one
+step for each. Vespiary does not leave a check out yet: every check in `checks`
+still runs before anything lands. The list prepares for that.
+
+```json
+{
+  "everything": ["test/fixtures/**"],
+  "steps": [
+    {
+      "name": "unit",
+      "command": ["npm", "test"],
+      "run": "when-it-matters",
+      "when": ["src/**", "test/**"],
+      "subset": ["node", "--test", "{files}"],
+      "tests": ["test/**/*.test.js"]
+    }
+  ]
+}
+```
+
+| Field              | Meaning                                                                                     | Default       |
+| ------------------ | ------------------------------------------------------------------------------------------- | ------------- |
+| `name`, `command`  | A name, and one of the commands in `checks`                                                 | required      |
+| `run`              | `always`, `when-it-matters` or `after-landing`                                              | `always`      |
+| `when`             | A change to one of these files calls for the step                                           | none          |
+| `subset`, `tests`  | The command for some test files, with `{files}`, and which files are tests. Both or neither | none          |
+| `selects`, `whole` | The command picks the tests itself, and the command that runs all of them                   | `false`, none |
+| `ci`               | The GitHub step that does the same                                                          | none          |
+| `shorten`          | A part of the step can be enough                                                            | `false`       |
+| `skipAlone`        | May be left out also when no person looks                                                   | `false`       |
+
+`everything` names files where a change calls for all steps. Patterns start at
+the root of the repository: `*` stands for a part of one name, at most twice in
+it, and `**` for any number of folders. In `everything` and `when`, a pattern
+that ends in a plain name also covers a folder of that name: `src` is met by
+`src/a.js`. In `tests`, patterns match files only.
+
+A check without a step always runs, and a step whose check was removed or edited
+is ignored. Every check also runs when the list cannot be read, for example after a newer release wrote it, and an alert says so. The list
+is part of the project's settings and never read from a branch. Only an owner
+can change it, and a change starts the checks and the approval of waiting work
+over. Set it as `checkSteps` in the project's `providerOverrides`; `null`
+removes it.
+
 ### Sign candidates
 
 Signatures are required by default. The queue then signs its candidates with the key of the

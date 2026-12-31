@@ -544,6 +544,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
   `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.
   Without it, jobs run `mergeQueue.checks`.
+- A project's `providerOverrides.checkSteps` (not set by default) says
+  [when each check is needed](merge-queue.md#say-when-each-check-is-needed). There is
+  no instance default.
 - Batches use `mergeQueue.batchSize` (1 to 16, default 1, which turns them off) and
   `mergeQueue.batchWaitSeconds` (0 to 3600, default 60).
 - Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which
