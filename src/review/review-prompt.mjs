@@ -42,6 +42,7 @@ export function reviewPrompt(
       : 'R00 full review. Check the whole diff for correctness, security, isolation, error handling, test coverage and consistency with recorded decisions. Report all release blockers and affected locations in one pass.',
     policy.convergence === 'strict' ? triage : convergenceGuidance,
     'Check permissions and ownership at each changed boundary, path containment, isolation between jobs and whether logs expose secrets. A loosened test, skipped assertion or weakened check is a release blocker. Report a newly failing test as a blocking failing-check at the code that has to change, which is the test file only if the test itself is wrong.',
+    repairNote(work),
     policy.template,
     policy.triage,
     checkNote(work.metadata.checkRuns),
@@ -58,6 +59,13 @@ export function reviewPrompt(
   const paths = repair && changedFiles(files);
   return fitPrompt(prompt, [paths, structured && knownSites(previous)]);
 }
+
+/** @param {{metadata:Record<string,unknown>}} work - Reviewed work
+ * @returns {string|undefined} What else blocks a repair of tests */
+const repairNote = ({ metadata }) =>
+  metadata.testRepair
+    ? 'This work repairs flaky or slow tests. A retry, a longer time limit, a longer sleep, a skip or a weaker assertion is a release blocker.'
+    : undefined;
 
 /** @param {number} round - Prior completed reviews
  * @param {Policy['convergence']} policy - Selected policy

@@ -1093,7 +1093,10 @@ Such work could also turn a check green by taking the test away, such as a clean
 red CI. So it needs a decision too where it deletes or moves a test file, leaves fewer tests in one,
 or skips one, for example with `.skip(`, `.only(`, `t.Skip(`, `#[ignore]`, `@Disabled` or
 `pytest.mark.skip`. Vespiary counts what it can read in the files. A test that was made to assert
-less is for the review to see.
+less is for the review to see. The request names a file of the table before a test file.
+
+A [repair of flaky or slow tests](review-convergence.md#flaky-and-slow-tests) needs a person for
+every landing, whatever it changes.
 
 Vespiary goes by file names. A file that a script imports or calls counts only in one of these
 folders or where a command, a `package.json`, a workflow, an action, a recipe or the settings of a

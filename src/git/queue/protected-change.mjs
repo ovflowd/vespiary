@@ -7,9 +7,12 @@ import { posix } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
 import { gaveNoAnswer, git } from '#executor/git.mjs';
-import { startedByItself } from '#services/queue/self-started.mjs';
+import {
+  repairedTests,
+  startedByItself,
+} from '#services/queue/self-started.mjs';
 
-import { carried } from './grant-cover.mjs';
+import { carried, shownPath } from './grant-cover.mjs';
 import { wordsOf } from './named-files.mjs';
 import {
   codeNamedIn,
@@ -18,7 +21,7 @@ import {
   scriptsOf,
   toolWordsOf,
 } from './protected-path.mjs';
-import { mayHoldTests, weakensTests } from './weakened-tests.mjs';
+import { easedBy, mayHoldTests, weakensTests } from './weakened-tests.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Job, Project } from '#services/types.d.ts' */
@@ -174,41 +177,47 @@ async function namedIn(options, commit) {
  * @param {{old:string,next:string,path:string}} change - One changed file
  * @param {{run:string[],unasked:boolean}} judged - What runs the checks, and
  * whether nobody asked for the work, as for a CI repair or a clean-up
- * @returns {Promise<boolean>} Whether a person has to see it */
+ * @returns {Promise<'protected'|'tests'|undefined>} Why a person has to see it */
 async function holds(options, { old, next, path }, { run, unasked }) {
   const isManifest = posix.basename(path).toLowerCase() === 'package.json';
   const tests = unasked && mayHoldTests(path);
   if (!isManifest && !tests) {
-    return isProtectedPath(path, { commands: run });
+    return isProtectedPath(path, { commands: run }) ? 'protected' : undefined;
   }
   const before = await textOf(options, old);
   const after = await textOf(options, next);
   const manifest = isManifest ? { before, after } : undefined;
-  return (
-    isProtectedPath(path, { commands: run, manifest }) ||
-    (tests && weakensTests(path, before, after))
-  );
+  if (isProtectedPath(path, { commands: run, manifest })) {
+    return 'protected';
+  }
+  return tests && weakensTests(path, before, after) ? 'tests' : undefined;
 }
 
 /** Moved files count under both paths.
  * @param {GitOptions} options - Private repo with both commits
  * @param {Range} range - Change to read
- * @returns {Promise<string>} Its first protected path, empty if it has none */
+ * @returns {Promise<string>} Its first protected path, else its first file with
+ * weakened tests, empty without both */
 async function firstProtected(options, { from, to, commands, unasked }) {
   const changes = await changesIn(options, from, to);
   const named = await namedIn(options, from);
-  const judged = { run: [...commands, ...named], unasked };
+  const run = [...commands, ...named];
+  let weakened = '';
   for (const change of changes) {
     // Another commit of a submodule is other code, under any name.
     if (change.modes.includes(GITLINK)) {
       return change.path;
     }
+    const judged = { run, unasked: unasked && !weakened };
     const held = await holds(options, change, judged);
-    if (held) {
+    if (held === 'protected') {
       return change.path;
     }
+    if (held) {
+      weakened = change.path;
+    }
   }
-  return '';
+  return weakened;
 }
 
 /** A Git that was stopped says nothing about the work, so it is asked again.
@@ -227,8 +236,38 @@ const read = async (options, range) => {
   }
 };
 
+/** A person approves every repair of tests, so a change that cannot be read
+ * only says less.
+ * @param {GitOptions} options - Private repo
+ * @param {string} from - Where the change starts
+ * @param {string} to - Its head
+ * @returns {Promise<string|undefined>} The file with the surest sign that it may
+ * ask less now, and how */
+async function easedIn(options, from, to) {
+  try {
+    const changes = await changesIn(options, from, to);
+    let surest;
+    for (const { old, next, path } of changes) {
+      if (!mayHoldTests(path)) {
+        continue;
+      }
+      const before = await textOf(options, old);
+      const after = await textOf(options, next);
+      const sign = easedBy(path, before, after);
+      if (sign && (!surest || sign.rank < surest.rank)) {
+        surest = { rank: sign.rank, text: `${shownPath(path)} ${sign.how}` };
+      }
+    }
+    return surest?.text;
+  } catch (error) {
+    if (gaveNoAnswer(error)) {
+      throw error;
+    }
+  }
+}
+
 /** Note what the reviewed change of an entry touches, and mark it if Vespiary
- * started it or any work that would land with it.
+ * started it or any work that would land with it, or if it repairs tests.
  * @param {GitOptions} options - Private repo with the reviewed head
  * @param {{lane:Lane,entry:Entry,source:Job,p:Project,policy:Commands}} work - Entry, its job and project */
 export async function noteReviewedChange(
@@ -240,6 +279,10 @@ export async function noteReviewedChange(
   if (startedByItself(source) || parts.some(part => part.selfStarted)) {
     entry.selfStarted = true;
   }
+  if (source.metadata.testRepair || parts.some(part => part.testRepair)) {
+    entry.testRepair = true;
+    entry.repairedTests = repairedTests([source.metadata, ...parts]);
+  }
   const { head, reviewedBase } = entry;
   const commands = commandsOf(p, policy);
   const unasked =
@@ -247,6 +290,9 @@ export async function noteReviewedChange(
   const range = { from: String(reviewedBase), to: head, commands, unasked };
   const path = await read(options, range);
   entry.protectedChange = { head, base: reviewedBase, path };
+  if (entry.testRepair) {
+    entry.protectedChange.eased = await easedIn(options, range.from, head);
+  }
 }
 
 /** A candidate can differ from the reviewed change: where the target moved a

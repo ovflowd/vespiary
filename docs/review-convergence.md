@@ -300,6 +300,40 @@ the landing where such a clean-up, or any the orchestrator queues, changes
 [agent instructions, pipelines, hooks, ownership or what the checks
 run](merge-queue.md#work-that-vespiary-started-by-itself), or takes tests away.
 
+### Flaky and slow tests
+
+Once a day Vespiary looks at what the checks of landed work showed on a project's default branch,
+or where it has none on the branch with the most runs.
+A test that passed and failed on the same commit on 2 commits, the last one recent, or that usually
+takes more than 30 seconds, becomes a follow-up of its own: at most 10 flaky and 10 slow ones at a
+time. [Checks](merge-queue.md) names such tests only for a check without a test reader that runs
+Node's own test runner, Vitest or Playwright, or for one with a reader. Vitest names no test that
+passed, so Vespiary cannot learn a flaky test of it without a reader.
+
+The daily clean-up takes at most 5 of one kind in a job of their own, after critical and high
+follow-ups. It is the same one clean-up a day, and at most four such jobs start by themselves in 30
+days. Pausing reviews or `swarm.review.autoCleanUp: false` stops them, also one that already waits
+in the queue. The job reads the names of the tests, which are data of your project. Agents can
+neither queue these follow-ups nor run such a job again. You can, from **Follow-ups** or the job,
+and dismiss a test to leave it alone for good.
+
+**A person approves every landing of such a job**, also with a standing or automatic approval, as
+Vespiary cannot tell from the output whether a test still runs and asks as much as before. The
+request names a protected file first, if the change touches one, then one test file: one that lost
+or skipped a test, else one with fewer assertions, else one that gained a retry, a timeout or a
+wait. That is a guess: read the change.
+
+No report of a job or a reviewer closes such a follow-up as repaired, and a job that says nothing
+of a test keeps it until its work lands or ends. After a repair lands, only later runs count: if the
+test shows the same again, it opens again, and after two repairs it moves to **Needs you**. When it
+opens again after 90 days or more, its tries start at zero. Known limit: Vespiary does not
+check that the named tests ran, so a deleted or renamed one looks like a repaired one. The request
+lists their names, so check them in the change you approve.
+
+A satellite can report what it likes, so only results from members of the cluster count. Where only
+satellites run the checks, Vespiary learns nothing to repair. While a member of another Vespiary
+release may lead, it neither notes tests nor queues such a job by itself.
+
 ### Commands
 
 ```sh

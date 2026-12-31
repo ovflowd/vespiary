@@ -17,7 +17,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { qualifiedBranchName } from '#web/lib/queue-address.mjs';
 
 import { getValue } from './kv.mjs';
-import { lineageSources } from './queue/self-started.mjs';
+import { byOrchestrator, lineageSources } from './queue/self-started.mjs';
 import { KEEPER } from './review/followup-rules.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -127,16 +127,38 @@ export async function isRepairPaused(deps, project, branch) {
   return lane?.paused === true && !lane.stoppedItself;
 }
 
+/** Pause also holds what an orchestrator continues of a repair of tests.
+ * Turning the clean-up off holds such a repair too, while ordinary clean-ups
+ * that are queued still run.
+ * @param {QueueDeps} deps - Queue
+ * @param {Row} row - Queued job
+ * @param {{followups?:boolean,testRepair?:boolean}} metadata - Of the job
+ * @returns {Promise<'review autopilot is paused'|'clean-up is off'|null|undefined>}
+ * Why a clean-up has to wait, undefined for other work */
+async function cleanUpHold(deps, row, { followups, testRepair }) {
+  const own = row.created_by === KEEPER;
+  const theirs = testRepair && byOrchestrator(row.created_by);
+  if (!(own && (followups || testRepair)) && !theirs) {
+    return;
+  }
+  const { review } = await deps.settings.get('swarm');
+  if (review.paused) {
+    return 'review autopilot is paused';
+  }
+  return own && testRepair && !review.autoCleanUp ? 'clean-up is off' : null;
+}
+
 /** @param {QueueDeps} deps - Queue
  * @param {Row} row - Queued job
- * @returns {Promise<'CI repair is off'|'CI repair is paused'|'review autopilot is paused'|null>}
+ * @returns {Promise<'CI repair is off'|'CI repair is paused'|'review autopilot is paused'|'clean-up is off'|null>}
  * Why a job that Vespiary started, a repair or a clean-up, has to wait */
 export async function repairHold(deps, row) {
-  const { ciRepair, ciBranch, followups } = fromJson(row.metadata, {});
-  if (followups && row.created_by === KEEPER) {
-    const { review } = await deps.settings.get('swarm');
-    return review.paused ? 'review autopilot is paused' : null;
+  const metadata = fromJson(row.metadata, {});
+  const waits = await cleanUpHold(deps, row, metadata);
+  if (waits !== undefined) {
+    return waits;
   }
+  const { ciRepair, ciBranch } = metadata;
   if (!ciRepair || !AUTOMATIC.has(row.created_by)) {
     return null;
   }

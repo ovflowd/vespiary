@@ -1,7 +1,7 @@
 /** What people see of the checks of a project. */
 
 import { parseRemote, repoWebUrl } from '#git/remote.mjs';
-import { num } from '#store/columns.mjs';
+import { fromJson, num } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { flakesOf, RECENT_MS } from './check-flakes.mjs';
@@ -20,6 +20,8 @@ import {
   rowsOfRun,
   RUNS_KEPT,
 } from './check-runs.mjs';
+import { WORK_TRIES } from './constants.mjs';
+import { KEEPER, LEARNED } from './review/followup-rules.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Label, Run, Stats } from './check-labels.mjs' */
@@ -29,9 +31,12 @@ import {
 /** @import { Remembered } from './check-flakes.mjs' */
 /** @typedef {{at:number,branch:string,result:Result|'unclear',durationMs:number|null,jobId:string|null,url:string|null,satellite:boolean}} ShownRun `satellite` says that nobody but such a node saw the result */
 /** @typedef {{jobId:string,title:string,at:number}} StoppedChange */
+/** `running` has a job that repairs it, `watching` waits for the runs after a
+ * repair, `person` needs one after two repairs.
+ * @typedef {{state:'running',jobId:string}|{state:'watching',at:number}|{state:'person'}} Repair */
 /** `seen` says that only the runner printed its name, `flakedAt` when it last
  * passed and failed on one commit.
- * @typedef {Pick<TestResult,'name'|'folder'> & Pick<Stats,'failed'|'flaky'|'longestMs'> & {id:string,labels:Label[],seen?:boolean,flakedAt?:number}} ShownTest */
+ * @typedef {Pick<TestResult,'name'|'folder'> & Pick<Stats,'failed'|'flaky'|'longestMs'> & {id:string,labels:Label[],seen?:boolean,flakedAt?:number,repair?:Repair}} ShownTest */
 /** @typedef {Pick<StepResult,'kind'|'name'> & {id:string,labels:Label[],share:{passed:number,of:number}|null,failed:number,flaky:number,usualMs:number|null,unclear:number,silent:Silence[],stopped:number,runs:ShownRun[],changes:StoppedChange[],tests:ShownTest[]}} CheckOverview */
 /** The newest commits on a branch, all without a result. The branch is only named if the check has several.
  * @typedef {{branch:string|null,commits:number}} Silence */
@@ -164,9 +169,9 @@ const byTrouble = (a, b) =>
   Number(b.longestMs) - Number(a.longestMs);
 
 /** @param {Run[]} runs - Counted runs of a step that name tests in the same way
- * @param {{now:number,tried:boolean,seen:boolean,flakes?:Remembered[]}} step - Clock, whether the step has enough results, whether a runner only printed those names, and what is remembered of tests named so
+ * @param {{now:number,tried:boolean,seen:boolean,flakes?:Remembered[],limit:number}} step - Clock, whether the step has enough results, whether a runner only printed those names, what is remembered of tests named so, and how many to give
  * @returns {ShownTest[]} Its notable tests, the worst first and not too many */
-function namedTests(runs, { flakes, ...step }) {
+function namedTests(runs, { flakes, limit, ...step }) {
   /** @type {Map<string,{test:TestResult,own:Run[]}>} */
   const known = new Map();
   // The newest run comes first and has the name of today.
@@ -197,14 +202,15 @@ function namedTests(runs, { flakes, ...step }) {
   return tests
     .filter(test => test.failed + test.flaky > 0 || test.longestMs !== null)
     .toSorted(byTrouble)
-    .slice(0, TESTS_SHOWN);
+    .slice(0, limit);
 }
 
 /** @param {Run[]} runs - Counted runs of a step
  * @param {number} now - Clock
  * @param {Remembered[]} [flakes] - What is remembered of its tests, for who may know
+ * @param {number} [limit] - Of each way to name them
  * @returns {ShownTest[]} Its notable tests, the worst first */
-function testsOf(runs, now, flakes) {
+export function testsOf(runs, now, flakes, limit = TESTS_SHOWN) {
   const tried = enough(perCommit(runs));
   // A report and the output of a runner say different things, and each run has
   // only one of them. So they are never counted together.
@@ -217,6 +223,7 @@ function testsOf(runs, now, flakes) {
           tried,
           seen,
           flakes: flakes?.filter(flake => flake.seen === seen),
+          limit,
         }
       )
     )
@@ -307,6 +314,54 @@ async function jobsLeft({ store }, project, steps) {
   );
 }
 
+/** @param {Row} row - Follow-up about a test
+ * @returns {Repair|undefined} What Vespiary does about it */
+function repairOf({
+  job_id: jobId,
+  dismissed_at: at,
+  dismissed_by: by,
+  tries,
+}) {
+  if (at !== null) {
+    // Only what a job had was closed by a repair.
+    return by === KEEPER && jobId !== null
+      ? { state: 'watching', at: Number(at) }
+      : undefined;
+  }
+  if (jobId !== null) {
+    return { state: 'running', jobId: String(jobId) };
+  }
+  return Number(tries) >= WORK_TRIES ? { state: 'person' } : undefined;
+}
+
+/** @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @returns {Promise<Map<string,Repair>>} By step and test */
+async function repairsOf({ store }, project) {
+  const rows = await store.all(
+    'SELECT finding,job_id,dismissed_at,dismissed_by,tries FROM review_followups WHERE project_id=? AND reason=? AND duplicate=0',
+    [project, LEARNED]
+  );
+  return new Map(
+    rows.flatMap(row => {
+      const { learned } = fromJson(row.finding, {});
+      const repair = repairOf(row);
+      return repair ? [[`${learned.item} ${learned.test}`, repair]] : [];
+    })
+  );
+}
+
+/** @param {KnownCheck} check - Check
+ * @param {Map<string,Repair>} repairs - By step and test
+ * @returns {KnownCheck} It, with what is done about its tests */
+const withRepairs = (check, repairs) => ({
+  ...check,
+  tests: check.tests.map(test => {
+    const repair = repairs.get(`${check.id} ${test.id}`);
+    return repair ? { ...test, repair } : test;
+  }),
+});
+
 /** One entry for each step that ran in the last 90 days, also for one that only
  * stopped work so far: the most useful check can have no failure on a branch.
  * @param {ServiceDeps} deps - Database
@@ -333,6 +388,8 @@ export async function overview(deps, project, { person = false } = {}) {
     person ? [...ran] : [],
     now - KEPT_MS
   );
+  // No project has an empty id, so that others than people get none.
+  const repairs = await repairsOf(deps, person ? id : '');
   for (const [item, [{ kind, name }]] of stopped) {
     if (!ran.has(item)) {
       steps.push({
@@ -348,10 +405,9 @@ export async function overview(deps, project, { person = false } = {}) {
       const { passed, failed, runs: results } = statsOf(runs);
       const changes = stopped.get(step.item) ?? [];
       return {
-        ...known(
-          entry,
-          now,
-          person ? (flakes.get(step.item) ?? []) : undefined
+        ...withRepairs(
+          known(entry, now, person ? (flakes.get(step.item) ?? []) : undefined),
+          repairs
         ),
         kind: step.kind,
         share: enough(perCommit(runs)) ? { passed, of: results } : null,

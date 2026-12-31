@@ -130,6 +130,10 @@ export type Entry = {
   ciRepairWork?: boolean;
   /** Work Vespiary started by itself. A person approves a protected change. */
   selfStarted?: boolean;
+  /** Work that repairs flaky or slow tests. A person approves each. */
+  testRepair?: boolean;
+  /** Names of those tests: data of the project. */
+  repairedTests?: string[];
   /** The first protected path of that change, empty without one, null if it
    * could not be read. It counts for this head and reviewed base only, and
    * for `candidate` once that was read too. */
@@ -138,6 +142,8 @@ export type Entry = {
     base?: string;
     candidate?: string;
     path: string | null;
+    /** For a repair of tests, the first file that may ask less now. */
+    eased?: string;
   };
   /** Failed conflict repair attempts of earlier builds of this entry. */
   repairSpent?: number;
