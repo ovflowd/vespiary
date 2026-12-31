@@ -772,12 +772,12 @@ Your own [API token](security.md#tokens) approves a landing as you, over the API
 `vespiary approvals choose <ref> 'Land tested commit' --url <dashboard> --token <token>`. It needs no
 passkey, so whoever holds it approves as you. It works where all of these hold:
 
-- You may approve landings in the project, and the token's list has **Decide approvals** and
-  **Answer jobs**, or **Everything an owner can do**. A token of an MCP client that signed in, of a
+- You may approve landings in the project, and the token's list has **Decide approvals** together
+  with **Answer jobs** or the right to operate or manage, or **Everything an owner can do**. A token of an MCP client that signed in, of a
   job or of the orchestrator, and one with a role, never approves.
 - You did not queue or ask for the work, or for anything it continues, repairs or follows up, in
-  person, through any token of yours or through the orchestrator. Running a job again counts as
-  asking. The settings below don't change this. Work asked for in chat is yours only if the
+  person, through any token of yours or through the orchestrator. Running a job again yourself
+  counts as asking. The settings below don't change this. Work asked for in chat is yours only if the
   orchestrator noted the request it came from.
 - Vespiary can tell who asked. No token approves work with a removed job, or work queued or run
   again with the CLI on the server, which names nobody.

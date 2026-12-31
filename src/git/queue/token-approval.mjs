@@ -53,11 +53,18 @@ export const tokenRefusal = async (ctx, lane, parts, by) => {
  * @param {{by:string,passkey?:string}} given - A token's approval
  * @returns {Promise<boolean>} False once the token is revoked or the work is its person's */
 export const tokenStands = async (ctx, lane, parts, { by, passkey }) => {
-  const held = await ctx.services.tokens.list({
-    personId: by.slice('person:'.length),
-  });
-  if (!held.some(({ id }) => passkey === tokenProof(id))) {
+  const personId = by.slice('person:'.length);
+  const held = await ctx.services.tokens.list({ personId });
+  const token = held.find(({ id }) => passkey === tokenProof(id));
+  if (!token) {
     return false;
+  }
+  // Losing the owner role revokes no expired token, so ask here too.
+  if (token.permissions?.includes('owner')) {
+    const { roles } = await ctx.services.people.get(personId);
+    if (!roles.includes('owner')) {
+      return false;
+    }
   }
   const why = await tokenRefusal(ctx, lane, parts, by);
   return !why;

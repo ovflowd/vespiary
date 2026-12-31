@@ -276,6 +276,30 @@ const approving = () => {
     assert.equal(who, `person:${dana}`);
   });
 
+  it('stops counting once an expired owner token outlives the role', async () => {
+    const { id: erik } = await d.services.people.create({
+      name: `Erik ${Date.now()}`,
+      roles: ['owner'],
+    });
+    const mine = await token(['owner'], erik);
+    const id = await job();
+    const { decision } = await waiting(id);
+    const answered = await choose(mine.api, decision);
+    assert.equal(answered.status, 200, JSON.stringify(answered.body));
+    const store = openStore(d.daemon.ctx.config.store);
+    await store.run('UPDATE api_tokens SET expires_at = ? WHERE id = ?', [
+      Date.now() - 1000,
+      mine.id,
+    ]);
+    await store.close();
+    await d.services.people.update(erik, {
+      roles: [],
+      groups: [{ group: 'developer', projects: [project] }],
+    });
+    const { who } = await judged(id);
+    assert.equal(who, undefined);
+  });
+
   it('stops counting once its person asks for the work', async () => {
     const mine = await lander();
     const id = await job();
