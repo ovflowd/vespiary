@@ -329,12 +329,12 @@ const fileSteps = (manifest, options) => {
       0o755
     ),
     file(
-      join(layout.ciBin, 'job-started'),
+      join(layout.ciBin, 'job-started.sh'),
       renderJobHook(manifest, 'started'),
       0o755
     ),
     file(
-      join(layout.ciBin, 'job-completed'),
+      join(layout.ciBin, 'job-completed.sh'),
       renderJobHook(manifest, 'completed'),
       0o755
     ),

@@ -186,6 +186,20 @@ export const githubInstallChecks = async (manifest, options) => {
     );
   }
 
+  if (
+    unitText !== null &&
+    /^Environment=ACTIONS_RUNNER_HOOK_JOB_\w+=.*\/job-(?:started|completed)$/m.test(
+      unitText
+    )
+  ) {
+    checks.push(
+      staleCheck(
+        'github job hooks',
+        'the runner refuses hook scripts without an extension, and with them every job: run sudo vespiary install runners --kind github again'
+      )
+    );
+  }
+
   if (github.docker === 'rootless') {
     const docker = await dockerCheck();
 
