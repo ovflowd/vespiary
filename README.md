@@ -198,7 +198,8 @@ The daemon runs the queue, the dashboard and the API. Orchestrators work only
 through its MCP tools: they read requests, queue jobs, read results and ask you
 questions. Outside containers, jobs keep running while the daemon restarts.
 
-State lives in SQLite, or in PostgreSQL when several nodes share it for failover.
+A new primary keeps its state in PostgreSQL where Vespiary can set it up, shared by the members of a
+cluster for failover. Other nodes, and a primary that chose it, use SQLite.
 Read more in [Architecture](docs/architecture.md).
 
 ## Documentation

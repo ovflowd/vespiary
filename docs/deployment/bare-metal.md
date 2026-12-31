@@ -64,6 +64,13 @@ export NODE_DISABLE_COMPILE_CACHE=1
 npm pack --ignore-scripts && npm install --global --engine-strict ./vespiary-*.tgz && rm vespiary-*.tgz
 ```
 
+A new primary keeps its data in PostgreSQL on Debian and Ubuntu: set it up first, as root
+([Database](#database)). Skip this for SQLite.
+
+```sh
+vespiary install postgres --user vespiary
+```
+
 Then, as `vespiary`:
 
 ```sh
@@ -101,6 +108,54 @@ Debian 12 has 2.39 and no newer package, so upgrade it to Debian 13.
 With an older Git the daemon still starts, runs jobs and takes updates, but it raises an alert and
 `vespiary doctor` warns, because the merge queue cannot land work. Before Git 2.38, finished work
 whose target branch moved is not pushed either, and its reviews fail.
+
+## Database
+
+The nodes that can lead, a primary or the members of a cluster, keep their data in PostgreSQL on a new
+installation. Every other node uses SQLite, a file in its data directory. You choose at
+installation. An existing installation stays as it is until you
+[move it](#moving-between-sqlite-and-postgresql).
+
+On Debian, Ubuntu and Arch, `vespiary install postgres` sets PostgreSQL 14 or later up for the
+daemon's user. It lists every command, asks, and only then runs them as root:
+
+```sh
+vespiary install postgres --print              # the commands, without running any
+vespiary install postgres --user vespiary      # list, ask, run
+```
+
+Where others than root can change Node.js or Vespiary, such as with an installation in a home,
+`vespiary init` shows the command with `--print` instead: run the steps it lists as root, since root
+should not run those files.
+
+- Where there is no server it installs the distribution's package, initializes it on Arch, and
+  closes its TCP port (`listen_addresses = ''`).
+- A server that is there already is left as it is: no setting, `pg_hba.conf` line or restart. It is
+  refused with a `trust` line, since that lets every program log in, jobs included. One that is
+  stopped, moved, or removed with its data kept counts as there: start it first, or keep SQLite.
+- It creates a role named like the daemon's user, without superuser, `CREATEDB`, `CREATEROLE` or
+  `REPLICATION`, and the database `vespiary`, which that role owns and `PUBLIC` cannot reach. A role
+  or database of that name that is more, or somebody else's, is left alone and refused.
+
+The daemon logs in over the socket in `/var/run/postgresql` as its system user (`peer`), so there is
+no password to keep or leak. Jobs that run as [`vespiary-agent`](../security.md#agent-user) have no
+role and do not see the socket. **Without an agent user, jobs run as the daemon's user and can log in
+as the daemon**, as they can read a SQLite file.
+
+`vespiary init` then offers PostgreSQL, and takes it without a question with `--store postgres`.
+With `--non-interactive` and no `--store`, it uses SQLite. An installation that has its data in
+SQLite is not switched: the daemon and `init` refuse an empty PostgreSQL beside its `vespiary.db`.
+[`vespiary store move`](#moving-between-sqlite-and-postgresql) moves it.
+
+The distribution updates the server. On Arch a new major version of PostgreSQL does not read the old
+one's data until you run
+[`pg_upgrade`](https://wiki.archlinux.org/title/PostgreSQL#Upgrading_PostgreSQL), so `init` suggests
+SQLite there.
+
+Elsewhere (macOS, Windows, other distributions), keep SQLite, or give `init` the URL of a PostgreSQL
+you set up and update yourself: `--store env:VESPIARY_STORE_URL`. [`vespiary backup`](#backups)
+covers it too. Over a
+network, see the TLS rules in [configuration.md](../configuration.md#bootstrap-config).
 
 ## Codex's sandbox on Ubuntu
 
@@ -596,15 +651,18 @@ other's.
 it: from SQLite to PostgreSQL, back, or to another database of the same kind. Stop Vespiary first,
 with no job running (`vespiary nodes drain <id>` before you stop it, `undrain` after).
 
+For PostgreSQL on this machine, [set it up](#database) first, which makes an empty database for the
+daemon's user. As root:
+
 ```sh
-# An empty database that the user vespiary owns, reached over the socket without a password:
-sudo -u postgres createuser vespiary
-sudo -u postgres createdb --owner=vespiary vespiary
+vespiary install postgres --user vespiary
 systemctl stop vespiary.socket vespiary
-sudo -iu vespiary vespiary store move "postgres:///vespiary?host=/run/postgresql" --check
-sudo -iu vespiary vespiary store move "postgres:///vespiary?host=/run/postgresql"
+sudo -iu vespiary vespiary store move "postgres:///vespiary?host=/var/run/postgresql&user=vespiary" --check
+sudo -iu vespiary vespiary store move "postgres:///vespiary?host=/var/run/postgresql&user=vespiary"
 systemctl start vespiary.socket vespiary
 ```
+
+Elsewhere, give `store move` the URL of an empty database that the daemon's role owns.
 
 `<to>` is `sqlite`, a path, a `postgres://` URL, or `env:NAME` or `file:/path` that holds one. A URL
 with a password comes from a file or a variable only. The role needs no rights but to own its
@@ -627,36 +685,6 @@ database.
   is not the daemon user's file, the command says what to set instead.
 - Nodes that share one PostgreSQL database (`member` mode) must be stopped, then pass
   `--members-stopped` and set the new database on each.
-
-### Publishing a backup file
-
-Define this function in the shell that will run the backup. It captures the backup in a private
-staging directory and publishes the completed file with a hard link in the current directory.
-Use a private backup directory on a filesystem that supports hard links. If the day's backup
-already exists, the command fails and preserves it.
-
-```sh
-backup_once() (
-  umask 077
-  backup=$1
-  shift
-  staging=$(mktemp -d .vespiary-backup.XXXXXXXXXX) || exit 1
-  trap 'rm -f -- "$staging/$backup"; rmdir -- "$staging"' EXIT
-  trap 'exit 1' HUP INT TERM
-  "$@" > "$staging/$backup" && ln -- "$staging/$backup" .
-)
-```
-
-To keep PostgreSQL's own kind of backup too, configure a libpq connection service called
-`vespiary` for the database Vespiary uses. `vespiary restore` does not read these. See the
-[`pg_dump` documentation](https://www.postgresql.org/docs/current/app-pgdump.html).
-
-```sh
-(
-  export PGSERVICE=vespiary
-  backup_once "vespiary-$(date +%F).dump" pg_dump --format=custom
-)
-```
 
 ## Upgrades
 

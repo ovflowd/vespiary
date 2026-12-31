@@ -4,6 +4,7 @@ import { SHELLS } from '../constants.mjs';
 import { bind } from '../context.mjs';
 import { registerInstallAgents } from './install-agents.mjs';
 import { registerInstallGpu } from './install-gpu.mjs';
+import { registerInstallPostgres } from './install-postgres.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
 import { registerInstallRuntime } from './install-runtime.mjs';
 import { registerInstallService } from './install-service.mjs';
@@ -25,13 +26,14 @@ export const registerInstallCommands = (io, program) => {
   const install = program
     .command('install')
     .description(
-      'install agent CLIs, a local model runtime, gh and glab, a systemd service, GPU access, remote runners, the system update helper or shell completion'
+      'install agent CLIs, a local model runtime, gh and glab, a systemd service, PostgreSQL, GPU access, remote runners, the system update helper or shell completion'
     );
 
   registerInstallAgents(io, install);
   registerInstallRuntime(io, install);
   registerInstallTools(io, install);
   registerInstallService(io, install);
+  registerInstallPostgres(io, install);
   registerInstallGpu(io, install);
   registerInstallRunners(io, install);
   registerInstallSystemUpdates(io, install);

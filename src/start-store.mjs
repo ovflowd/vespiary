@@ -3,12 +3,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createClock, createStoreClock } from '#core/clock.mjs';
 import { StoreAway, storeReason } from '#store/errors.mjs';
 import { pingStore, readStoreTime } from '#store/index.mjs';
+import { assertNotLeftBehind } from '#store/left-behind.mjs';
 import { migrate } from '#store/migrate.mjs';
 
 import { CLOCK_WARN_MS, STORE_RETRY_MS, STORE_WAIT_MS } from './constants.mjs';
 
 /** @import { Logger } from 'pino' */
-/** @import { StoreClock } from '#core/types.d.ts' */
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { Paths, StoreClock } from '#core/types.d.ts' */
 /** @import { Store } from '#store/types.d.ts' */
 
 /**
@@ -70,10 +72,19 @@ const waitForStore = async (store, log) => {
  * @param {Store} store - The opened store
  * @param {StoreClock | null} storeClock - The store clock, if shared
  * @param {Logger} log - The daemon log
+ * @param {{ config: BootstrapConfig, paths: Paths }} node - The node, whose
+ * data folder tells whether this database may be taken
  * @returns {Promise<void>}
  */
-export const prepareStore = async (store, storeClock, log) => {
+export const prepareStore = async (
+  store,
+  storeClock,
+  log,
+  { config, paths }
+) => {
   await waitForStore(store, log);
+  // Before anything is written: an empty one may be the wrong one.
+  await assertNotLeftBehind(config.store, paths.home);
 
   const applied = await migrate(store);
 

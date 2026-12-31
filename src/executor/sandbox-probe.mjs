@@ -66,7 +66,7 @@ export const restrictWrites = (
 /**
  * Folders with sockets of programs that start others for whoever asks: the
  * user's service manager and session bus, the system bus, tmux, the agent
- * launcher, the signer and the daemon. A read-only file system does not stop
+ * launcher, the signer, PostgreSQL and the daemon. A read-only file system does not stop
  * anybody from connecting to one.
  *
  * @param {string} run - The folder of the daemon's own socket
@@ -80,6 +80,10 @@ export const socketFolders = async (run, env) => {
     '/run/user',
     '/run/dbus',
     '/run/vespiary-agent',
+    // The machine's PostgreSQL, and in a container the file with the password
+    // of the database.
+    '/run/postgresql',
+    '/run/vespiary-db',
     '/run/vespiary-signer',
     join(env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid?.()}`),
     run,

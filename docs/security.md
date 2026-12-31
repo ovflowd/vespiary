@@ -1489,6 +1489,18 @@ Beyond the gate:
   `networkPolicy.ingressFrom`
   ([deployment/kubernetes.md](deployment/kubernetes.md#security-defaults)).
 
+## The database
+
+On one machine the daemon reaches PostgreSQL over its socket as its own system user, with no
+password and no TCP port, and its role owns one database and can do nothing else
+([Database](deployment/bare-metal.md#database)). The agent user has no role there, and the units of
+jobs and runners and the sandbox of reviews do not see `/run/postgresql`.
+
+In [Compose](deployment/docker.md#compose) and with the [chart](deployment/kubernetes.md#one-pod)
+the database is in a container of its own, so the login is a random password, made on the first
+start and read from a file. Containers have no agent user: jobs run as the daemon's user and can
+read that file, as they can a SQLite database. The sandbox of reviews hides it.
+
 ## Agent user
 
 The system job pool controller listens on `/run/vespiary-agent/memory.sock`. Only the daemon's user

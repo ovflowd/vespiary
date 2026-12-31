@@ -1,10 +1,14 @@
 import { clearListenEnv, takeListenFds } from '#core/activation.mjs';
+import { invalid } from '#core/errors.mjs';
 import { endCommands, leadGroups } from '#core/process-group.mjs';
 import { withTimeout } from '#core/schedule.mjs';
 import { useJailFor } from '#executor/git-jail/index.mjs';
 import { SQLITE_READERS } from '#store/constants.mjs';
 import { openStore } from '#store/index.mjs';
-import { storeExposure } from '#store/postgres-exposure.mjs';
+import {
+  placeholderPassword,
+  storeExposure,
+} from '#store/postgres-exposure.mjs';
 
 import { FAILED_STOP_MS, STORE_STOP_MS } from './constants.mjs';
 import { Shutdown } from './shutdown.mjs';
@@ -56,6 +60,12 @@ export const startDaemon = async (options = {}) => {
   if (config.executor.agentUser) {
     await useJailFor(node.paths, config.executor.agentUser);
   }
+  const placeholder = placeholderPassword(config.store);
+
+  if (placeholder) {
+    throw invalid(placeholder);
+  }
+
   const shutdown = new Shutdown(log, () => store.hurry(STORE_STOP_MS));
   const store = openStore({
     driver: config.store.driver,

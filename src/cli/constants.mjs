@@ -180,6 +180,25 @@ export const PROJECT_KEYS = Object.freeze(
 /** Pattern of a store URL `init` accepts besides `sqlite`. */
 export const POSTGRES_URL = /^(postgres(ql)?:\/\/|env:|file:)/;
 
+/** Where Debian, Ubuntu and Arch keep the socket of PostgreSQL. */
+export const LOCAL_SOCKET_DIR = '/var/run/postgresql';
+
+/** The database of Vespiary on the PostgreSQL of this machine. */
+export const LOCAL_DATABASE = 'vespiary';
+
+export const LOCAL_DATABASE_WAIT_MS = 5000;
+
+export const OS_RELEASE = '/etc/os-release';
+
+/** The oldest PostgreSQL the migrations have run on. */
+export const MIN_POSTGRES_MAJOR = 14;
+
+/** How long one step of setting PostgreSQL up may take, packages included. */
+export const POSTGRES_STEP_MS = 15 * 60 * 1000;
+
+/** Where Arch's package keeps the server's data. */
+export const ARCH_POSTGRES_DATA = '/var/lib/postgres/data';
+
 export const UNIT_NAME = 'vespiary.service';
 
 /** Holds the daemon's TCP address while it restarts (socket activation). */

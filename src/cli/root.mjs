@@ -45,6 +45,7 @@ const INSTALLERS = new Set([
   'init',
   'install agents',
   'install gpu',
+  'install postgres',
   'install runners',
   'install runtime',
   'install service',

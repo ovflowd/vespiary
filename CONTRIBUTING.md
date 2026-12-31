@@ -245,6 +245,8 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
   check every action is pinned by SHA, permissions are minimal and chart values match templates.
 - Dependabot does not bump `node_version` in `deploy/coder/vm-azure/main.tf`. Change it whenever
   you change the Dockerfile's Node.js version.
+- Dependabot bumps the PostgreSQL image of the Compose files only. Change `postgresql.image` in the
+  chart's values with it; a test compares them.
 
 ## Changesets
 

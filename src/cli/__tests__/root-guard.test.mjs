@@ -32,6 +32,7 @@ const ROOT_COMMANDS = new Set([
   'install agents',
   'install completion',
   'install gpu',
+  'install postgres',
   'install runners',
   'install runtime',
   'install service',

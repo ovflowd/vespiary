@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { storeReason } from '../errors.mjs';
-import { storeExposure } from '../postgres-exposure.mjs';
+import { placeholderPassword, storeExposure } from '../postgres-exposure.mjs';
 
 /**
  * What is said of a database.
@@ -79,4 +79,27 @@ it('says what to do about a certificate that is not trusted', () => {
   );
 
   assert.match(storeReason(error), /self-signed.*sslrootcert=/);
+});
+
+it('refuses the password of an example, and nothing else', () => {
+  for (const url of [
+    'postgres://vespiary:change-me@postgres:5432/vespiary?sslmode=disable',
+    'postgres://vespiary@localhost/vespiary?password=change-me',
+  ]) {
+    assert.match(
+      String(placeholderPassword({ driver: 'postgres', url })),
+      /"change-me".*ALTER ROLE/,
+      url
+    );
+  }
+
+  for (const url of [
+    'postgres://vespiary:hush@localhost/vespiary',
+    'postgres:///vespiary?host=/var/run/postgresql&user=vespiary',
+  ]) {
+    assert.equal(placeholderPassword({ driver: 'postgres', url }), null, url);
+  }
+
+  const path = '/srv/change-me.db';
+  assert.equal(placeholderPassword({ driver: 'sqlite', url: path }), null);
 });

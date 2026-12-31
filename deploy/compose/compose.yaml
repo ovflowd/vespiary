@@ -4,7 +4,8 @@
 #   cp .env.example .env
 #   docker compose up -d
 #   docker compose exec vespiary vespiary setup-code
-# then open http://localhost:7700. With COMPOSE_PROFILES=postgres in .env the store is PostgreSQL instead of SQLite.
+# then open http://localhost:7700. The .env of a new installation says PostgreSQL (COMPOSE_PROFILES=postgres); without
+# that the store is SQLite, in the data volume.
 name: vespiary
 
 services:
@@ -25,6 +26,7 @@ services:
         target: /etc/vespiary/config.yaml
     volumes:
       - vespiary-data:/var/lib/vespiary
+      - database-url:/run/vespiary-db:ro
     read_only: true
     tmpfs:
       - /tmp:mode=1777,size=1g
@@ -44,14 +46,23 @@ services:
     profiles: [postgres]
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
+    # Makes the passwords and the daemon's role on the first start, then runs the image's own entrypoint.
+    entrypoint: [bash, /usr/local/share/vespiary/postgres.sh]
+    command: [postgres]
     environment:
-      POSTGRES_USER: vespiary
-      POSTGRES_DB: vespiary
+      # Only for a database from before the password was made here; else leave it unset.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    configs:
+      - source: database-start
+        target: /usr/local/share/vespiary/postgres.sh
+      - source: database-role
+        target: /docker-entrypoint-initdb.d/vespiary.sql
     volumes:
       - postgres-data:/var/lib/postgresql
+      - database-url:/run/vespiary-db
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U vespiary -d vespiary']
+      # Over TCP: the server that sets a new database up listens on its socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U vespiary -d vespiary']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -59,7 +70,12 @@ services:
 configs:
   bootstrap:
     file: ./config.yaml
+  database-start:
+    file: ../helm/vespiary/files/postgres.sh
+  database-role:
+    file: ../helm/vespiary/files/postgres-role.sql
 
 volumes:
   vespiary-data:
   postgres-data:
+  database-url:

@@ -310,7 +310,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   const storeClock = storeClockFor(store);
   const clock = storeClock ?? createClock();
 
-  await prepareStore(store, storeClock, log);
+  await prepareStore(store, storeClock, log, node);
 
   const services = createServices({
     store,

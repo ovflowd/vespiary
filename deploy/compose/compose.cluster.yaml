@@ -3,7 +3,7 @@
 # (docs/cluster.md).
 # On AppArmor Docker hosts, load deploy/apparmor/vespiary-container first (docs/deployment/docker.md).
 # For nerdctl Compose, see the absolute seccomp path setup in docs/deployment/docker.md#nerdctl.
-#   cp .env.example .env    (set POSTGRES_PASSWORD and VESPIARY_MASTER_KEY)
+#   cp .env.example .env    (set VESPIARY_MASTER_KEY)
 #   docker compose -f compose.cluster.yaml up -d
 #   docker compose -f compose.cluster.yaml exec node-a vespiary setup-code
 # Node A answers on http://localhost:7700 and node B on http://localhost:7701.
@@ -33,7 +33,8 @@ x-node-env: &node-env
   VESPIARY_CLUSTER_MODE: member
   VESPIARY_COMPOSE_FILE: compose.cluster.yaml
   VESPIARY_CONFIG: /etc/vespiary/config.yaml
-  VESPIARY_STORE_URL: postgres://vespiary:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/vespiary?sslmode=disable
+  # The URL with the password the database made, read from its file.
+  VESPIARY_STORE_URL: file:/run/vespiary-db/url
   # Every member decrypts the same secrets table, so they share one master key: `openssl rand -base64 32`.
   VESPIARY_MASTER_KEY: ${VESPIARY_MASTER_KEY:?set VESPIARY_MASTER_KEY in .env (openssl rand -base64 32)}
 
@@ -47,6 +48,7 @@ services:
       VESPIARY_NODE_NAME: node-a
     volumes:
       - node-a-data:/var/lib/vespiary
+      - database-url:/run/vespiary-db:ro
 
   node-b:
     <<: *node
@@ -57,18 +59,25 @@ services:
       VESPIARY_NODE_NAME: node-b
     volumes:
       - node-b-data:/var/lib/vespiary
+      - database-url:/run/vespiary-db:ro
 
   postgres:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
+    entrypoint: [bash, /usr/local/share/vespiary/postgres.sh]
+    command: [postgres]
     environment:
-      POSTGRES_USER: vespiary
-      POSTGRES_DB: vespiary
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    configs:
+      - source: database-start
+        target: /usr/local/share/vespiary/postgres.sh
+      - source: database-role
+        target: /docker-entrypoint-initdb.d/vespiary.sql
     volumes:
       - postgres-data:/var/lib/postgresql
+      - database-url:/run/vespiary-db
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U vespiary -d vespiary']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U vespiary -d vespiary']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -76,8 +85,13 @@ services:
 configs:
   bootstrap:
     file: ./config.cluster.yaml
+  database-start:
+    file: ../helm/vespiary/files/postgres.sh
+  database-role:
+    file: ../helm/vespiary/files/postgres-role.sql
 
 volumes:
   node-a-data:
   node-b-data:
   postgres-data:
+  database-url:

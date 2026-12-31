@@ -323,7 +323,9 @@ const agentServiceLines = options => [
     pathsLine('InaccessiblePaths', options.home, names)
   ),
   pathsLine('InaccessiblePaths', options.userHome, AGENT_HIDDEN_DOTFILES),
-  'InaccessiblePaths=-/run/vespiary-agent -/run/dbus',
+  // No job needs the socket of the machine's PostgreSQL, where the daemon's
+  // database may be.
+  'InaccessiblePaths=-/run/vespiary-agent -/run/dbus -/run/postgresql',
   pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
   ...writableLines(options),
   '',

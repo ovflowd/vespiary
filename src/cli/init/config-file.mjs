@@ -15,7 +15,11 @@ import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
 import { resolveHome } from '#core/paths.mjs';
-import { storeExposure } from '#store/postgres-exposure.mjs';
+import { leftBehind } from '#store/left-behind.mjs';
+import {
+  placeholderPassword,
+  storeExposure,
+} from '#store/postgres-exposure.mjs';
 
 import { SERVICE_KINDS } from '../constants.mjs';
 
@@ -217,10 +221,15 @@ export const writeCheckedConfig = async (
       configFile: staged,
       home,
     });
-    const exposure = created && storeExposure(store);
+    let refused =
+      placeholderPassword(store) || (created && storeExposure(store));
 
-    if (exposure) {
-      throw invalid(exposure);
+    if (!refused) {
+      refused = await leftBehind(store, home);
+    }
+
+    if (refused) {
+      throw invalid(refused);
     }
   } finally {
     await rm(staged, { force: true });

@@ -818,6 +818,9 @@ vespiary init --non-interactive --accept-terms \
   --install-agents claude,codex --service systemd-user
 ```
 
+- `--store sqlite|postgres|<url>` chooses the database of a new installation. `postgres` is this
+  machine's, over its socket ([Database](deployment/bare-metal.md#database)). Without the flag a
+  terminal is asked, and unattended runs use SQLite.
 - `--account <provider[:kind]=source>` takes the kind `key` (the default), `oauth` or `login`. A
   `login` account uses the CLI's own login on this machine and has no source.
 - `--join <url> --token <t>` sets the node up as a satellite of a primary
@@ -895,5 +898,10 @@ rule that let the daemon upgrade its own system packages with apt, each run appr
 and data directory (`vespiary` and `/var/lib/vespiary` by default), `--node` the root-owned Node.js
 the unit runs, `--print` shows what it writes (with `--remove`, what that takes out, removing
 nothing), and `--remove` takes it all out.
+
+`vespiary install postgres` (as root) sets up PostgreSQL on Debian, Ubuntu or Arch for a new
+installation: it lists its commands, asks (`--yes` does not), and runs them. `--user` names the
+daemon's user, `--print` only prints, and an existing server's settings are left alone
+([Database](deployment/bare-metal.md#database)).
 
 `vespiary install completion bash|zsh|fish` prints a completion script.

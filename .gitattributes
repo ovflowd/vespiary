@@ -1,3 +1,5 @@
 # Preserve upstream checksums while checking all other whitespace.
 /web/vendor/markdown-it/markdown-it.esm.min.mjs whitespace=-blank-at-eof
 /web/vendor/mermaid/mermaid.mjs whitespace=-blank-at-eol
+# Mounted into the database's Linux container as they are: a checkout on Windows must keep their line ends.
+/deploy/helm/vespiary/files/* text eol=lf

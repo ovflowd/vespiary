@@ -40,6 +40,59 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if (.Values.postgresql).enabled }}
+      initContainers:
+        # A sidecar: it starts before the daemon, which waits until it answers, and stops after it.
+        - name: postgresql
+          image: {{ .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          restartPolicy: Always
+          command: [bash, /etc/vespiary-db/postgres.sh]
+          args: [postgres, -c, listen_addresses=127.0.0.1]
+          env:
+            - name: VESPIARY_DB_HOST
+              value: 127.0.0.1
+            - name: VESPIARY_GID
+              value: {{ .Values.podSecurityContext.fsGroup | quote }}
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, vespiary, -d, vespiary]
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, vespiary, -d, vespiary]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          {{- with .Values.postgresql.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: database
+              mountPath: /var/lib/postgresql
+            - name: database-url
+              mountPath: /run/vespiary-db
+            - name: database-socket
+              mountPath: /var/run/postgresql
+            - name: database-tmp
+              mountPath: /tmp
+            - name: database-start
+              mountPath: /etc/vespiary-db
+              readOnly: true
+            - name: database-start
+              mountPath: /docker-entrypoint-initdb.d/vespiary.sql
+              subPath: postgres-role.sql
+              readOnly: true
+      {{- end }}
       containers:
         - name: vespiary
           image: {{ include "vespiary.image" . }}
@@ -92,6 +145,10 @@ spec:
                   name: {{ .Values.cluster.nodeToken.existingSecret }}
                   key: {{ .Values.cluster.nodeToken.key }}
             {{- end }}
+            {{- if (.Values.postgresql).enabled }}
+            - name: VESPIARY_STORE_URL
+              value: file:/run/vespiary-db/url
+            {{- end }}
             {{- if $seed }}
             - name: VESPIARY_CONFIG
               value: /etc/vespiary/config/config.yaml
@@ -122,6 +179,11 @@ spec:
               mountPath: /var/lib/vespiary
             - name: tmp
               mountPath: /tmp
+            {{- if (.Values.postgresql).enabled }}
+            - name: database-url
+              mountPath: /run/vespiary-db
+              readOnly: true
+            {{- end }}
             {{- if .Values.masterKey.existingSecret }}
             - name: master-key
               mountPath: /etc/vespiary/master-key
@@ -154,6 +216,22 @@ spec:
         {{- if not .Values.persistence.enabled }}
         - name: data
           emptyDir: {}
+        {{- end }}
+        {{- if (.Values.postgresql).enabled }}
+        - name: database-url
+          emptyDir:
+            medium: Memory
+        - name: database-socket
+          emptyDir: {}
+        - name: database-tmp
+          emptyDir: {}
+        - name: database-start
+          configMap:
+            name: {{ include "vespiary.fullname" . }}-database
+        {{- if not .Values.persistence.enabled }}
+        - name: database
+          emptyDir: {}
+        {{- end }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
@@ -188,4 +266,21 @@ spec:
         resources:
           requests:
             storage: {{ .Values.persistence.size }}
+    {{- if (.Values.postgresql).enabled }}
+    - metadata:
+        name: database
+        {{- with .Values.persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgresql.size }}
+    {{- end }}
   {{- end }}

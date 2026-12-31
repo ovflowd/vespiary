@@ -40,6 +40,17 @@ store:
   existingSecret: ''
   existingSecretKey: uri
 
+postgresql:
+  # A PostgreSQL of this release's own, beside the daemon in its pod, for a new standalone installation: a password is
+  # made on the first start and stays with the data, and the daemon's role owns one database only. Leave store empty.
+  # Turn it on at installation: the chart moves no data from SQLite. On an existing release Kubernetes refuses the
+  # upgrade for its new volume claim, unless persistence is off.
+  enabled: false
+  image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  # The database's own volume, when persistence.enabled.
+  size: 10Gi
+  resources: {}
+
 masterKey:
   # A Secret holding the 32-byte master key (base64 or hex) under `key`. Empty: the daemon writes one to its volume on
   # the first start, which the chart never renders, so Argo CD and `helm template` cannot replace it. Required for

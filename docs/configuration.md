@@ -59,7 +59,10 @@ seed: {} # see Seed below
   daemon runs SQLite on its main thread, so on a slow disk each fsync stalls it; a satellite
   then misses its tunnel pings and drops. Use `NORMAL` there. Restart the daemon after a change.
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
-  password.
+  password. A PostgreSQL on the same machine needs none:
+  `postgres:///vespiary?host=/var/run/postgresql&user=vespiary` logs in as the system user
+  ([Database](deployment/bare-metal.md#database)). The daemon does not start with the password
+  `change-me`.
 - Changing `store` alone does not take the data along: `vespiary store move`
   [copies it and switches](deployment/bare-metal.md#moving-between-sqlite-and-postgresql).
 - For a PostgreSQL on another machine, end `store.url` with `?sslmode=verify-full`, and add

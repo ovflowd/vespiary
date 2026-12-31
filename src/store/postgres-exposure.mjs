@@ -57,3 +57,24 @@ export const storeExposure = ({ driver, url }) => {
       : 'is not encrypted, so others on the way can read its password and data'
   }. Add sslmode=verify-full to store.url, and sslrootcert=/path/ca.pem when the database has an authority of its own. If you trust the network between them, say so with sslmode=${ssl ? 'no-verify' : 'disable'}`;
 };
+
+/**
+ * Whether the password of the database is the one an example shows.
+ *
+ * @param {BootstrapConfig['store']} store - The store's driver and URL
+ * @returns {string | null} What is wrong and what to do, or null
+ */
+export const placeholderPassword = ({ driver, url }) => {
+  if (driver !== 'postgres') {
+    return null;
+  }
+
+  try {
+    return new Client({ connectionString: url }).password === 'change-me'
+      ? 'the password of the database is "change-me", from an example: give its role one of its own (ALTER ROLE ... PASSWORD) and put that in store.url, or with Compose in POSTGRES_PASSWORD and VESPIARY_STORE_URL in .env (docs/deployment/docker.md#upgrades)'
+      : null;
+  } catch {
+    // Connecting says why.
+    return null;
+  }
+};
