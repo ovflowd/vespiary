@@ -67,7 +67,10 @@ async function setup(t, appSecret, method = 'token', host = 'github.com') {
     isDefault: true,
   });
   if (host !== 'github.com') {
-    await services.settings.update('security', { gitHostAllowList: [host] });
+    const { hostname } = new URL(`https://${host}`);
+    await services.settings.update('security', {
+      gitHostAllowList: [hostname],
+    });
     await services.git.updateAccount(
       'ci',
       {},
@@ -632,10 +635,36 @@ for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
     'github.example.com',
     true,
   ],
+  [
+    'ssh://git@github.example.com:2222/acme/demo.git',
+    'mapped candidate on an unverified endpoint',
+    true,
+    'github.example.com:8443',
+    true,
+  ],
+  [
+    'ssh://git@github.example.com:2222/acme/demo.git',
+    'unverified endpoint',
+    true,
+    'github.example.com:8443',
+    false,
+  ],
+  [
+    'ssh://git@github.example.com:2222/acme/other.git',
+    'active candidate',
+    false,
+    'github.example.com:8443',
+    true,
+  ],
 ])) {
-  it(`checks repository-wide cancellation for ${source} with ${evidence}`, async () => {
+  it(`checks repository-wide cancellation for ${source} with ${evidence} from https://${host ?? 'github.com'}/acme/demo.git`, async () => {
     await using t = await createTestServices();
-    const { api, calls, sweep } = await setup(t, undefined, 'token', host);
+    const { api, calls, warnings, sweep } = await setup(
+      t,
+      undefined,
+      'token',
+      host
+    );
     const { kv, projects } = t.services;
     const second = await projects.create({
       name: 'release',
@@ -665,7 +694,11 @@ for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
           : [],
     });
     api.set('/rules/branches/release', []);
-    if (evidence === 'active candidate' || evidence === 'empty lane') {
+    if (
+      evidence === 'active candidate' ||
+      evidence === 'mapped candidate on an unverified endpoint' ||
+      evidence === 'empty lane'
+    ) {
       await kv.set(QUEUE_NAMESPACE, laneKey(second, 'release'), {
         project: second.id,
         base: 'release',
@@ -676,9 +709,11 @@ for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
       });
     }
     await sweep();
+    assert.deepEqual(warnings, []);
     assert.equal(
       calls.some(call => call.startsWith('GET /rules/branches/release?')),
-      (kept && evidence !== 'unverified endpoint') || evidence === 'empty lane',
+      (kept && !evidence.includes('unverified endpoint')) ||
+        evidence === 'empty lane',
       calls.join('\n')
     );
     assert.ok(
