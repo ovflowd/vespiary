@@ -222,6 +222,33 @@ it('is not slow for a test that took long once', () => {
   );
 });
 
+it('takes no test for fast because nothing read a run', () => {
+  const slow = listed('a', { result: 'passed', durationMs: 31_000 });
+  const short = { now, slowMs: 30_000 };
+  /** @param {string} results - Of the runs
+   * @param {(n:number)=>Partial<Run>} more - What is known of each
+   * @returns {string[]} */
+  const labels = (results, more) => {
+    const runs = runsOf(results, more);
+    return labelsOf(testRuns(runs, 'a'), short, testTimes(runs, 'a'));
+  };
+  /** @param {number|null} failures - Of the twelve newest, that name no test
+   * @returns {string[]} */
+  const after = failures =>
+    labels('p'.repeat(24), n =>
+      n < 12 ? { failures } : { failures: 0, tests: [slow] }
+    );
+  assert.deepEqual(after(null), ['slow']);
+  assert.deepEqual(after(0), []);
+  // One time beside many runs that nothing read says nothing either.
+  assert.deepEqual(
+    labels('pppppp', n => ({ tests: n ? [] : [slow] })),
+    []
+  );
+  const most = labels('ppppp', n => ({ tests: n === 4 ? [] : [slow] }));
+  assert.deepEqual(most, ['slow'], 'four of five are enough');
+});
+
 it('knows of a test only what its rows say', () => {
   const runs = runsOf('pfffx', n => ({
     failures: [null, 1, 2, null, 1][n],

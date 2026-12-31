@@ -65,7 +65,7 @@ const byId = (a, b) => (a.id < b.id ? -1 : Number(a.id > b.id));
 /** The tests worth a row: failed, then flaky, then slow ones.
  * @param {CheckRun[]} attempts - One run of a step, with its retry
  * @param {boolean} flaky - Whether the retry passed
- * @returns {{failures:number|null,tests:TestResult[]}} At most 20, and how many failed */
+ * @returns {{failures:number|null,tests:TestResult[]}} At most 20, and how many failed, if a report says so */
 function notable([first, retry], flaky) {
   const before = failedTests(first);
   const after = retry ? failedTests(retry) : before;
@@ -98,7 +98,8 @@ function notable([first, retry], flaky) {
   add(failed.toSorted(byId), 'failed');
   add(passed.toSorted(byId), 'flaky');
   add(slow, 'passed');
-  const known = first.code === 0 || evidenceOf(first) !== undefined;
+  // A green run without a report has no failure, but its times are unknown too.
+  const known = evidenceOf(first) !== undefined;
   return {
     failures: known ? failed.length + passed.length : null,
     tests: [...tests.values()],

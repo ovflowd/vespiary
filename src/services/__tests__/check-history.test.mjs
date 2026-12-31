@@ -230,6 +230,18 @@ for (const driver of DRIVERS) {
       assert.deepEqual(twice, once);
     });
 
+    it('says of a green check only with a report that no test failed', async () => {
+      await landed(commit('a'), [ran(0), ran(1, { compact: report(3) })]);
+      const found = await rows("test=''");
+      assert.deepEqual(
+        new Map(found.map(row => [row.name, row.failures])),
+        new Map([
+          ['npm run lint', null],
+          ['npm test', 0],
+        ])
+      );
+    });
+
     it('takes the commit and the steps from its own job, not from the report', async () => {
       const { countLanded } = t.services.checkHistory;
       const elsewhere = await checked(commit('a'), [ran(0), red], {

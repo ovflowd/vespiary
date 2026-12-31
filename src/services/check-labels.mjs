@@ -139,28 +139,32 @@ function breaksOften(runs, now) {
   return breaks.length >= BREAKS && now - breaks[0].at < QUIET_MS;
 }
 
-/** Of a test only long times are kept, so a pass without one was fast.
+/** Of a test only long times are kept, so a pass without one was fast. That is
+ * only known if something read the tests of the run. The others count as fast
+ * too as long as there are few times to go by.
  * @param {Run[]} runs - Results
  * @returns {number[]} Times to compare with a limit */
-const pacesOf = runs =>
-  timesOf(
-    runs.map(run =>
-      run.durationMs === null && run.result === 'passed'
-        ? { ...run, durationMs: 0 }
-        : run
-    )
+function pacesOf(runs) {
+  const paces = runs.map(run =>
+    run.durationMs === null && run.result === 'passed'
+      ? { ...run, durationMs: 0 }
+      : run
   );
+  const read = paces.filter(
+    (run, i) => runs[i].durationMs !== null || run.failures !== null
+  );
+  return timesOf(read.length < RESULTS_MIN ? paces : read);
+}
 
 /** @param {Run[]} results - One for each commit and branch
  * @param {number} slowMs - From when it is slow
  * @returns {boolean} Whether it usually takes that long, also lately */
 function isSlow(results, slowMs) {
-  const usual = typical(results);
-  const recent = timesOf(usual.slice(0, SLOW_RUNS));
+  const paces = pacesOf(typical(results));
   return (
     enough(results) &&
-    Number(median(pacesOf(usual))) > slowMs &&
-    recent.some(time => time > slowMs)
+    Number(median(paces)) > slowMs &&
+    paces.slice(0, SLOW_RUNS).some(time => time > slowMs)
   );
 }
 
