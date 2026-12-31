@@ -103,6 +103,41 @@ describe('choosing what a project checks over HTTP', () => {
     assert.equal(off.body.chosen, true);
   });
 
+  it('refuses a manager of the project who is no owner', async () => {
+    const mia = await d.services.people.create({
+      name: 'Mia',
+      groups: [{ group: 'admin', projects: [project] }],
+    });
+    const { headers } = await testSession(d.services, {
+      credentialId: `cred-${++sessions}`,
+      personId: mia.id,
+      userLabel: 'Laptop',
+    });
+    const manager = { ...headers, origin: ORIGIN };
+    const { providerOverrides } = await d.services.projects.get(project);
+    await d.services.projects.update(project, {
+      providerOverrides: {
+        ...providerOverrides,
+        checkSteps: {
+          steps: [
+            { name: 'test', command: ['npm', 'test'], run: 'when-it-matters' },
+          ],
+        },
+      },
+    });
+    const held = await d.services.projects.get(project);
+    const shown = await send(manager);
+    assert.equal(shown.status, 200);
+    const { id } = shown.body.steps[0];
+
+    for (const choice of [{ mode: 'everything' }, { alone: { [id]: true } }]) {
+      const refused = await send(manager, choice);
+      assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    }
+    const stored = await d.services.projects.get(project);
+    assert.deepEqual(stored.providerOverrides, held.providerOverrides);
+  });
+
   it('refuses a choice it does not know', async () => {
     const owner = await signIn();
     const { status } = await send(owner, { mode: 'nothing' });

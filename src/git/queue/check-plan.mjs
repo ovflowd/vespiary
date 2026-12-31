@@ -22,7 +22,7 @@ import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { approvalsOf } from './entry-approvals.mjs';
 import { laterNode } from './left-out-checks.mjs';
 import { switchedOn } from './orchestrator-approval.mjs';
-import { wholeCommand } from './planned-checks.mjs';
+import { droppedOf, wholeCommand } from './planned-checks.mjs';
 import { isProtectedPath } from './protected-path.mjs';
 import { replaced } from './range-approval.mjs';
 
@@ -331,9 +331,7 @@ async function followed({ services }, p) {
  * @returns {string[][]} What the check jobs run */
 function commandsFor(steps, left, { facts, whole }) {
   // The queue runs no part of a check: what only needs some files runs whole.
-  const out = new Set(
-    left.flatMap(item => (item.how === 'only' ? [] : [item.name]))
-  );
+  const out = new Set(droppedOf(left));
   return steps.flatMap((step, i) => {
     if (out.has(step.name)) {
       return [];

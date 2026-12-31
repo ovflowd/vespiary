@@ -23,6 +23,9 @@ import {
   submitAll,
 } from './queue-lab.mjs';
 
+/** As an owner who confirmed it: `skipAlone` takes one. */
+const OWNER = { confirmLoosening: async () => {} };
+
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Lab } from './queue-lab.mjs' */
 
@@ -84,9 +87,11 @@ async function planned(t, steps = [{ name: 'e2e', command: e2e }], policy) {
     })),
   };
   const current = await projects.get(p.id);
-  repo.p = await projects.update(p.id, {
-    providerOverrides: { ...current.providerOverrides, checkSteps },
-  });
+  repo.p = await projects.update(
+    p.id,
+    { providerOverrides: { ...current.providerOverrides, checkSteps } },
+    OWNER
+  );
   if (policy?.approvalMode !== 'per-entry') {
     await activateGrant({ ctx, p: repo.p });
   }
@@ -608,6 +613,57 @@ for (const driver of DRIVERS) {
     const again = await ranOf(repo, under);
     assert.deepEqual(again, [test, e2e]);
   });
+
+  for (const [what, more] of [
+    ['has the command of another one as `whole`', { whole: test }],
+    [
+      'picks its tests, all of them by another one',
+      { whole: test, selects: true },
+    ],
+  ]) {
+    it(`lands nothing under a later grant where a dropped check ${what} (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { repo } = await planned(
+        t,
+        [
+          /** @type {any} */ ({
+            name: 'e2e',
+            command: e2e,
+            skipAlone: false,
+            .../** @type {object} */ (more),
+          }),
+        ],
+        { approvalMode: 'per-entry' }
+      );
+      await seed(t, repo, e2e);
+      const current = await t.services.projects.get(repo.p.id);
+      repo.p = await t.services.projects.update(repo.p.id, {
+        providerOverrides: {
+          ...current.providerOverrides,
+          land: {
+            .../** @type {any} */ (current.providerOverrides.land),
+            approvalMode: 'standing',
+          },
+        },
+      });
+      // Nobody can land it unseen while the plan is made.
+      const id = await submit(repo, 'a');
+      const entry = await settled(repo, id, 'needs decision');
+      const ran = await ranOf(repo, entry);
+      assert.deepEqual(ran, [test]);
+      assert.match(entry.needsLook, /a check was left out/);
+
+      await activateGrant(repo);
+      // A grant that covers it would land it within these passes.
+      for (let i = 0; i < 6; i++) {
+        await processProject(repo.ctx, repo.p);
+        await repo.serve();
+      }
+      const entries = await entriesOf(repo);
+      assert.equal(entries.get(id)?.state, 'needs decision');
+      assert.match(entries.get(id)?.needsLook ?? '', /a check was left out/);
+    });
+  }
 
   it(`runs the whole of a check that picks its own tests (${driver})`, async () => {
     await using t = await createTestServices({ driver });

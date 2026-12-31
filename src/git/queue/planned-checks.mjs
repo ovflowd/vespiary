@@ -29,10 +29,17 @@ export const wholeCommand = step =>
 export const entryPolicy = (policy, e) =>
   e.ran ? { ...policy, checks: e.ran } : policy;
 
+/** @param {{name:string,how:string}[]} left - What a plan leaves out
+ * @returns {string[]} The names of the steps it drops: of one that needs only
+ * some files the queue runs all */
+export const droppedOf = left =>
+  left.flatMap(item => (item.how === 'only' ? [] : [item.name]));
+
 /** @param {Step[]} steps - All steps
  * @param {string[][]} run - What the check jobs run
+ * @param {Set<string>} dropped - Names of the steps that the plan drops
  * @returns {string|undefined} Why only a person may approve on these results */
-function needsLook(steps, run) {
+function needsLook(steps, run, dropped) {
   const runs = new Set(run.map(command => JSON.stringify(command)));
   const has = /** @type {(command?:string[])=>boolean} */ (
     command => runs.has(JSON.stringify(command))
@@ -40,8 +47,13 @@ function needsLook(steps, run) {
   if (steps.some(step => step.selects && !has(step.whole))) {
     return OWN_PICK;
   }
+  // The command of another check can stand under `whole`, so for a dropped step
+  // only its own command says that it ran.
   const short = steps.some(
-    step => !step.skipAlone && !has(step.command) && !has(step.whole)
+    step =>
+      !step.skipAlone &&
+      !has(step.command) &&
+      (dropped.has(step.name) || !has(wholeCommand(step)))
   );
   return short ? LEFT_OUT : undefined;
 }
@@ -50,9 +62,7 @@ function needsLook(steps, run) {
  * @returns {string} What the checks of this landing did without, for whoever
  * is asked about it */
 export function leftOut({ plan }) {
-  const names = plan?.followed
-    ? plan.left.flatMap(item => (item.how === 'only' ? [] : [item.name]))
-    : [];
+  const names = plan?.followed ? droppedOf(plan.left) : [];
   return names.length
     ? ` Not run before landing: ${names.join(', ')}. The queue runs that after it landed.`
     : '';
@@ -78,7 +88,8 @@ export function chooseRun(policy, p, e) {
   } else {
     e.ran = run;
   }
-  const why = needsLook(steps, run);
+  const dropped = new Set(planned ? droppedOf(e.plan?.left ?? []) : []);
+  const why = needsLook(steps, run, dropped);
   if (why) {
     e.needsLook = why;
   } else {

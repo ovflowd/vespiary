@@ -7,6 +7,7 @@ import {
   shown,
 } from '#access/sensitive.mjs';
 import { platformLabel } from '#messaging/model.mjs';
+import { leaveOutAloneWords, sameButAlone } from '#services/check-steps.mjs';
 import { PERSON_ACTIONS } from '#services/constants.mjs';
 import { normalizeId } from '#services/identity-names.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
@@ -148,6 +149,33 @@ export const settingsAction = changes => {
 };
 
 /**
+ * The checks a change newly lets be left out of work that lands without a
+ * person, and the fields still to name beside them.
+ *
+ * @param {Project | null} before - The project, or null for a new one
+ * @param {Record<string, unknown>} after - The fields it would have
+ * @param {string[][]} fields - The protected fields that change
+ * @returns {{ alone?: string, named: string[][] }} Its words, and the fields
+ */
+const leftOutAlone = (before, after, fields) => {
+  const next = /** @type {any} */ (after.providerOverrides);
+  const alone = leaveOutAloneWords(
+    String(before?.name ?? after.name),
+    before?.providerOverrides,
+    next
+  );
+  // Where nothing else of the list changes, its sentence says it all.
+  const same =
+    alone &&
+    sameButAlone(before?.providerOverrides.checkSteps, next?.checkSteps);
+
+  return {
+    alone,
+    named: same ? fields.filter(([name]) => name !== 'checkSteps') : fields,
+  };
+};
+
+/**
  * What adding or changing a project does that is on the list of sensitive
  * actions: its folder on the server, its default branch once it exists, and
  * the rules its work lands by.
@@ -163,12 +191,14 @@ export const projectAction = (before, after) => {
     .filter(([name]) => name !== 'source')
     .map(path => (path[0] === 'providerOverrides' ? path.slice(1, 3) : path));
   const project = shown(before?.name ?? after.name);
-  const words = fieldWords(distinct(fields));
+  const { alone, named } = leftOutAlone(before, after, fields);
+  const words = fieldWords(distinct(named));
   const sentences = [
+    ...(alone ? [alone] : []),
     ...(fields.length < paths.length
       ? [`let jobs run in the folder ${shown(after.source)}`]
       : []),
-    ...(fields.length
+    ...(named.length
       ? [
           before
             ? `change ${words} in the project ${project}`
@@ -176,13 +206,25 @@ export const projectAction = (before, after) => {
         ]
       : []),
   ];
+  const sentence = listed(sentences).replace(/^./, start =>
+    start.toUpperCase()
+  );
 
-  return sentences.length
+  if (!sentences.length) {
+    return null;
+  }
+
+  // As loosening the rule of landings: with a passkey, never by the CLI or a
+  // token, which an agent on this server may hold.
+  return alone
     ? {
-        line: 'commands',
-        sentence: listed(sentences).replace(/^./, start => start.toUpperCase()),
+        line: 'landing',
+        sessionOnly: true,
+        page: '/#/projects',
+        where: 'Projects',
+        sentence,
       }
-    : null;
+    : { line: 'commands', sentence };
 };
 
 /**

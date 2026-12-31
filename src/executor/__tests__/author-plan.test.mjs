@@ -65,35 +65,39 @@ for (const {
      * @returns {string[]}
      */
     const command = name => ['/bin/sh', '-c', `echo ${name} >> "$0"`, ran];
-    const project = await h.services.projects.create({
-      name: 'demo',
-      sourceKind: 'git',
-      source: `file://${source}`,
-      defaultBranch: 'main',
-      pushBranches: true,
-      ...(script && { setupCommand: script }),
-      // The last letter is printed, so that the command does not name the file.
-      ...(setup && {
-        setupCommand: `echo '{}' > ${setup.slice(0, -1)}$(printf ${setup.slice(-1)})`,
-      }),
-      providerOverrides: {
-        mergeQueue: {
-          enabled: queue,
-          checks: [command('unit'), command('e2e')],
-        },
-        checkSteps: {
-          steps: [
-            {
-              name: 'e2e',
-              command: command('e2e'),
-              run: 'when-it-matters',
-              skipAlone: true,
-              ...step,
-            },
-          ],
+    const project = await h.services.projects.create(
+      {
+        name: 'demo',
+        sourceKind: 'git',
+        source: `file://${source}`,
+        defaultBranch: 'main',
+        pushBranches: true,
+        ...(script && { setupCommand: script }),
+        // The last letter is printed, so that the command does not name the file.
+        ...(setup && {
+          setupCommand: `echo '{}' > ${setup.slice(0, -1)}$(printf ${setup.slice(-1)})`,
+        }),
+        providerOverrides: {
+          mergeQueue: {
+            enabled: queue,
+            checks: [command('unit'), command('e2e')],
+          },
+          checkSteps: {
+            steps: [
+              {
+                name: 'e2e',
+                command: command('e2e'),
+                run: 'when-it-matters',
+                skipAlone: true,
+                ...step,
+              },
+            ],
+          },
         },
       },
-    });
+      // As an owner who confirmed it: `skipAlone` takes one.
+      { confirmLoosening: async () => {} }
+    );
     const check = {
       // Of a check that picks its own tests, the runs of all of it count.
       item: localItem(

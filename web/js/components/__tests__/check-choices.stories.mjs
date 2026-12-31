@@ -136,6 +136,41 @@ export const ManyChecks = {
   },
 };
 
+/** A check with another time can be allowed to be left out unseen, and taken
+ * back. One that runs before every landing is not offered it.
+ * @type {StoryObj} */
+export const WithoutYou = {
+  render: () =>
+    html`<${CheckChoiceList} choices=${leaving} onChange=${onChange} />`,
+  play: async ({ canvas }) => {
+    const box = canvas.getByRole('checkbox', {
+      name: 'Also leave out when work lands without you: e2e',
+    });
+    await expect(canvas.getAllByRole('checkbox')).toHaveLength(1);
+    await expect(box).not.toBeChecked();
+    onChange.mockClear();
+    await userEvent.click(box);
+    await expect(onChange).toHaveBeenCalledWith({ alone: { e2e: true } });
+  },
+};
+
+/** An allowed check shows it, and unticking takes it back.
+ * @type {StoryObj} */
+export const TakesItBack = {
+  render: () =>
+    html`<${CheckChoiceList}
+      choices=${{ ...leaving, steps: [step('e2e', { run: 'after-landing', alone: true })] }}
+      onChange=${onChange}
+    />`,
+  play: async ({ canvas }) => {
+    const box = canvas.getByRole('checkbox');
+    await expect(box).toBeChecked();
+    onChange.mockClear();
+    await userEvent.click(box);
+    await expect(onChange).toHaveBeenCalledWith({ alone: { e2e: false } });
+  },
+};
+
 /** Choosing a level saves it at once.
  * @type {StoryObj} */
 export const Saves = {

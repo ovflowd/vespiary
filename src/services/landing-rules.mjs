@@ -7,6 +7,7 @@ import { repositoryOf } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { compareVersions, lineOf } from '#updates/versions.mjs';
 
+import { leaveOutAloneWords } from './check-steps.mjs';
 import { assertReachable } from './landing-approvers.mjs';
 import { ownSwitch } from './orchestrator-switch.mjs';
 
@@ -253,6 +254,27 @@ const assertRepository = async (deps, current, next, write) => {
   await assertBeside(deps, { ...next, id: current?.id ?? null }, write);
 };
 
+/** Letting a check be left out of work that lands without a person is
+ * confirmed as a loosening, here also for writers that ask nothing themselves,
+ * such as a seed.
+ * @param {{ providerOverrides?: Record<string, any> }} data - What is written
+ * @param {Project | null} current - The project, none for a new one
+ * @param {{ before: Rules, after: Rules, project: { id: string | null, name: string }, confirm?: ConfirmLoosening }} write - The write */
+const assertLeftOutAlone = async (data, current, { confirm, ...change }) => {
+  const words = leaveOutAloneWords(
+    change.project.name,
+    current?.providerOverrides,
+    data.providerOverrides
+  );
+  if (words) {
+    await askOwner(confirm, {
+      ...change,
+      ownRule: current !== null,
+      sentence: words.replace(/^./, start => start.toUpperCase()),
+    });
+  }
+};
+
 /**
  * A write of a project may not loosen its landing approval rule by itself, nor
  * get around one by way of the repository.
@@ -283,6 +305,12 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
       /** @type {OwnRules | undefined} */ (after?.rules)
     ),
     ownRule: current !== null,
+    confirm,
+  });
+  await assertLeftOutAlone(data, current, {
+    before: applied,
+    after: rules,
+    project,
     confirm,
   });
 

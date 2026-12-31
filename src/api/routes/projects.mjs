@@ -294,6 +294,7 @@ export const checkChoiceBody = z.strictObject({
       z.enum(['always', 'when-it-matters', 'after-landing'])
     )
     .optional(),
+  alone: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.boolean()).optional(),
 });
 
 /**

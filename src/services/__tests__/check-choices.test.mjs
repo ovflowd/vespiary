@@ -227,3 +227,35 @@ it('takes no leave to be left out unseen from a check that always ran', async ()
     assert.equal(step.skipAlone, false);
   }
 });
+
+it('allows leaving a check out unseen one by one, and takes it back', async () => {
+  const listed = await chosen(project(), { mode: 'needed' });
+  const id = localItem(unit);
+
+  const on = await chosen(listed, { alone: { [id]: true } });
+
+  const shown = await checkChoices(services(), on);
+  assert.deepEqual(
+    shown.steps.map(step => step.alone),
+    [false, true]
+  );
+  const off = await chosen(on, { alone: { [id]: false } });
+  assert.deepEqual(off, listed);
+  // Also while everything is checked, without turning a check on there.
+  const all = await chosen(on, { mode: 'everything' });
+  const taken = await chosen(all, { alone: { [id]: false } });
+  assert.equal(taken.providerOverrides.checkSteps.checkAll, true);
+  assert.equal(taken.providerOverrides.checkSteps.steps[1].skipAlone, false);
+  for (const before of [all, project()]) {
+    await assert.rejects(chosen(before, { alone: { [id]: true } }), {
+      code: 'E_INVALID',
+    });
+  }
+  await assert.rejects(
+    chosen(listed, {
+      runs: { [id]: 'always' },
+      alone: { [id]: true },
+    }),
+    { code: 'E_INVALID' }
+  );
+});
