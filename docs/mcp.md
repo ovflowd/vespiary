@@ -405,6 +405,11 @@ the reviewed result or the previous review's findings. Owners can also configure
 
 Every wake lists pending requests and their age. Use `list_requests` with `waiting_on=agent`,
 then use `request_reply`, `request_close`, or `request_escalate` with a reason within that wake.
+A reply by a person on the request they wrote in chat or on the dashboard is their next message
+rather than an answer: the request waits for the orchestrator again, and what an owner writes on
+the dashboard is typed in as their chat message is. `list_requests` shows the last replies of a
+waiting request. An answer or close sent before the orchestrator was told of such a reply is
+refused once, so that it reads it first.
 Escalation hands the original thread to an owner. The existing `reply` with `escalate=true`
 still creates a yes/no approval when one is needed. After 10 minutes without an answer, the
 daemon hands an agent's request to an owner. A person's chat or dashboard message keeps waiting on

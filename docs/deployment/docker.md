@@ -15,7 +15,7 @@ After cloning the release, prepare the Docker host with the
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary/deploy/compose
-sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.2.1|' .env.example > .env
+sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.2.2|' .env.example > .env
 docker compose up -d
 docker compose exec vespiary vespiary setup-code
 ```
@@ -231,7 +231,7 @@ docker run -d --name vespiary --restart unless-stopped \
   --read-only --tmpfs /tmp:size=1g --cap-drop ALL --security-opt no-new-privileges \
   --security-opt seccomp=deploy/coder/docker/vespiary-seccomp.json \
   --security-opt apparmor=vespiary-container \
-  ghcr.io/ovflowd/vespiary:0.2.1
+  ghcr.io/ovflowd/vespiary:0.2.2
 docker exec vespiary vespiary config add dashboard.origins http://localhost:7700
 docker exec vespiary vespiary setup-code
 ```

@@ -656,6 +656,27 @@ for (const [source, evidence, kept, host, mapped] of /** @type {const} */ ([
     'github.example.com:8443',
     true,
   ],
+  [
+    'ssh://git@github.example.com.:2222/acme/demo.git',
+    'mapped candidate on an unverified endpoint',
+    true,
+    'github.example.com:8443',
+    true,
+  ],
+  [
+    'ssh://git@github.example.com.:2222/acme/demo.git',
+    'unverified endpoint',
+    true,
+    'github.example.com:8443',
+    false,
+  ],
+  [
+    'ssh://git@github.example.com.:2222/acme/other.git',
+    'active candidate',
+    false,
+    'github.example.com:8443',
+    true,
+  ],
 ])) {
   it(`checks repository-wide cancellation for ${source} with ${evidence} from https://${host ?? 'github.com'}/acme/demo.git`, async () => {
     await using t = await createTestServices();

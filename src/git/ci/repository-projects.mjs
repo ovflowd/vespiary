@@ -14,10 +14,11 @@ import { parseRemote, repositoryHost } from '../remote.mjs';
 export async function repositoryProjects(services, { repo, target }) {
   const projects = await services.projects.list();
   const path = repo.path.toLowerCase();
-  // The HTTPS port says nothing about the SSH endpoint. Ignore it only
-  // when looking for plausible aliases, not when checking their account.
+  // Ignore ports and trailing DNS dots when looking for plausible SSH aliases.
+  // Verify the mapping against the original remote and installation URL.
   const sshBase = new URL(target.baseUrl);
   sshBase.port = '';
+  sshBase.hostname = sshBase.hostname.replace(/\.$/, '');
   const shared = [];
   for (const project of projects) {
     const remote = project.sourceKind === 'git' && parseRemote(project.source);
@@ -32,8 +33,15 @@ export async function repositoryProjects(services, { repo, target }) {
       shared.push(project);
       continue;
     }
-    const alternate = relativeRepository(sshBase.href, remote, 'ssh');
-    if (remote.transport !== 'ssh' || alternate?.toLowerCase() !== path) {
+    if (remote.transport !== 'ssh') {
+      continue;
+    }
+    const alternate = relativeRepository(
+      sshBase.href,
+      { ...remote, host: remote.host.replace(/\.?(?::\d+)?$/, '') },
+      'ssh'
+    );
+    if (alternate?.toLowerCase() !== path) {
       continue;
     }
     const mapping = await services.git.getMapping(project.id);

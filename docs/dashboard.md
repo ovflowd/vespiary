@@ -410,6 +410,12 @@ explanation. A message from a person stays with the orchestrator, so it is still
 orchestrator recovers, and the other owners are notified. The warning in `vespiary doctor` stays
 until the request is handled.
 
+A reply to a request you wrote yourself, in chat or on the dashboard, is your next message and
+not an answer to it. It stays under
+**Replies** as yours, goes to the orchestrator as a chat message would, and is never sent back to
+you. When the request came from your dashboard chat, the reply shows there as your own message. If
+you close the request with it, it is only saved.
+
 Vespiary labels automatic replies **Answered by Vespiary**. Owners can add
 [Standing answers](configuration.md#requests) for recurring job questions in Settings.
 
