@@ -285,12 +285,15 @@ const rejectedConnection = (previous, now) => {
 };
 
 /**
- * Preserve tool eligibility when first recording a legacy account's grants.
+ * Carry local settings forward when refreshing the credential's grant report.
  * @param {Connection} state - New report
  * @param {Connection|null|undefined} previous - Stored report
  */
-const preserveLegacyTools = (state, previous) => {
+const preserveLocalSettings = (state, previous) => {
   state.legacyTools = previous ? previous.legacyTools : true;
+  if (previous?.ciBeforeWrite !== undefined) {
+    state.ciBeforeWrite = previous.ciBeforeWrite;
+  }
 };
 
 /**
@@ -338,7 +341,7 @@ export const verifyConnection = async (deps, snapshot) => {
       expiresAt: account.expiresAt,
     });
     keepPendingRequests(state, previous, deps.host.now());
-    preserveLegacyTools(state, previous);
+    preserveLocalSettings(state, previous);
   } catch (error) {
     if (
       !previous ||
@@ -387,7 +390,7 @@ export const replacePat = async (deps, account, selected, credential) => {
     token,
   });
   validateReplacement(state, previous.inspection, confirmWrites);
-  state.legacyTools = previous.legacyTools;
+  preserveLocalSettings(state, previous);
   const saved = await deps.services.git.updateAccount(
     account.id,
     { secret: token, expiresAt: state.inspection.expiresAt },

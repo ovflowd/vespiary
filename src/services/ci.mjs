@@ -2,11 +2,17 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { branchJob } from '#git/branches/work-target.mjs';
+import { replaced, repositoryKey } from '#git/ci/replaced.mjs';
 import { parseRemote } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
-/** @import {Project,Job,ServiceDeps,Services} from './types.d.ts' */
+import { publicationLineage } from './job-branch.mjs';
+import { createKvService } from './kv.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import {Project,Job,ServiceDeps,Services,QueueDeps} from './types.d.ts' */
 /** @import {Watch,Snapshot,Result} from '#git/ci/types.d.ts' */
 
 export const ciSettings = z.strictObject({
@@ -75,6 +81,53 @@ export async function published(deps, project, { pushed, commit }) {
     /^[a-f0-9]{40}$/.test(commit)
   ) {
     await schedule(deps, project, commit);
+  }
+}
+
+/** Consume the receipt from this attempt without persisting it in job metadata.
+ * @param {QueueDeps} deps - Primary
+ * @param {Row} row - Current lease
+ * @param {Record<string,unknown>} fields - Executor metadata
+ * @returns {Promise<Record<string,unknown>>} Remaining result fields */
+export async function publishedJob(deps, row, { replacedCommit, ...fields }) {
+  await published(deps, row.project_id, fields);
+  if (replacedCommit) {
+    await satelliteUpdate(deps, row, fields, replacedCommit);
+  }
+  return fields;
+}
+
+/** Bind a satellite's receipt to its leased job, source and assigned branch.
+ * @param {QueueDeps} deps - Primary
+ * @param {Row} row - Locked lease
+ * @param {Record<string,unknown>} metadata - This attempt's evidence
+ * @param {unknown} previous - Advertised SHA */
+async function satelliteUpdate(deps, row, metadata, previous) {
+  const { branch } = row;
+  const { mergeSource, mergeBranch, commit, pushed } = metadata;
+  const owner = branch && branchJob(branch);
+  if (
+    row.mode !== 'rw' ||
+    !owner ||
+    branch !== mergeBranch ||
+    pushed !== true ||
+    typeof previous !== 'string' ||
+    typeof commit !== 'string' ||
+    previous === commit ||
+    !/^[a-f0-9]{40}$/.test(commit)
+  ) {
+    return;
+  }
+  const project = await deps.projects.get(row.project_id, { idOnly: true });
+  if (
+    project.sourceKind !== 'git' ||
+    repositoryKey(project.source) !== mergeSource
+  ) {
+    return;
+  }
+  const lineage = await publicationLineage(deps, project.id, [row.id]);
+  if (lineage.includes(owner)) {
+    await replaced(createKvService(deps), project, branch, previous);
   }
 }
 

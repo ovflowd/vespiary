@@ -147,6 +147,8 @@ export interface SealPlan {
 }
 
 export interface FinalizeResult {
+  /** Satellite receipt for a confirmed fast-forward. */
+  replacedCommit?: string;
   replay?: ReplayReport;
   subjectBody?: string;
   issueText?: string;

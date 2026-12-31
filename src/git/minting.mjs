@@ -9,7 +9,7 @@ import {
   GITLAB_TOOLS_SCOPES,
 } from './constants.mjs';
 import { hostIdentifier, ownerRepo } from './hosts.mjs';
-import { expectOk, hostRequest } from './http.mjs';
+import { expectOk, HostHttpError, hostRequest } from './http.mjs';
 
 /** @import { HostDeps } from './types.d.ts' */
 
@@ -25,6 +25,23 @@ const PROJECT_TOKEN_DAYS = 2;
 
 /** GitLab's Developer access level, the lowest that opens merge requests. */
 const GITLAB_DEVELOPER = 30;
+
+/** GitHub explicitly refused the requested installation permissions. */
+export class InstallationGrantDenied extends HostHttpError {}
+
+/** @param {Awaited<ReturnType<typeof hostRequest>>} response - Token mint reply
+ * @returns {boolean} Whether the installation lacks the requested grant */
+function grantRefused(response) {
+  const message = response.body?.message;
+  return (
+    response.status === 422 &&
+    !response.headers.has('retry-after') &&
+    response.headers.get('x-ratelimit-remaining') !== '0' &&
+    typeof message === 'string' &&
+    message.replace(/\.$/, '') ===
+      'The permissions requested are not granted to this installation'
+  );
+}
 
 /**
  * A GitHub App's JWT (RS256), valid for nine minutes and backdated a minute
@@ -152,6 +169,9 @@ export const mintInstallationToken = async (deps, app, request) => {
       },
     }
   );
+  if (grantRefused(response)) {
+    throw new InstallationGrantDenied(response, 'mint an installation token');
+  }
   expectOk(response, 'mint an installation token');
   const expires = response.body?.expires_at;
   const expiresAt =
