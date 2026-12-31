@@ -8,6 +8,8 @@ import { fromFlag, fromJson, num, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 import { DELIVERY_KINDS } from '#web/lib/notification-defaults.mjs';
 
+import { deliveredKeys } from './notification-digests.mjs';
+
 /** @import {ServiceDeps,KvService} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Message,enrollBody} from '#messaging/push/sender.mjs' */
@@ -16,7 +18,7 @@ import { DELIVERY_KINDS } from '#web/lib/notification-defaults.mjs';
 /** @typedef {{id:string,label:string,createdAt:number,lastSentAt:number|null,broken:boolean}} Device */
 /** @typedef {{id:string,last:number|null,seen:Set<string>}} Due */
 /** @typedef {{complete:()=>Promise<boolean>}} Submission */
-/** @typedef {{message:Message,keys:string[],visible:string[],leading:()=>Promise<boolean>,request?:typeof fetch}|{message:{kind:"test",more:false},keys:[],request?:never}} Batch */
+/** @typedef {{message:Message,keys:string[],leading:()=>Promise<boolean>,request?:typeof fetch}|{message:{kind:"test",more:false},keys:[],request?:never}} Batch */
 /** @typedef {z.infer<typeof enrollBody> & {unread:string[]}} Enrollment */
 /**
  * @typedef {{
@@ -108,7 +110,7 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
     const passkey = await credential(deps, person, session);
     const fingerprint = digest(endpoint);
     const own = await store.all(
-      `SELECT id, endpoint_digest FROM push_devices WHERE person_id = ?${lock}`,
+      `SELECT id, endpoint_digest, sent FROM push_devices WHERE person_id = ?${lock}`,
       [person]
     );
     const existing = own.find(row => row.endpoint_digest === fingerprint);
@@ -141,7 +143,7 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
         label,
         fingerprint,
         sealed,
-        toJson(unread.slice(-1000)),
+        toJson(deliveredKeys(fromJson(existing?.sent, []), unread)),
         now,
       ]
     );
@@ -161,15 +163,10 @@ function enroll(deps, person, session, { endpoint, keys, label, unread }) {
 /** Apply an outcome only to the same enrollment, even after re-enrollment.
  * @param {ServiceDeps} deps - Store and clock
  * @param {Row} row - Submitted device
- * @param {{keys:string[],visible?:string[]}} batch - Newly delivered keys and all in the inbox
+ * @param {{keys:string[]}} batch - Newly delivered keys
  * @param {{status:number,retryAfter:string|null}} result - HTTP outcome
  */
-async function finish(
-  { store, clock },
-  row,
-  { keys, visible },
-  { status, retryAfter }
-) {
+async function finish({ store, clock }, row, { keys }, { status, retryAfter }) {
   const where = ' WHERE id=? AND sealed=?';
   const match = [row.id, row.sealed];
   const now = clock.now();
@@ -182,13 +179,7 @@ async function finish(
       );
       return;
     }
-    // What is still in the inbox goes last: once forgotten, it alerts again.
-    const shown = new Set(visible);
-    const seen = fromJson(row.sent, []).toSorted(
-      /** @type {(a:string,b:string)=>number} */
-      (a, b) => Number(shown.has(a)) - Number(shown.has(b))
-    );
-    const sent = toJson([...seen, ...keys].slice(-1000));
+    const sent = toJson(deliveredKeys(fromJson(row.sent, []), keys));
     await store.run(
       `UPDATE push_devices SET sent=?,last_sent_at=?,failures=0,retry_at=NULL${
         where

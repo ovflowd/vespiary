@@ -1,9 +1,11 @@
 import { DIGEST_PENDING, DIGEST_SENT, inboxOf } from './notifications.mjs';
 
+/** @import {OccurrenceGroups} from './notification-groups.mjs' */
 /** @import {Person,ServiceDeps,Services} from './types.d.ts' */
 
 // Keep the original namespace so existing completion lines still replay.
 const DIGEST_POSITIONS = 'notification-sent-completions';
+const REPLAY_LIMIT = 1000;
 
 /**
  * @param {Services} services - Shared delivery state
@@ -19,6 +21,16 @@ export const savePending = async (services, id, queue) => {
 };
 
 /**
+ * Preserve occurrence markers across changes to inbox visibility and paging.
+ * @param {Iterable<string>} previous - Durable delivery history
+ * @param {Iterable<string>} sent - Occurrences carried by the accepted batch
+ * @returns {string[]} Unique delivered occurrence keys
+ */
+export const deliveredKeys = (previous, sent) => [
+  ...new Set([...previous, ...sent]),
+];
+
+/**
  * Record successful delivery independently of the remaining batch's age.
  * @param {{services:Services,clock:ServiceDeps['clock']}} deps - Leader messaging
  * @param {string} id - Personal channel key
@@ -29,15 +41,12 @@ export const recordBatch = async (
   id,
   { seen, queue, sent, channel }
 ) => {
-  for (const { row, keys } of sent) {
-    for (const key of keys) {
-      seen.add(key);
-      delete queue[key];
-    }
-    seen.add(row.key);
+  const carried = sent.flatMap(({ keys }) => keys);
+  for (const key of carried) {
+    delete queue[key];
   }
   await services.kv.transaction(async () => {
-    const keys = [...seen].slice(-1000);
+    const keys = deliveredKeys(seen, carried);
     await services.kv.set(DIGEST_SENT, id, keys);
     if (channel === 'web') {
       const previous = await services.kv.get(DIGEST_POSITIONS, id);
@@ -45,7 +54,8 @@ export const recordBatch = async (
       for (const { row } of sent) {
         positions[row.key] = row.at;
       }
-      const live = keys.filter(key => Object.hasOwn(positions, key));
+      // Bound the lookback for archived chat lines independently of deduplication.
+      const live = Object.keys(positions).slice(-REPLAY_LIMIT);
       if (live.length) {
         await services.kv.set(
           DIGEST_POSITIONS,
@@ -66,19 +76,20 @@ export const recordBatch = async (
  * @param {Services['kv']} kv - Shared delivery state
  * @param {ServiceDeps['clock']} clock - Current time
  * @param {() => Services} services - Initialized services
- * @returns {(person:Person) => ReturnType<typeof inboxOf>} A scoped digest reader
+ * @returns {(person:Person, occurrenceGroups?:OccurrenceGroups) => ReturnType<typeof inboxOf>} A scoped digest reader
  */
-export const digestInbox = (kv, clock, services) => async person => {
-  const id = `person:${person.id}:web`;
-  const [pending, sent, positions] = await Promise.all([
-    kv.get(DIGEST_PENDING, id),
-    kv.get(DIGEST_SENT, id),
-    kv.get(DIGEST_POSITIONS, id),
-  ]);
-  const keep = new Set(sent);
-  return inboxOf(services(), person, clock.now(), {
-    limit: Infinity,
-    keep,
-    pending: { ...positions, ...pending },
-  });
-};
+export const digestInbox =
+  (kv, clock, services) => async (person, occurrenceGroups) => {
+    const id = `person:${person.id}:web`;
+    const [pending, sent, positions] = await Promise.all([
+      kv.get(DIGEST_PENDING, id),
+      kv.get(DIGEST_SENT, id),
+      kv.get(DIGEST_POSITIONS, id),
+    ]);
+    return inboxOf(services(), person, clock.now(), {
+      limit: Infinity,
+      occurrenceGroups,
+      keep: new Set(sent?.slice(-REPLAY_LIMIT)),
+      pending: { ...positions, ...pending },
+    });
+  };

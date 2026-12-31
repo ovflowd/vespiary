@@ -694,6 +694,7 @@ describe('whatsapp platform', () => {
     const { platform, sock } = await setup({
       linked: true,
       participants: [{ id: lidOnly }],
+      accounts: { 15555550123: ALICE_LID },
     });
     await platform.start();
     sock().open();

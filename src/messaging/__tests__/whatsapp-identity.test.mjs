@@ -1356,7 +1356,12 @@ for (const claim of [
   });
 }
 
-for (const failure of ['phone-to-LID directory', 'group roster']) {
+for (const failure of [
+  'phone-to-LID directory',
+  'group roster',
+  'missing phone-to-LID mapping',
+  'ambiguous phone-to-LID mapping',
+]) {
   it(`retries a queued WhatsApp reply after failure of the ${failure}`, async t => {
     const members = [ALICE_LID];
     const { services, receive, hub, socket, sent } = await setup(t, {
@@ -1378,6 +1383,17 @@ for (const failure of ['phone-to-LID directory', 'group roster']) {
       socket(),
       failure === 'group roster' ? 'groupMetadata' : 'executeUSyncQuery',
       async () => {
+        if (failure === 'missing phone-to-LID mapping') {
+          return { list: [] };
+        }
+        if (failure === 'ambiguous phone-to-LID mapping') {
+          return {
+            list: [
+              { id: jid(PHONES.alice), lid: ALICE_LID },
+              { id: jid(PHONES.alice), lid: CAROL_LID },
+            ],
+          };
+        }
         throw new Error('Temporary WhatsApp outage');
       }
     );

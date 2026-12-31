@@ -1,5 +1,6 @@
 import { grantedIn, isGranted, isGrantedEverywhere } from '#access/groups.mjs';
 import { can, historyGrants, projectResource } from '#access/index.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
@@ -7,7 +8,8 @@ import { digestBatch, digestLine } from './notifications.mjs';
 import { listensTo } from './permissions.mjs';
 import { notificationPosts } from './web-chat-notices.mjs';
 
-/** @import { inboxOf } from './notifications.mjs' */
+/** @import { digestInbox } from './notification-digests.mjs' */
+/** @import { OccurrenceGroups } from './notification-groups.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {Person,ServiceDeps,Services,WebChatMessage} from './types.d.ts' */
 
@@ -43,7 +45,7 @@ export const messageOf = (row, lines) => {
 /**
  * @typedef {ServiceDeps & {
  * people: Services['people'],
- * inbox: (person: Person) => ReturnType<typeof inboxOf>
+ * inbox: ReturnType<typeof digestInbox>
  * }} ChatDeps
  */
 
@@ -282,13 +284,12 @@ const digestLines = async (deps, person, lines) => {
     [person.id]
   );
   if (digest) {
-    const { items } = await deps.inbox(person);
-    for (const row of items) {
-      lines.set(row.key, digestLine(row));
-      if (row.kind === 'activity') {
-        for (const entry of row.history ?? []) {
-          lines.set(entry.key, digestLine({ ...row, ...entry }));
-        }
+    /** @type {OccurrenceGroups} */
+    const groups = new Map();
+    const { items } = await deps.inbox(person, groups);
+    for (const { key } of items) {
+      for (const { row } of groups.get(key) ?? []) {
+        lines.set(row.key, digestLine(scrubRecord(row)));
       }
     }
   }

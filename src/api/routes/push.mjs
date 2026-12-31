@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { testDevice } from '#messaging/push/delivery.mjs';
 import { checkBody, enrollBody } from '#messaging/push/sender.mjs';
+import { unreadOccurrences } from '#services/notification-groups.mjs';
 import { inboxOf } from '#services/notifications.mjs';
 
 import { audit } from '../audit.mjs';
@@ -10,6 +11,7 @@ import { SECRET_LIMIT } from '../auth/schemas.mjs';
 import { idParams, validate } from '../validation.mjs';
 
 /** @import {SensitiveAction} from '#access/sensitive.mjs' */
+/** @import {OccurrenceGroups} from '#services/notification-groups.mjs' */
 /** @import {FastifyRequest} from 'fastify' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
 
@@ -77,17 +79,20 @@ export const pushRoutes = [
       const input = validate(enrollBody, request.body, 'body');
       const recipient = await ctx.services.people.get(person, { idOnly: true });
       // All that a device remembers, which is more than one delivery reads.
+      /** @type {OccurrenceGroups} */
+      const occurrenceGroups = new Map();
       const { items } = await inboxOf(
         ctx.services,
         recipient,
         ctx.clock.now(),
         {
           limit: 1000,
+          occurrenceGroups,
         }
       );
       const { id, label } = await devices.enroll(person, session, {
         ...input,
-        unread: items.filter(row => !row.read).map(row => row.key),
+        unread: unreadOccurrences(items, occurrenceGroups).map(row => row.key),
       });
       await audit(ctx.services, request, {
         action: 'push.enroll',

@@ -15,6 +15,7 @@ import { derive } from './notification-inbox.mjs';
 import { readableProjects } from './read-scope.mjs';
 
 /** @import {Person, Services} from './types.d.ts' */
+/** @import {OccurrenceGroups} from './notification-groups.mjs' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
 const hour = 3600000;
 const namespace = 'notifications';
@@ -111,7 +112,7 @@ export const inboxRecipient = owner =>
  * @param {Services} services - Current data
  * @param {Person} person - Current recipient
  * @param {number} now - Clock
- * @param {{limit?:number,keep?:ReadonlySet<string>,pending?:Record<string,number>,unreadGroups?:Map<string,Item[]>}} [options] - Window, retained digest keys and optional unread occurrences
+ * @param {{limit?:number,keep?:ReadonlySet<string>,pending?:Record<string,number>,occurrenceGroups?:OccurrenceGroups}} [options] - Window, retained digest keys and optional visible occurrences
  * @returns {Promise<Awaited<ReturnType<typeof notifications>> & {
  * projectIds: string[] | null
  * }>} Scoped inbox
@@ -120,7 +121,7 @@ export const inboxOf = async (
   services,
   person,
   now,
-  { limit = 500, keep, pending, unreadGroups } = {}
+  { limit = 500, keep, pending, occurrenceGroups } = {}
 ) => {
   const projectIds = await readableProjects(services.projects, person);
   const inbox = await notifications(
@@ -134,7 +135,14 @@ export const inboxOf = async (
       admin: can(person, 'settings.edit'),
     },
     now,
-    { cursor: 0, limit, groupAdvisories: false, keep, pending, unreadGroups }
+    {
+      cursor: 0,
+      limit,
+      groupAdvisories: false,
+      keep,
+      pending,
+      occurrenceGroups,
+    }
   );
   return { ...inbox, projectIds };
 };
@@ -193,7 +201,7 @@ export const digestBatch = (
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean,keep?:ReadonlySet<string>,pending?:Record<string,number>,unreadGroups?:Map<string,Item[]>}} page - Window and optional personal action or delivery data
+ * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean,keep?:ReadonlySet<string>,pending?:Record<string,number>,occurrenceGroups?:OccurrenceGroups}} page - Window and optional personal action or delivery data
  * @returns {Promise<{ delivery: z.infer<typeof deliverySchema> | undefined,
  * deliveryRevision: string, reviews: any[], activityUnread: boolean, muted:
  * string[], unread: number, latestAt: number | undefined, count: number,
@@ -228,7 +236,7 @@ export const notifications = async (s, scope, now, page) => {
     now,
     groupAdvisories: page.groupAdvisories,
     keep,
-    unreadGroups: page.unreadGroups,
+    occurrenceGroups: page.occurrenceGroups,
   });
   const actions = feed.filter(row => row.actionable && !row.read);
   const query = page.query?.toLowerCase();

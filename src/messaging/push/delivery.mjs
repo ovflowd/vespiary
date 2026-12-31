@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { unreadOccurrences } from '#services/notification-groups.mjs';
 import { inboxOf, deliverySchema } from '#services/notifications.mjs';
 
 import { lookupRecipient } from '../direct-message.mjs';
@@ -7,6 +8,7 @@ import { deliveryFilter, scheduled } from '../notification-delivery.mjs';
 import { silent } from '../schedule.mjs';
 
 /** @import {Services,Person} from '#services/types.d.ts' */
+/** @import {OccurrenceGroups} from '#services/notification-groups.mjs' */
 /** @import {Item} from '#services/notification-sources.mjs' */
 /** @import {HubDeps} from '../types.d.ts' */
 /** @typedef {HubDeps & {fetch?:typeof fetch}} PushDeps */
@@ -63,14 +65,17 @@ async function deliverPerson(deps, id) {
     return;
   }
   const now = clock.now();
-  const { items, delivery, projectIds } = await inboxOf(services, person, now);
+  /** @type {OccurrenceGroups} */
+  const occurrenceGroups = new Map();
+  const { items, delivery, projectIds } = await inboxOf(services, person, now, {
+    occurrenceGroups,
+  });
   if (!delivery) {
     return;
   }
-  const visible = items.map(row => row.key);
-  const eligible = items
-    .filter(row => !row.read)
-    .filter(deliveryFilter(delivery, now));
+  const eligible = unreadOccurrences(items, occurrenceGroups).filter(
+    deliveryFilter(delivery, now)
+  );
   const started = [];
   try {
     for (const device of due) {
@@ -96,7 +101,6 @@ async function deliverPerson(deps, id) {
         person,
         projectIds,
         delivery,
-        visible,
       });
       started.push(submission);
     }
@@ -110,15 +114,10 @@ async function deliverPerson(deps, id) {
  * @param {PushDeps} deps - Leader hub
  * @param {string} deviceId - Device
  * @param {Item[]} pending - Unsent items in urgency order
- * @param {{person:Person,projectIds:string[]|null,delivery:ReturnType<typeof deliverySchema.parse>,visible:string[]}} snapshot - Inbox scope and keys
+ * @param {{person:Person,projectIds:string[]|null,delivery:ReturnType<typeof deliverySchema.parse>}} snapshot - Inbox scope and keys
  * @returns {ReturnType<Services['pushDevices']['start']>} Pending outcome when a request started
  */
-function startBatch(
-  deps,
-  deviceId,
-  pending,
-  { person, projectIds, delivery, visible }
-) {
+function startBatch(deps, deviceId, pending, { person, projectIds, delivery }) {
   const { services, clock, hub, fetch } = deps;
   const { id } = person;
   const kind = kindOf(pending[0]);
@@ -148,7 +147,6 @@ function startBatch(
       return services.pushDevices.start(id, deviceId, {
         message: { kind, more },
         keys: pending.map(row => row.key),
-        visible,
         leading: hub.leading,
         request: fetch,
       });

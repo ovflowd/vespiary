@@ -1,5 +1,18 @@
 /** @import {Item} from './notification-sources.mjs' */
 
+/** @typedef {Map<string, {row:Item, unread:boolean}[]>} OccurrenceGroups */
+
+/**
+ * Find unread occurrences behind a page of grouped inbox entries.
+ * @param {{key:string}[]} items - Visible group headlines
+ * @param {OccurrenceGroups} groups - Occurrences with their own read states
+ * @returns {Item[]} Unread occurrences in inbox order
+ */
+export const unreadOccurrences = (items, groups) =>
+  items.flatMap(({ key }) =>
+    (groups.get(key) ?? []).flatMap(({ row, unread }) => (unread ? [row] : []))
+  );
+
 const hour = 3600000;
 const day = 24 * hour;
 const limit = 50;
@@ -171,7 +184,7 @@ const worst = (group, state) =>
 /**
  * Rebuild after a personal change so hidden rows cannot stay in a group.
  * @param {Item[]} rows - Current sources
- * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean,keep?:ReadonlySet<string>,unreadGroups?:Map<string,Item[]>}} options - Personal decisions, display grouping and optional unread occurrences for delivery
+ * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean,keep?:ReadonlySet<string>,occurrenceGroups?:OccurrenceGroups}} options - Personal decisions, display grouping and optional visible occurrences for delivery
  * @returns {(Omit<Item, 'sourceNode' | 'failure'> & { actionable: boolean,
  * read: boolean, occurrences: number, summary: string | undefined, history:
  * Pick<Item, 'key' | 'title' | 'detail' | 'path' | 'at'>[] | undefined })[]}
@@ -179,7 +192,7 @@ const worst = (group, state) =>
  */
 export const feedOf = (
   rows,
-  { state, muted, now, groupAdvisories, keep, unreadGroups }
+  { state, muted, now, groupAdvisories, keep, occurrenceGroups }
 ) => {
   const groups = groupNotices(rows, state, now, groupAdvisories);
   let informational = 0;
@@ -201,9 +214,12 @@ export const feedOf = (
     )
     .map(group => {
       const [{ sourceNode, failure, ...row }, ...earlier] = group;
-      unreadGroups?.set(
+      occurrenceGroups?.set(
         row.key,
-        (groups.get(row.key) ?? []).filter(entry => state.get(entry.key) !== -1)
+        (groups.get(row.key) ?? []).map(entry => ({
+          row: entry,
+          unread: state.get(entry.key) !== -1,
+        }))
       );
       const expand = earlier.length > 0;
       const summary = sourceNode

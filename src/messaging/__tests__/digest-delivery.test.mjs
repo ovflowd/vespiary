@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
+import { inboxOf } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { deliverInbox, unconfirmedChats } from '../notification-delivery.mjs';
@@ -453,3 +454,138 @@ it('bounds large digest batches and continues after one recipient fails', async 
   assert.equal(later.length, 1);
   assert.match(later[0].text, /Can I have the API key\?/);
 });
+
+for (const channel of ['web', 'telegram']) {
+  it(`delivers only the critical failure from a mixed-severity series on ${channel}`, async () => {
+    const harness = await createHarness({
+      channels: [
+        { id: 'tg', platform: 'telegram', secrets: { botToken: '123:abc' } },
+      ],
+      messaging: { web: { enabled: true } },
+    });
+    h = harness;
+    const { services, clock, store } = harness;
+    const person = await services.people.get('Alice');
+    if (channel === 'telegram') {
+      await linkChat(harness, person.id, 'tg', { from: '456', chatId: '456' });
+      harness.sent('tg').length = 0;
+    }
+    const project = await createProject(services, 'build');
+    const actor = { by: 'test' };
+    const job = await services.queue.enqueue(
+      { project: project.id, title: 'Build', prompt: 'work', maxAttempts: 1 },
+      actor
+    );
+    const lease = await services.queue.lease({ nodeId: 'node' });
+    assert.ok(lease?.leaseToken);
+    await services.queue.fail(job.id, lease.leaseToken, {
+      error: 'Original critical failure',
+      retryable: false,
+    });
+    clock.advance(60_000);
+    const rerun = await services.queue.rerun(job.id, actor);
+    await store.run(
+      "UPDATE jobs SET state='parked', error=?, updated_at=? WHERE id=?",
+      ['Later parked warning', clock.now(), rerun.id]
+    );
+    const owner = `person:${person.id}`;
+    const prefs = {
+      action: 'delivery',
+      kinds: ['job'],
+      channels: [channel],
+      start: 0,
+      end: 0,
+    };
+    await services.kv.set('notification-delivery', owner, {
+      ...prefs,
+      onlyCritical: ['job'],
+    });
+    /** @returns {Promise<{text:string}[]>} Messages on the subscribed channel. */
+    const delivered = async () =>
+      channel === 'web' ? services.webChat.list(person.id) : dms(harness, 'tg');
+
+    await deliverInbox(digestContext(harness));
+    const messages = await delivered();
+    assert.equal(messages.length, 1);
+    assert.match(
+      messages[0].text,
+      /critical · Build · Original critical failure/
+    );
+    const first = await services.kv.get(
+      'notification-sent',
+      `${owner}:${channel}`
+    );
+    assert.equal(first?.length, 1);
+
+    // The warning can still be delivered if the subscriber enables it.
+    await services.kv.set('notification-delivery', owner, prefs);
+    await deliverInbox(digestContext(harness));
+    const next = await delivered();
+    assert.equal(next.length, 2);
+    assert.equal(
+      next.filter(({ text }) =>
+        /warning · Build · Later parked warning/.test(text)
+      ).length,
+      1
+    );
+    assert.equal(
+      next.filter(({ text }) =>
+        /critical · Build · Original critical failure/.test(text)
+      ).length,
+      1
+    );
+  });
+}
+
+for (const total of [1000, 1001]) {
+  it(`does not resend a digest with ${total} open unread requests`, async () => {
+    h = await createHarness({
+      channels: [
+        { id: 'tg', platform: 'telegram', secrets: { botToken: '123:abc' } },
+      ],
+    });
+    const { services, clock } = h;
+    const person = await services.people.get('Alice');
+    await linkChat(h, person.id, 'tg', { from: '456', chatId: '456' });
+    h.sent('tg').length = 0;
+    const owner = `person:${person.id}`;
+    const subscription = `${owner}:telegram`;
+    await services.kv.set('notification-delivery', owner, {
+      action: 'delivery',
+      kinds: ['request'],
+      channels: ['telegram'],
+      start: 0,
+      end: 0,
+    });
+    for (let i = 0; i < total; i += 1) {
+      await services.requests.post({
+        fromLabel: 'tester',
+        source: 'cli',
+        text: `Can I have the API key for service ${i}?`,
+      });
+      clock.advance(1);
+    }
+    // Start from the history an existing installation would have saved.
+    const { items } = await inboxOf(services, person, clock.now(), {
+      limit: Infinity,
+    });
+    const requests = items.filter(row => row.kind === 'request' && !row.read);
+    assert.equal(requests.length, total);
+    await services.kv.set(
+      'notification-sent',
+      subscription,
+      requests
+        .slice(1)
+        .toReversed()
+        .map(({ key }) => key)
+    );
+
+    await deliverInbox(digestContext(h));
+    assert.equal(dms(h, 'tg').length, 1);
+    assert.ok(dms(h, 'tg')[0].text.includes(requests[0].title));
+    await deliverInbox(digestContext(h));
+    assert.equal(dms(h, 'tg').length, 1);
+    const sent = await services.kv.get('notification-sent', subscription);
+    assert.equal(sent?.length, total);
+  });
+}

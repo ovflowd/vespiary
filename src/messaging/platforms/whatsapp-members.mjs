@@ -136,11 +136,14 @@ export class WhatsAppDirectory {
     if (revision !== this.#revision || socket !== this.#deps.socket()) {
       throw unavailable('WhatsApp group membership changed during the check');
     }
+    if (!Array.isArray(metadata.participants)) {
+      throw unavailable('WhatsApp did not return the group roster');
+    }
     const self = selfOf(socket);
 
     this.#members = {
       at: Date.now(),
-      list: (metadata.participants ?? [])
+      list: metadata.participants
         .map(participantOf)
         .filter(
           participant =>

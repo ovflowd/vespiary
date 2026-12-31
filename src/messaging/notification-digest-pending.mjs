@@ -4,9 +4,11 @@ import { savePending } from '#services/notification-digests.mjs';
 import {
   DIGEST_PENDING,
   DIGEST_SENT,
+  digestLine,
   inboxOf,
 } from '#services/notifications.mjs';
 
+/** @import {OccurrenceGroups} from '#services/notification-groups.mjs' */
 /** @import {Item} from '#services/notification-sources.mjs' */
 /** @import {Person, Services} from '#services/types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof inboxOf>>['items'][number]} DigestRow */
@@ -21,14 +23,14 @@ const individualActivity = row =>
 /**
  * Track each eligible occurrence so clearing it also retires its timestamp.
  * @param {DigestRow[]} items - Group headlines in inbox order
- * @param {Map<string,Item[]>} unreadGroups - Unread occurrences by headline
+ * @param {OccurrenceGroups} occurrenceGroups - Visible occurrences by headline
  * @param {{seen:Set<string>, waiting:Record<string,number>|undefined, now:number,
  * eligible:(row:Item)=>boolean}} options - Current channel and saved pending state
  * @returns {{groups:DigestGroup[],queue:Record<string,number>}} Group deadlines and live occurrence timestamps
  */
 const pendingGroups = (
   items,
-  unreadGroups,
+  occurrenceGroups,
   { seen, waiting, now, eligible }
 ) => {
   /** @type {Record<string,number>} */
@@ -36,30 +38,28 @@ const pendingGroups = (
   /** @type {DigestGroup[]} */
   const groups = [];
   for (const row of items) {
-    /** @type {DigestGroup | undefined} */
-    let shared;
-    for (const occurrence of unreadGroups.get(row.key) ?? []) {
-      if (seen.has(occurrence.key) || !eligible(occurrence)) {
+    /** @type {Map<string,DigestGroup>} */
+    const shared = new Map();
+    for (const { row: occurrence, unread } of occurrenceGroups.get(row.key) ??
+      []) {
+      if (!unread || seen.has(occurrence.key) || !eligible(occurrence)) {
         continue;
       }
       const at = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
-      if (individualActivity(occurrence)) {
-        queue[occurrence.key] = at;
-        groups.push({ row: occurrence, keys: [occurrence.key], at });
-        continue;
-      }
-      const headline =
-        shared?.row ?? (individualActivity(row) ? occurrence : row);
-      if (!eligible(headline) || seen.has(headline.key)) {
-        continue;
-      }
       queue[occurrence.key] = at;
-      if (!shared) {
-        shared = { row: headline, keys: [], at };
-        groups.push(shared);
+      // Only occurrences with the same destination link and text share a line.
+      const identity = individualActivity(occurrence)
+        ? occurrence.key
+        : JSON.stringify([occurrence.path, digestLine(occurrence)]);
+      const group = shared.get(identity);
+      if (group) {
+        group.keys.push(occurrence.key);
+        group.at = Math.min(group.at, at);
+      } else {
+        const entry = { row: occurrence, keys: [occurrence.key], at };
+        shared.set(identity, entry);
+        groups.push(entry);
       }
-      shared.keys.push(occurrence.key);
-      shared.at = Math.min(shared.at, at);
     }
   }
   return { groups, queue };
@@ -83,16 +83,16 @@ export const collectPending = async (
     services.kv.get(DIGEST_PENDING, id),
     services.kv.get('notification-last-sent', id),
   ]);
-  /** @type {Map<string,Item[]>} */
-  const unreadGroups = new Map();
+  /** @type {OccurrenceGroups} */
+  const occurrenceGroups = new Map();
   const { items, projectIds } = await inboxOf(services, person, now, {
     // Apply the channel's batch limit after sorting by the saved deadlines.
     limit: Infinity,
     pending: waiting,
-    unreadGroups,
+    occurrenceGroups,
   });
   const seen = new Set(previous);
-  const { groups, queue } = pendingGroups(items, unreadGroups, {
+  const { groups, queue } = pendingGroups(items, occurrenceGroups, {
     seen,
     waiting,
     now,

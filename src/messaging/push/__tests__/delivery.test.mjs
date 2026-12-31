@@ -453,6 +453,10 @@ for (const driver of DRIVERS) {
       t.clock.advance(600000);
     }
     assert.equal(calls.length, 1);
+    const delivered = await t.store.get('SELECT sent FROM push_devices');
+    const history = new Set(fromJson(delivered?.sent, []));
+    assert.equal(history.size, 1001);
+    assert.ok([...waiting, ...gone].every(key => history.has(key)));
   });
   it(`${
     driver
