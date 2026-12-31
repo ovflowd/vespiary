@@ -1,3 +1,4 @@
+import { CheckChoices } from '../../components/check-choices.mjs';
 import { CheckHistory } from '../../components/check-history.mjs';
 import { ProjectCi } from '../../components/ci.mjs';
 import { Modal } from '../../components/dialog.mjs';
@@ -14,8 +15,10 @@ import { location, setQuery } from '../../lib/router.mjs';
  * @returns {Markup} The content of the dialog */
 function ProjectChecks({ project, checks }) {
   const { id, ci } = project;
+  const all = html`<${CheckChoices} project=${project} />
+    <${CheckHistory} project=${project} />`;
   if (!ci) {
-    return html`<${CheckHistory} project=${project} />`;
+    return all;
   }
   const value = checks ? 'checks' : 'runs';
   return html`<${Tabs}
@@ -28,7 +31,7 @@ function ProjectChecks({ project, checks }) {
       ]}
     />
     <${TabPanel} id=${value}
-      >${checks ? html`<${CheckHistory} project=${project} />` : html`<${ProjectCi} project=${project} />`}<//
+      >${checks ? all : html`<${ProjectCi} project=${project} />`}<//
     >`;
 }
 

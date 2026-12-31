@@ -78,7 +78,31 @@ vespiary merge-queue settings --project demo '{"jobChecks":null}'
 
 ### Say when each check is needed
 
-A project can describe the checks in `checks` in its `checkSteps` setting, one
+In the dashboard, open **Projects** and a project's **Checks**. **Check
+everything** runs every check of the queue before work lands, which is also what
+a project does that nobody has chosen anything for. **Leave out what a change
+does not need** lets every check go when it matters, and each one can then run
+**Before every landing**, **When a change needs it** or **After landing**. The
+same from the command line:
+
+```sh
+vespiary projects checks demo --leave-out
+vespiary projects checks demo --set 'npm run lint=always'
+vespiary projects checks demo --everything
+```
+
+Vespiary does not know which files a check covers, unless the list names them in
+`when`. **When a change needs it** relies on the reviewer's judgement, and
+**After landing** leaves the check out of the landing without anybody judging the
+change. [Leave out what a change does not need](#leave-out-what-a-change-does-not-need)
+says when such a check runs all the same.
+
+Neither the page nor the command lets a check be left out of work that can land
+without a person; only `skipAlone` in the list itself does. A check that ran
+before every landing loses it when you choose another time here. Only an owner
+can change what a project checks.
+
+The choice writes the `checkSteps` setting of the project. A project can describe the checks in `checks` in its `checkSteps` setting, one
 step for each. With it the queue can
 [leave checks out](#leave-out-what-a-change-does-not-need) of a change.
 
@@ -109,7 +133,8 @@ step for each. With it the queue can
 | `shorten`          | A part of the step can be enough                                                            | `false`       |
 | `skipAlone`        | May be left out also when no person looks                                                   | `false`       |
 
-`everything` names files where a change calls for all steps. Patterns start at
+`checkAll: true` beside `steps` runs every check and keeps what the steps say for
+later. `everything` names files where a change calls for all steps. Patterns start at
 the root of the repository: `*` stands for a part of one name, at most twice in
 it, and `**` for any number of folders. In `everything` and `when`, a pattern
 that ends in a plain name also covers a folder of that name: `src` is met by
