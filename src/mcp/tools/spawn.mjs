@@ -55,6 +55,10 @@ const workerActor = (call, job) => ({
   personId: job.requesterPersonId,
 });
 
+/** @param {string} id - A provider
+ * @returns {boolean} Whether it is a model on this machine */
+const isLocal = id => LOCAL_PROVIDER_IDS.some(local => local === id);
+
 /** A worker's job runs as its own job does. On another provider it takes that
  * provider's model, and no account.
  * @param {Job} job - The job that asks
@@ -62,6 +66,7 @@ const workerActor = (call, job) => ({
  * @returns {Partial<z.input<typeof enqueueSchema>>} Where and how its job runs */
 const workerTarget = (job, fields) => {
   const own = !fields.provider || fields.provider === job.provider;
+  const held = job.metadata.providerLocked === true || isLocal(job.provider);
   return {
     mode: fields.mode ?? job.mode,
     provider: own ? provider.parse(job.provider) : fields.provider,
@@ -70,9 +75,7 @@ const workerTarget = (job, fields) => {
       accountId: job.accountId,
       accountFailover: job.metadata.accountFailover === true,
     }),
-    ...(job.metadata.providerLocked === true && {
-      metadata: { providerLocked: true },
-    }),
+    ...(held && { metadata: { providerLocked: true } }),
     nodeAffinity: job.nodeAffinity,
   };
 };
@@ -235,7 +238,11 @@ function checkScope(job, fields, swarm) {
   if (!wanted || wanted === job.provider) {
     return;
   }
-  const held = job.accountId || job.metadata.providerLocked === true;
+  // What runs on a local model keeps its work there.
+  const held =
+    job.accountId ||
+    job.metadata.providerLocked === true ||
+    isLocal(job.provider);
   const fallbacks = swarm.fallbacks.map(spec => spec.split(':', 1)[0]);
   const listed = new Set(held ? [] : [swarm.provider, ...fallbacks]);
   listed.delete(job.provider);
@@ -243,7 +250,7 @@ function checkScope(job, fields, swarm) {
     const open = [job.provider, ...listed].join(', ');
     throw forbidden(`Cannot expand worker scope. Providers to use: ${open}`);
   }
-  if (asked === 'rw' && LOCAL_PROVIDER_IDS.some(id => id === wanted)) {
+  if (asked === 'rw' && isLocal(wanted)) {
     throw forbidden(
       `Cannot expand worker scope: ${wanted} takes only read-only work here`
     );

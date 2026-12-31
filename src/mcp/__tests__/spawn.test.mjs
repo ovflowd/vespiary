@@ -261,6 +261,22 @@ const runningWorker = async (t, input = {}) => {
   return { d, job, spawn };
 };
 
+it('keeps the sub-jobs of a local model job on that model', async t => {
+  const { d, spawn } = await runningWorker(t, {
+    provider: 'ollama',
+    model: 'qwen3',
+    mode: 'ro',
+  });
+
+  const cloud = await spawn({ provider: 'claude' });
+  const own = await spawn({});
+  const child = await d.services.jobs.get(own.data.created[0].id);
+
+  assert.match(cloud.text, /E_FORBIDDEN.*Providers to use: ollama$/);
+  assert.equal(child.provider, 'ollama');
+  assert.equal(child.metadata.providerLocked, true);
+});
+
 it('lets a worker name a provider that swarm work may go to', async t => {
   const { d, job, spawn } = await runningWorker(t);
   /** @param {Record<string, unknown>} more - What the request names

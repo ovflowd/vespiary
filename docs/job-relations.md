@@ -83,8 +83,8 @@ worker can only request read-only work.
 A worker's job runs on the worker's provider, account and model unless the request names something
 else. It may name the swarm provider or a provider listed in `swarm.fallbacks`. Such a job uses that
 provider's model, unless one is named, and no account of the worker's job. `ollama` and `mlx` take
-only read-only work this way. A worker whose job is pinned to an account or to its provider stays on
-that provider, and so do its jobs. At a usage limit, a job without a pin moves to the
+only read-only work this way. A worker whose job is pinned to an account or to its provider, or runs on a
+local model, stays on that provider, and so do its jobs. At a usage limit, a job without a pin moves to the
 [fallbacks](configuration.md) as other jobs do.
 
 [Spawn settings](configuration.md) live under `swarm.spawn`. Project owners can override
