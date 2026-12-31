@@ -129,7 +129,7 @@ const Steps = ({ steps, leaving, disabled, onChange }) => {
  * @param {{choices:Choices,onChange:(change:Change)=>void,busy?:boolean,locked?:boolean}} props - The answer of the API, and whether it is being saved or the viewer may not change it
  * @returns {Markup} The level, then the checks */
 export const CheckChoiceList = ({ choices, onChange, busy, locked }) => {
-  const { mode, unreadable, steps, record } = choices;
+  const { mode, unreadable, steps = [], record } = choices;
   if (!steps.length) {
     return html`<p class="muted">
       This project has no checks in its merge queue.
@@ -179,10 +179,10 @@ export const CheckChoiceList = ({ choices, onChange, busy, locked }) => {
  * @param {{project:{id:string}}} props - Visible project
  * @returns {Markup} The level and the checks */
 export const CheckChoices = ({ project }) => {
-  const path = `/projects/${encodeURIComponent(project.id)}/check-steps`;
+  const id = encodeURIComponent(project.id);
   const { data, loading, error, reload } = useResource(
-    signal => api.get(path, { signal }),
-    [path],
+    signal => api.get(`/projects/${id}/check-steps`, { signal }),
+    [id],
     { events: ['changed.project', 'merge.updated'] }
   );
   const save = useSubmit(async () => {});
@@ -191,7 +191,7 @@ export const CheckChoices = ({ project }) => {
   const choose = chosen =>
     save.run(async () => {
       try {
-        await api.put(path, chosen);
+        await api.put(`/projects/${id}/check-steps`, chosen);
       } finally {
         await reload();
       }
@@ -201,7 +201,7 @@ export const CheckChoices = ({ project }) => {
     <${ErrorNotice} error=${error} retry=${reload} />
     <${FormError} message=${save.error} />
     <${Loaded} loading=${loading} empty=${!data} fallback=${null}>
-      ${data && html`<${CheckChoiceList} choices=${data} busy=${save.busy} locked=${!isAdmin()} onChange=${choose} />`}
+      ${data?.steps && html`<${CheckChoiceList} choices=${data} busy=${save.busy} locked=${!isAdmin()} onChange=${choose} />`}
     <//>
   </section>`;
 };
