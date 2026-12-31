@@ -68,6 +68,16 @@ describe('content negotiation', () => {
     assert.equal(acceptedEncoding(''), null);
     assert.equal(acceptedEncoding(undefined), null);
   });
+
+  it('reads a long header without delay', () => {
+    const header = `br${' '.repeat(100_000)}x, gzip \t; q=1`;
+    const start = performance.now();
+
+    assert.equal(acceptedEncoding(header), 'gzip');
+
+    const took = performance.now() - start;
+    assert.ok(took < 1000, `took ${took} ms`);
+  });
 });
 
 describe('compressed answers', () => {

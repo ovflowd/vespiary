@@ -36,9 +36,9 @@ export const acceptedEncoding = (header, encodings = ['br', 'gzip']) => {
 
   for (const part of String(header ?? '').split(',')) {
     const [name = '', ...options] = part
-      .trim()
       .toLowerCase()
-      .split(/\s*;\s*/);
+      .split(';')
+      .map(piece => piece.trim());
     const quality = options.find(option => option.startsWith('q='));
 
     accepted.set(name, quality ? Number(quality.slice(2)) : 1);
