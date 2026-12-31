@@ -116,6 +116,7 @@ export const Flaky = opened(
   [
     'This check passed and failed on the same commit, on 2 commits.',
     'Passed on retry',
+    'src/cart/__tests__ · passed and failed on the same commit, on 2 commits',
     'Stopped 3 changes',
     /some of it may have done nothing wrong/,
     /shows the total after a discount/,

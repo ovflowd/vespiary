@@ -152,6 +152,22 @@ export function failuresOf(report) {
 }
 
 /** @param {Tests|Compact} report - One attempt
+ * @returns {(id:string)=>boolean} Whether a test is known to have run and passed. One that was skipped, or is not there, is not */
+export function passedTests(report) {
+  if (Array.isArray(report)) {
+    const passed = new Set(
+      report.filter(t => t.status === 'passed').map(t => t.id)
+    );
+    return id => passed.has(id);
+  }
+  const passed = keys(report.ran);
+  for (const [encoded] of report.failures) {
+    passed.delete(encoded.slice(0, 8));
+  }
+  return id => passed.has(key(id));
+}
+
+/** @param {Tests|Compact} report - One attempt
  * @param {boolean} legacy - Both sides still have full names
  * @returns {{ran:Set<string>,skipped:Set<string>,all:string,failed:Map<string,Tests[number]>}|undefined} Comparable evidence */
 function view(report, legacy) {

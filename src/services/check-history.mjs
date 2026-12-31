@@ -9,7 +9,7 @@ import { scrubError, scrubText } from '#core/scrub.mjs';
 import { onOneLine, truncate } from '#core/text.mjs';
 import { checkRunsSchema } from '#executor/check-report.mjs';
 import { isCheckRun, isProofRun } from '#executor/integration-job.mjs';
-import { sqlList } from '#store/sql.mjs';
+import { INT_MAX, sqlList } from '#store/sql.mjs';
 
 import { statsOf, testRuns } from './check-labels.mjs';
 import {
@@ -19,7 +19,7 @@ import {
   queueResults,
   resultsOf,
 } from './check-results.mjs';
-import { counted, prune } from './check-runs.mjs';
+import { counted, indexedBy, prune } from './check-runs.mjs';
 import { toJob } from './job-model.mjs';
 import { getValue, setValue } from './kv.mjs';
 
@@ -67,10 +67,22 @@ const COLUMNS = [
 const displayName = text =>
   truncate(onOneLine(scrubText(text, Infinity)), NAME_MAX);
 
+/** These rows are written while a job settles, and PostgreSQL ends that with one
+ * value it cannot store. What is only good to know must not hold up a job.
+ * @param {number|null|undefined} value - What a node measured
+ * @param {number} max - Of the column
+ * @returns {number|null} It, or nothing if it cannot be true */
+const stored = (value, max) =>
+  Number.isInteger(value) && Number(value) >= 0 && Number(value) <= max
+    ? Number(value)
+    : null;
+
+/** @typedef {{step:StepResult,test:TestResult}} StepTest */
 /** @param {Source} source - Where the results are from
  * @param {StepResult[]} results - One for each step
+ * @param {StepTest[]} [passes] - Tests that passed and did not before, for which there may be no room
  * @returns {SqlValue[][]} Rows of the steps, then of their tests */
-export function rowsOf(source, results) {
+export function rowsOf(source, results, passes = []) {
   const { project, run, job, node, sha, branch, event, landed, at } = source;
   /** @type {(step:StepResult,row:Partial<TestResult> & {failures?:number|null})=>SqlValue[]} */
   const values = (step, row) => [
@@ -88,15 +100,16 @@ export function rowsOf(source, results) {
     event,
     Number(landed),
     at,
-    row.durationMs ?? null,
+    stored(row.durationMs, Number.MAX_SAFE_INTEGER),
     row.result ?? step.result,
-    row.failures ?? null,
+    stored(row.failures, INT_MAX),
   ];
   const steps = results.map(step =>
     values(step, { durationMs: step.durationMs, failures: step.failures })
   );
   const tests = results
     .flatMap(step => step.tests.map(test => ({ step, test })))
+    .concat(passes)
     .slice(0, JOB_TESTS_MAX)
     .map(({ step, test }) => values(step, test));
   return [...steps, ...tests];
@@ -124,6 +137,40 @@ export async function saveResults({ store }, rows) {
       part.flat()
     );
   }
+}
+
+/** A test that failed or was slow needs its passes too: without them nobody can
+ * tell a run in which it passed from one that skipped it.
+ * @param {Pick<ServiceDeps,'store'>} deps - Database, in a transaction
+ * @param {string} project - Project id
+ * @param {StepResult[]} results - What lands
+ * @returns {Promise<StepTest[]>} The tests with a row on a branch that passed in it, as far as a report says so */
+async function passesOf({ store }, project, results) {
+  const steps = new Map(
+    results.filter(step => step.passed).map(step => [step.item, step])
+  );
+  if (!steps.size) {
+    return [];
+  }
+  const items = [...steps.keys()];
+  const rows = await store.all(
+    `SELECT h.item,h.test,MAX(h.name) AS name,MAX(h.folder) AS folder
+    FROM check_history s${indexedBy(store, 'check_history_counted')} CROSS JOIN check_history h
+    WHERE s.project_id=? AND s.item IN ${sqlList(items)} AND s.test='' AND s.landed=1
+    AND h.project_id=s.project_id AND h.item=s.item AND h.run=s.run AND h.test<>'' AND h.landed=1
+    AND (h.result<>'passed' OR h.duration_ms IS NOT NULL)
+    GROUP BY h.item,h.test ORDER BY MAX(h.at) DESC,h.item,h.test`,
+    [project, ...items]
+  );
+  return rows.flatMap(({ item, test, name, folder }) => {
+    const step = steps.get(item);
+    if (!step?.passed?.(test) || step.tests.some(own => own.test === test)) {
+      return [];
+    }
+    /** @type {TestResult} */
+    const passed = { test, name, folder, result: 'passed', durationMs: null };
+    return [{ step, test: passed }];
+  });
 }
 
 /** @param {Pick<Job,'id'|'attempts'|'metadata'>} job - Its own row
@@ -305,7 +352,8 @@ async function countLanded(deps, job, branch, commits) {
     await deps.tx.run(async () => {
       const old = await isOfOldRepository(deps, job);
       if (!old) {
-        await saveResults(deps, rowsOf(source, results));
+        const passes = await passesOf(deps, job.projectId, results);
+        await saveResults(deps, rowsOf(source, results, passes));
       }
     });
   } catch (error) {

@@ -4,7 +4,12 @@ import { hash } from 'node:crypto';
 import { posix } from 'node:path';
 
 import { shellJoin } from '#core/shell.mjs';
-import { evidenceOf, failuresOf, judgeTests } from '#executor/check-report.mjs';
+import {
+  evidenceOf,
+  failuresOf,
+  judgeTests,
+  passedTests,
+} from '#executor/check-report.mjs';
 import { fingerprintsOf, unrun } from '#git/queue/fingerprints.mjs';
 
 /** @import { CheckRun, Tests } from '#executor/check-report.mjs' */
@@ -12,7 +17,7 @@ import { fingerprintsOf, unrun } from '#git/queue/fingerprints.mjs';
 /** @typedef {'passed'|'failed'|'flaky'} Result */
 /** Names are as their repository or node wrote them until they are stored.
  * @typedef {{test:string,name:string,folder:string,result:Result,durationMs:number|null}} TestResult */
-/** @typedef {{item:string,kind:'local'|'github',name:string,result:Result|'unclear',durationMs:number|null,failures:number|null,tests:TestResult[]}} StepResult */
+/** @typedef {{item:string,kind:'local'|'github',name:string,result:Result|'unclear',durationMs:number|null,failures:number|null,tests:TestResult[],passed?:(test:string)=>boolean}} StepResult `passed` is there if a report says which tests ran */
 
 /** Tests kept of one run of a step. */
 const TESTS_MAX = 20;
@@ -100,6 +105,18 @@ function notable([first, retry], flaky) {
   };
 }
 
+/** @param {CheckRun[]} attempts - One run of a step, with its retry
+ * @returns {StepResult['passed']} Whether a test passed in all of them, if each has a report */
+function passedIn(attempts) {
+  const reports = attempts.flatMap(run => {
+    const report = evidenceOf(run);
+    return report ? [passedTests(report)] : [];
+  });
+  return reports.length === attempts.length
+    ? test => reports.every(passed => passed(test))
+    : undefined;
+}
+
 /** @param {StepResult[]} results - Results of one run
  * @returns {StepResult[]} One for each step, the worst and of those the last */
 export function worstOf(results) {
@@ -164,6 +181,7 @@ function measured(command, attempts) {
     result,
     durationMs: first.durationMs,
     ...notable(attempts, compared),
+    passed: passedIn(attempts),
   };
 }
 

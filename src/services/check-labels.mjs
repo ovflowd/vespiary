@@ -96,23 +96,36 @@ export function statsOf(runs) {
   };
 }
 
-/** Of a test, only a failure, a flake or a long time is kept. In a run without
- * a row it passed if the step did, or if all that failed is listed.
+/** Only a row says how a test went. A run without one can have skipped it, or
+ * ended before it, so it is neither a pass nor a failure.
  * @param {Run[]} runs - Counted runs of its step
  * @param {string} test - Id
  * @returns {Run[]} The runs that say how the test went */
 export const testRuns = (runs, test) =>
   runs.flatMap(run => {
     const own = run.tests.find(item => item.test === test);
-    const listed = run.tests.filter(item => item.result !== 'passed').length;
-    if (!own && run.result !== 'passed' && run.failures !== listed) {
-      return [];
+    return own
+      ? [{ ...run, result: own.result, durationMs: own.durationMs }]
+      : [];
+  });
+
+/** Every long time is kept, unless not all that failed is listed. So in another
+ * run the test did not take long, whether it ran or not. That can end the label
+ * "slow" early, and never start it.
+ * @param {Run[]} runs - Counted runs of its step
+ * @param {string} test - Id
+ * @returns {Run[]} The runs that say something about its time */
+export const testTimes = (runs, test) =>
+  runs.flatMap(run => {
+    const [own] = testRuns([run], test);
+    if (own) {
+      const quick = own.result === 'passed' ? 0 : null;
+      return [{ ...own, durationMs: own.durationMs ?? quick }];
     }
-    const { result, durationMs } = own ?? {
-      result: /** @type {const} */ ('passed'),
-      durationMs: null,
-    };
-    return [{ ...run, result, durationMs }];
+    const listed = run.tests.filter(item => item.result !== 'passed').length;
+    return run.result === 'passed' || run.failures === listed
+      ? [{ ...run, result: 'passed', durationMs: null }]
+      : [];
   });
 
 /** One break can stay for many commits, so it counts where a pass came before.
@@ -138,26 +151,38 @@ const pacesOf = runs =>
     )
   );
 
+/** @param {Run[]} results - One for each commit and branch
+ * @param {number} slowMs - From when it is slow
+ * @returns {boolean} Whether it usually takes that long, also lately */
+function isSlow(results, slowMs) {
+  const usual = typical(results);
+  const recent = timesOf(usual.slice(0, SLOW_RUNS));
+  return (
+    enough(results) &&
+    Number(median(pacesOf(usual))) > slowMs &&
+    recent.some(time => time > slowMs)
+  );
+}
+
 /** The numbers are guesses. A label ends at the latest when the runs behind it
  * are no longer among those that count. It is information: nothing is left out,
  * and no result changes, because of one.
  * @param {Run[]} runs - Counted runs of a step or a test, newest first
  * @param {{now:number,slowMs:number}} limits - Clock, and from when it is slow
+ * @param {Run[]} [timed] - The runs that say something about its time, if they are others
  * @returns {Label[]} What to say about it */
-export function labelsOf(runs, { now, slowMs }) {
+export function labelsOf(runs, { now, slowMs }, timed = runs) {
   const results = perCommit(runs);
-  if (!enough(results)) {
-    return [];
-  }
   /** @type {Label[]} */
   const labels = [];
-  if (flakesIn(results) >= FLAKY_COMMITS) {
+  if (enough(results) && flakesIn(results) >= FLAKY_COMMITS) {
     labels.push('flaky');
   }
-  const usual = Number(median(pacesOf(typical(results))));
-  const recent = timesOf(typical(results).slice(0, SLOW_RUNS));
-  if (usual > slowMs && recent.some(time => time > slowMs)) {
+  if (isSlow(perCommit(timed), slowMs)) {
     labels.push('slow');
+  }
+  if (!enough(results)) {
+    return labels;
   }
   const flakes = new Set(
     results

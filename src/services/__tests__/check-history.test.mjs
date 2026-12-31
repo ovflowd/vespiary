@@ -21,6 +21,8 @@ import {
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { rowsOf, saveResults } from '../check-history.mjs';
+
 const DAY = 86_400_000;
 const lint = ['npm', 'run', 'lint'];
 const unit = ['npm', 'test'];
@@ -978,7 +980,9 @@ for (const driver of DRIVERS) {
         await landed(sha, [ran(0, { durationMs: n })]);
       }
       await landed(commit('a'), [red]);
-      await landed(commit('a'), [ran(1, { durationMs: 3000, slow })]);
+      await landed(commit('a'), [
+        ran(1, { durationMs: 3000, compact: report(3), slow }),
+      ]);
       await landed(commit('b'), [
         ran(1, { code: 1, state: 'retry', compact: red.compact }),
         ran(1, { state: 'flaky', compact: report(3), durationMs: 9000 }),
@@ -1017,10 +1021,91 @@ for (const driver of DRIVERS) {
         runs.map(run => [run.sha, run.result, run.tests.length]),
         [
           [commit('b'), 'flaky', 1],
-          [commit('a'), 'passed', 1],
+          [commit('a'), 'passed', 2],
           [commit('a'), 'failed', 1],
         ]
       );
+    });
+
+    it('a skipped or missing test is no pass, and makes nothing flaky or broken', async () => {
+      const { checkHistory } = t.services;
+      const fails = ran(1, { code: 1, compact: report(3, n => n === 1) });
+      /** @param {'skipped'|'gone'|'passed'} how - What the test did in a green run
+       * @returns {CheckRun} */
+      const green = how => {
+        const all = [0, 1, 2].map(n => ({
+          id: testId(n),
+          file: `test/part/${n}.test.mjs`,
+          name: `case ${n}`,
+          status: /** @type {'passed'|'skipped'} */ (
+            n === 1 && how === 'skipped' ? 'skipped' : 'passed'
+          ),
+        }));
+        const tests = how === 'gone' ? all.toSpliced(1, 1) : all;
+        return ran(1, { compact: compactTests(tests) });
+      };
+      /** Red and green on two commits, then green on three more.
+       * @param {'skipped'|'gone'|'passed'} how - What the test did then
+       * @returns {Promise<unknown[]>} What is said about it */
+      const said = async how => {
+        await t.store.run('DELETE FROM check_history');
+        for (const letter of ['a', 'b', 'c', 'd', 'e']) {
+          if (letter < 'c') {
+            await landed(commit(letter), [ran(0), fails]);
+          }
+          await landed(commit(letter), [ran(0), green(how)]);
+        }
+        const checks = await checkHistory.overview(project);
+        const [step] = checks.filter(({ name }) => name === 'npm test');
+        return step.tests.map(test => [
+          test.name,
+          test.labels,
+          test.failed,
+          test.flaky,
+        ]);
+      };
+      const skipped = await said('skipped');
+      assert.deepEqual(skipped, [['case 1', [], 2, 0]]);
+      const gone = await said('gone');
+      assert.deepEqual(gone, [['case 1', [], 2, 0]]);
+      const passed = await said('passed');
+      assert.deepEqual(passed, [['case 1', ['flaky'], 0, 2]]);
+    });
+
+    it('settles a job whatever numbers its node sends', async () => {
+      for (const durationMs of [Number.MAX_SAFE_INTEGER, 2 ** 40]) {
+        const job = await work();
+        const slow = [
+          { id: testId(1), file: 'a.js', name: 'slow', durationMs },
+        ];
+        const done = await t.services.queue.fail(job.id, job.leaseToken, {
+          error: 'red',
+          retryable: false,
+          checkRuns: [{ ...red, durationMs, slow }],
+        });
+        assert.equal(done.state, 'failed');
+      }
+      /** @type {any[]} */
+      const odd = [-1, 1.5, 2 ** 31, Number.NaN, Infinity, 'x', undefined];
+      const source = {
+        project: project.id,
+        run: 'r',
+        job: null,
+        node: '',
+        sha: null,
+        branch: '',
+        event: '',
+        landed: false,
+        at: 1,
+      };
+      for (const failures of odd) {
+        const step = { item: 'i', name: 'n', result: 'failed', tests: [] };
+        const [row] = rowsOf(source, [
+          /** @type {any} */ ({ ...step, kind: 'local', failures }),
+        ]);
+        assert.equal(row.at(-1), null, String(failures));
+        await saveResults({ store: t.store }, [row]);
+      }
     });
 
     it('a project takes its results along', async () => {

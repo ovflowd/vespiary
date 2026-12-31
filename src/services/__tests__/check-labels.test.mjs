@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { labelsOf, statsOf, testRuns } from '../check-labels.mjs';
+import { labelsOf, statsOf, testRuns, testTimes } from '../check-labels.mjs';
 
 const DAY = 86_400_000;
 const now = 1000 * DAY;
@@ -202,14 +202,27 @@ it('breaks often only on one branch', () => {
 
 it('is not slow for a test that took long once', () => {
   const slow = listed('a', { result: 'passed', durationMs: 31_000 });
-  const once = runsOf('p'.repeat(24), n => ({ tests: n === 3 ? [slow] : [] }));
   const short = { now, slowMs: 30_000 };
-  assert.deepEqual(labelsOf(testRuns(once, 'a'), short), []);
-  const most = runsOf('p'.repeat(24), n => ({ tests: n % 4 ? [slow] : [] }));
-  assert.deepEqual(labelsOf(testRuns(most, 'a'), short), ['slow']);
+  /** @param {(n:number)=>boolean} long - In which runs it took long
+   * @returns {string[]} */
+  const labels = long => {
+    const runs = runsOf('p'.repeat(24), n => ({
+      failures: 0,
+      tests: long(n) ? [slow] : [],
+    }));
+    return labelsOf(testRuns(runs, 'a'), short, testTimes(runs, 'a'));
+  };
+  assert.deepEqual(
+    labels(n => n === 3),
+    []
+  );
+  assert.deepEqual(
+    labels(n => n % 4 > 0),
+    ['slow']
+  );
 });
 
-it('knows of a test only what its runs prove', () => {
+it('knows of a test only what its rows say', () => {
   const runs = runsOf('pfffx', n => ({
     failures: [null, 1, 2, null, 1][n],
     tests: [
@@ -221,9 +234,5 @@ it('knows of a test only what its runs prove', () => {
     ][n],
   }));
   const seen = testRuns(runs, 'a').map(run => [run.run, run.result]);
-  assert.deepEqual(seen, [
-    ['0', 'passed'],
-    ['1', 'passed'],
-    ['4', 'flaky'],
-  ]);
+  assert.deepEqual(seen, [['4', 'flaky']]);
 });

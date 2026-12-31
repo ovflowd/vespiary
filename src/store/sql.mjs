@@ -1,6 +1,20 @@
 /** @import { SqlValue, Store } from './types.d.ts' */
 /** @import { SqlCondition } from '#services/types.d.ts' */
 
+/** The most an INTEGER column of postgres holds. */
+export const INT_MAX = 2 ** 31 - 1;
+
+/**
+ * For a number from outside that is stored with something that must not fail,
+ * such as the end of a job.
+ *
+ * @template T
+ * @param {T} value - What was sent
+ * @returns {T | null} It, or null for a whole number that no INTEGER column holds
+ */
+export const fitsInteger = value =>
+  Number.isInteger(value) && Math.abs(Number(value)) > INT_MAX ? null : value;
+
 /**
  * Appended to a SELECT whose row the transaction rewrites from what it read,
  * so a concurrent writer waits instead of being overwritten (SQLite already

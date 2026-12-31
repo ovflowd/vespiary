@@ -19,6 +19,14 @@ export const KEPT_MS = 90 * DAY_MS;
 const PRUNE_ROWS = 10_000;
 const PRUNE_STEPS = 200;
 
+/** SQLite would go through every test of the project instead of the few rows of
+ * an index that has steps only. PostgreSQL finds it by itself.
+ * @param {ServiceDeps['store']} store - Database
+ * @param {'check_history_counted'} index - Whose condition the query has word for word
+ * @returns {string} What to put after the name of the table */
+export const indexedBy = ({ driver }, index) =>
+  driver === 'sqlite' ? ` INDEXED BY ${index}` : '';
+
 /** The counted runs of steps, each with its `place`: how many commits of the step
  * on the branch are newer, and with `again`: how many newer runs of the commit ended alike. Both
  * start at 1. A check that somebody repeats on one commit so takes the place of no

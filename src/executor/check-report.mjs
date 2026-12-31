@@ -22,6 +22,7 @@ export {
   compactTests,
   judgeTests,
   failuresOf,
+  passedTests,
   testsSchema,
 } from './check-evidence.mjs';
 

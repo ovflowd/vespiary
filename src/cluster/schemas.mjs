@@ -13,6 +13,7 @@ import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
+import { fitsInteger } from '#store/sql.mjs';
 
 import { MAX_RECORDS } from './constants.mjs';
 
@@ -85,16 +86,22 @@ export const runningBody = z.strictObject({
   limits: launchLimits.optional(),
   usedAccountId: z.string().max(128).nullish(),
   usedAccountLabel: z.string().min(1).max(200).nullish(),
-  pid: z.number().int().min(0).nullable().optional(),
+  pid: z.preprocess(fitsInteger, z.number().int().min(0).nullable().optional()),
   branch: z.string().min(1).max(200).nullable().optional(),
 });
+
+// Windows has exit codes of 32 bits without a sign.
+const exitCode = z.preprocess(
+  fitsInteger,
+  z.number().int().nullable().optional()
+);
 
 export const completeBody = z.strictObject({
   shadow: ignored,
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
-  exitCode: z.number().int().nullable().optional(),
+  exitCode,
   resultSummary: z.string().max(4000).nullable().optional(),
   resultText: z.string().max(RESULT_TEXT_MAX).nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
@@ -116,7 +123,7 @@ export const failBody = z.strictObject({
   baseMoved: z.boolean().optional(),
   modelRejected: z.boolean().optional(),
   retryable: z.boolean().optional(),
-  exitCode: z.number().int().nullable().optional(),
+  exitCode,
   usageLimited: z
     .strictObject({ availableAt: z.number().int().min(0) })
     .optional(),

@@ -420,9 +420,7 @@ for (const driver of DRIVERS) {
         const row = { n, at: now - n, run: `known-${n}`, item: idOf(unit) };
         const result = n < 3 ? 'flaky' : 'passed';
         await add({ ...row, result, failures: n < 3 ? 1 : 0 });
-        if (n < 3) {
-          await add({ ...row, result, test: idOf(1) });
-        }
+        await add({ ...row, result, test: idOf(1), took: null });
         await add({ n, item: 'healthy' });
       }
       const mine = await failedWork([ran(1, { compact: report([1, 2]) })]);

@@ -10,6 +10,7 @@ import {
   perCommit,
   statsOf,
   testRuns,
+  testTimes,
 } from './check-labels.mjs';
 import { counted, KEPT_MS, RUNS_KEPT } from './check-runs.mjs';
 
@@ -92,10 +93,13 @@ function testsOf(runs, now) {
   const tests = Array.from(known.values(), ({ test, name, folder }) => {
     const own = testRuns(runs, test);
     const { failed, flaky, longestMs } = statsOf(own);
-    const labels = labelsOf(own, { now, slowMs: SLOW_TEST_MS });
+    const limits = { now, slowMs: SLOW_TEST_MS };
+    const labels = labelsOf(own, limits, testTimes(runs, test));
     return { id: test, name, folder, labels, failed, flaky, longestMs };
   });
+  // Of some, only passes are left.
   return tests
+    .filter(test => test.failed + test.flaky > 0 || test.longestMs !== null)
     .toSorted(
       (a, b) =>
         b.labels.length - a.labels.length ||

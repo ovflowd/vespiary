@@ -167,7 +167,8 @@ const Stopped = ({ changes, total, flaky }) =>
 const testLine = ({ failed, flaky, longestMs }) =>
   [
     failed > 0 && `failed on ${plural(failed, 'commit')}`,
-    flaky > 0 && `passed on retry on ${plural(flaky, 'commit')}`,
+    flaky > 0 &&
+      `passed and failed on the same commit, on ${plural(flaky, 'commit')}`,
     longestMs !== null && `took up to ${spacedDuration(longestMs)}`,
   ]
     .filter(Boolean)
