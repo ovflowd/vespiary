@@ -16,6 +16,7 @@ const repairs = {
   requireLightweightReview: true,
   gateRepairAttempts: 0,
   repairModels: [],
+  localRepairModel: undefined,
   regenerate: [
     {
       paths: ['package-lock.json'],
@@ -146,7 +147,11 @@ export function standingTerms(policy, swarm, review, revisions) {
   });
   const revision = Math.max(0, ...inherited.map(([, version]) => version));
   const entries = [
-    ...counted(policy, repairs),
+    // Empty and unset are the same choice.
+    ...counted(
+      { ...policy, localRepairModel: policy.localRepairModel || undefined },
+      repairs
+    ),
     ...(revision ? [['swarmRevision', revision]] : []),
     ...(policy.autoLandAfterRepair
       ? counted({ ...policy, instanceRepairModels }, conflictRepairs)

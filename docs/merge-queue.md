@@ -719,7 +719,7 @@ providers allowed to see the project's code. For example, set these fields in th
 ```json
 {
   "checks": [["npm", "test"]],
-  "repairModels": ["ollama:local-coder", "codex:gpt-5.4-mini"],
+  "repairModels": ["codex:gpt-5.4-mini", "claude:claude-sonnet-5-6"],
   "maxRepairAttempts": 2,
   "requireLightweightReview": true,
   "autoLandAfterRepair": false
@@ -741,7 +741,7 @@ The executor resolves conflicts only in regular files of up to 2 MB, and refuses
 with a second name (hard links). It puts a new file with the same mode in place of the old one.
 
 An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the default
-order starts with a configured local Ollama worker, then inexpensive Codex and Claude
+order starts with inexpensive Codex and Claude
 models with available accounts, then the first preferred model of each, then the original
 worker. Up to `maxRepairAttempts` answers are judged, four by default, each by the next model
 of the list. The last attempt goes to the last model, so list the strongest one last. Once
@@ -764,6 +764,15 @@ Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
 runtime digest they cannot prove independence. If the queue cannot verify the
 models, select supported models that report usage and retry integration.
 Set an explicit order to control cost and disclosure.
+
+No local model is used for repairs unless you choose one. Set `mergeQueue.localRepairModel` to
+`ollama:<model>` or `mlx:<model>`, for all projects or for one, and it gets the first attempt,
+before the list above. Empty or unset means off; in a project, `""` turns off the one from the
+global settings. In the dashboard it is **Local model for simple conflicts**. While
+`requireLightweightReview` is on, which is the default, a local model is skipped like any model
+that usage cannot confirm, so the other repair models write. With it off, the local model's answer
+is tested by the project's checks only. Older cluster members refuse a setting they do not know, so
+update every member before you set it.
 
 When the target moves after a person or grant allowed a repaired candidate to land,
 the queue can reuse the writer's exact answers on the same entry. The reviewed head,
@@ -1225,7 +1234,7 @@ With `approvalMode` set to `standing` or `automatic`, more settings are such rul
 grant may land:
 
 - The repair settings `autoLandAfterRepair`, `requireLightweightReview`, `gateRepairAttempts`,
-  `repairModels` and `regenerate`.
+  `repairModels`, `localRepairModel` and `regenerate`.
 - While `autoLandAfterRepair` is on, also `conflicts`, `maxRepairAttempts` and, for a project
   without `repairModels` of its own, the instance's `swarm.mergeQueue.repair.models`.
 - The review settings that make work reviewed, from the project or the instance: `enabled`,
@@ -1256,8 +1265,8 @@ the grant in place:
   available) with `swarm.fallbackEfforts`, and the accounts that are enabled, from which a second
   reviewer is picked for a triage or a disputed finding.
 - For a repair where neither the project nor the instance names repair models, what picks them
-  instead: whether `ollama`, `codex` and `claude` are enabled, the `model` of `ollama`, the
-  preferred models of the other two and their enabled accounts.
+  instead: whether `codex` and `claude` are enabled, their preferred models and their enabled
+  accounts.
 
 Revoke the grant before you change one of those, if the change matters for what you trust to land.
 

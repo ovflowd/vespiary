@@ -90,6 +90,17 @@ export const JobAvailability = {
 };
 
 /** @type {StoryObj<typeof Marketplace>} */
+export const JobWithoutOnSatellite = {
+  render: () =>
+    html`<${JobCatalog}
+      catalog=${{ warnings: ['Node build-1 gets no tools or skills, so the job runs there without: manuals, pdf.'], servers: [], skills: [] }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/runs there without/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
 export const ToolPolicies = {
   render: () =>
     html`<${Policies}

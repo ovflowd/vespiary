@@ -26,6 +26,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Approve every landing, once per window (Standing), or until revoked (Automatic). Save first, then activate with an owner passkey.',
   'mergeQueue.requiredChecks':
     'Enter exact GitHub check or status names, one at a time. These are additional checks. Both grants always require GitHub branch protection or ruleset checks.',
+  'mergeQueue.localRepairModel':
+    'Off when empty. Enter ollama:model or mlx:model to have it try a conflict first. While Review each repair is on, a local model is skipped, because Vespiary cannot tell which model it is.',
   'mergeQueue.parkStoppedConflicts':
     'Off, the queue starts one fix job by itself when it cannot repair a conflict. The fix gets its own review.',
   'mergeQueue.batchSize':

@@ -564,7 +564,8 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   entries retire (0 keeps them), and `mergeQueue.historyDays` (1 to 3650, default 30), after which
   finished entries leave the queue record.
 - Conflict repair includes `mergeQueue.conflicts` (on by default), `mergeQueue.repairModels`
-  (cheap defaults when empty), `mergeQueue.maxRepairAttempts` (default 4) and
+  (cheap defaults when empty), `mergeQueue.localRepairModel` (off; a local model that tries
+  first, see [repairs](merge-queue.md)), `mergeQueue.maxRepairAttempts` (default 4) and
   `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
   (on by default) lets either grant land a verified repair; turn it off to decide on
   each repaired candidate. `mergeQueue.regenerate` lists commands that rebuild conflicted

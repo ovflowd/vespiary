@@ -50,8 +50,15 @@ The orchestrator can call `job_split` with `job` and `parts` or `job_create_foll
 `from_job`. Both take a `base_ref` for work on another branch and answer with the `baseRef` of each
 job. A split queues every part, or none when one is refused. A running worker can call
 `job_spawn` with `kind` set to `sub` or `followup`, a title and prompt, and optional `depends_on`,
-priority, mode, reason, provider and model. Workers retain the account pin, node affinity and
-provider, and cannot name another base branch. A read-only worker can only request read-only work.
+priority, mode, reason, provider and model. Its jobs keep its node affinity and cannot name another
+base branch. A read-only worker can only request read-only work.
+
+A worker's job runs on the worker's provider, account and model unless the request names something
+else. It may name the swarm provider or a provider listed in `swarm.fallbacks`. Such a job uses that
+provider's model, unless one is named, and no account of the worker's job. `ollama` and `mlx` take
+only read-only work this way. A worker whose job is pinned to an account or to its provider stays on
+that provider, and so do its jobs. At a usage limit, a job without a pin moves to the
+[fallbacks](configuration.md) as other jobs do.
 
 [Spawn settings](configuration.md) live under `swarm.spawn`. Project owners can override
 individual fields under `providerOverrides.spawn`. Spawning is enabled by default.

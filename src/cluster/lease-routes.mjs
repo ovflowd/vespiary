@@ -3,6 +3,7 @@ import { validate } from '#api/validation.mjs';
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { noteMissing } from '#services/catalog/for-job.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
 import { namedForJob } from '#services/job-branch.mjs';
 
@@ -355,6 +356,7 @@ const leaseJob = async (ctx, request) => {
   }
 
   const reading = await readingOf(ctx, job, project);
+  await noteMissing(ctx, job, node.name);
   return {
     // An earlier attempt left it, and a node has no use for it.
     job: withoutSeenTests(null, job),

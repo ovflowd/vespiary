@@ -54,10 +54,17 @@ then the global flag. For stdio replace url with command, args and an empty
 env object and change transport to stdio. Never put secrets in arguments.
 Secret references are reserved and servers with references are skipped.
 
-Only isolated local launches use the catalog. Claude, Codex, Grok, Copilot
-and OpenCode run a stdio bridge under the job identity. The bridge exposes
-only declared tool names and descriptions. The job view reports calls after
-cleanup. The [built-in connection](mcp.md) is managed separately.
+Only isolated launches on a node that shares the daemon's database use the catalog. Claude,
+Codex, Grok, Copilot and OpenCode run a stdio bridge under the job identity, and so do `ollama`,
+`mlx` and Perplexity jobs, which run through OpenCode. A Perplexity Sonar model cannot call tools
+and gets none, and so does the job that looks for the [cause of a red CI step](ci-observe.md), since
+it reads a log that anybody may have written. The bridge exposes only declared tool names and
+descriptions. The job view reports
+calls after cleanup. A job of a [satellite](cluster.md) runs without them, and its page says which
+it went without. The [built-in connection](mcp.md) is managed separately.
+
+Each call of theirs follows the [tool's policy](#tool-approvals) as well, so give a server only to the
+projects that need it.
 
 ## Tool approvals
 

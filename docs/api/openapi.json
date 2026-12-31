@@ -9893,6 +9893,11 @@
                           "pattern": "^[a-z]+(?::[^\\s]+)?$"
                         }
                       },
+                      "localRepairModel": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^(?:(?:ollama|mlx):\\S+)?$"
+                      },
                       "maxRepairAttempts": {
                         "default": 4,
                         "type": "integer",

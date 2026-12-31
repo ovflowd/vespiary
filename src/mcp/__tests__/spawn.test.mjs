@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
+import { withStore } from '#test/sessions.mjs';
 
 import { createMcpModule } from '../index.mjs';
 
@@ -53,7 +54,8 @@ it('holds worker spawns for approval and rejects permission expansion', async t 
   const [entry] = res.data.created;
   assert.ok(entry.approvalRef);
   const child = await jobs.get(entry.id);
-  assert.equal(child.metadata.providerLocked, true);
+  assert.equal(child.metadata.providerLocked, undefined);
+  assert.equal(child.provider, parent.provider);
   assert.equal(child.mode, 'ro');
   assert.equal(child.state, 'parked');
   assert.equal(child.relations?.[0]?.id, parent.id);
@@ -208,4 +210,104 @@ it('lets a worker on a job branch spawn work from the same place', async t => {
     base_ref: 'main',
   });
   assert.match(named.text, /base_ref/);
+});
+
+/**
+ * A running job whose agent may start work.
+ * @param {TestContext} t - The current test
+ * @param {object} [input] - More of the job
+ * @returns {Promise<{d: TestDaemon, job: Job, spawn: (fields: Record<string, unknown>) => ReturnType<typeof call>}>}
+ */
+const runningWorker = async (t, input = {}) => {
+  const d = await startTestDaemon({ modules: [createMcpModule()] });
+  t.after(() => d.stop());
+  const { id: project } = await createProject(d.services);
+  const { queue, tokens, memories, settings } = d.services;
+  await settings.update('providers', { ollama: { enabled: true } });
+  await settings.update('swarm', {
+    fallbacks: ['claude:claude-sonnet-5-6', 'ollama:qwen3'],
+    spawn: { requireApproval: false },
+  });
+  const job = await queue.enqueue(
+    {
+      project,
+      title: 'Build',
+      prompt: 'Develop',
+      model: 'own-model',
+      ...input,
+    },
+    { by: 'owner' }
+  );
+  const token = await tokens.create({
+    label: 'worker',
+    role: 'agent',
+    scope: `job:${job.id}`,
+  });
+  const client = await connect(d.url, token.token);
+  t.after(() => client.close());
+  const lease = await queue.lease({ nodeId: d.daemon.ctx.nodeId });
+  assert.equal(lease?.id, job.id);
+  await queue.markRunning(job.id, lease.leaseToken);
+  await memories.grant(token.id);
+  /** @param {Record<string, unknown>} fields - What the request names
+   * @returns {ReturnType<typeof call>} The answer */
+  const spawn = fields =>
+    call(client, 'job_spawn', {
+      kind: 'sub',
+      title: 'Test',
+      prompt: 'Exercise the API',
+      ...fields,
+    });
+  return { d, job, spawn };
+};
+
+it('lets a worker name a provider that swarm work may go to', async t => {
+  const { d, job, spawn } = await runningWorker(t);
+  /** @param {Record<string, unknown>} more - What the request names
+   * @returns {Promise<Job>} The job it queued */
+  const spawned = async more => {
+    const res = await spawn(more);
+    assert.ok(!res.isError, res.text);
+    return d.services.jobs.get(res.data.created[0].id);
+  };
+  const own = await spawned({});
+  assert.deepEqual([own.provider, own.model], [job.provider, 'own-model']);
+  const other = await spawned({ provider: 'claude' });
+  assert.deepEqual([other.provider, other.accountId], ['claude', null]);
+  assert.notEqual(other.model, 'own-model');
+  const local = await spawned({ provider: 'ollama', mode: 'ro', model: 'x' });
+  assert.deepEqual([local.provider, local.mode], ['ollama', 'ro']);
+  const writing = await spawn({ provider: 'ollama', model: 'x' });
+  assert.match(writing.text, /E_FORBIDDEN.*only read-only/);
+  const unlisted = await spawn({ provider: 'grok' });
+  assert.match(unlisted.text, /E_FORBIDDEN.*Providers to use: codex, claude/);
+});
+
+it('keeps a pinned worker and its jobs on one provider', async t => {
+  const { d, spawn } = await runningWorker(t, {
+    metadata: { providerLocked: true },
+  });
+  const refused = await spawn({ provider: 'claude' });
+  assert.match(refused.text, /E_FORBIDDEN.*Providers to use: codex$/);
+  const res = await spawn({});
+  const child = await d.services.jobs.get(res.data.created[0].id);
+  assert.equal(child.metadata.providerLocked, true);
+});
+
+it('gives no way out of an account pin', async t => {
+  const { d, job, spawn } = await runningWorker(t);
+  const { id: account } = await d.services.accounts.create({
+    provider: 'codex',
+    label: 'team',
+    authKind: 'api_key',
+    secret: 'sk-made-up-123456',
+  });
+  await withStore(d, store =>
+    store.run('UPDATE jobs SET account_id = ? WHERE id = ?', [account, job.id])
+  );
+  const refused = await spawn({ provider: 'claude' });
+  assert.match(refused.text, /E_FORBIDDEN.*Providers to use: codex$/);
+  const res = await spawn({});
+  const child = await d.services.jobs.get(res.data.created[0].id);
+  assert.equal(child.accountId, account);
 });

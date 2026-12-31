@@ -69,6 +69,7 @@ const queueGroups = {
   Conflicts: [
     'conflicts',
     'regenerate',
+    'localRepairModel',
     'repairModels',
     'maxRepairAttempts',
     'parkStoppedConflicts',

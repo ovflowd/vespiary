@@ -129,7 +129,8 @@ export const recordHeldTerms = async ({ accounts }, pending, held) => {
 
 /**
  * An older satellite refuses the whole policy of a queue with a setting it does
- * not know, so `jobChecks` stays here. The job's grant says when the shorter
+ * not know, so `jobChecks` and `localRepairModel`, which only the leader reads,
+ * stay here. The job's grant says when the shorter
  * list applies. What hooks may reach goes apart (`hookEgress`).
  *
  * @param {Project} project - The job's project
@@ -145,6 +146,8 @@ export const satelliteProject = project => {
   delete providerOverrides.land?.jobChecks;
   delete providerOverrides.mergeQueue?.checkReaders;
   delete providerOverrides.land?.checkReaders;
+  delete providerOverrides.mergeQueue?.localRepairModel;
+  delete providerOverrides.land?.localRepairModel;
   delete providerOverrides.gitPolicy?.hookNetwork;
   delete providerOverrides.gitPolicy?.hookHosts;
 

@@ -130,6 +130,7 @@ function itemText(item) {
 const EMPTY = {
   'mergeQueue.firstFixModel': 'Job model',
   'mergeQueue.jobChecks': 'Same as the queue',
+  'mergeQueue.localRepairModel': 'Off',
 };
 
 /**

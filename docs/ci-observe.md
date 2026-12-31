@@ -209,8 +209,9 @@ which took more than 30 seconds. There is nothing to set. It reads:
 
 Such a test can be **Slow**, and, as [below](#tests-that-failed-by-chance) says, **Known flaky**. Being
 counted as flaky by Playwright is not enough for that: a test that failed and was then skipped is among
-them, so it needs a line that passed too. The names are for people: the exit code and the output of a check decide
-as before, and no token without a person gets them. Vespiary says nothing about the tests of a run if
+them, so it needs a line that passed too. The names decide nothing: the exit code and the output of a
+check do, as before. The page shows the names to people, not to a token without a person, and only jobs
+are told the flaky ones, as below. Vespiary says nothing about the tests of a run if
 the exit code, the totals and the list of failed tests do not agree, for example if:
 
 - the check prints something after its tests, such as a table of the coverage, or has two test runners
@@ -258,9 +259,14 @@ Without a reader, a test is its name, as the runner prints it. So these can give
 
 This is remembered for 90 days, the newest 1,000 of a project. A test is **Known flaky** if it did so
 on two commits or more, the last time within 30 days, and its check has five results. **Projects →
-Checks** shows beside the badge when that was last. It is for people who are signed in: a token without
-a person gets the labels as the runs alone give them, the note beside a failed check does not use it,
-and no result, landing or agent reads it.
+Checks** shows beside the badge when that was last. The page is for people who are signed in: a token
+without a person gets the labels as the runs alone give them, the note beside a failed check does not
+use it, and no result or landing reads it.
+
+Jobs are told these tests. A job's prompt names up to ten of its project's tests that passed and
+failed on two commits or more, the last time within 30 days, so that it does not spend its time on a
+failure that is not its own. The names are marked as untrusted data, and nothing is skipped or
+accepted because of them.
 
 Vespiary has only the word of the check. A project that prints its own lines can give one of its own
 tests a wrong badge.

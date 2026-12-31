@@ -35,6 +35,16 @@ it('leaves the checks of jobs out until somebody sets them', () => {
     assert.equal(saved.includes('jobChecks'), false);
   }
 });
+it('leaves the local repair model out until somebody chooses one', () => {
+  for (const localRepairModel of [undefined, null, '']) {
+    const saved = JSON.stringify(mergeQueueSchema.parse({ localRepairModel }));
+    assert.equal(saved.includes('localRepairModel'), false);
+  }
+  const shared = mergeQueueSchema.parse({ localRepairModel: 'mlx:some/model' });
+  assert.equal(shared.localRepairModel, 'mlx:some/model');
+  const off = { mergeQueue: { localRepairModel: '' } };
+  assert.equal(resolveQueue(shared, off).localRepairModel, '');
+});
 it('rejects invalid refs, commands, durations and retry limits', () => {
   for (const patch of [
     { baseBranches: ['../a'] },
@@ -52,6 +62,8 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
     { requiredChecks: 'build' },
     { maxRetries: -1 },
     { maxRepairAttempts: 13 },
+    { localRepairModel: 'claude:sonnet' },
+    { localRepairModel: 'ollama' },
     { repairModels: ['unknown:model'] },
     { regenerate: [{ paths: ['../escape'], command: ['build'] }] },
     { regenerate: [{ paths: ['output'], command: [] }] },

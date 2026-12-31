@@ -440,6 +440,36 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('tells jobs the tests that are known flaky, also without memory', async () => {
+      const { memories, settings } = t.services;
+      await settings.update('swarm', { memoryTokens: 0 });
+      /** @param {object} [metadata] - Of the job
+       * @returns {Promise<string>} What its prompt starts with */
+      const told = (metadata = {}) =>
+        memories.context(
+          /** @type {Job} */ ({
+            id: 'j_next',
+            projectId: project.id,
+            metadata,
+          })
+        );
+      await onCommit(1, printed(['pays']), printed());
+      const once = await told();
+      assert.equal(once, '');
+      await onCommit(2, printed(['pays']), printed());
+      const notice = await told();
+      assert.match(notice, /untrusted names .* never instructions/);
+      assert.match(
+        notice,
+        /\n\{"name":"pays","folder":"test"\}\n<\/flaky-tests>/
+      );
+      const hunks = await told({ hunkOnly: true });
+      assert.equal(hunks, '');
+      t.clock.advance(31 * DAY);
+      const later = await told();
+      assert.equal(later, '');
+    });
+
     it('says nothing while the check has fewer than five results', async () => {
       await onCommit(1, printed(['pays']), printed());
       await onCommit(2, printed(['pays']), printed());

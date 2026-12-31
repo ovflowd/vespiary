@@ -361,3 +361,55 @@ it('passes the exact tool request over the job socket and fails closed', async (
   }
   await assert.rejects(authorize(root, 'docs', 'read', { file: 'manual' }));
 });
+
+it('delivers to jobs that OpenCode runs, unless their model has no tools', async () => {
+  await using fixture = await createTestServices();
+  const { services, paths } = fixture;
+  await services.kv.set('agent-catalog', 'catalog', {
+    servers: {},
+    hubs: {},
+    skills: {
+      notes: {
+        skill: {
+          name: 'notes',
+          version: '1',
+          status: 'verified',
+          files: { 'SKILL.md': '# Notes' },
+        },
+        hub: 'example',
+        global: true,
+        projects: {},
+      },
+    },
+  });
+  const runtime = /** @type {any} */ ({
+    ctx: { services },
+    paths,
+    isolated: true,
+  });
+  /** @type {[string, string|null, boolean, object?][]} */
+  const cases = [
+    ['ollama', 'qwen3', true],
+    ['mlx', 'some/model', true],
+    ['perplexity', 'perplexity-agent/anthropic/claude-sonnet-5', true],
+    ['perplexity', 'perplexity/sonar', false],
+    ['perplexity', null, false],
+    // It reads a stranger's log, whichever agent runs it.
+    ['claude', 'haiku', false, { createdBy: 'ci-repair', mode: 'ro' }],
+    ['ollama', 'qwen3', false, { createdBy: 'ci-repair', mode: 'ro' }],
+  ];
+  for (const [index, [provider, model, delivered, more]] of cases.entries()) {
+    const id = `j_case_${index}`;
+    const job = { id, provider, projectId: 'demo', ...more };
+    const item = /** @type {any} */ ({ id, state: { job, model } });
+    const run = /** @type {any} */ ({ env: {}, files: [] });
+    await mkdir(paths.job(id).dir, { recursive: true });
+    await deliver(runtime, item, run, '2.0.0');
+    assert.equal(
+      Object.keys(run.env).length > 0,
+      delivered,
+      `${provider} ${model}`
+    );
+    await collectCalls(runtime, item);
+  }
+});

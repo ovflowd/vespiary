@@ -27,6 +27,7 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   conflicts: 'Repair conflicts automatically',
   regenerate: 'Generated files',
   repairModels: 'Models for repairs, in order',
+  localRepairModel: 'Local model for simple conflicts',
   maxRepairAttempts: 'Most repair attempts',
   requireLightweightReview: 'Review each repair',
   autoLandAfterRepair: 'A standing approval covers repairs',

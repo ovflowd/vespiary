@@ -384,3 +384,21 @@ export const FirstFixModel = {
     await expect(saved).toHaveBeenLastCalledWith({ firstFixModel: '' });
   },
 };
+
+/** @type {StoryObj<typeof SettingsCard>} */
+export const LocalRepairModel = {
+  render: () => html`<${Queue} onPatch=${saved} />`,
+  play: async ({ canvas }) => {
+    const name = 'Local model for simple conflicts';
+    await userEvent.click(
+      canvas.getByRole('button', { name: `Change ${name}` })
+    );
+    await userEvent.type(
+      canvas.getByRole('textbox', { name }),
+      'ollama:qwen3:8b'
+    );
+    await expect(saved).toHaveBeenLastCalledWith({
+      localRepairModel: 'ollama:qwen3:8b',
+    });
+  },
+};

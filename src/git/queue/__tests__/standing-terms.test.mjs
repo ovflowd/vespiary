@@ -195,6 +195,7 @@ const queueSettings = {
   maxRetries: [1, false],
   conflicts: [false, true],
   repairModels: [['claude'], true],
+  localRepairModel: ['ollama:qwen3', true],
   maxRepairAttempts: [0, true],
   requireLightweightReview: [false, true],
   gateRepairAttempts: [1, true],

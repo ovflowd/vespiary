@@ -1,6 +1,5 @@
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
-import { roleProblem } from '#providers/roles.mjs';
 
 import {
   covers,
@@ -27,6 +26,7 @@ export function fingerprint(policy, settings) {
   const {
     conflicts,
     repairModels,
+    localRepairModel,
     maxRepairAttempts,
     requireLightweightReview,
     regenerate,
@@ -45,6 +45,8 @@ export function fingerprint(policy, settings) {
       mergeMethod,
       checks,
       settings.swarm.mergeQueue,
+      // Only when set, so that repairs under way survive an update.
+      ...(localRepairModel ? [localRepairModel] : []),
     ])
   );
 }
@@ -63,14 +65,6 @@ export async function targets(ctx, policy, source) {
     : swarm.mergeQueue?.repair.models;
   const order = [...(configured ?? [])];
   if (!order.length) {
-    const model = providers.ollama.model;
-    if (
-      providers.ollama.enabled &&
-      model &&
-      !roleProblem('ollama', { role: 'swarm', jobMode: 'ro', model, providers })
-    ) {
-      order.push(`ollama:${model}`);
-    }
     const accounts = await ctx.services.accounts.list();
     const preferred = [];
     for (const id of /** @type {const} */ (['codex', 'claude'])) {
@@ -104,7 +98,11 @@ export async function targets(ctx, policy, source) {
     order.push(...preferred);
     order.push(source.provider + (source.model ? `:${source.model}` : ''));
   }
-  return { models: [...new Set(order)], policy: fingerprint(policy, settings) };
+  const local = policy.localRepairModel ? [policy.localRepairModel] : [];
+  return {
+    models: [...new Set([...local, ...order])],
+    policy: fingerprint(policy, settings),
+  };
 }
 
 /**

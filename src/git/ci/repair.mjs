@@ -49,7 +49,8 @@ export async function smallModel(ctx, project) {
         clock: { now: ctx.host.now },
       })
     ),
-    policy,
+    // The local model is chosen for conflicts, not for reading CI logs.
+    { ...policy, localRepairModel: undefined },
     /** @type {Job} */ ({ provider, model })
   );
   const [id, ...name] = models[0].split(':');
