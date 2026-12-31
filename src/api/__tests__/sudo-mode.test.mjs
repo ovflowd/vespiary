@@ -387,6 +387,12 @@ const seed = async () => {
       { group: reviewers.id, projects: [web.id] },
     ],
   });
+  const stepped = await projects.create({
+    name: 'stepped',
+    sourceKind: 'git',
+    source: 'https://github.com/example/stepped.git',
+    providerOverrides: { mergeQueue: { checks: [['npm', 'test']] } },
+  });
   await mkdir(join(d.home, 'folder'));
   const pinned = await projects.create({
     name: 'pinned',
@@ -514,6 +520,7 @@ const seed = async () => {
     rita: rita.id,
     reviewers: reviewers.id,
     web: web.id,
+    stepped: stepped.id,
     pinned: pinned.id,
     local: local.id,
     account: account.id,
@@ -1027,6 +1034,13 @@ const cases = () => [
     path: `/projects/${ids.pinned}`,
     sentence:
       'Delete the project pinned, which has a landing approval rule of its own',
+  },
+  {
+    route: 'PUT /api/v1/projects/:id/check-steps',
+    path: `/projects/${ids.stepped}/check-steps`,
+    body: { mode: 'needed' },
+    sentence: /in the project stepped/,
+    token: true,
   },
   {
     route: 'PUT /api/v1/projects/:id/orchestrator-approval',
