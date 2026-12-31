@@ -9,7 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
-import { createServer as createRawServer } from 'node:net';
+import { createConnection, createServer as createRawServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -106,7 +106,7 @@ setInterval(() => {}, 1000);
  * @param {TestContext} t - Ends the server and the proxy
  * @param {(socket: Socket) => void} answer - What the listed host does with a
  * request
- * @returns {Promise<{ egress: Awaited<ReturnType<typeof startEgress>>, ask: (headers?: Record<string, string>) => ClientRequest }>}
+ * @returns {Promise<{ egress: Awaited<ReturnType<typeof startEgress>>, ask: () => ClientRequest, path: string }>}
  * The proxy of that one host, and a plain request through it
  */
 const behind = async (t, answer) => {
@@ -124,22 +124,13 @@ const behind = async (t, answer) => {
   });
   const { port } = /** @type {AddressInfo} */ (server.address());
   const path = `http://127.0.0.1:${port}/`;
-  /**
-   * @param {Record<string, string>} [headers] - What the request says
-   * @returns {ClientRequest} The request, sent
-   */
-  const ask = headers => {
-    const sent = request({
-      socketPath: egress.socket,
-      path,
-      headers,
-      agent: false,
-    });
+  const ask = () => {
+    const sent = request({ socketPath: egress.socket, path, agent: false });
     sent.on('error', () => {});
     sent.end();
     return sent;
   };
-  return { egress, ask };
+  return { egress, ask, path };
 };
 
 /**
@@ -339,11 +330,15 @@ it('outlives a request that announces a trailer it cannot send', async t => {
   const plain = await behind(t, socket =>
     socket.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
   );
+  // Node's own client refuses to send this, so it is written by hand.
+  const client = createConnection(plain.egress.socket);
+  client.write(
+    `GET ${plain.path} HTTP/1.1\r\nHost: x\r\nTrailer: x-sum\r\nConnection: close\r\n\r\n`
+  );
   const signal = AbortSignal.timeout(5000);
-  const [answer] = await once(plain.ask({ trailer: 'x-sum' }), 'response', {
-    signal,
-  });
-  assert.equal(/** @type {IncomingMessage} */ (answer).statusCode, 200);
+  const [answer] = await once(client, 'data', { signal });
+  client.destroy();
+  assert.match(String(answer), /^HTTP\/1\.1 200 /);
 });
 
 it('takes what push commands may reach from the policy of the project', () => {

@@ -292,12 +292,17 @@ const approving = () => {
       mine.id,
     ]);
     await store.close();
+    // Still allowed to approve landings, no longer an owner.
     await d.services.people.update(erik, {
-      roles: [],
       groups: [{ group: 'developer', projects: [project] }],
     });
     const { who } = await judged(id);
     assert.equal(who, undefined);
+    const other = await job();
+    const plain = await token(['approve', 'steer'], erik);
+    const { decision: asked } = await waiting(other);
+    const still = await choose(plain.api, asked);
+    assert.equal(still.status, 200, JSON.stringify(still.body));
   });
 
   it('stops counting once its person asks for the work', async () => {
