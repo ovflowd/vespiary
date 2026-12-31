@@ -1,3 +1,5 @@
+import { writeSync } from 'node:fs';
+
 import { conflict, invalid } from '#core/errors.mjs';
 
 import {
@@ -43,6 +45,17 @@ const exitWithoutThreads = owes => {
   process.once('exit', () => {
     if (!owes()) {
       return;
+    }
+
+    // The log may still be writing, and what comes next loses what it has not
+    // written: the reason goes out at once, past it.
+    try {
+      writeSync(
+        2,
+        'vespiary: a database thread did not answer, so the process ends here\n'
+      );
+    } catch {
+      // Nobody is reading: the end of the process matters more.
     }
 
     // Windows has no execve, and there this ends the process with status 1.
