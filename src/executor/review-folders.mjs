@@ -95,7 +95,11 @@ const putBack = (top, home, programs) => {
       return dir;
     });
 
-  return [...new Set(found)].filter(dir => !isWithin(home, dir));
+  // A link to a folder above the home would show it again under another name.
+  const realHome = realOf(home);
+  return [...new Set(found)].filter(
+    dir => !isWithin(home, dir) && !isWithin(realHome, realOf(dir))
+  );
 };
 
 /**

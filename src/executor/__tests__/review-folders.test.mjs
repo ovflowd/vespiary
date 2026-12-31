@@ -47,6 +47,8 @@ it(
     }
     await writeFile(join(cli, 'agent'), '');
     await symlink(join(cli, 'agent'), join(system, 'agent'));
+    const shortcut = join(user, 'shortcut');
+    await symlink(join(user, '.local'), shortcut);
     // Passed through, not read, as the agent user finds the daemon user's home.
     await chmod(user, 0o100);
 
@@ -56,6 +58,7 @@ it(
       join(user, '.nvm', 'bin', 'node'),
       '/usr/bin',
       system,
+      shortcut,
     ]);
 
     assert.deepEqual(args.slice(0, 2), ['--tmpfs', user]);
@@ -74,6 +77,7 @@ it(
     for (const path of [
       join(user, '.local'),
       join(user, '.local', 'share'),
+      shortcut,
       join(user, 'Documents'),
       home,
       join(home, 'accounts'),
