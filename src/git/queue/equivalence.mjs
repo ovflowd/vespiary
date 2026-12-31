@@ -1,7 +1,7 @@
 /** @import { Entry as EntryType } from './types.d.ts' */
 
 import { conflict } from '#core/errors.mjs';
-import { gaveNoAnswer, git, gitTry } from '#executor/git.mjs';
+import { gaveNoAnswer, git, gitTry, runGit } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
@@ -70,6 +70,12 @@ export function cleanIntegration(job, tip, source) {
 
 export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
 
+/** No ref says that the target is here, so without its tip the host sends all
+ * of it again.
+ * @param {string} tip - Protected branch
+ * @returns {string} What to fetch with */
+const haveTip = tip => `--negotiation-tip=${tip}`;
+
 /** @param {GitOptions} options - Private repo
  * @param {string} head - Reviewed commit
  * @param {Set<string>} [here] - What `fetchHeads` found, if several were needed
@@ -98,7 +104,7 @@ export async function contains(options, target, entry) {
   const present = await isHere(options, head, here);
   if (!present) {
     const fetched = await gitTry(
-      ['fetch', '--no-tags', '--', source, head],
+      ['fetch', '--no-tags', haveTip(tip), '--', source, head],
       options
     );
     if (fetched === null) {
@@ -192,7 +198,9 @@ async function boundaries(ctx, p, lane, entries) {
 
 /** Ask the host once for all reviewed commits of a pass. A fetch that fails can
  * leave commits without their files, so what is here is settled before it, and
- * after a failure whoever needs a commit fetches it alone.
+ * after a failure whoever needs a commit fetches it alone. Large ones can pass
+ * the time limit together and not alone, so those that Git was stopped on are
+ * not asked for together again.
  * @param {GitOptions} options - Private repo with nothing but the target
  * @param {{source:string,tip:string}} target - Pinned remote and protected branch
  * @param {Entry[]} entries - Work to compare
@@ -206,36 +214,39 @@ const fetchHeads = async (options, { source, tip }, entries) => {
   const check = ['cat-file', '--batch-check=%(objectname)'];
   const found = await git(check, { ...options, input });
   const here = new Set(found.split('\n'));
-  const missing = heads.filter(head => !here.has(head));
-  if (missing.length > 1) {
-    // Without the first setting Git writes a small pack as single files while it
-    // arrives. No ref says that the target is here, so without the last one the
-    // host sends all of it again.
+  const missing = entries.filter(e => !e.unshared && !here.has(e.head));
+  const together = [...new Set(missing.map(({ head }) => head))];
+  if (together.length > 1) {
+    // Without this setting Git writes a small pack as single files while it
+    // arrives.
     const args = ['-c', 'fetch.unpackLimit=1', 'fetch', '--no-tags'];
-    const known = `--negotiation-tip=${tip}`;
-    const out = await gitTry(
-      [...args, known, '--', source, ...missing],
+    const { code } = await runGit(
+      [...args, haveTip(tip), '--', source, ...together],
       options
     );
-    if (out !== null) {
-      missing.forEach(head => here.add(head));
+    if (code === 0) {
+      together.forEach(head => here.add(head));
+    } else if (code === null) {
+      // Git was stopped. A host that refused says nothing about their size.
+      missing.forEach(entry => (entry.unshared = true));
     }
   }
   return here;
 };
 
 /** @param {GitOptions} options - Private repo
- * @param {{source:string,here?:Set<string>}} remote - Pinned remote, and what `fetchHeads` found
+ * @param {{source:string,tip:string,here?:Set<string>}} remote - Pinned remote, protected branch and what `fetchHeads` found
  * @param {Entry} entry - Latest approved work
  * @param {{ctx:ModuleContext,lane:Lane,bases:string[],removed:Entry[]}} range - Proposed boundaries and links
  * @returns {Promise<boolean>} Whether comparison can proceed */
 async function prove(options, remote, entry, { ctx, lane, bases, removed }) {
-  const { source, here } = remote;
+  const { source, tip, here } = remote;
   try {
     const { head } = entry;
     const present = await isHere(options, head, here);
     if (!present) {
-      await git(['fetch', '--no-tags', '--', source, head], options);
+      const args = ['fetch', '--no-tags', haveTip(tip), '--', source, head];
+      await git(args, options);
     }
     const base = await combine(options, head, bases);
     delete entry.unverified;

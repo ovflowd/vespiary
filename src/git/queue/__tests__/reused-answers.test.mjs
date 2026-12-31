@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
 import { git, gitTry, runGit } from '#executor/git.mjs';
 import { isContained, mergeReviewed } from '#executor/landing-rule.mjs';
@@ -338,6 +339,57 @@ exit $code
   assert.equal(pushed?.confirmed, true);
 });
 
+/** Puts a script before Git.
+ * @param {TestContext} test - To put the path back
+ * @param {TestServices} t - Scratch home
+ * @param {string} first - Shell lines that run before Git does */
+const before = async (test, t, first) => {
+  const bin = join(t.paths.home, 'bin');
+  await mkdir(bin);
+  const path = String(process.env.PATH);
+  const { stdout } = await runCommand('which', ['git']);
+  await writeFile(
+    join(bin, 'git'),
+    `#!/bin/sh\n${first}\nexec '${stdout.trim()}' "$@"\n`,
+    { mode: 0o755 }
+  );
+  process.env.PATH = `${bin}:${path}`;
+  test.after(() => {
+    process.env.PATH = path;
+  });
+};
+
+/** Git that notes which commits it fetches by their ids.
+ * @param {TestContext} test - To put the path back
+ * @param {TestServices} t - Scratch home
+ * @param {number} [most] - It is stopped on a fetch of more, as one is that
+ * passes its time limit
+ * @returns {Promise<() => Promise<{line:string,ids:string[]}[]>>} Those fetches
+ * since the last call */
+const watched = async (test, t, most = 99) => {
+  const log = join(t.paths.home, 'fetched');
+  await before(
+    test,
+    t,
+    `case " $* " in *" fetch "*" -- "*)
+  count=$(printf '%s\\n' "$@" | grep -cxE '[0-9a-f]{40}')
+  [ "$count" = 0 ] || echo "$*" >> '${log}'
+  [ "$count" -le ${most} ] || kill -KILL $$;;
+esac`
+  );
+  return async () => {
+    const text = await readFile(log, 'utf8').catch(() => '');
+    await rm(log, { force: true });
+    return text
+      .split('\n')
+      .filter(Boolean)
+      .map(line => ({
+        line,
+        ids: line.split(' ').filter(word => /^[0-9a-f]{40}$/.test(word)),
+      }));
+  };
+};
+
 /** A host that can break off while it sends. Git reads who packs for it from
  * the settings of its user.
  * @param {TestServices} t - Scratch home, also of the leader
@@ -404,6 +456,7 @@ it('goes on with a job in line after a shared fetch broke off half-way', async t
   await using t = await createTestServices();
   const answers = await host(t);
   test.after(() => rm(join(String(process.env.HOME), '.gitconfig')));
+  const fetched = await watched(test, t);
   const repo = await queued(t, ['rounds']);
   const first = await repo.entry('rounds');
   // Queued while the host is away, so nobody has compared its two rounds yet.
@@ -419,9 +472,17 @@ it('goes on with a job in line after a shared fetch broke off half-way', async t
   assert.ok(waiting.unverified);
 
   await answers('commits');
+  await fetched();
+  const tip = await repo.run('rev-parse', 'refs/heads/main');
   await processProject(repo.ctx, repo.p);
   const sent = await brokenOff(t);
   assert.ok(sent.includes(second.head), 'its commit came without files');
+  const asked = await fetched();
+  const alone = asked.filter(({ ids }) => ids.length === 1);
+  assert.ok(alone.some(({ ids }) => ids[0] === second.head));
+  for (const { line } of alone) {
+    assert.ok(line.includes(`--negotiation-tip=${tip}`), line);
+  }
   const read = await repo.entry('second');
   assert.equal(read.unverified, undefined);
   assert.notEqual(read.state, 'failed', read.reason);
@@ -481,6 +542,58 @@ it('keeps nothing of a shared fetch that broke off', async test => {
   for (const { inspected } of entries.values()) {
     assert.equal(inspected, tip);
   }
+
+  // Unlike a Git that was stopped, this says nothing about their size.
+  await rm(join(t.paths.home, 'mode.sent'));
+  await repo.move('second');
+  await processProject(repo.ctx, repo.p);
+  const again = await brokenOff(t);
+  assert.equal(again.length, 3);
+});
+
+it('does not ask again for commits together that Git was stopped on', async test => {
+  await using t = await createTestServices();
+  // Two commits come together in time, three do not.
+  const fetched = await watched(test, t, 2);
+  const repo = await queued(t, ['one', 'two', 'three']);
+  /** @returns {Promise<string[][]>} What one pass asked for together */
+  const together = async () => {
+    await fetched();
+    await processProject(repo.ctx, repo.p);
+    const asked = await fetched();
+    // To build a job, the leader fetches its commit along with the target.
+    return asked
+      .filter(({ line }) => line.includes('fetch.unpackLimit'))
+      .map(({ ids }) => ids);
+  };
+  await repo.move('first');
+  const stopped = await together();
+  assert.deepEqual(
+    stopped.map(ids => ids.length),
+    [3]
+  );
+
+  const tip = await repo.move('second');
+  const next = await together();
+  assert.deepEqual(next, []);
+  const entries = await entriesOf(repo);
+  for (const { inspected } of entries.values()) {
+    assert.equal(inspected, tip);
+  }
+
+  // The lab finishes the oldest queued job, so none may be left.
+  await repo.serve();
+  const added = await submitAll(repo, ['four', 'five']);
+  Object.assign(repo.ids, added);
+  await repo.move('third');
+  const later = await together();
+  const four = await repo.entry('four');
+  const five = await repo.entry('five');
+  assert.deepEqual(
+    later.map(ids => ids.toSorted()),
+    [[four.head, five.head].toSorted()],
+    'the others are still asked for together'
+  );
 });
 
 it('compares the other jobs although the host lost the commit of one', async () => {
@@ -564,20 +677,12 @@ it('builds approved work again if the target moves in the middle of a pass', asy
  * @returns {Promise<{repo:Awaited<ReturnType<typeof queued>>,dying:string}>} The
  * queue, and the file that makes Git die */
 const compared = async (test, t) => {
-  const bin = join(t.paths.home, 'bin');
   const dying = join(t.paths.home, 'dying');
-  await mkdir(bin);
-  const path = String(process.env.PATH);
-  const { stdout } = await runCommand('which', ['git']);
-  await writeFile(
-    join(bin, 'git'),
-    `#!/bin/sh\ncase " $* " in *" merge-tree "*) [ ! -e '${dying}' ] || kill -KILL $$;; esac\nexec '${stdout.trim()}' "$@"\n`
+  await before(
+    test,
+    t,
+    `case " $* " in *" merge-tree "*) [ ! -e '${dying}' ] || kill -KILL $$;; esac`
   );
-  await chmod(join(bin, 'git'), 0o755);
-  process.env.PATH = `${bin}:${path}`;
-  test.after(() => {
-    process.env.PATH = path;
-  });
   const files = { one: { shared: text({ 2: 'mine' }) } };
   const seed = { shared: text({}) };
   const repo = await queued(t, ['one'], {}, { files, seed });
@@ -610,11 +715,20 @@ it('gives up on a comparison that Git never finishes', async test => {
   await using t = await createTestServices();
   const { repo } = await compared(test, t);
   const tip = await repo.run('rev-parse', 'refs/heads/main');
+  // However fast the passes come, a minute counts once.
+  for (let pass = 0; pass < 4; pass++) {
+    await processProject(repo.ctx, repo.p);
+  }
   let entry = await repo.entry('one');
-  for (let pass = 0; pass < 6 && entry.inspected !== tip; pass++) {
+  assert.equal(entry.stopped?.times, 1);
+  assert.notEqual(entry.inspected, tip);
+  for (let minute = 0; minute < 6 && entry.inspected !== tip; minute++) {
+    t.clock.advance(MINUTE_MS);
+    // A pass whose landing fails as well keeps nothing of what it compared.
+    await processProject(repo.ctx, repo.p);
     await processProject(repo.ctx, repo.p);
     entry = await repo.entry('one');
   }
-  assert.deepEqual(entry.stopped, { tip, times: 3 });
+  assert.equal(entry.stopped?.times, 3);
   assert.equal(entry.inspected, tip);
 });
