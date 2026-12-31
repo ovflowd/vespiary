@@ -859,7 +859,7 @@ describe('reads of a person limited to some projects', () => {
     assert.equal(own.body.total, 1);
     assert.equal(own.body.offset, 0);
 
-    for (const q of [`${SECRET} job title`, ids.bravoJob, 'br']) {
+    for (const q of [`${SECRET} job title`, ids.bravoJob, 'vo']) {
       const guessed = await get(
         sessions.scoped,
         `/api/v1/jobs?q=${encodeURIComponent(q)}`
