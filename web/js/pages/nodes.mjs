@@ -130,6 +130,8 @@ const dialogCommands = (kind, node) => {
   switch (kind) {
     case 'housekeeping':
       return [`vespiary janitor run --node ${node.id}`];
+    case 'limits':
+      return [`vespiary nodes limits ${node.id}`];
     case 'update':
       return [`vespiary updates ls --node ${node.id}`];
     case 'files':
@@ -194,7 +196,7 @@ export const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
     title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
     onClose=${onClose}
     wide=${true}
-    actions=${dialog && dialog.kind !== 'limits' ? html`<${CliCommands} commands=${dialogCommands(dialog.kind, dialog.node)} />` : null}
+    actions=${dialog ? html`<${CliCommands} commands=${dialogCommands(dialog.kind, dialog.node)} />` : null}
   >
     ${dialog ? html`<${DialogBody} ...${dialog} selfId=${selfId} reload=${reload} />` : null}
   <//>`;

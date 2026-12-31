@@ -204,6 +204,21 @@ const makeThings = async project => {
   return { job: job.id, approval: approval.ref, request: request.id };
 };
 
+/**
+ * Made only for the calls to a task: a project holds only so many open ones.
+ *
+ * @param {Place} project - The project
+ * @returns {Promise<string>} A task somebody else wrote
+ */
+const makeTask = async project => {
+  const { id } = await d.services.tasks.add(
+    { project, title: 'Planned' },
+    { by: 'cli', personId: null, steer: true }
+  );
+
+  return id;
+};
+
 /** @type {Map<string, Things>} */
 const shared = new Map();
 
@@ -227,6 +242,21 @@ const things = async place => {
 };
 
 /**
+ * @param {string} url - The route pattern
+ * @param {Place} place - The project
+ * @returns {Promise<Things>} What a call to the route is about
+ */
+const thingsFor = async (url, place) => {
+  const ids = await things(place);
+
+  if (url.startsWith('/api/v1/tasks/planned/') && !ids.task) {
+    ids.task = await makeTask(place);
+  }
+
+  return ids;
+};
+
+/**
  * The path of a route with something of a place in it.
  *
  * @param {string} url - The route pattern
@@ -236,9 +266,12 @@ const things = async place => {
  */
 const pathOf = (url, place, ids) => {
   const [, , , area] = url.split('/');
-  const own = { jobs: ids.job, requests: ids.request, projects: place }[
-    area ?? ''
-  ];
+  const own = {
+    jobs: ids.job,
+    requests: ids.request,
+    projects: place,
+    tasks: ids.task,
+  }[area ?? ''];
 
   return url
     .replace(':ref', ids.approval)
@@ -259,7 +292,7 @@ const call = async (key, persona, place) => {
   const [method = '', url = ''] = key.split(' ');
   const route = ROUTES[key];
   const writes = method !== 'GET' && method !== 'DELETE';
-  const ids = await things(place);
+  const ids = await thingsFor(url, place);
   const headers = await (sessions.get(persona.name) ?? assert.fail())();
   host += 1;
   const response = await d.daemon.server.app.inject({

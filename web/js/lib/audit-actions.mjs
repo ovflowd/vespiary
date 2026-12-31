@@ -180,6 +180,7 @@ export const AUDIT_ACTIONS = new Map([
   ['node.undrain', 'Stopped draining a node'],
   ['node.remove', 'Removed a node'],
   ['node.forward', 'Changed the SSH connection to a node'],
+  ['node.limits', 'Changed the limits of a node'],
   ['node.files.accept', 'Accepted a file'],
   ['node.files.reject', 'Rejected a file'],
   ['node.files.fetch', 'Fetched a file'],

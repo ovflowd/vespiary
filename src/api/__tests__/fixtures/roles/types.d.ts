@@ -6,6 +6,8 @@ export interface Things {
   job: string;
   approval: string;
   request: string;
+  /** Made only for a call to a task. */
+  task?: string;
 }
 
 /**

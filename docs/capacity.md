@@ -44,6 +44,19 @@ the limits they started with. The dialog says what holds now, and whether the no
 take what you set. It needs a fresh passkey, no API token may do it, and the change is in the audit
 log as `node.limits`. The API has it as `PUT /api/v1/nodes/:id/limits`.
 
+On the command line, `nodes limits` shows what is set, what the node has of its own and what holds.
+The options change only the values they name, an empty one (`--jobs ''`) takes that value away, and
+`--clear` takes away all of them:
+
+```sh
+vespiary nodes limits n_abc123
+vespiary nodes limits n_abc123 --jobs 2 --memory-max 8G
+vespiary nodes limits n_abc123 --clear
+```
+
+The command on the server changes them as it is. With `--url`, give `--session` a fresh owner
+passkey session, [written as for the merge queue](cli.md#merge-queue).
+
 On a node with a separate agent user, the installed `vespiary-agent@.service` bounds each job's
 memory, processor quota and process count, and only root can change that. A higher memory or core
 value is kept but does not apply: the dialog says which and what holds instead. The process count is

@@ -1101,6 +1101,9 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
       await run(['nodes', 'rm', 'n_paritytwo', '--yes'], { check: true });
+      await run(['nodes', 'limits', d.daemon.ctx.nodeId, '--clear'], {
+        check: true,
+      });
 
       await run(
         [

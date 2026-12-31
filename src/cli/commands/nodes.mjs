@@ -18,6 +18,7 @@ import {
 } from '../node-setup.mjs';
 import { parseDurationSec } from '../values.mjs';
 import { registerNodeFileCommands } from './node-files.mjs';
+import { registerNodeLimits } from './node-limits.mjs';
 import { createJoinCode, provisionNode } from './node-provision.mjs';
 import { registerNodeTunnel } from './node-tunnel.mjs';
 import { registerSamples } from './samples.mjs';
@@ -463,6 +464,7 @@ export const registerNodeCommands = (io, program) => {
   registerListing(io, nodes);
   registerAdd(io, nodes);
   registerCapabilities(io, nodes);
+  registerNodeLimits(io, nodes);
   registerNodeTunnel(io, nodes);
   registerPrimary(io, nodes);
   registerNodeFileCommands(io, nodes);

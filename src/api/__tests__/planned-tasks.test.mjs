@@ -242,6 +242,20 @@ describe('tasks somebody writes down', () => {
     );
   });
 
+  it('lets a person who may only post requests change their own alone', async () => {
+    const body = { project: 'alpha', title: 'Mine' };
+    const added = await call('requester', 'POST', '', body);
+    const { task: own } = await expectJson(added, 201);
+    const other = await written('Theirs');
+    const change = { revision: 1, title: 'Changed' };
+
+    const mine = await call('requester', 'PATCH', `/${own.id}`, change);
+    const theirs = await call('requester', 'PATCH', `/${other.id}`, change);
+
+    await expectJson(mine, 200);
+    assert.equal(theirs.status, 403);
+  });
+
   it('records who changed what', async () => {
     const task = await written('Audited');
     const patched = await call('steerer', 'PATCH', `/${task.id}`, {

@@ -167,6 +167,26 @@ export const REST_ROUTES = {
   'GET /api/v1/sources/writes/:id/files': 'read',
   'GET /api/v1/status': 'read',
   'GET /api/v1/tasks': 'read',
+  'GET /api/v1/tasks/planned': 'read',
+  'POST /api/v1/tasks/planned': {
+    needs: 'request@P',
+    body: place => ({ project: place, title: 'Planned' }),
+  },
+  'GET /api/v1/tasks/planned/:id': 'read@P',
+  // Somebody else wrote the task of the test. Who may only post requests
+  // changes their own, which planned-tasks.test.mjs shows.
+  'PATCH /api/v1/tasks/planned/:id': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1, title: 'Changed' }),
+  },
+  'POST /api/v1/tasks/planned/:id/move': {
+    needs: 'steer@P',
+    body: () => ({ to: 'top' }),
+  },
+  'POST /api/v1/tasks/planned/:id/start': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1 }),
+  },
   'GET /api/v1/tokens': 'read',
   'POST /api/v1/tokens': 'read',
   'DELETE /api/v1/tokens/:id': 'read',

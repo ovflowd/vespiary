@@ -293,7 +293,8 @@ The rest are groups of subcommands:
   a script that [sets up a new cloud machine](deployment/cloud.md) instead, and `--ssh <host>` sets a
   Linux machine up over your own `ssh`, or updates it, also one that cannot open the primary
   ([cluster.md](cluster.md#adding-a-machine-over-ssh))),
-  `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
+  `capabilities` (what a node does: `agents`, `runners`, `files`), `limits` (what a node may take of
+  its machine, [capacity.md](capacity.md#set-a-nodes-limits)), `tunnel` (a satellite's tunnel:
   `nodes tunnel` for the local listener or a satellite's own end,
   `nodes tunnel <id>` for one satellite on the primary;
   [cluster.md](cluster.md#tunnel-status)), `primary` (on a satellite, what its primary last sent it,
@@ -370,7 +371,8 @@ Most pages match the group of the same name.
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
   and `nodes files held|accept|reject` on the node itself for what waits for you there), and
-  `nodes tunnel <id>` for a satellite's Tunnel, and `nodes primary` for a satellite's Primary page.
+  `nodes tunnel <id>` for a satellite's Tunnel, `nodes primary` for a satellite's Primary page, and
+  `nodes limits <id>` for a node's settings.
 - Updates: `updates ls|releases|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
 - Job: `jobs logs <id> -f` (`--pretty` for the transcript, `--stderr` for the Stderr tab,
