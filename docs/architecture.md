@@ -70,6 +70,17 @@ it under `store.files`, and `vespiary doctor` as `store files`.
 SQLite statements run on the daemon's only thread. Between statements that follow one another for
 25 ms, the store lets requests and timers in.
 
+Database triggers keep an index of the titles, branches and prompts of jobs, so that a search does
+not read every prompt. It finds text of three letters or more. For shorter text, or among at most
+1,000 jobs that the filters leave, a search reads the prompts. On SQLite the index takes about twice
+the size of the prompts. A search no longer finds a deleted job, but the words of its prompt stay in
+the index until the janitor merges it. As that rewrites the whole index, a full pass does it only
+once 1% of the jobs are gone or one is gone for a day, and not on a critically full disk. SQLite
+does not blank the space that this or any other deletion frees in its file. It overwrites that space
+later, or `VACUUM` removes it. On PostgreSQL the log has such an index too, without the events of
+requests, whose title can come from a private chat. PostgreSQL needs its extension `pg_trgm` for
+this ([Members](cluster.md#members)).
+
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Account APIs use `secret:<id>` references and keep the values private.
 A trusted satellite daemon holding a job lease can receive the Git transport credential for that

@@ -19,6 +19,7 @@ import { createIntegrationCacheService } from './integration-cache.mjs';
 import { forgeProviders } from './issues/forge.mjs';
 import { createIssuesService } from './issues/index.mjs';
 import { createJobComments } from './issues/job-comments.mjs';
+import { hasSearchIndex } from './job-search.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createJoinCodesService } from './join-codes.mjs';
 import { createKvService } from './kv.mjs';
@@ -288,4 +289,11 @@ const storeHealth = store => ({
    * tell
    */
   files: () => store.inspectFiles(),
+
+  /**
+   * Whether the text of jobs and logs has an index.
+   *
+   * @returns {Promise<boolean>} False where a search reads all of it
+   */
+  searchIndex: () => hasSearchIndex(store),
 });

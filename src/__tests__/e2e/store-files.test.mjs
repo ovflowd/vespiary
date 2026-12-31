@@ -51,7 +51,11 @@ describe(
       /** @type {any} */
       const body = await status.json();
 
-      assert.deepEqual(body.store, { driver: 'sqlite', files: HELD });
+      assert.deepEqual(body.store, {
+        driver: 'sqlite',
+        files: HELD,
+        searchIndex: true,
+      });
 
       const janitor = await d.adminFetch('/api/v1/janitor/run', {
         method: 'POST',

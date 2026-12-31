@@ -849,6 +849,28 @@ describe('reads of a person limited to some projects', () => {
     }
   });
 
+  it('finds and counts only jobs of their projects in a search', async () => {
+    const search = `/api/v1/jobs?limit=1&q=${encodeURIComponent('job TITLE')}`;
+    const own = await get(sessions.scoped, search);
+    assert.deepEqual(
+      own.body.jobs.map((/** @type {any} */ job) => job.id),
+      [ids.alphaJob]
+    );
+    assert.equal(own.body.total, 1);
+    assert.equal(own.body.offset, 0);
+
+    for (const q of [`${SECRET} job title`, ids.bravoJob, 'br']) {
+      const guessed = await get(
+        sessions.scoped,
+        `/api/v1/jobs?q=${encodeURIComponent(q)}`
+      );
+      assert.deepEqual(guessed.body, { jobs: [], total: 0, offset: 0 }, q);
+    }
+
+    const all = await get(sessions.owner, search);
+    assert.equal(all.body.total, 2);
+  });
+
   it('matches a search only on what their scope leaves of an entry', async () => {
     await d.services.eventsLog.append('job.updated', {
       data: {

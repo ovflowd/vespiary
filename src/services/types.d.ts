@@ -302,6 +302,8 @@ export interface Services extends ReviewServices, MachineServices {
     ping(): Promise<void>;
     /** Which of a SQLite store's files the daemon holds unlocked or deleted; null where it cannot tell. */
     files(): Promise<StoreFileHealth | null>;
+    /** Whether searches of jobs and logs have an index: PostgreSQL needs `pg_trgm` and the right to use it. */
+    searchIndex(): Promise<boolean>;
   };
   backup: BackupService;
 }

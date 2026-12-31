@@ -188,7 +188,14 @@ const runSteps = async (pass, { deps, settings, leader, held }) => {
 
   await cleanMemories(pass, settings.memoryUnusedDays);
 
-  return pruneTables(pass, settings);
+  const pruned = await pruneTables(pass, settings);
+
+  // It needs room for another copy of the search index.
+  if (pass.apply && pass.level < 2) {
+    await pass.services.jobs.forgetDeleted();
+  }
+
+  return pruned;
 };
 
 /**

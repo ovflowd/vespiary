@@ -117,6 +117,24 @@ export const storeFilesCheck = status => {
 };
 
 /**
+ * A note for a daemon whose searches read all text, because its PostgreSQL
+ * lacks an extension or may not use it. No check for the others, or from an older daemon.
+ *
+ * @param {any} status - `GET /status`
+ * @returns {Check | null} The check, or null
+ */
+export const searchIndexCheck = status =>
+  status?.store?.searchIndex === false
+    ? {
+        id: 'store-search',
+        label: 'search',
+        status: 'warn',
+        detail:
+          'searching jobs and logs is slow with many of them, as PostgreSQL lacks the extension pg_trgm or the role of Vespiary may not use it. As an administrator, run CREATE EXTENSION IF NOT EXISTS pg_trgm in the database of Vespiary, and GRANT USAGE on the schema of the extension to that role. Then stop every node that shares the database, and start them again',
+      }
+    : null;
+
+/**
  * Every settings section's value.
  *
  * @param {Client} client - The daemon
@@ -274,6 +292,7 @@ const readDaemon = async (client, config, state) => {
 
   const store = await readyCheck(client, config);
   const files = storeFilesCheck(state.status);
+  const search = searchIndexCheck(state.status);
   const stale = state.status?.requests?.stale;
   if (stale) {
     state.checks.push({
@@ -284,7 +303,7 @@ const readDaemon = async (client, config, state) => {
     });
   }
 
-  state.checks.push(store, ...(files ? [files] : []));
+  state.checks.push(store, ...[files, search].filter(check => check !== null));
   const count = await optional(
     client.post('/memories', { action: 'list', limit: 1 }),
     body => body.reviewCount

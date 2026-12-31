@@ -12,7 +12,9 @@ import { MIGRATIONS } from './migrations/index.mjs';
 
 /**
  * Serializes migrating cluster members on an advisory lock held until the
- * transaction ends (SQLite already runs one transaction at a time).
+ * transaction ends (SQLite already runs one transaction at a time). A time
+ * limit for statements that the role or the database has does not apply: an
+ * upgrade that runs into it would do so at every start.
  *
  * @param {Store} store - The store being migrated
  * @param {Queryable} db - The open transaction
@@ -20,6 +22,7 @@ import { MIGRATIONS } from './migrations/index.mjs';
  */
 const lockMigrations = async (store, db) => {
   if (store.driver === 'postgres') {
+    await db.exec('SET LOCAL statement_timeout = 0');
     await db.get('SELECT pg_advisory_xact_lock(?)', [PG_MIGRATION_LOCK]);
   }
 };

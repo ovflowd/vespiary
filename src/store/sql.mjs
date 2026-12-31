@@ -66,16 +66,16 @@ export const inProjects = (column, projectIds) => {
 };
 
 /**
- * A condition keeping rows where one of `columns` contains `text`, ignoring
- * case; `%`, `_` and `\` in it match themselves. Both sides are lowered by
- * the database; the sqlite store replaces its ASCII-only LOWER with one that
- * folds every letter, as postgres does.
+ * A condition keeping rows where one of `columns`, which hold lower case
+ * text, contains `text`, ignoring case; `%`, `_` and `\` in it match
+ * themselves. The database lowers the text; the sqlite store replaces its
+ * ASCII-only LOWER with one that folds every letter, as postgres does.
  *
  * @param {readonly string[]} columns - The columns, or expressions, to look in
  * @param {string | undefined} text - The search text
  * @returns {SqlCondition} The condition, or nothing to check for no text
  */
-export const textSearch = (columns, text) => {
+export const lowerTextSearch = (columns, text) => {
   const needle = text?.trim();
 
   if (!needle) {
@@ -83,12 +83,24 @@ export const textSearch = (columns, text) => {
   }
 
   const pattern = `%${needle.replaceAll(/[\\%_]/g, '\\$&')}%`;
-  const clauses = columns.map(
-    column => `LOWER(${column}) LIKE LOWER(?) ESCAPE '\\'`
-  );
+  const clauses = columns.map(column => `${column} LIKE LOWER(?) ESCAPE '\\'`);
 
   return [`(${clauses.join(' OR ')})`, ...columns.map(() => pattern)];
 };
+
+/**
+ * A condition keeping rows where one of `columns` contains `text`, as
+ * `lowerTextSearch` matches it, whatever the case of the columns.
+ *
+ * @param {readonly string[]} columns - The columns, or expressions, to look in
+ * @param {string | undefined} text - The search text
+ * @returns {SqlCondition} The condition, or nothing to check for no text
+ */
+export const textSearch = (columns, text) =>
+  lowerTextSearch(
+    columns.map(column => `LOWER(${column})`),
+    text
+  );
 
 /**
  * Joins the conditions that apply into a WHERE clause, so optional filters

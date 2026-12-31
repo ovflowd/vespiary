@@ -191,6 +191,13 @@ vespiary init --non-interactive --node-name node-a
 vespiary daemon
 ```
 
+Vespiary adds the extension `pg_trgm`, which searches of jobs and logs use, to the schema `public`
+of its database when it starts. If its role may not do that, or the server does not have the
+extension, searches read all text and `vespiary doctor` says so. An administrator can then run
+`CREATE EXTENSION pg_trgm;` in that database. The role also needs `USAGE` on the schema of the
+extension. The next start builds the indexes. Stop every member before it, as for an upgrade: until
+the indexes are there, no member can write jobs or events, so the leader would lose its lease.
+
 Generate the master key before the first `init`, which otherwise creates a new one. A member with a
 different key cannot read the secrets the others stored.
 

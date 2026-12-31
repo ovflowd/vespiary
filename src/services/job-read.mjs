@@ -13,12 +13,13 @@ import { get as getApproval } from './approval-read.mjs';
 import { JOB_STATES, OUTPUT_TAIL_LINES, SHORTER_CHECKS } from './constants.mjs';
 import { toJob } from './job-model.mjs';
 import { annotate, relationFilter } from './job-relations.mjs';
-import { jobSearch } from './job-search.mjs';
+import { foundJobs, jobSearchAmong } from './job-search.mjs';
 import { clampLimit } from './pagination.mjs';
 import { withWaits } from './queue/job-waits.mjs';
 import { seriesSummary } from './review/metrics.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { Job, JobPage, JobQuery, JobsDeps, JobState, ServiceDeps, SqlCondition } from './types.d.ts' */
 
 /**
@@ -72,13 +73,13 @@ export const get = async (deps, id) => {
  * The WHERE conditions of a job query: states, projects, ids, parent,
  * creator, search text and the page cursors.
  *
- * @param {JobsDeps} deps - The projects
+ * @param {JobsDeps} deps - The store and projects
  * @param {JobQuery} query - The filters and cursors
  * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<SqlCondition[] | null>} The conditions, or null when no
  * job can match (only unknown states asked for)
  */
-export const conditionsOf = async ({ projects }, query, options) => {
+export const conditionsOf = async ({ projects, store }, query, options) => {
   const states =
     query.state === undefined
       ? undefined
@@ -96,22 +97,104 @@ export const conditionsOf = async ({ projects }, query, options) => {
     projectId = project.id;
   }
 
-  return [
+  /** @type {SqlCondition[]} */
+  const indexed = [
     states && [`state IN ${sqlList(states)}`, ...states],
     projectId && ['project_id = ?', projectId],
     inProjects('project_id', query.projectIds),
     query.ids && [`id IN ${sqlList(query.ids)}`, ...query.ids],
+  ];
+  const text = await jobSearchAmong(store, query.q, indexed);
+
+  return [
+    ...indexed,
     query.parentId && [
       "(parent_id = ? OR EXISTS (SELECT 1 FROM job_relations r WHERE r.job_id=jobs.id AND r.related_id=? AND r.relation IN ('parent','followUpOf')))",
       query.parentId,
       query.parentId,
     ],
     query.createdBy && ['created_by = ?', query.createdBy],
-    jobSearch(query.q),
     relationFilter(query.relation),
     query.before && ['id < ?', query.before],
     query.after && ['id > ?', query.after],
+    text,
   ];
+};
+
+/** The title of the job a review loop belongs to. */
+const ROOT_TITLE = `(SELECT root.title FROM jobs root
+       WHERE root.id = jobs.review_root AND root.project_id = jobs.project_id) AS root_title`;
+
+/**
+ * The jobs of a page with their relations, newest first.
+ *
+ * @param {JobsDeps} deps - The store
+ * @param {Row[]} rows - The page, in the order it was read
+ * @param {JobQuery} query - Its cursor
+ * @returns {Promise<Job[]>} The jobs
+ */
+const toJobs = async (deps, rows, query) => {
+  const jobs = rows.map(toJob);
+  await annotate(deps, jobs);
+  await withWaits(deps.store, jobs);
+
+  return query.after ? jobs.toReversed() : jobs;
+};
+
+/**
+ * The jobs a search finds and the page of them, looked up once. PostgreSQL
+ * guesses how many jobs hold a text: left to itself it reads the newest jobs
+ * one after another for a text that none of them has.
+ *
+ * @param {JobsDeps} deps - The store and projects
+ * @param {JobQuery} query - Search text, filters and a page cursor
+ * @param {string} q - Its search text
+ * @returns {Promise<{ rows: Row[], total: number, newer: number }>} The page,
+ * how many jobs match without its cursor, and how many of them are newer than
+ * the page
+ */
+const search = async (deps, query, q) => {
+  const { before, after, ...filters } = query;
+  const conditions = await conditionsOf(deps, filters);
+
+  if (!conditions) {
+    return { rows: [], total: 0, newer: 0 };
+  }
+
+  const { where, params } = whereClause(conditions);
+  // Without another filter, looking the hits up in `jobs` gains nothing.
+  /** @type {[string, ...SqlValue[]]} */
+  const [found, ...words] =
+    conditions.filter(Boolean).length === 1
+      ? foundJobs(deps.store, q)
+      : [`SELECT id FROM jobs ${where}`, ...params];
+  const cursor = whereClause([
+    before && ['id < ?', before],
+    after && ['id > ?', after],
+  ]);
+  const order = after ? 'ASC' : 'DESC';
+  const rows = await deps.store.all(
+    `WITH found (id) AS MATERIALIZED (${found}),
+       page AS MATERIALIZED (
+         SELECT id FROM found ${cursor.where} ORDER BY id ${order} LIMIT ? OFFSET ?
+       ),
+       counted AS (
+         SELECT COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN id > (SELECT MAX(id) FROM page) THEN 1 ELSE 0 END), 0) AS newer
+         FROM found
+       )
+     SELECT jobs.*, ${ROOT_TITLE}, counted.total AS found_total, counted.newer AS found_newer
+     FROM counted LEFT JOIN page ON 1 = 1 LEFT JOIN jobs ON jobs.id = page.id
+     ORDER BY jobs.id ${order}`,
+    [...words, ...cursor.params, clampLimit(query.limit), query.offset ?? 0]
+  );
+
+  return {
+    // The counts come in a row of their own when the page is empty.
+    rows: rows.filter(row => row.id !== null),
+    total: Number(rows[0]?.found_total ?? 0),
+    newer: Number(rows[0]?.found_newer ?? 0),
+  };
 };
 
 /**
@@ -125,6 +208,12 @@ export const conditionsOf = async ({ projects }, query, options) => {
  * @returns {Promise<Job[]>} The jobs
  */
 export const list = async (deps, query = {}) => {
+  if (query.q?.trim()) {
+    const { rows } = await search(deps, query, query.q);
+
+    return toJobs(deps, rows, query);
+  }
+
   const conditions = await conditionsOf(deps, query);
 
   if (!conditions) {
@@ -134,16 +223,12 @@ export const list = async (deps, query = {}) => {
   const { where, params } = whereClause(conditions);
   const order = query.after ? 'ASC' : 'DESC';
   const rows = await deps.store.all(
-    `SELECT jobs.*, (SELECT root.title FROM jobs root
-       WHERE root.id = jobs.review_root AND root.project_id = jobs.project_id) AS root_title
+    `SELECT jobs.*, ${ROOT_TITLE}
      FROM jobs ${where} ORDER BY id ${order} LIMIT ? OFFSET ?`,
     [...params, clampLimit(query.limit), query.offset ?? 0]
   );
-  const jobs = rows.map(toJob);
-  await annotate(deps, jobs);
-  await withWaits(deps.store, jobs);
 
-  return query.after ? jobs.toReversed() : jobs;
+  return toJobs(deps, rows, query);
 };
 
 /**
@@ -178,6 +263,14 @@ export const count = async (deps, query = {}) => {
  * @returns {Promise<JobPage>} The jobs, the total and the page's offset
  */
 export const page = async (deps, query = {}) => {
+  if (query.q?.trim()) {
+    const { rows, total, newer } = await search(deps, query, query.q);
+    const jobs = await toJobs(deps, rows, query);
+    const beyond = query.after ? 0 : total;
+
+    return { jobs, total, offset: jobs.length > 0 ? newer : beyond };
+  }
+
   const jobs = await list(deps, query);
   const { before: _before, after: _after, limit: _limit, ...filters } = query;
   const total = await count(deps, filters);

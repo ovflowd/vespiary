@@ -97,7 +97,15 @@ const GROWS = [
 ];
 
 /** The tables that grow with every job, and which no page may read whole. */
-const LARGE = ['jobs', 'events', 'samples', 'usage', 'audit', 'check_history'];
+const LARGE = [
+  'jobs',
+  'job_search',
+  'events',
+  'samples',
+  'usage',
+  'audit',
+  'check_history',
+];
 
 /** What still reads one of them whole, as `GROWS`. */
 const SCANS = [
@@ -106,8 +114,8 @@ const SCANS = [
     why: 'counts every job, for which it reads an index alone',
   },
   {
-    sql: /^SELECT COUNT\(\*\) AS n FROM jobs WHERE \(LOWER\(title\) LIKE/,
-    why: 'counts what a search finds in any part of a text',
+    sql: /^WITH found \(id\) AS MATERIALIZED \(SELECT job_id FROM job_search /,
+    why: 'looks in any part of the title and branch of each job, which have a table without the prompts',
   },
   {
     sql: /^WITH RECURSIVE members\(id\)/,

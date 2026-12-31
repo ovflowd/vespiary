@@ -2,13 +2,20 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
-import { createTestStore, DRIVERS } from '#test/stores.mjs';
+import {
+  createTestSchema,
+  createTestStore,
+  DRIVERS,
+  PG_URL,
+} from '#test/stores.mjs';
 
-import { readStoreTime } from '../index.mjs';
+import { openStore, readStoreTime } from '../index.mjs';
 import { migrate } from '../migrate.mjs';
 import * as grokPermissions from '../migrations/073_grok_permissions.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
 import * as legacyHistory from './legacy-installation-history.mjs';
+
+/** @import { Queryable } from '../types.d.ts' */
 
 /** Expected upgrade history, independent of the production registry. */
 const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
@@ -78,6 +85,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '100_check_history',
   '101_followup_filers',
   '102_job_waits',
+  '103_text_search',
   '105_check_history_stopped',
 ]);
 
@@ -694,10 +702,49 @@ for (const driver of DRIVERS) {
         '100_check_history',
         '101_followup_filers',
         '102_job_waits',
+        '103_text_search',
         '105_check_history_stopped',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);
+    });
+
+    it('gives a migration more time than the database gives a statement', async test => {
+      if (driver !== 'postgres') {
+        test.skip('only PostgreSQL has such a limit');
+        return;
+      }
+      await using schema = await createTestSchema(String(PG_URL));
+      const url = new URL(schema.url);
+      url.searchParams.set('statement_timeout', '500');
+      const limited = openStore({ driver, url: url.href });
+      const migrations = [
+        {
+          id: 'slow',
+          sqlite: '',
+          postgres: 'SELECT pg_sleep(0.7)',
+          /**
+           * Is slow too.
+           * @param {Queryable} db - The migration's transaction
+           * @returns {Promise<void>}
+           */
+          backfill: db => db.exec('SELECT pg_sleep(0.7)'),
+          repeatBackfill: true,
+        },
+      ];
+      try {
+        await assert.rejects(limited.exec('SELECT pg_sleep(0.7)'), {
+          code: '57014',
+        });
+        const applied = await migrate(limited, { migrations });
+        assert.deepEqual(applied, ['slow']);
+        const repeated = await migrate(limited, { migrations });
+        assert.deepEqual(repeated, []);
+        const limit = await limited.get('SHOW statement_timeout');
+        assert.equal(limit?.statement_timeout, '500ms');
+      } finally {
+        await limited.close();
+      }
     });
 
     it('resumes migrations after 032_git_host_grants', async () => {

@@ -21,7 +21,11 @@ import {
   reportedAgentChecks,
 } from '../doctor/agents.mjs';
 import { resolveEnvironment } from '../doctor/daemon-environment.mjs';
-import { daemonChecks, storeFilesCheck } from '../doctor/daemon.mjs';
+import {
+  daemonChecks,
+  searchIndexCheck,
+  storeFilesCheck,
+} from '../doctor/daemon.mjs';
 import { gateCheck } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
@@ -217,6 +221,21 @@ describe("the store's files in doctor", () => {
     assert.match(String(unlocked?.detail), /Restart the daemon/);
     assert.equal(deleted?.status, 'fail');
     assert.match(String(deleted?.detail), /lost unless it stops cleanly/);
+  });
+
+  it('says what a PostgreSQL without pg_trgm lacks, and nothing else', () => {
+    const slow = searchIndexCheck({
+      store: { driver: 'postgres', files: null, searchIndex: false },
+    });
+    assert.equal(slow?.status, 'warn');
+    assert.match(
+      String(slow?.detail),
+      /CREATE EXTENSION IF NOT EXISTS pg_trgm.*GRANT USAGE/
+    );
+
+    for (const store of [{ searchIndex: true }, {}, undefined]) {
+      assert.equal(searchIndexCheck({ store }), null);
+    }
   });
 
   it('has no check where the daemon cannot tell', () => {

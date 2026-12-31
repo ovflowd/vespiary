@@ -267,6 +267,23 @@ describe('janitor', () => {
       ...options,
     });
 
+  it('takes the words of deleted jobs out of the search index', async () => {
+    await t.store.run(
+      'INSERT INTO job_search (job_id, title) VALUES (NULL, NULL)'
+    );
+    const count = 'SELECT COUNT(*) AS n FROM job_search WHERE job_id IS NULL';
+    await run({ full: true });
+    const dry = await t.store.get(count);
+    assert.equal(dry?.n, 1);
+    // Merging needs room.
+    await run({ full: true, apply: true, deps: deps({ usedPct: 95 }) });
+    const full = await t.store.get(count);
+    assert.equal(full?.n, 1);
+    await run({ full: true, apply: true });
+    const cleaned = await t.store.get(count);
+    assert.equal(cleaned?.n, 0);
+  });
+
   it('dry run reports what it would do and changes nothing', async () => {
     const report = await run();
     assert.equal(report.apply, false);

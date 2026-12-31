@@ -147,11 +147,12 @@ const fleetSummary = (specs, states, limited) =>
 const storeAndChat = async (ctx, auth, projectIds) => {
   const redMain = await ctx.services.ci.red(projectIds);
   const files = await ctx.services.health.files();
+  const searchIndex = await ctx.services.health.searchIndex();
   const messaging = await ctx.services.settings.get('messaging');
 
   return {
     redMain,
-    store: { driver: ctx.config.store.driver, files },
+    store: { driver: ctx.config.store.driver, files, searchIndex },
     eventLoop: loopDelays.get(ctx.services) ?? null,
     chat: {
       enabled: webChatOn(messaging),
