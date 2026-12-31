@@ -55,7 +55,8 @@ export const isGateWorded = ({ kind, summary, detail }) => {
 
 /**
  * A gate question is about its command or edit. In other words than the gate's,
- * as for a rule an owner added, it is a request of whoever filed it too.
+ * as for a rule an owner added, or with a reason the server cannot confirm, it
+ * is a request of whoever filed it too.
  *
  * @param {Approval} approval - The approval
  * @returns {AnswerKind[]} What it asks about
@@ -66,7 +67,9 @@ export const answerKindsOf = approval => {
   if (kind === 'gate' || kind === GATE_OWNER_KIND) {
     const asked = isGateEdit(approval) ? 'edits' : 'commands';
 
-    return isGateWorded(approval) ? [asked] : [asked, 'requests'];
+    return isGateWorded(approval) && !approval.detail.unconfirmedReason
+      ? [asked]
+      : [asked, 'requests'];
   }
   if (
     isToolCall(approval) ||

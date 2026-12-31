@@ -5,6 +5,7 @@ import { mayDecide } from '#services/approval-decision.mjs';
 import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { hasGroup } from './approval-kinds.mjs';
 import { announcement, publicTitle } from './approval-message.mjs';
@@ -16,7 +17,7 @@ import {
   ROUTINE_PRESETS,
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
-import { openPage, plainText, todo } from './style.mjs';
+import { oneLine, openPage, plainText, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -35,7 +36,7 @@ export const decisionTitle = summary => {
     ''
   ).trim();
   const shown = title
-    ? cutText(title, APPROVAL_BRIEF_CHARS, { wrap: codeSpan })
+    ? cutText(visibleText(title), APPROVAL_BRIEF_CHARS, { wrap: codeSpan })
     : 'Untitled decision';
   return scrubText(summary, Infinity) === summary &&
     scrubText(shown, Infinity) === shown
@@ -189,7 +190,7 @@ const outcomeNotice = event => {
 
   return {
     kind: data.approved ? 'approved' : 'rejected',
-    text: `Approval ${ref} was ${verdict} by ${data.by ? actorName(String(data.by)) : 'someone'}${via}.`,
+    text: `Approval ${ref} was ${verdict} by ${data.by ? oneLine(actorName(String(data.by))) : 'someone'}${via}.`,
   };
 };
 

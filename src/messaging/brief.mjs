@@ -3,6 +3,7 @@ import { cutMark, cutText } from '#core/text.mjs';
 import { LEVELS } from '#janitor/constants.mjs';
 import { pressureLevel } from '#janitor/janitor.mjs';
 import { countedAlerts } from '#services/alerts.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import {
   BRIEF_ALERT_CHARS,
@@ -14,8 +15,9 @@ import {
   BRIEF_ORCHESTRATOR_WARNINGS,
 } from './constants.mjs';
 import { compact } from './format.mjs';
+import { unlisted } from './markup.mjs';
 import { enqueueInternal } from './outbox.mjs';
-import { shorten, todo } from './style.mjs';
+import { oneLine, shorten, todo } from './style.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -115,7 +117,7 @@ const diskLine = (nodes, thresholds) => {
     const level = pressureLevel(pct, thresholds);
     const mode = level > 0 ? ` (janitor in ${LEVELS[level]} mode)` : '';
 
-    return [`${node.name} ${Math.round(pct)}%${mode}`];
+    return [`${oneLine(node.name)} ${Math.round(pct)}%${mode}`];
   });
 
   return `**Disk** ${parts.length ? parts.join(', ') : 'no data yet'}`;
@@ -142,7 +144,7 @@ const alertSummary = async (services, since) => {
     ]
       .filter(Boolean)
       .join(' · ');
-    return `${label} x${data.count}`;
+    return `${oneLine(label)} x${data.count}`;
   });
   const sorted = labels.toSorted();
   let summary = '';
@@ -182,6 +184,17 @@ const finishedLine = async (services, since) => {
 };
 
 /**
+ * @param {string} text - Lines of the board
+ * @returns {string} Them as a quote, so that none passes for Vespiary's own
+ */
+const quotedLines = text =>
+  // Every other kind of line break shows as a mark.
+  visibleText(text)
+    .split('\n')
+    .map(line => `> ${unlisted(line)}`)
+    .join('\n');
+
+/**
  * The board's first lines, when the board has any text.
  *
  * @param {Services} services - Board access
@@ -207,8 +220,8 @@ const boardSection = async services => {
     '',
     '**Board**',
     short
-      ? `${shown}${cutMark(text.length - shown.length)}`
-      : cutText(text, BRIEF_BOARD_CHARS),
+      ? `${quotedLines(shown)}${cutMark(text.length - shown.length)}`
+      : cutText(text, BRIEF_BOARD_CHARS, { wrap: quotedLines }),
   ];
 };
 

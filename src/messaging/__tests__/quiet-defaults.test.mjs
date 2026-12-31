@@ -68,9 +68,9 @@ it('tells the owners at once that a job gave up', async t => {
 
   assert.deepEqual(told(h), [PHONES.alice, PHONES.alice, PHONES.alice]);
   const [failed, parked, stuck] = dms(h).map(item => item.text);
-  assert.match(failed ?? '', /Failed: job `.{6}` Fix the login: exit 1/);
+  assert.match(failed ?? '', /Failed: job `.{6}` `Fix the login`: `exit 1`/);
   assert.match(parked ?? '', /Parked after its last attempt/);
-  assert.match(stuck ?? '', /cannot run as set up: .*: no codex here/);
+  assert.match(stuck ?? '', /cannot run as set up: .*: `no codex here`/);
   assert.equal(groups(h).length, 0);
 });
 

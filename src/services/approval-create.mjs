@@ -12,6 +12,7 @@ import {
   editChangeSchema,
   maskChange,
 } from '#security/edit-change.mjs';
+import { confirmsReason } from '#security/gate-claim.mjs';
 import { MASKED_TOKEN } from '#security/patterns.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
@@ -135,6 +136,23 @@ const shownChange = ({ kind, detail }) => {
   }
 
   return shown;
+};
+
+/**
+ * Marks a gate question whose reason the server cannot confirm from its
+ * command. Only the server sets the mark.
+ *
+ * @param {z.output<typeof createApprovalSchema>} data - Masked input, its
+ * command as shown
+ * @returns {void}
+ */
+const markReason = ({ kind, detail }) => {
+  delete detail.unconfirmedReason;
+  const gate = kind === 'gate' || kind === GATE_OWNER_KIND;
+
+  if (gate && !confirmsReason(detail)) {
+    detail.unconfirmedReason = true;
+  }
 };
 
 /**
@@ -336,6 +354,7 @@ export const create = async (deps, input, origin = {}) => {
 
   if (!origin.system) {
     scrubRequest(data);
+    markReason(data);
   }
   assertKindFiled(data, origin);
   await assertJobExists(deps, data.jobId);

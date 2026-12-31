@@ -1,12 +1,12 @@
 import { recipientsFor } from '#access/index.mjs';
 import { trimOldest } from '#core/collections.mjs';
-import { truncate } from '#core/text.mjs';
 import { publicEventData } from '#services/logs/redaction.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 
 import { alertBody } from './alert-body.mjs';
 import { announceApproval, announceOutcome } from './approval-notices.mjs';
+import { lineExcerpt } from './approval-text.mjs';
 import {
   ALERT_LEVELS,
   ANNOUNCED_KEPT,
@@ -20,12 +20,13 @@ import {
   UNANSWERED_GAP_MS,
   UNANSWERED_SHOWN,
 } from './constants.mjs';
+import { shortId } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { createLineWriter, groupLine, short } from './progress-lines.mjs';
 import { gaveUpNotice, isLanding } from './quiet-defaults.mjs';
 import { humanRequest } from './request-notices.mjs';
 import { wanted } from './schedule.mjs';
-import { marked } from './style.mjs';
+import { marked, oneLine } from './style.mjs';
 import { createLane } from './task-runners.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
@@ -323,7 +324,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     .map(request => ({
       id: request.id,
       personId: writerOf(request),
-      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${senderById(request.fromLabel, short)})_`,
+      line: `- ${short(request.id)} ${lineExcerpt(request.title, REQUEST_TITLE_CHARS)} _(${oneLine(senderById(request.fromLabel, shortId))})_`,
     }));
 };
 

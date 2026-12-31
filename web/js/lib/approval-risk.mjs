@@ -30,6 +30,11 @@ const security = why => ({ category: 'security', why });
  */
 const bugs = why => ({ category: 'bugs', why });
 
+/** For a gate question whose reason the server did not find in its command. */
+const UNCONFIRMED = security(
+  'Vespiary’s own rules do not give the reason it states for what it would run.'
+);
+
 /** For a reason without a rule, such as one an owner configured. */
 const UNKNOWN = security('A rule that asks a person first matched it.');
 
@@ -233,7 +238,7 @@ export const approvalRisk = (approval, context = {}) => {
   const detail = approval.detail ?? {};
 
   if (approval.kind === 'gate' || approval.kind === 'gate.owner') {
-    return gateRisk(detail.why);
+    return detail.unconfirmedReason ? UNCONFIRMED : gateRisk(detail.why);
   }
 
   return KIND_RISKS.get(approval.kind)?.(detail, context.write) ?? null;

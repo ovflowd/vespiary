@@ -1,10 +1,10 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
-import { cutText, truncate } from '#core/text.mjs';
 import { orchestratorOf } from '#services/events-log.mjs';
 import { publicEventData } from '#services/logs/redaction.mjs';
 import { PUSH_CAUSES } from '#web/lib/push-outcome.mjs';
 
+import { lineExcerpt } from './approval-text.mjs';
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
 import { gateFailureInChat } from './gate-failure.mjs';
@@ -26,13 +26,23 @@ import { STATES, todo } from './style.mjs';
 export const short = id => `\`${shortId(id)}\``;
 
 /**
+ * Text somebody else may have had a part in, such as a title, an error or a
+ * node's name, as a line quotes it.
+ *
+ * @param {unknown} value - The text, if any
+ * @param {number} limit - The most characters of it
+ * @returns {string} The code span, or nothing
+ */
+const quoted = (value, limit) =>
+  value ? lineExcerpt(String(value), limit) : '';
+
+/**
  * An optional detail appended to a line.
  *
  * @param {unknown} value - The detail, if any
- * @returns {string} ": detail", cut short, or nothing
+ * @returns {string} ": detail", quoted, or nothing
  */
-const suffix = value =>
-  value ? `: ${cutText(String(value), DETAIL_CHARS)}` : '';
+const suffix = value => (value ? `: ${quoted(value, DETAIL_CHARS)}` : '');
 
 /**
  * A node's capabilities as chat shows them.
@@ -70,7 +80,7 @@ const doneLine = (data, job) => {
   const cause = PUSH_CAUSES[/** @type {PushCause} */ (data.pushCause)];
   const where =
     typeof data.savedOn === 'string'
-      ? `. Work saved on node ${truncate(data.savedOn, TITLE_CHARS)}`
+      ? `. Work saved on node ${quoted(data.savedOn, TITLE_CHARS)}`
       : '';
   return `${about(`${STATES.succeeded}, branch not pushed`, job)}${cause ? `: ${cause}` : ''}${where}`;
 };
@@ -117,7 +127,7 @@ const parkedLine = ({ reason, error }, job) => {
   }
   // A dependency is named in a sentence of the scheduler's.
   const sentence = String(reason ?? '');
-  const named = sentence.replaceAll(/\bj_[a-z0-9]{22}\b/g, short);
+  const named = sentence.replaceAll(/\bj_[a-z0-9]{22}\b/g, shortId);
 
   return named === sentence
     ? asks(STATES.parked, '', 'retry or cancel it.')
@@ -146,7 +156,7 @@ const jobLine = (type, data, job, gate) => {
     case 'job.progress':
       return [
         2,
-        `Job ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${cutText(String(data.text ?? ''), PROGRESS_CHARS)}`,
+        `Job ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${quoted(data.text, PROGRESS_CHARS)}`,
       ];
     case 'job.succeeded':
       return [1, doneLine(data, job)];
@@ -158,7 +168,7 @@ const jobLine = (type, data, job, gate) => {
     case 'job.requeued':
       return [
         2,
-        `${about(STATES.requeued, job)} (${String(data.reason ?? 'retry')})`,
+        `${about(STATES.requeued, job)} (${quoted(data.reason, DETAIL_CHARS) || 'retry'})`,
       ];
     case 'job.parked':
       return parkedLine(data, job);
@@ -234,6 +244,8 @@ const jobCount = count =>
  * @returns {ProgressLine | null} The line, or null for an event that has none
  */
 const clusterLine = (type, data) => {
+  const node = quoted(data.name, TITLE_CHARS);
+
   switch (type) {
     case 'queue.cleared':
       return [1, `Queue cleared: ${jobCount(data.count)}`];
@@ -247,19 +259,16 @@ const clusterLine = (type, data) => {
         `Handed over: ${String(data.kind ?? 'claim')} ${short(String(data.id ?? ''))} from ${String(data.from)} to ${String(data.to)}`,
       ];
     case 'node.joined':
-      return [2, `Node ${String(data.name)} joined`];
+      return [2, `Node ${node} joined`];
     case 'node.left':
-      return [1, `Node ${String(data.name)} left`];
+      return [1, `Node ${node} left`];
     case 'node.draining':
       return [
         1,
-        `Node ${String(data.name)} ${data.draining ? 'draining' : 'back in service'}`,
+        `Node ${node} ${data.draining ? 'draining' : 'back in service'}`,
       ];
     case 'node.capabilities':
-      return [
-        1,
-        `Node ${String(data.name)} now does: ${capabilityText(data.capabilities)}`,
-      ];
+      return [1, `Node ${node} now does: ${capabilityText(data.capabilities)}`];
     default:
       return null;
   }
@@ -276,17 +285,17 @@ const ORCHESTRATOR_STATE_LEVELS = Object.freeze({
 });
 
 /**
- * A job's title for a progress line, when the job still exists.
+ * A job's title, when the job still exists.
  *
  * @param {Services} services - Jobs access
  * @param {string} id - Job id
- * @returns {Promise<string>} The title, cut short, or '' when the job is gone
+ * @returns {Promise<string>} The title as written, or '' when the job is gone
  */
 export const jobTitle = async (services, id) => {
   try {
     const job = await services.jobs.get(id);
 
-    return truncate(job.title, TITLE_CHARS);
+    return job.title;
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       return '';
@@ -318,7 +327,7 @@ const withNodeName = async (services, type, data) => {
  *
  * @param {Services} services - Jobs access
  * @param {VespiaryEvent} event - A `job.*` event
- * @returns {Promise<string>} "`abc123` Title", or '' when the event names no
+ * @returns {Promise<string>} "`abc123` `Title`", or '' when the event names no
  * job
  */
 const jobLabel = async (services, event) => {
@@ -333,16 +342,13 @@ const jobLabel = async (services, event) => {
     return '';
   }
 
-  const given =
-    typeof data.title === 'string' ? truncate(data.title, TITLE_CHARS) : '';
+  let title = typeof data.title === 'string' ? data.title : '';
 
-  if (given) {
-    return `${short(jobId)} ${given}`.trim();
+  if (!title) {
+    title = await jobTitle(services, jobId);
   }
 
-  const title = await jobTitle(services, jobId);
-
-  return `${short(jobId)} ${title}`.trim();
+  return `${short(jobId)} ${quoted(title, TITLE_CHARS)}`.trim();
 };
 
 /**

@@ -25,7 +25,7 @@ import { BODY_LIMITS } from './format.mjs';
 import { identityOn } from './model.mjs';
 import { enqueueInternal, internalNotifySchema } from './outbox.mjs';
 import { due, frequencyFor, quiet, silent } from './schedule.mjs';
-import { marked } from './style.mjs';
+import { marked, plainLinks } from './style.mjs';
 import { channelsWithWeb } from './web-chat.mjs';
 
 /** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
@@ -346,7 +346,7 @@ const chatDigestLine = row => {
     decision && row.digest === undefined
       ? digestLine({ ...row, digest: decisionTitle(row.title) })
       : digestLine(row);
-  return marked(inboxCategory(row), line);
+  return marked(inboxCategory(row), plainLinks(line));
 };
 
 /**

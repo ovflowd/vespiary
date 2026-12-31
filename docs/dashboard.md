@@ -445,7 +445,8 @@ Some pending approvals carry a risk, **Security risk** or **Can break things**, 
 why in its tooltip and in the open request. The sentence is one of Vespiary's own, never text
 from a model or the requester. It is chosen by the kind of the request and, for a question of
 [the gate](security.md#the-confirmation-gate), by the reasons the question names. A gate question
-with a reason Vespiary has no rule for is a security risk. An approval without a badge is not known
+with a reason Vespiary has no rule for is a security risk. So is one whose reasons differ from what
+Vespiary's built-in rules give when the server reads the command itself. An approval without a badge is not known
 to be safe: Vespiary shows none for a kind a requester chose. A decision about a landing is a
 security risk when the change touches a file that decides how work is checked, which it names, or
 when that could not be checked.

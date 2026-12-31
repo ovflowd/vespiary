@@ -2,29 +2,32 @@ import { cutText } from '#core/text.mjs';
 
 import { ALERT_CHARS, REQUEST_TITLE_CHARS, TITLE_CHARS } from './constants.mjs';
 import { jobTitle, short } from './progress-lines.mjs';
-import { answerRequest, openPage, safeLabel, todo } from './style.mjs';
+import { answerRequest, oneLine, openPage, safeLabel, todo } from './style.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Project, Services } from '#services/types.d.ts' */
 
 /**
  * The chat text of an alert: its title with the subject, unless the producer
- * wrote a broadcast text of its own.
+ * wrote a broadcast text of its own, which keeps its lines. Titles and security
+ * texts can name what a job or a repository chose, so each stays on one line.
  *
  * @param {Record<string, any>} data - The alert event's public data
  * @returns {string} The text, clipped for chat
  */
-const alertText = data =>
-  cutText(
-    String(
-      data.alertTitle &&
-        data.kind !== 'security' &&
-        !(data.broadcast && data.text)
-        ? [data.subjectTitle, data.alertTitle].filter(Boolean).join(' · ')
-        : (data.text ?? data.kind ?? 'alert')
-    ),
-    ALERT_CHARS
-  );
+const alertText = data => {
+  const security = data.kind === 'security';
+  const broadcast = Boolean(data.broadcast && data.text);
+
+  if (data.alertTitle && !security && !broadcast) {
+    const titled = [data.subjectTitle, data.alertTitle].filter(Boolean);
+
+    return cutText(oneLine(titled.join(' · ')), ALERT_CHARS);
+  }
+  const text = String(data.text ?? data.kind ?? 'alert');
+
+  return cutText(broadcast && !security ? text : oneLine(text), ALERT_CHARS);
+};
 
 // Not inside a link or a path, where the whole id is needed.
 const FULL_ID = /(?<![/\w-])[jr]_[a-z0-9]{20,30}(?![/\w-])/gi;

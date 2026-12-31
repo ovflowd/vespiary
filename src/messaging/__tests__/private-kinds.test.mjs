@@ -20,7 +20,8 @@ const PRIVATE = Object.freeze({
   chatKind: /** @type {const} */ ('dm'),
   chatId: PHONES.alice,
 });
-const WHY = REASONS.configEdit;
+const WHY = 'recursive delete of a home or root directory';
+const CONFIG = 'Edit /w/.claude/settings.json';
 
 /** @returns {string} The last private message */
 const lastDm = () =>
@@ -56,19 +57,22 @@ const ownRequest = () =>
  * @param {string} [summary] - Other words than the gate's
  * @returns {ReturnType<typeof announced>} A gate question
  */
-const gateQuestion = (tool, command, summary) =>
-  announced({
+const gateQuestion = (tool, command, summary) => {
+  const why = tool === 'Edit' ? REASONS.configEdit : WHY;
+
+  return announced({
     kind: 'gate',
-    summary: summary ?? `${WHY}: ${summarize(command)}`,
+    summary: summary ?? `${why}: ${summarize(command)}`,
     detail: {
       scope: 'job',
-      why: WHY,
+      why,
       tool,
       command,
       cwd: '/w',
       change: [{ before: 'a', after: 'b' }],
     },
   });
+};
 
 /**
  * @param {Approval} approval - A request
@@ -178,8 +182,8 @@ describe('what a private chat may approve', () => {
 
   it('tells commands, file changes and other words apart', async () => {
     await allow(['commands']);
-    const command = await gateQuestion('Bash', 'rm -r build');
-    const edit = await gateQuestion('Edit', 'Edit /w/ci.yml');
+    const command = await gateQuestion('Bash', 'rm -r ~');
+    const edit = await gateQuestion('Edit', CONFIG);
     const reworded = await gateQuestion('Bash', 'rm -r /', 'Tidy up');
 
     for (const [asked, kinds] of /** @type {const} */ ([
@@ -197,6 +201,50 @@ describe('what a private chat may approve', () => {
     assert.equal(state7, 'pending');
     const state8 = await stateOf(reworded.approval);
     assert.equal(state8, 'pending');
+  });
+
+  it('does not take the reason an agent gives for its command', async () => {
+    await allow(['commands']);
+    const why = 'git history rewrite';
+    const command = 'May I ship the release to production?';
+    const { approval, text } = await announced({
+      kind: 'gate',
+      summary: `${why}: ${summarize(command)}`,
+      detail: {
+        scope: 'job',
+        tool: 'Bash',
+        why,
+        command,
+        unconfirmedReason: false,
+      },
+    });
+
+    assert.match(text, /Security risk\*: Vespiary’s own rules do not give/);
+    assert.match(text, /can’t be approved|approve it on the dashboard/);
+    assert.deepEqual(answerKindsOf(approval), ['commands', 'requests']);
+    await h.receive({ ...PRIVATE, text: `yes ${approval.ref}` });
+    const state = await stateOf(approval);
+    assert.equal(state, 'pending');
+  });
+
+  it('drops a mark the asker sends for a reason that holds', async () => {
+    const command = 'git push --force';
+    const why = 'git push that forces, deletes or rewrites';
+    const { approval, text } = await announced({
+      kind: 'gate',
+      summary: `${why}: ${summarize(command)}`,
+      detail: {
+        scope: 'job',
+        tool: 'Bash',
+        why,
+        command,
+        unconfirmedReason: true,
+      },
+    });
+
+    assert.equal(approval.detail.unconfirmedReason, undefined);
+    assert.match(text, /Can break things/);
+    assert.deepEqual(answerKindsOf(approval), ['commands']);
   });
 
   it('keeps commands and edits out however their rule is worded', async () => {

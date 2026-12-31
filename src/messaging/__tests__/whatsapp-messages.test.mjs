@@ -140,7 +140,7 @@ it('renders every kind of message short, with whole links and no raw markup', as
       draining: true,
     })
   );
-  assert.match(drained, /Node n2 draining/);
+  assert.match(drained, /Node `n2` draining/);
 
   const failure = await shows(
     'merge failure',

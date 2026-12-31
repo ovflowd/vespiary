@@ -195,16 +195,17 @@ describe('chat approval messages', () => {
     });
     const { approval, text } = await announced({
       kind: 'gate',
-      summary: 'gh api DELETE: git push --force origin main',
+      summary: 'gh api DELETE: gh api -X DELETE repos/a/b/branches/main',
       detail: {
+        tool: 'Bash',
         why: REASONS.ghApiDelete,
-        command: 'git push --force origin main',
+        command: 'gh api -X DELETE repos/a/b/branches/main',
       },
     });
     assert.deepEqual(text.split('\n').slice(1, 6), [
       '*Run a command*',
       'Asked by j_1.',
-      'Command: `git push --force origin main`',
+      'Command: `gh api -X DELETE repos/a/b/branches/main`',
       '*Security risk*: It deletes something on GitHub, which may be a protection.',
       `Details: https://v.example.test/approvals/${approval.ref}`,
     ]);

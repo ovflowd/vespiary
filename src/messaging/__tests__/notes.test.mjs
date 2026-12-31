@@ -178,7 +178,7 @@ it('joins job lines of one pass once a rule or quiet hours are saved', async t =
   }
   await h.settle();
   assert.equal(got(h).length, 1);
-  assert.match(got(h)[0], /One\n.*Two\n.*Three/);
+  assert.match(got(h)[0], /`One`\n.*`Two`\n.*`Three`/);
 });
 
 it('lets nothing that asks for a person hide in a digest of progress', async t => {

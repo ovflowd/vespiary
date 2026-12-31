@@ -21,15 +21,45 @@ export const codeSpan = text => `\`${text}\``;
  *
  * @param {string} text - The text
  * @param {number} limit - The most characters of it
+ * @param {{ where?: string, wrap?: (kept: string) => string }} [options] - Where
+ * the whole text is, when it is cut, and another way to close the span
  * @returns {string} The code span
  */
-export const codeExcerpt = (text, limit) => {
+export const codeExcerpt = (text, limit, { where, wrap = codeSpan } = {}) => {
   const line = visibleText(
     collapseWhitespace(scrubText(text, Infinity))
   ).replaceAll('`', 'ˋ');
 
-  return cutText(line, limit, { wrap: codeSpan });
+  return cutText(line, limit, { where, wrap });
 };
+
+/**
+ * Masking runs again over a whole message, where it can take the closing mark
+ * for part of a value it hides. A blank, or something there for it to take,
+ * keeps the two apart. Where masking takes all that follows, the text loses
+ * what would style or link it unquoted.
+ *
+ * @param {string} text - Text without a backtick
+ * @returns {string} A code span, as whole as masking leaves it
+ */
+const lastingSpan = text =>
+  [
+    codeSpan(text),
+    codeSpan(`${text} `),
+    scrubText(codeSpan(`${text} … `), Infinity),
+  ].find(span => span.endsWith('`') && scrubText(span, Infinity) === span) ??
+  codeSpan(text.replaceAll('*', '').replaceAll('](', '] ('));
+
+/**
+ * `codeExcerpt` for a line of a message that is masked as a whole.
+ *
+ * @param {string} text - The text
+ * @param {number} limit - The most characters of it
+ * @param {string} [where] - Where the whole text is, when it is cut
+ * @returns {string} The code span
+ */
+export const lineExcerpt = (text, limit, where) =>
+  codeExcerpt(text, limit, { where, wrap: lastingSpan });
 
 /**
  * The sentence that tells the channel who decided an approval.

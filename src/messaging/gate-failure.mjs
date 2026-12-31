@@ -1,5 +1,7 @@
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
+import { lineExcerpt } from './approval-text.mjs';
+
 /** @import { Services } from '#services/types.d.ts' */
 
 /** @param {Services} services - Dashboard settings
@@ -13,7 +15,7 @@ export const gateFailureInChat = async (services, source, jobId) => {
     return null;
   }
 
-  const literal = `\`${summary.replaceAll('`', 'ˋ').replaceAll(/[\r\n]/g, ' ')}\``;
+  const literal = lineExcerpt(summary, Infinity);
   const { publicUrl } = await services.settings.get('instance');
   if (!publicUrl) {
     return `${literal} (full output on the job page)`;

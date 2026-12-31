@@ -349,6 +349,12 @@ since each matter in it keeps its line.
 A list of several notices, a digest or a batch of progress, puts each category's emoji in front of
 its line.
 
+Vespiary's own messages quote what somebody else wrote, so it cannot be taken for Vespiary's words.
+Job titles, errors, results, node names and the titles of waiting requests stand on one line as
+code. Alert titles and security findings stay on one line without styling, a link in a digest entry
+shows its address, and the daily brief quotes the board line by line. Where a message quotes others,
+their words are not spelled out as a list of options.
+
 The dashboard chat is a conversation, so messages and replies carry no header there, and neither
 does the inbox digest.
 
@@ -557,7 +563,8 @@ vespiary messaging approvals --in-dm-kinds all
 | `other`    | Everything else Vespiary files, such as landing work, write backs, held jobs and files |
 
 A gate question in other words than the gate's own, such as one for a rule you added, needs both
-`requests` and its `commands` or `edits`.
+`requests` and its `commands` or `edits`. So does one whose reason Vespiary does not find when it
+reads the command itself, for example about a file that only one node protects.
 
 It only takes away. A no counts for every kind, and the group and the Approvals page answer as
 before. The private message about a kind that is left out says where to approve it. What needs

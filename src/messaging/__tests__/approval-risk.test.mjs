@@ -100,6 +100,7 @@ describe('the risk of an approval', () => {
     const risks = [
       ...GATE_RISKS.values(),
       approvalRisk({ kind: 'gate', detail: { why: 'x' } }),
+      approvalRisk({ kind: 'gate', detail: { unconfirmedReason: true } }),
       ...[
         'mcp-server',
         'unsigned-skill',

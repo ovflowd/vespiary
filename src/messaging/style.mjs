@@ -1,7 +1,9 @@
 import { scrubText } from '#core/scrub.mjs';
 import { collapseWhitespace, cutText, truncate } from '#core/text.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { CUT_ROOM, MESSAGE_CHARS } from './constants.mjs';
+import { unlisted } from './markup.mjs';
 
 /**
  * The one standard for outbound chat messages (docs/messaging.md, "How
@@ -163,6 +165,29 @@ export const stamp = (at, timezone) => {
 };
 
 /**
+ * @param {string} text - Lines of Vespiary's with words somebody else had a
+ * part in
+ * @returns {string} Them with nothing hidden, no link disguised and no line
+ * spelled out as a list of options
+ */
+export const plainLinks = text =>
+  unlisted(visibleText(text).replaceAll('](', '] ('));
+
+/**
+ * Words somebody else had a part in, inside a line of Vespiary's: they stay on
+ * that line, hide nothing, and neither style it nor disguise a link.
+ *
+ * @param {string} text - The words
+ * @returns {string} Them on one line
+ */
+export const oneLine = text =>
+  plainLinks(
+    collapseWhitespace(text)
+      .replaceAll(/[*`]/g, '')
+      .replace(/^(?:#+ )+/, '')
+  );
+
+/**
  * A name somebody gave, such as a job's title, to stand in a bold header or
  * before other words.
  *
@@ -174,7 +199,9 @@ export const stamp = (at, timezone) => {
 export const safeLabel = (name, limit) => {
   // Without brackets no title can pass for a link to somewhere else.
   const plain = name.replaceAll(/[*`[\]]/g, '');
-  const label = truncate(collapseWhitespace(plain), limit);
+  const shown = visibleText(collapseWhitespace(plain));
+  // A digest puts it in the body, where a list of options would be spelled out.
+  const label = truncate(unlisted(shown), limit);
   return label && scrubText(`${label} x`, Infinity) === `${label} x`
     ? label
     : null;

@@ -10,6 +10,8 @@ import { REPO_BASE_DEPTH } from './constants.mjs';
 
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/;
 const OPTION = /(?:(?<=\s)|^)([A-D])\)\s/g;
+// Also after a bracket, which rendering a link takes away.
+const OPTION_MARK = /(?<![^\s[])([A-D])\)(?!\S)/g;
 const WORD = '[\\p{L}\\p{N}_]';
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*$/gm;
 const STAR_BULLET = /^([ \t]*)\*[ \t]+(?=\S)/gm;
@@ -37,6 +39,13 @@ const outsideCode = (text, fn, code = part => part) =>
     .join('');
 
 /**
+ * @param {string} text - Words somebody else had a part in
+ * @returns {string} Them, so that none of it is spelled out as a list of
+ * options, each on a line of its own
+ */
+export const unlisted = text => text.replaceAll(OPTION_MARK, '$1 )');
+
+/**
  * Puts each option of a one-line "A) one B) two" list on its own line, the
  * letter emphasized.
  *
@@ -47,7 +56,8 @@ const outsideCode = (text, fn, code = part => part) =>
 const optionLine = (line, emphasize) => {
   const letters = [...line.matchAll(OPTION)].map(match => match[1]);
 
-  if (letters.length < 2 || letters[0] !== 'A') {
+  // A backtick outside code is left of a quote that was cut open.
+  if (letters.length < 2 || letters[0] !== 'A' || line.includes('`')) {
     return line;
   }
 
