@@ -7,7 +7,7 @@ import {
   memoryOutcomeSchema,
 } from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
-import { checkRunsSchema } from '#executor/check-report.mjs';
+import { seenRunsSchema } from '#executor/check-report.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
@@ -113,7 +113,7 @@ export const failBody = z.strictObject({
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
-  checkRuns: checkRunsSchema.optional(),
+  checkRuns: seenRunsSchema.optional(),
   gateFailureSummary: z.string().max(1200).optional(),
   // A newer node may know more kinds. The text still says what happened.
   kind: z.preprocess(

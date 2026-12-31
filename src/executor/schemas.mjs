@@ -5,7 +5,7 @@ import { fixUsage } from '#services/fix-usage.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
-import { checkRunsSchema } from './check-report.mjs';
+import { checkRunsSchema, seenRunsSchema } from './check-report.mjs';
 import {
   DEFAULT_CANCEL_GRACE_MS,
   GPU_PROBE_OUTPUT_MAX,
@@ -129,7 +129,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  * queue stores.
  */
 export const jobStatusSchema = z.object({
-  checkRuns: checkRunsSchema.optional(),
+  checkRuns: seenRunsSchema.optional(),
   gatePassed: z.boolean().optional(),
   rechecked: z.boolean().optional(),
   gateFailureSummary: z.string().max(1200).optional(),

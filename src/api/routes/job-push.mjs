@@ -9,6 +9,7 @@ import { scrubText } from '#services/logs/redaction.mjs';
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { requireAction, requireAdmin } from '../auth/guard.mjs';
+import { withoutSeenTests } from '../auth/scope/visibility.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { assertMayChangeJob } from './queue-again.mjs';
 
@@ -93,7 +94,7 @@ export const PUSH_ROUTES = [
         throw error;
       }
       await audit(ctx.services, request, { action: 'job.push', target: id });
-      return job;
+      return withoutSeenTests(authOf(request), job);
     },
   },
 ];

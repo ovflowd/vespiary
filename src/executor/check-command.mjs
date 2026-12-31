@@ -8,6 +8,7 @@ import { checkEnvironment } from './check-environment.mjs';
 import { XML_LIMIT, compactTests, failuresOf } from './check-evidence.mjs';
 import { checkOutput } from './check-output.mjs';
 import { evidenceOf, judgeTests, readTests } from './check-report.mjs';
+import { seenTests } from './seen-tests.mjs';
 import { checkoutProbe } from './workspace-context.mjs';
 
 /** @import {WrapperRun,Supervisor,AgentIo} from './types.d.ts' */
@@ -115,9 +116,11 @@ export async function changedFiles(ctx, tests = []) {
 /** Bound both the diagnostic tail and the XML input.
  * @param {Context} ctx - Launch
  * @param {boolean} reader - Whether to collect a report
- * @returns {{report:ReturnType<typeof checkOutput>,capture:(child:ChildProcess)=>void,end:()=>{tail:string,cut:boolean,xml:string,oversize:boolean}}} Output handlers */
-function captureOutput({ run: { spec }, output }, reader) {
+ * @returns {{report:ReturnType<typeof checkOutput>,seen?:ReturnType<typeof seenTests>,capture:(child:ChildProcess)=>void,end:()=>{tail:string,cut:boolean,xml:string,oversize:boolean}}} Output handlers */
+function captureOutput({ run, output }, reader) {
+  const { spec } = run;
   const report = checkOutput();
+  const seen = reader ? undefined : seenTests(run.seenMs);
   const limit = XML_LIMIT;
   let tail = '';
   let cut = false;
@@ -128,6 +131,10 @@ function captureOutput({ run: { spec }, output }, reader) {
   const capture = child => {
     child.stdout?.on('data', report.output);
     child.stderr?.on('data', report.error);
+    if (seen) {
+      child.stdout?.on('data', seen.output);
+      child.stderr?.on('data', seen.error);
+    }
     for (const stream of [child.stdout, child.stderr]) {
       stream?.on('data', (/** @type {Buffer} */ chunk) => {
         if (
@@ -149,6 +156,7 @@ function captureOutput({ run: { spec }, output }, reader) {
   return {
     capture,
     report,
+    seen,
     /** @returns {{tail:string,cut:boolean,xml:string,oversize:boolean}} Complete output or empty XML on overflow */
     end: () => ({
       tail,
@@ -168,11 +176,24 @@ function captureOutput({ run: { spec }, output }, reader) {
  * @returns {boolean} Whether the wrapper's status has room for them */
 const fits = runs => Buffer.byteLength(JSON.stringify(runs)) <= 950000;
 
-/** Times give way to the reports that decide.
+/** @param {CheckRun[]} runs - Attempts of the job, which lose what was seen if they do not fit
+ * @returns {boolean} Whether they fit now */
+function fitsWithoutSeen(runs) {
+  if (fits(runs)) {
+    return true;
+  }
+  for (const run of runs) {
+    delete run.seen;
+  }
+  return fits(runs);
+}
+
+/** What was only seen gives way first, that of every attempt, and then the times.
+ * Both leave the reports that decide alone.
  * @param {CheckRun[]} runs - Attempts of the job
  * @returns {boolean} Whether they fit, maybe without the slow tests */
 function fitted(runs) {
-  if (fits(runs)) {
+  if (fitsWithoutSeen(runs)) {
     return true;
   }
   if (!runs.some(run => run.slow)) {
@@ -226,7 +247,7 @@ async function execute(ctx, index, target) {
   const { spec } = run;
   const { argv, reader, env } = commandInputs(run, index);
   const [command, ...args] = argv;
-  const { capture, report, end } = captureOutput(ctx, Boolean(reader));
+  const { capture, report, seen, end } = captureOutput(ctx, Boolean(reader));
   output.write(
     `${(spec.gate ? '[vespiary] gate ' : '') + JSON.stringify(argv)}\n`
   );
@@ -242,6 +263,8 @@ async function execute(ctx, index, target) {
     },
     capture
   );
+  // Reading along is no part of the check, and only its end can wait for it.
+  const tookMs = performance.now() - start - (seen?.heldUpMs() ?? 0);
   /** @param {string} value - Whole diagnostic
    * @returns {string} Masked text */
   const mask = value =>
@@ -253,7 +276,7 @@ async function execute(ctx, index, target) {
     base: spec.checkBase,
     commandId: hash('sha256', JSON.stringify(argv)),
     command: mask(JSON.stringify(argv)).slice(0, 250),
-    durationMs: Math.round(performance.now() - start),
+    durationMs: Math.max(0, Math.round(tookMs)),
     code: exit.code,
     reason: stopReason(supervisor, exit),
   };
@@ -263,6 +286,11 @@ async function execute(ctx, index, target) {
     const place = { cwd: spec.cwd, mask, tmp: env.TMPDIR };
     keepReport(runs, record, { xml, oversize }, { reader, place });
   }
+  if (seen && record.reason === 'exit') {
+    record.seen = seen.end(record.code, { cwd: spec.cwd, mask });
+    fitsWithoutSeen([...runs, record]);
+  }
+  run.seenMs = (run.seenMs ?? 0) + (seen?.spentMs() ?? 0);
   if (target) {
     record.state = 'target';
   }
