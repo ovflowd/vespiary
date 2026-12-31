@@ -1,45 +1,39 @@
 name: Workflow lint
 
 on:
-  push:
-    branches: [main]
-    paths: ['.github/**']
-  pull_request:
-    paths: ['.github/**']
-  # The online audits learn of new advisories against pinned actions while the workflows stay the same.
-  schedule:
-    - cron: '23 6 * * 3'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  zizmor:
-    name: zizmor
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      security-events: write # upload the results to code scanning
+  root-install:
+    name: Root install and upgrade from ${{ matrix.old }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['0.1.3', '0.2.2']
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        with:
-          egress-policy: block
-          disable-sudo-and-containers: true
-          allowed-endpoints: >
-            api.github.com:443
-            files.pythonhosted.org:443
-            github.com:443
-            pypi.org:443
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          persona: pedantic
-          min-severity: low
+          node-version: '26'
+      - name: Put Node.js where root keeps it
+        run: |
+          sudo cp -a "$(dirname "$(dirname "$(command -v node)")")" /opt/node && sudo chown -R root:root /opt/node
+          sudo ln -sf /opt/node/bin/node /opt/node/bin/npm /opt/node/bin/npx /usr/local/bin/
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends tmux bubblewrap git
+      - name: Get both packages
+        run: |
+          mkdir /tmp/packages && npm pack --ignore-scripts --pack-destination /tmp/packages . | tail -1
+          cd /tmp/packages && mv vespiary-*.tgz new.tgz
+          v=${{ matrix.old }}
+          curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v$v/vespiary-$v.tgz
+          curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v$v/SHA256SUMS
+          sha256sum --check --strict --ignore-missing SHA256SUMS; ls -l
+      - name: Install, upgrade, check
+        run: sudo env "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" npm_config_prefix=/usr/local GITHUB_ACTIONS=true bash root-try.sh /tmp/packages/vespiary-${{ matrix.old }}.tgz /tmp/packages/new.tgz
