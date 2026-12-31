@@ -4,6 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 
 import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
+import { besideDaemon } from '#test/beside.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -82,7 +83,11 @@ describe('where a GET request reads', () => {
     using db = new DatabaseSync(d.daemon.ctx.paths.db, {
       timeout: SQLITE_BUSY_TIMEOUT_MS,
     });
-    db.exec('UPDATE web_sessions SET last_seen_at = last_seen_at - 120000');
+    await besideDaemon(d.daemon.ctx.paths.db, beside =>
+      beside.exec(
+        'UPDATE web_sessions SET last_seen_at = last_seen_at - 120000'
+      )
+    );
     const used = () =>
       db
         .prepare(

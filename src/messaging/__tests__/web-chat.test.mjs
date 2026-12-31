@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it, mock } from 'node:test';
 
-import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
+import { besideDaemon } from '#test/beside.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { storeNewerChat } from '#test/newer-chat.mjs';
 import { createProject } from '#test/services.mjs';
@@ -89,17 +88,14 @@ const signIn = async (name, person = {}) => {
  * Marks rows as stored before access metadata existed.
  * @param {string} personId - Thread owner
  */
-const makeLegacy = personId => {
-  const db = new DatabaseSync(join(d.home, 'vespiary.db'), {
-    timeout: SQLITE_BUSY_TIMEOUT_MS,
-  });
-  try {
-    db.prepare(
-      'UPDATE web_chat_messages SET required_projects = NULL WHERE person_id = ?'
-    ).run(personId);
-  } finally {
-    db.close();
-  }
+const makeLegacy = async personId => {
+  await besideDaemon(join(d.home, 'vespiary.db'), db =>
+    db
+      .prepare(
+        'UPDATE web_chat_messages SET required_projects = NULL WHERE person_id = ?'
+      )
+      .run(personId)
+  );
 };
 
 /**
@@ -1372,21 +1368,14 @@ describe('dashboard chat with chat settings of a newer version', () => {
     const path = join(daemon.home, 'vespiary.db');
     /**
      * @param {string} sql - A statement to run past the services
-     * @returns {Record<string, SQLOutputValue>[]}
+     * @returns {Promise<Record<string, SQLOutputValue>[]>}
      */
-    const query = sql => {
-      const db = new DatabaseSync(path, { timeout: SQLITE_BUSY_TIMEOUT_MS });
-      try {
-        return db.prepare(sql).all();
-      } finally {
-        db.close();
-      }
-    };
+    const query = sql => besideDaemon(path, db => db.prepare(sql).all());
     /** Waits for a whole pruning pass that starts after this call. */
     const pruned = async () => {
       for (const id of ['r_1', 'r_2']) {
         await kv.set(REQUEST_MESSAGE_NAMESPACE, id, {});
-        query(
+        await query(
           `UPDATE kv SET updated_at = 1 WHERE namespace = '${REQUEST_MESSAGE_NAMESPACE}'`
         );
         await waitUntil(async () => {
@@ -1405,15 +1394,17 @@ describe('dashboard chat with chat settings of a newer version', () => {
       kind: 'text',
       text: 'keep me',
     });
-    query('UPDATE web_chat_messages SET created_at = 1');
+    await query('UPDATE web_chat_messages SET created_at = 1');
     const messages = 'SELECT id FROM web_chat_messages';
 
     await pruned();
-    assert.equal(query(messages).length, 1);
+    const kept = await query(messages);
+    assert.equal(kept.length, 1);
 
     await settings.update('messaging', {}, { replace: true });
     await pruned();
-    assert.equal(query(messages).length, 0);
+    const left = await query(messages);
+    assert.equal(left.length, 0);
   });
 });
 

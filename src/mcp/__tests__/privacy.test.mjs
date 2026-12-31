@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
-import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
+import { besideDaemon } from '#test/beside.mjs';
 import { call, ok } from '#test/mcp-client.mjs';
 
 import { setupMcp } from './mcp-helpers.mjs';
@@ -125,12 +124,10 @@ describe('MCP server', () => {
     });
     await d.services.projects.create(project);
     // Simulate a project imported before the credential check.
-    using db = new DatabaseSync(d.daemon.ctx.paths.db, {
-      timeout: SQLITE_BUSY_TIMEOUT_MS,
-    });
-    db.prepare('UPDATE projects SET source = ? WHERE name = ?').run(
-      source,
-      project.name
+    await besideDaemon(d.daemon.ctx.paths.db, db =>
+      db
+        .prepare('UPDATE projects SET source = ? WHERE name = ?')
+        .run(source, project.name)
     );
     const projects = await ok(clients.observer, 'list_projects');
     assert.doesNotMatch(projects.text, /hunt|er2@/);
