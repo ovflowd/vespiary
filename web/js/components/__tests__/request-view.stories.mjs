@@ -300,7 +300,7 @@ export const Closed = {
       canvas.queryByRole('checkbox', { name: 'Close the request' })
     ).toBeNull();
     await expect(canvas.getByRole('button', { name: 'Reopen' })).toBeVisible();
-    await expect(canvas.getAllByText('orchestrator')[1]).toBeVisible();
+    await expect(canvas.getAllByText('the orchestrator')[1]).toBeVisible();
     await expect(canvas.getByText(/Reopen it to reply/)).toBeVisible();
     await expect(canvas.queryByRole('textbox', { name: 'Reply' })).toBeNull();
     await expect(
