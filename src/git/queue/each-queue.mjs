@@ -9,7 +9,7 @@ import { defaultBranchKey, laneBases, laneKey, policyFor } from './policy.mjs';
 
 /** One project must not hold up the others.
  * @param {ModuleContext} ctx - Leader
- * @param {(ctx:ModuleContext,p:Project,base:string)=>Promise<void>} work - Step for each target
+ * @param {(ctx:ModuleContext,p:Project,base:string,heads:Map<string,Map<string,string>>)=>Promise<void>} work - Step for each target, with what the lanes of its project share in this pass
  * @param {AbortSignal} [signal] - Ends the pass before its next branch
  * @param {boolean} [refreshDefaults] - Probe ambiguous defaults before adoption */
 export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
@@ -33,11 +33,12 @@ export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
       }
       const bases = policy.enabled ? laneBases(policy) : [];
       active.set(p.id, new Map(bases.map(base => [base, laneKey(p, base)])));
+      const heads = new Map();
       for (const base of bases) {
         if (signal?.aborted) {
           return;
         }
-        await work(ctx, p, base);
+        await work(ctx, p, base, heads);
       }
     } catch (error) {
       ctx.log.warn({ err: error }, 'Merge queue tick failed');

@@ -17,3 +17,11 @@ export interface JobCapacity {
   /** Runner slots running on it, which take their share of its capacity. */
   runnerSlots: number;
 }
+
+/** A job's waits for a check slot, during which `timeoutAt` stands still. */
+export interface CheckWait {
+  /** Since when, while it waits. */
+  checkWaitFrom?: number;
+  /** For how long so far. */
+  checkWaitedMs?: number;
+}

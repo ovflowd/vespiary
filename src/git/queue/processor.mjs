@@ -164,14 +164,15 @@ const advance = async (ctx, p, work) => {
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - One project
  * @param {string} [base] - Branch
+ * @param {Map<string,Map<string,string>>} [heads] - Remote branches other lanes were told in this pass
  * @returns {Promise<void>}
  */
-export async function processProject(ctx, p, base) {
+export async function processProject(ctx, p, base, heads) {
   const policy = await policyFor(ctx, p);
   const target = base ?? policy.bases[0];
 
   return leased(ctx, leaseKey(p.source, target), id =>
-    processLane(ctx, p, { base: target, id })
+    processLane(ctx, p, { base: target, id, heads })
   );
 }
 
@@ -212,8 +213,8 @@ const park = ({ lane, entry }, policy, error, now) => {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {{base:string,id:string}} claim - Leased branch */
-async function processLane(ctx, p, { base, id }) {
+ * @param {{base:string,id:string,heads?:Map<string,Map<string,string>>}} claim - Leased branch */
+async function processLane(ctx, p, { base, id, heads }) {
   await using cleanup = new AsyncDisposableStack();
   const read = await readLane(ctx, p, base);
   let old = await saveTerms(ctx, read);
@@ -221,7 +222,7 @@ async function processLane(ctx, p, { base, id }) {
   const policy = await policyFor(ctx, p);
 
   flushDigest(lane, ctx.clock.now());
-  await sweep(ctx, p, lane, policy);
+  await sweep(ctx, p, lane, { ...policy, heads });
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);

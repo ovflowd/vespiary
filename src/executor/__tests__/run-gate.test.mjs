@@ -104,7 +104,7 @@ const runCheck = async (
         recheck,
       },
     },
-    files: { scratch: cwd, result: join(cwd, 'result') },
+    files: { dir: cwd, scratch: cwd, result: join(cwd, 'result') },
     env: { PATH: process.env.PATH, VESPIARY_TOKEN: KEY },
     mode: 0o600,
     mask,

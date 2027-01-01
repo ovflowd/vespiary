@@ -16,7 +16,7 @@ import type { LeasedJob, Project } from '#services/types.d.ts';
 import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
-import type { JobCapacity } from './capacity-types.d.ts';
+import type { CheckWait, JobCapacity } from './capacity-types.d.ts';
 import type { protectsWrappers, launchLimits } from './controls.mjs';
 import type { diskSpace } from './disk-room.mjs';
 import type { GitGrants } from './git-access/grants.mjs';
@@ -129,7 +129,7 @@ export interface LoginCopy {
  * Persisted per job in the daemon's own `executor/<id>.json` (0600, outside everything an agent can write) so a
  * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
  */
-export interface JobState {
+export interface JobState extends CheckWait {
   /** Old wrapper status cannot certify a checkout being updated. */
   refreshing?: string;
   previousReport?: string;

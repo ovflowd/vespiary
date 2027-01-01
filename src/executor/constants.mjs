@@ -438,3 +438,11 @@ export const MAX_REF_NAME = 4096;
 export const MAX_CONFLICT_BYTES = 2000000;
 /** Conflict sides may come from either Windows or Unix worktrees. */
 export const CONFLICT_NEWLINE = /\r?\n/;
+
+/** There while the wrapper waits for its turn to run checks, which holds the
+ * job's deadline. */
+export const CHECK_WAIT_FILE = 'check-wait.json';
+
+/** The longest all such waits of one job take, and with them what its deadline
+ * moves: any job of the agent user can write that file. */
+export const CHECK_WAIT_MAX_MS = 20 * MINUTE_MS;

@@ -386,7 +386,7 @@ async function credential(ctx, project) {
 
 /** @param {Context} ctx - Daemon
  * @param {Project} project - GitHub project
- * @returns {Promise<{ path: string; clean: (value: string) => string; get<T>(suffix: string, schema: z.ZodType<T>): Promise<T>; log(failure: Failure): Promise<string>; diff(from: string, to: string): Promise<string>; }>}
+ * @returns {Promise<{ path: string; clean: (value: string) => string; get<T>(suffix: string, schema: z.ZodType<T>, once?: boolean): Promise<T>; log(failure: Failure): Promise<string>; diff(from: string, to: string): Promise<string>; }>}
  * An authenticated client scoped to this repository.
  */
 export async function connect(ctx, project) {
@@ -426,7 +426,7 @@ export async function connect(ctx, project) {
 /** Cache only parsed, allowlisted fields. No log or diff enters the cache.
  * @param {Context} ctx - Daemon
  * @param {{id:string,path:string,token:string,request:(suffix:string,tag?:string)=>Promise<Response>}} client - Repository
- * @returns {{ path: string; clean: (value: string) => string; get<T>(suffix: string, schema: z.ZodType<T>): Promise<T>; log(failure: Failure): Promise<string>; diff(from: string, to: string): Promise<string>; }}
+ * @returns {{ path: string; clean: (value: string) => string; get<T>(suffix: string, schema: z.ZodType<T>, once?: boolean): Promise<T>; log(failure: Failure): Promise<string>; diff(from: string, to: string): Promise<string>; }}
  * Read operations scoped to the account and repository.
  */
 function readers(ctx, { id, path, token, request }) {
@@ -440,10 +440,12 @@ function readers(ctx, { id, path, token, request }) {
     /** @template T
      * @param {string} suffix - List endpoint
      * @param {z.ZodType<T>} schema - Allowed fields
+     * @param {boolean} [once] - Nobody asks again, so the answer is not kept
+     * and pushes out none that is asked for all the time
      * @returns {Promise<T>}
      * Cached or newly fetched data in the caller's parsed result type.
      */
-    async get(suffix, schema) {
+    async get(suffix, schema, once = false) {
       const key = JSON.stringify([id, path, suffix]);
       const old = cache.get(key);
       const res = await request(suffix, old?.tag);
@@ -453,7 +455,7 @@ function readers(ctx, { id, path, token, request }) {
       const text = await bounded(res, 8 * 1024 * 1024);
       const data = schema.parse(JSON.parse(text));
       const tag = res.headers.get('etag');
-      if (tag && tag.length <= 256) {
+      if (!once && tag && tag.length <= 256) {
         if (cache.size >= 128) {
           cache.delete(cache.keys().next().value ?? '');
         }
