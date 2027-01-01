@@ -373,7 +373,6 @@ const NOT_SENSITIVE = {
     'DELETE /api/v1/git/device/:id',
     'DELETE /api/v1/git/profiles/:id',
     'DELETE /api/v1/git/mappings/:project',
-    'DELETE /api/v1/git/mappings/:project/tokens/:use',
     'POST /api/v1/git/mappings/:project/tokens/:use/test',
     'DELETE /api/v1/runners/:pool',
     'DELETE /api/v1/updates/requests/:id',

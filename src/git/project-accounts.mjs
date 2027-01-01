@@ -189,6 +189,19 @@ export const storesProjectToken = async (ctx, request) => {
   };
 };
 
+/** Removing a project's token, which no token may do, as none may store one.
+ * @type {ActionReader} */
+export const removesProjectToken = async (ctx, request) => {
+  const params = validate(tokenParams, request.params, 'params');
+  const project = await ctx.services.projects.get(params.project);
+  const what = params.use === 'git' ? 'token' : 'GitHub Projects token';
+
+  return {
+    ...PROJECTS_PAGE,
+    sentence: `Remove the ${what} of the project ${quoted(project.name)}`,
+  };
+};
+
 /** Choosing whose name GitHub Projects are read in.
  * @type {ActionReader} */
 export const choosesProjectsAccount = async (ctx, request) => {

@@ -12,6 +12,7 @@ import {
 } from './inputs.mjs';
 import {
   choosesProjectsAccount,
+  removesProjectToken,
   storesProjectToken,
 } from './project-accounts.mjs';
 
@@ -161,6 +162,7 @@ export const GIT_ACTIONS = {
   'PATCH /git/accounts/:id': waysIn(replacesCredential(accountPatch, 'secret')),
   'POST /git/device': waysIn(addsAccount(deviceBody)),
   'PUT /git/mappings/:project/tokens/:use': waysIn(storesProjectToken),
+  'DELETE /git/mappings/:project/tokens/:use': waysIn(removesProjectToken),
   'PUT /git/mappings/:project/projects-account': waysIn(choosesProjectsAccount),
   'POST /git/profiles': waysIn(addsSigningKey(profileBody)),
   'PATCH /git/profiles/:id': waysIn(addsSigningKey(profilePatch)),

@@ -767,6 +767,11 @@ const cases = () => [
     sentence: 'Store a token on github.com for the project “web” only',
   },
   {
+    route: 'DELETE /api/v1/git/mappings/:project/tokens/:use',
+    path: '/git/mappings/web/tokens/git',
+    sentence: 'Remove the token of the project “web”',
+  },
+  {
     route: 'PUT /api/v1/git/mappings/:project/projects-account',
     path: '/git/mappings/web/projects-account',
     body: { account: null },
