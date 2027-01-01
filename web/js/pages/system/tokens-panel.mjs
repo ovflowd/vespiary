@@ -31,7 +31,11 @@ import { ConvertDialog } from './convert-dialog.mjs';
 import { CreateTokenDialog } from './create-token-dialog.mjs';
 import { EditTokenDialog } from './edit-token-dialog.mjs';
 import { scopeId, useNames } from './names.mjs';
-import { HeldRequests, HiddenOrigins, UsedFrom } from './token-origins.mjs';
+import {
+  HiddenOrigins,
+  OtherHeldRequests,
+  TokenActivity,
+} from './token-origins.mjs';
 
 /** @import { Resource, Markup } from '../../types.d.ts' */
 /** @import { SwitchRow, TokenSwitches } from '../../lib/token-types.d.ts' */
@@ -214,7 +218,7 @@ const Actions = ({ token, name, onRevoke, onEdit }) => {
 /**
  * One token row, with buttons to change and revoke it while it works.
  *
- * @param {{ token: any, names: Map<string,string>, own?: boolean, rows?: SwitchRow[], onRevoke: (token: any) => Promise<void>, onEdit?: (token: any) => void, onConvert?: (token: any) => void }} props - The
+ * @param {{ token: any, names: Map<string,string>, own?: boolean, rows?: SwitchRow[], onRevoke: (token: any) => Promise<void>, onEdit?: (token: any) => void, onConvert?: (token: any) => void, onAllowed?: () => unknown }} props - The
  * token, whether the list is one person's, the switches there are, and the
  * revoke, edit and convert actions
  * @returns {Markup} The table row
@@ -227,8 +231,9 @@ export const TokenRow = ({
   onRevoke,
   onEdit,
   onConvert,
+  onAllowed,
 }) => {
-  const id = token.job ? null : scopeId(token.scope);
+  const id = token.job || !token.scope ? null : scopeId(token.scope);
   const job = id ? { id, title: names.get(id) ?? 'Job' } : token.job;
   return html`<tr>
     <th data-label="Label" scope="row">
@@ -248,8 +253,7 @@ export const TokenRow = ({
       <${Time} at=${token.createdAt} />
     </td>
     <td class="muted small" data-label="Last used">
-      <${Time} at=${token.lastUsedAt} />
-      <${UsedFrom} used=${token.used} />
+      <${TokenActivity} token=${token} onAllowed=${onAllowed} />
     </td>
     <td class="muted small" data-label="Ends">
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
@@ -292,9 +296,9 @@ const revokeToken = async token => {
  * tokens: Resource<{tokens: ApiToken[], reportsUntil?: number}> &
  * {replace: (value: {tokens: ApiToken[]}) => void};
  * list: (ApiToken & {scope: string})[],
- * mine: ApiToken[]
- * }} The token resource, the entries visible under the current filter, and all
- * of the person's, their signed-in clients too
+ * page: ReturnType<typeof useRecords<ApiToken>>,
+ * other: ApiToken[]
+ * }} The token resource, filtered list, current page and tokens outside it
  */
 const useTokens = (all, personId) => {
   const tokens = useResource(
@@ -309,10 +313,12 @@ const useTokens = (all, personId) => {
   const list = listed.filter(
     token => (all || !expired(token)) && (!personId || isOwn(token, personId))
   );
-  const mine = listed.filter(
-    token => !personId || token.person?.id === personId
+  const page = useRecords(list, '', tokens.loading);
+  const visible = new Set(page.items);
+  const other = listed.filter(
+    token => !visible.has(token) && (!personId || token.person?.id === personId)
   );
-  return { tokens, list, mine };
+  return { tokens, list, page, other };
 };
 
 /**
@@ -388,15 +394,17 @@ const ChangeDialogs = ({ converting, editing, switches, onClose, onDone }) =>
 /**
  * The tokens in their table.
  *
- * @param {{ list: any[], loading: boolean, own: boolean, rows?: SwitchRow[], onRevoke: (token: any) => Promise<void>, onEdit: (token: any) => void, onConvert: (token: any) => void }}
+ * @param {{ page: ReturnType<typeof useRecords<ApiToken>>, loading: boolean, own: boolean, rows?: SwitchRow[], onAllowed: () => unknown, onRevoke: (token: any) => Promise<void>, onEdit: (token: any) => void, onConvert: (token: any) => void }}
  * props - The tokens, whether the list is one person's, the switches there are
  * and what the rows can do
  * @returns {Markup} The table
  */
-const TokenTable = ({ list, loading, own, rows, ...actions }) => {
-  const { items, anchor, footer } = useRecords(list, '', loading);
+const TokenTable = ({ page, loading, own, rows, ...actions }) => {
+  const { items, anchor, footer } = page;
   const names = useNames(
-    list.map(token => (token.job ? null : scopeId(token.scope)))
+    items.map(token =>
+      token.job || !token.scope ? null : scopeId(token.scope)
+    )
   );
 
   return html`${anchor}<${DataTable}
@@ -409,6 +417,7 @@ const TokenTable = ({ list, loading, own, rows, ...actions }) => {
       ${items.map(
         token =>
           html`<${TokenRow}
+            key=${token.id}
             ...${actions}
             token=${token}
             names=${names}
@@ -427,7 +436,7 @@ const TokenTable = ({ list, loading, own, rows, ...actions }) => {
  */
 export const TokensPanel = ({ personId } = {}) => {
   const [showRevoked, setShowRevoked] = useState(false);
-  const { tokens, list, mine } = useTokens(showRevoked, personId);
+  const { tokens, list, page, other } = useTokens(showRevoked, personId);
   const [open, setOpen] = useState(false);
   const [converting, setConverting] = useState(/** @type {any} */ (null));
   const [editing, setEditing] = useState(/** @type {any} */ (null));
@@ -454,7 +463,7 @@ export const TokensPanel = ({ personId } = {}) => {
       onCreate=${() => setOpen(true)}
     />
     <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
-    <${HeldRequests} list=${mine} onAllowed=${tokens.reload} />
+    <${OtherHeldRequests} list=${other} onAllowed=${tokens.reload} />
     <${Learning} until=${tokens.data?.reportsUntil} />
     <${ErrorNotice} error=${switches.error} retry=${switches.reload} />
     <${HiddenOrigins} list=${list} />
@@ -463,7 +472,8 @@ export const TokensPanel = ({ personId } = {}) => {
       fallback=${html`<${Card}><${Empty} title=${personId ? 'You have no tokens' : 'No API tokens yet'}>A token lets a program act as you, with only what you allow it.<//><//>`}
     >
       <${TokenTable}
-        list=${list}
+        page=${page}
+        onAllowed=${tokens.reload}
         loading=${tokens.loading}
         own=${Boolean(personId)}
         rows=${switches.data?.rows}

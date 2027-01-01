@@ -236,24 +236,83 @@ const USED = [
   token('grafana', { person: frank, permissions: [], lastUsedAt: null }),
 ];
 
+/**
+ * Opens activity for a token and finds its panel.
+ *
+ * @param {HTMLElement} root - The story
+ * @param {RegExp} badge - The activity badge
+ * @param {string} title - The activity panel title
+ * @returns {Promise<HTMLElement>} The open panel
+ */
+const openActivity = async (root, badge, title) => {
+  const view = within(root);
+  const trigger = await view.findByRole('button', { name: badge });
+  await userEvent.click(trigger);
+  return view.findByRole('group', { name: title });
+};
+
 /** @type {StoryObj<typeof TokensPanel>} */
 export const UsedFrom = {
   render: () => html`<main class="main"><${TokensPanel} /></main>`,
   beforeEach: () => signedIn({ ...OWNER, tokens: USED }),
   play: async ({ canvasElement: root }) => {
-    await waitFor(() => expect(root).toHaveTextContent('192.0.2.10'));
-    await expect(root).toHaveTextContent('3 would be held');
-    // A thief's own request may carry the headers: nothing says it is a proxy.
+    const view = within(root);
+    const single = await view.findByRole('button', { name: /1 address/ });
+    await expect(view.getByRole('button', { name: /3 flagged/ })).toBeVisible();
+    await expect(
+      view.getByText('never', {
+        selector: '[data-label="Last used"] > span',
+      })
+    ).toBeVisible();
+    await expect(
+      view.queryByRole('group', { name: /Activity for/ })
+    ).toBeNull();
     await expect(root).toHaveTextContent(
       'A request carried forwarding headers from an address that is not trusted: 10.0.0.1.'
     );
     await expect(root).toHaveTextContent(
       'only if it is your own reverse proxy'
     );
-    await userEvent.click(within(root).getByText('2 more'));
-    // A client writes its own name: it is shown as text.
-    await expect(root).toHaveTextContent('<img src=x onerror=alert(1)>');
-    await expect(root.querySelector('img[src="x"]')).toBeNull();
+    single.focus();
+    await userEvent.keyboard('{Enter}');
+    const panel = await view.findByRole('group', {
+      name: 'Activity for home-assistant',
+    });
+    await expect(panel).toBeVisible();
+    await userEvent.tab();
+    await expect(
+      within(panel).getByRole('button', {
+        name: 'Close token activity',
+      })
+    ).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(panel).not.toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const OneAddress = {
+  ...UsedFrom,
+  play: async ({ canvasElement: root }) => {
+    const panel = await openActivity(
+      root,
+      /1 address/,
+      'Activity for home-assistant'
+    );
+    await expect(panel).toHaveTextContent('192.0.2.10');
+    await expect(panel).toHaveTextContent('HomeAssistant/2026.12');
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const ManyAddresses = {
+  ...UsedFrom,
+  play: async ({ canvasElement: root }) => {
+    const panel = await openActivity(root, /3 flagged/, 'Activity for laptop');
+    await expect(panel).toHaveTextContent('3 would be held');
+    await expect(panel.querySelectorAll('.token-sources li')).toHaveLength(3);
+    await expect(panel).toHaveTextContent('<img src=x onerror=alert(1)>');
+    await expect(panel.querySelector('img[src="x"]')).toBeNull();
   },
 };
 
@@ -287,7 +346,7 @@ const HELD = [
           'Change the command that starts Claude'
         ),
       ],
-      activity: { wouldHold: 0 },
+      activity: { wouldHold: 14 },
     },
   }),
   // A signed-in client, which a profile does not list among one's tokens.
@@ -311,12 +370,50 @@ export const Held = {
     </main>`,
   beforeEach: () => signedIn({ ...OWNER, tokens: HELD }),
   play: async ({ canvasElement: root }) => {
-    await waitFor(() =>
-      expect(root).toHaveTextContent('Held by the token guard')
+    const other = await openActivity(
+      root,
+      /Other held requests/,
+      'Other held requests'
     );
-    await expect(root).toHaveTextContent('Update the system packages');
+    await expect(other).toHaveTextContent('Update the system packages');
     await userEvent.click(
-      within(root).getByRole('button', {
+      within(other).getByRole('button', { name: 'Close token activity' })
+    );
+    await expect(other).not.toBeVisible();
+
+    const panel = await openActivity(root, /1 held/, 'Activity for deploys');
+    await expect(panel).toHaveTextContent(
+      'Change the command that starts Claude'
+    );
+    await expect(panel).toHaveTextContent('<img src=x onerror=alert(1)>');
+    await expect(
+      within(panel).getByRole('button', {
+        name: 'Allow deploys from 203.0.113.9',
+      })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const AllowHeldAddress = {
+  ...Held,
+  play: async ({ canvasElement: root }) => {
+    const panel = await openActivity(root, /1 held/, 'Activity for deploys');
+    const allow = within(panel).getByRole('button', {
+      name: 'Allow deploys from 203.0.113.9',
+    });
+    await userEvent.click(allow);
+    const cancelled = await within(root).findByRole('alertdialog');
+    await userEvent.click(
+      within(cancelled).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(api.post).not.toHaveBeenCalled();
+    const trigger = within(root).getByRole('button', { name: /1 held/ });
+    await expect(trigger).toHaveFocus();
+
+    const reopened = await openActivity(root, /1 held/, 'Activity for deploys');
+    await userEvent.click(
+      within(reopened).getByRole('button', {
         name: 'Allow deploys from 203.0.113.9',
       })
     );
@@ -364,8 +461,13 @@ export const AllowHeldAction = {
         }),
       ],
     }),
-  play: async ({ canvas }) => {
-    const allow = await canvas.findByRole('button', {
+  play: async ({ canvas, canvasElement: root }) => {
+    const panel = await openActivity(
+      root,
+      /1 held/,
+      `Activity for ${LONG_LABEL}`
+    );
+    const allow = within(panel).getByRole('button', {
       name: `Allow ${LONG_LABEL} from ${LONG_ADDRESS}`,
     });
     await userEvent.click(allow);
