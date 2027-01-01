@@ -73,7 +73,9 @@ until Vespiary removes the token, 7 days after it expired. Tokens of jobs, nodes
 orchestrator cannot accept findings, and in a cluster with a member of another release only a
 passkey can.
 
-Failed fixes and reviews are retried twice with backoff, then the work item is stuck. A finished fix
+A fix or review parked for a [temporary failure](architecture.md#the-queue) waits in its round
+for the queue to reconsider it. Other failed fixes and reviews are retried twice with backoff,
+then the work item is stuck. A finished fix
 that could not be committed, for example for lack of the signing key, waits for you instead.
 Publication retries use the saved commit and the usual branch protection checks. A satellite retries
 transport failures during completion while its grant is valid, and the primary can retry through its

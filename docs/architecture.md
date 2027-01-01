@@ -316,6 +316,22 @@ every one of them got a yes, and cancelled on a no. No node leases it before tha
 yourself, its dependencies and the pauses between attempts are not waits: a job you parked stays
 parked after the yes.
 
+Every five minutes the leader checks jobs parked for at least six quiet hours. Change the
+delay with `vespiary config set swarm.parkedRetryHours 12`, or use `0` to turn it off.
+A matching runner and provider must be available. The leader offers a job once to one running
+orchestrator, which checks the failure and current conditions before calling `queue_resume`.
+It can leave the job parked without asking anyone. If there is no running orchestrator, the leader
+can retry a lost runner connection, provider outage, usage limit or network failure on its own.
+Infrastructure failures, checks with evidence of a cause outside the change and a moved target
+need the orchestrator's judgment. Unknown failures, holds, unanswered questions, approvals,
+policy refusals and credential or signing problems stay with a person.
+
+The server checks again when resuming. Each retry gives one attempt at the same queue position
+and spends one of the two tries shared by the work and its copies. The job remembers each cause
+it tried, so another failure for that reason stays parked even if the details change. A project
+gets at most five such retries in any 24 hours. The job history, shared count and project times
+survive restarts. A person can still resume a job manually.
+
 While a job waits, `resume`, `retry` and **Run again** are refused. An admin can run it anyway where
 the kind allows that, which runner approvals do. A job that waits for two or more answers also stays
 unleased on a cluster member that runs an older release.

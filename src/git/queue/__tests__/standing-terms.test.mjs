@@ -273,6 +273,7 @@ const swarmSettings = {
   defaultMode: ['ro', false],
   jobTimeoutMin: [5, false],
   stallTimeoutMin: [5, false],
+  parkedRetryHours: [0, false],
 };
 
 it('has a decision for every setting of the queue and of the reviews', () => {

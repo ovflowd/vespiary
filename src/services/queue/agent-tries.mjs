@@ -10,6 +10,7 @@ import { WORK_TRIES } from '../constants.mjs';
 import { workRoot } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { branchOwner } from './continuation.mjs';
+import { assertReleasable } from './job-waits.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, QueueDeps } from '../types.d.ts' */
@@ -106,13 +107,40 @@ export async function redone(deps, input) {
   }
 }
 
+/** @param {Row} row - Job
+ * @returns {boolean} Whether the orchestrator itself held a queued job */
+export function agentHeld(row) {
+  const meta = fromJson(row.metadata, {});
+  return meta.parkReason === 'held' && meta.agentHold === true;
+}
+
+/** Cancelling a parked job must not make it eligible for a fresh attempt.
+ * @param {Row} row - Current state
+ * @returns {boolean} Whether only an offered retry or a person may release it */
+function protectedPark(row) {
+  const meta = fromJson(row.metadata, {});
+  return (
+    (row.state === 'parked' ||
+      (row.state === 'cancelled' &&
+        (meta.parkReason || meta.retryingParked))) &&
+    !agentHeld(row)
+  );
+}
+
 /** Take a try before anything is queued, so two calls cannot share the last.
  * @param {QueueDeps} deps - Services
  * @param {string} id - Job to run again
+ * @param {boolean} [offered] - Checked parked retry in the current transaction
  * @returns {Promise<string|undefined>} First job of the work, if a try was taken
  * @throws {VespiaryError} `E_CONFLICT` once the tries are used up */
-async function takeTry(deps, id) {
+export async function takeTry(deps, id, offered = false) {
   const row = await deps.store.get('SELECT * FROM jobs WHERE id=?', [id]);
+  if (row && !offered && protectedPark(row)) {
+    await assertReleasable(deps, row, {});
+    throw conflict(
+      'Only offered parked jobs can run again. Use queue_resume for those jobs.'
+    );
+  }
   if (!row || !isFailed(toJob(row))) {
     return;
   }

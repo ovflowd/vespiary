@@ -1396,3 +1396,14 @@ export const CopyWorktreeWithChat1100 = copyWorktreeWithChat(1100);
 
 /** @type {StoryObj<typeof JobHeader>} */
 export const CopyWorktreeWithChat1280 = copyWorktreeWithChat(1280);
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ParkedRetry = {
+  render: () =>
+    html`<${JobHeader}
+      job=${{ ...JOB, state: 'parked', retryPlan: { note: 'Vespiary tried again but the same problem kept this job parked (network failure).' } }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Vespiary tried again/)).toBeVisible();
+  },
+};

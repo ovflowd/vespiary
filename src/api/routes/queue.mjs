@@ -57,6 +57,7 @@ const listQueue = async (ctx, request) => {
   const filters = { ...query, projectIds };
   const { jobs: queued, ...counts } = await ctx.services.queue.page(filters);
   const jobs = await withVisibleParents(ctx.services, auth, queued);
+  await ctx.services.queue.explainRetries(jobs);
   const nodes = await ctx.services.nodes.list();
   const held = await ctx.services.queue.holds(nodes, filters);
   return {

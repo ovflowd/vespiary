@@ -259,6 +259,10 @@ The Active tab lists running, queued and parked jobs, History the finished ones.
 prompts, job ids and branches, and the address keeps filters and search. Clear the search before you
 clear the queue, since that affects all waiting jobs in scope.
 
+For a parked job, the queue and job page show when Vespiary can first
+[consider a retry](architecture.md#the-queue), whether the orchestrator has been offered
+the job, or why it will stay parked. The start time depends on runner and provider availability.
+
 The sidebar's Queue link counts the active jobs and, for owners, the waiting merges. The merge badge
 is amber when a merge needs a decision or its queue is paused, and red when one failed. On a phone
 the menu button carries a dot in the same colors.

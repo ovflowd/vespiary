@@ -25,6 +25,7 @@ export type QueueMove = (typeof QUEUE_MOVES)[number];
 export type NodeCapability = (typeof NODE_CAPABILITIES)[number];
 
 export interface Job {
+  retryPlan?: { note: string; at?: number };
   relations?: JobLink[];
   children?: JobLink[];
   followUps?: JobLink[];

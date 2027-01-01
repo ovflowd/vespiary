@@ -70,10 +70,11 @@ const failureOutcome = (
   attempts,
   stopped
 ) => {
-  if (credentialWait && retryable && !stopped) {
+  const metadata = schedulingMetadata(row);
+  if (credentialWait && retryable && !stopped && !metadata.retryingParked) {
     return 'requeued';
   }
-  if (row.created_by === 'merge-queue' && schedulingMetadata(row).hunkOnly) {
+  if (row.created_by === 'merge-queue' && metadata.hunkOnly) {
     return 'failed';
   }
   if (!usageLimited && !retryable && !memoryRetry) {
@@ -81,6 +82,7 @@ const failureOutcome = (
   }
 
   return stopped ||
+    metadata.retryingParked ||
     (!usageLimited && !memoryRetry && attempts >= Number(row.max_attempts))
     ? 'parked'
     : 'requeued';
@@ -114,7 +116,7 @@ const requeueReason = reason => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], credentialWait?:boolean, baseRetry:boolean, connectionLosses:number, diskRetry:boolean, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], credentialWait?:boolean, baseRetry:boolean, connectionLosses:number, diskRetry:boolean, modelRejected:boolean, parkedUsageLimit?:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -137,6 +139,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     const metadata = {
       ...schedulingMetadata(row),
       parkReason: failure.parkReason,
+      ...(failure.parkedUsageLimit && { parkedUsageLimit: true }),
     };
 
     return {
@@ -429,6 +432,7 @@ export const applyFailure = async (deps, row, failure) => {
     credentialWait: failure.credentialWait,
     memoryRetry: failure.memoryRetry,
     parkReason,
+    parkedUsageLimit: Boolean(failure.usageLimited),
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
     usageLimited,
