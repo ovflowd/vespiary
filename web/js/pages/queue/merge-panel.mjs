@@ -165,29 +165,31 @@ function MergeLane({ lane, project, prefix, approvals, reload, more }) {
   /** @param {string} next - Tab to open
    * @returns {void} Moves the card to it */
   const show = next => setQuery(tabChange(next, prefix, target));
-  return html`<${Card}
-    flush
-    class="merge-lane"
-    label=${`${lane.name} → ${lane.base}`}
+  return html`<section
+    class="stack merge-lane"
+    aria-label=${`${lane.name} → ${lane.base}`}
   >
-    <${MergeHead}
-      ...${{ lane, project, paused, landing, blocked, approvals, run, reload, show, more }}
-    />
-    ${
-      !approvals &&
-      html`<div class="row merge-toolbar control-row" data-size="small">
-          <${FilterChips}
-            label="Queue status"
-            chips=${chips}
-            value=${tab}
-            onChange=${show}
-          />
-          ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, lane, run }} />`}
-        </div>
-        ${tab === 'Active' && html`<${Refused} refused=${lane.refused ?? []} />`}`
-    }
-    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && laneRights(lane).manages && html`<p>Turn on “Queue reviewed work”, the ${html`<${Icon} name="queue" />`} button above, to add work as soon as its review approves it.</p>`}<//>`}
-  <//>`;
+    <${Card} flush>
+      <${MergeHead}
+        ...${{ lane, project, paused, landing, blocked, approvals, run, reload, show, more }}
+      />
+      ${
+        !approvals &&
+        html`<div class="row merge-toolbar control-row" data-size="small">
+            <${FilterChips}
+              label="Queue status"
+              chips=${chips}
+              value=${tab}
+              onChange=${show}
+            />
+            ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, lane, run }} />`}
+          </div>
+          ${tab === 'Active' && html`<${Refused} refused=${lane.refused ?? []} />`}`
+      }
+      ${!entries.length && !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && laneRights(lane).manages && html`<p>Turn on “Queue reviewed work”, the ${html`<${Icon} name="queue" />`} button above, to add work as soon as its review approves it.</p>`}<//>`}
+    <//>
+    ${entries.length > 0 && html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />`}
+  </section>`;
 }
 /** Approved work the queue did not take. A manual queue can have many.
  * @param {{refused:{id:string,title:string,reason:string,at:number}[]}} props - Newest first

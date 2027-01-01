@@ -87,7 +87,8 @@ export function MergeTable(props) {
   };
   return html`${anchor}${!history && eligible.length > 0 && bulkActions(selected, { run, lane }, eligible, selection)}
     <${DataTable}
-      class="table-wrap merge-table"
+      card
+      class="merge-table"
       caption=${`${history ? 'History' : 'Merge queue'} for ${name}`}
       busy=${loading}
       footer=${footer}

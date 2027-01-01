@@ -3,7 +3,7 @@
 .merge-lane {
   --lane-inset: 0.8rem;
 }
-.merge-lane > .merge-head {
+.merge-lane > .card > .merge-head {
   display: grid;
   /* A long branch name is cut short: it never widens the header. */
   grid-template-columns: minmax(0, 1fr);
@@ -11,21 +11,15 @@
   padding: var(--lane-inset);
 }
 /* The header's own padding already sets the tabs apart. */
-.merge-lane > .merge-toolbar:not(.merge-head) {
+.merge-lane > .card > .merge-toolbar:not(.merge-head) {
   padding: 0 var(--lane-inset) var(--lane-inset);
-}
-.merge-lane .bulk-start {
-  padding-inline: var(--lane-inset);
-}
-.merge-lane > .merge-toolbar:not(.merge-head):has(~ .bulk-start) {
-  padding-bottom: 0.25rem;
 }
 /* Over the plainer cell padding of every merge table. */
 .merge-lane .merge-table :is(td, th):not(:where(dialog *)):first-child,
 .merge-lane .merge-table :is(td, th):not(:where(dialog *)):last-child {
   padding-inline: var(--lane-inset);
 }
-.merge-lane > .merge-head::before {
+.merge-lane > .card > .merge-head::before {
   content: none;
 }
 .merge-name {
@@ -144,7 +138,7 @@
 }
 
 /* Its words start where the title's do. */
-.merge-lane > .disclosure {
+.merge-lane > .card > .disclosure {
   margin-inline: 0.5rem;
 }
 /* They end the row of chips, or take the line under it when it is narrow. */

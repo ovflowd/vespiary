@@ -78,9 +78,6 @@
   white-space: normal;
   padding: 0.25rem;
 }
-.alerts .bulk-bar {
-  margin-block-start: 0.6rem;
-}
 @container (max-width:42rem) {
   .alert-line button.alert-toggle {
     flex-basis: 100%;

@@ -98,6 +98,7 @@ export const githubFacts = pool => {
 export const GithubRunnerTable = props => {
   const { pool, run } = props;
   return html`<${RowCards}
+    card
     caption=${`Runners of ${pool.name}`}
     columns=${[props.active ? SELECT_COLUMN : null, 'Slot', 'State', 'Runner', 'Job', 'For', { label: 'Memory', class: 'wide-only' }, ACTIONS_COLUMN]}
   >

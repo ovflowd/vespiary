@@ -249,9 +249,9 @@ and what ends by itself.
 An alert is **Stale** when nothing new came in for a day, or for 30 minutes for a single event in a
 job. Stale alerts move to the end of **All** and expire after a week.
 
-Owners can select alerts and choose **Actions → Dismiss for everyone**, which also closes their
-earlier repeats. The next repeat is a new alert. Search looks in title, subject, detail and the
-reason in History. Logs keeps the individual events.
+Owners can use **Select** above the alerts table and choose **Actions → Dismiss for everyone**,
+which also closes their earlier repeats. The next repeat is a new alert. Search looks in title,
+subject, detail and the reason in History. Logs keeps the individual events.
 
 ## Queue and jobs
 

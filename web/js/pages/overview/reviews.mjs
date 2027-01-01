@@ -173,10 +173,10 @@ function LoopStatus({ item, held }) {
 }
 
 /**
- * @param {Selection & {paused?:boolean}} props - Work and current loop state
+ * @param {Selection & {paused?:boolean,summary?:Markup}} props - Work and current loop state
  * @returns {Markup} The review loop rows and available bulk controls
  */
-function Chains({ items, reload, all, paused }) {
+function Chains({ items, reload, all, paused, summary }) {
   const eligible = items.filter(mayDismiss);
   const bulk = useBulk(
     'reviews',
@@ -203,24 +203,38 @@ function Chains({ items, reload, all, paused }) {
         ...${{ items, paused, reload, active: bulk.active, check: bulk.check }}
       />`;
   }
-  return html`${toolbar}
-    <ul class="review-chains small">
-      ${items.map(item => {
-        const held = paused && item.status === 'pending';
-        return html`<li
-          key=${item.id}
-          class=${item.needsAction ? 'decision' : undefined}
-        >
-          ${mayDismiss(item) && bulk.check(item)}<${JobTitle}
-            job=${item}
-            href=${href(jobPath(item.id))}
-          />
-          <${LoopStatus} item=${item} held=${held} />
-          ${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}
-          <${RowActions}><${LoopRunAgain} item=${item} reload=${reload} /><//>
-        </li>`;
-      })}
-    </ul> `;
+  return html`<div class="stack overview-reviews">
+    ${toolbar}
+    <${Card}
+      title="Review loops"
+      actions=${html`<a class="card-link small" href=${href('/review-loops')}>All review loops</a>`}
+    >
+      ${summary}
+      ${
+        items.length
+          ? html`<ul class="review-chains small">
+              ${items.map(item => {
+                const held = paused && item.status === 'pending';
+                return html`<li
+                  key=${item.id}
+                  class=${item.needsAction ? 'decision' : undefined}
+                >
+                  ${mayDismiss(item) && bulk.check(item)}<${JobTitle}
+                    job=${item}
+                    href=${href(jobPath(item.id))}
+                  />
+                  <${LoopStatus} item=${item} held=${held} />
+                  ${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}
+                  <${RowActions}
+                    ><${LoopRunAgain} item=${item} reload=${reload}
+                  /><//>
+                </li>`;
+              })}
+            </ul>`
+          : html`<p class="muted small">No active reviews.</p>`
+      }
+    <//>
+  </div>`;
 }
 
 /** Load the same scoped list on Overview and the review loops page.
@@ -249,23 +263,12 @@ export function ReviewOverview() {
   if (!data) {
     return null;
   }
-  const { items } = data;
-  return html`<${Card}
-    class="overview-reviews"
-    title="Review loops"
-    actions=${html`<a class="card-link small" href=${href('/review-loops')}>All review loops</a>`}
-  >
-    <${WaitingSummary} data=${data} />
-    ${
-      items.length
-        ? html`<${Chains}
-            items=${items.slice(0, PREVIEWS)}
-            reload=${reload}
-            paused=${data.paused}
-          />`
-        : html`<p class="muted small">No active reviews.</p>`
-    }
-  <//>`;
+  return html`<${Chains}
+    items=${data.items.slice(0, PREVIEWS)}
+    reload=${reload}
+    paused=${data.paused}
+    summary=${html`<${WaitingSummary} data=${data} />`}
+  />`;
 }
 
 /** List all review loops, including those held by the global pause.
@@ -283,7 +286,7 @@ export function ReviewLoopsPage() {
     ${loading && html`<${SkeletonCard} />`}
     ${
       data &&
-      html`<${Card}>
+      html`<div class="stack">
         <${WaitingSummary} data=${data} />
         ${
           data.items.length
@@ -293,7 +296,7 @@ export function ReviewLoopsPage() {
                 paused=${data.paused}
                 all
               />`
-            : html`<${Empty} title="No active reviews" />`
+            : html`<${Card}><${Empty} title="No active reviews" /><//>`
         }
         ${
           data.approvalRate !== null &&
@@ -302,7 +305,7 @@ export function ReviewLoopsPage() {
             ${data.roundsToApproval.length > 0 && ` · Mean rounds to approval ${(data.roundsToApproval.reduce((sum, n) => sum + n, 0) / data.roundsToApproval.length).toFixed(1)}`}
           </footer>`
         }
-      <//>`
+      </div>`
     }`;
 }
 
@@ -310,6 +313,7 @@ export function ReviewLoopsPage() {
  * @returns {Markup} Review status and decisions */
 function LoopTable({ items, paused, reload, active, check }) {
   return html`<${DataTable}
+    card
     caption="Review loops"
     columns=${[active ? SELECT_COLUMN : null, 'Work', 'Status', ACTIONS_COLUMN]}
   >
