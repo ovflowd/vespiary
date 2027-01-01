@@ -105,7 +105,7 @@ export const TABLES = [
   ),
   table(
     'git_accounts',
-    'id label host host_type api_url method username secret_ref app_id client_id public_key is_default expires_at last_check created_at updated_at connection connection_revision person_id person_default emails',
+    'id label host host_type api_url method username secret_ref app_id client_id public_key is_default expires_at last_check created_at updated_at connection connection_revision person_id person_default emails project_id',
     {
       json: ['last_check', 'connection', 'emails'],
       strict: ['secret_ref', 'public_key'],
@@ -115,7 +115,10 @@ export const TABLES = [
     'git_links',
     'id person_id host host_type host_account_id server login linked_at'
   ),
-  table('git_mappings', 'project_id account_id profile_id tools updated_at'),
+  table(
+    'git_mappings',
+    'project_id account_id profile_id tools updated_at projects_account_id'
+  ),
   table(
     'git_profiles',
     'id name user_name user_email signing public_key key_id secret_ref signer_socket account_id hosts is_default last_check created_at updated_at github_user person_id person_default',

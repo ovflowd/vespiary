@@ -471,6 +471,7 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
     await deps.store.run('DELETE FROM git_mappings WHERE project_id = ?', [
       project.id,
     ]);
+    await deps.git.removeProjectAccounts(project.id);
     await closeWrites(deps, project.id);
     await deps.tx.changed('project');
 

@@ -507,7 +507,8 @@ that [Git you run there later](security.md#your-own-commands-where-jobs-write) a
 where jobs work in a clone, is safer.
 
 Projects can be edited, pulled and removed, and a file project's form has its sync options and last
-snapshot. The **File remotes** tab adds SFTP, SCP and Samba servers, pins their host keys and tests
+snapshot. An owner can also store [a token for one project](cli.md#a-token-for-one-project) there,
+under **Project tokens and GitHub Projects**. The **File remotes** tab adds SFTP, SCP and Samba servers, pins their host keys and tests
 them. The **Write-backs** tab shows each write back, what it adds, changes, deletes and leaves out,
 and how it ended. **View changes** opens a file tree, each file marked A (added), M (changed), D
 (deleted) or R (moved), and the diff of the file you pick. A binary file shows no diff and a long

@@ -355,10 +355,12 @@ const summarize = (found, { now, served }) => {
  *
  * @param {CheckDeps} deps - Services and host access
  * @param {string} idOrLabel - The account
+ * @param {{projectId?:string}} [options] - The project, for one of its own
+ * accounts
  * @returns {Promise<GitCheck>} The result
  */
-export const testAccount = async (deps, idOrLabel) => {
-  const account = await deps.services.git.getAccount(idOrLabel);
+export const testAccount = async (deps, idOrLabel, options) => {
+  const account = await deps.services.git.getAccount(idOrLabel, options);
   const served = await servedRepos(deps, account);
   const now = deps.host.now();
   /** @type {GitCheck} */

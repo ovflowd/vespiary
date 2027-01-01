@@ -50,15 +50,18 @@ import { checkTransportExpiry } from './transport.mjs';
  * The account a project uses: its mapping's, else its host's default.
  *
  * @param {Pick<Services, 'git'>} services - The git service
- * @param {Pick<GitMapping, 'accountId'> | null} mapping - The project's
- * mapping, stored or about to be
+ * @param {(Pick<GitMapping, 'accountId'> & Partial<Pick<GitMapping, 'projectId'>>) | null} mapping
+ * - The project's mapping, stored or about to be; its project's own accounts
+ * count for it
  * @param {RepoRef | null} repo - Its repository
  * @returns {Promise<Pick<Resolution, 'account' | 'accountFrom'>>} The
  * account and why
  */
 export const resolveAccount = async (services, mapping, repo) => {
   if (mapping?.accountId) {
-    const account = await services.git.getAccount(mapping.accountId);
+    const account = await services.git.getAccount(mapping.accountId, {
+      projectId: mapping.projectId,
+    });
 
     const matches =
       !repo ||

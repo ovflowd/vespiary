@@ -60,6 +60,12 @@ export const AUDIT_ACTIONS = new Map([
   ['git.policy.update', 'Updated the Git policy'],
   ['git.mapping.set', 'Set the Git account of a project'],
   ['git.mapping.delete', 'Removed the Git account of a project'],
+  [
+    'git.mapping.projects-account',
+    'Chose the GitHub Projects account of a project',
+  ],
+  ['git.mapping.token.delete', 'Removed the token of a project'],
+  ['git.mapping.token.set', 'Stored a token for one project'],
   ['git.profile.create', 'Added a Git profile'],
   ['git.profile.update', 'Updated a Git profile'],
   ['git.profile.delete', 'Removed a Git profile'],

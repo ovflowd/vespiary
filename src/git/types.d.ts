@@ -60,6 +60,8 @@ export interface GitAccount {
   expiresAt: number | null;
   lastCheck: GitCheck | null;
   connection?: Connection;
+  /** The one project it belongs to: a token entered on that project. */
+  projectId?: string;
   /** Whose account it is. Vespiary's own have none of these three. */
   personId?: string;
   /** Whether they chose it as the one their jobs use on its host. */
@@ -127,6 +129,8 @@ export interface GitMapping {
   profileId: string | null;
   tools: boolean;
   updatedAt: number;
+  /** What its GitHub Projects are read with; without it, its account. */
+  projectsAccountId?: string;
 }
 
 /** A repository a project points at. */

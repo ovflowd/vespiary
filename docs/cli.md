@@ -841,6 +841,38 @@ missing for that host and method. `git doctor` shows the stored results without 
 Jobs receive no gh or glab credentials, even with `--tools` on the mapping. The daemon
 uses the configured account for Git transport and pull request delivery.
 
+### A token for one project
+
+A project can have a token of its own in place of a shared account, entered in the project's
+**Edit** form under **Projects**, or here:
+
+```sh
+vespiary git map token web                      # prompts: the project clones and pushes with it
+vespiary git map token web --github-projects    # a second one, for its GitHub Projects only
+vespiary git map projects-account web work      # or have those read with a shared account
+vespiary git map projects-account web           # back to the project's account
+vespiary git map token web --test               # ask the host about the stored token again
+vespiary git map token web --remove             # remove it: the project uses the default again
+```
+
+The token is stored like any account's, is tested at once and belongs to that project: it is not
+listed with the other accounts, is nobody's default, cannot be chosen for another project, a profile
+or a runner pool, and is removed with the project. It is for the host of the project's repository.
+On a server of your own, add a Git account on that host first, so that Vespiary knows what runs
+there. A token for GitHub Projects is for that repository's GitHub server, else for github.com, and
+the project does not clone or push with it. Storing a token and choosing the GitHub Projects account
+need an owner's passkey or the CLI on the server; no API token can do either.
+
+Without a choice, GitHub Projects are read with the project's account. Nothing reads them yet:
+Vespiary stores the choice and says what the account's last test shows it lacks. A classic token or
+a sign-in needs the `read:project` scope. A fine-grained token needs the organization permission
+**Projects**, and cannot read the projects of a user account.
+
+The project's **Edit** form shows each stored token's last test and expiry, and tests or removes it.
+`vespiary git doctor` reports them with the other accounts, named with their project.
+
+In a cluster, update every server before you store one.
+
 ## `vespiary init`
 
 `init` sets up a node. It writes `config.yaml` and the master key, migrates the store, and seeds

@@ -7,7 +7,14 @@ import {
   profileBody,
   profilePatch,
 } from '#git/inputs.mjs';
-import { idParams, mappingBody, projectParams } from '#git/manage-inputs.mjs';
+import {
+  idParams,
+  mappingBody,
+  projectParams,
+  projectsAccountBody,
+  tokenBody,
+  tokenParams,
+} from '#git/manage-inputs.mjs';
 import { grantBody, releaseBody, signBody } from '#git/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 
@@ -215,7 +222,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'List the project mappings',
     description:
-      "Each project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
+      "Each project's account and profile, its own tokens (`projectAccounts`, without the secret) and its GitHub Projects account. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
     roles: READ,
     projects: 'whole',
   },
@@ -241,6 +248,54 @@ export const GIT_OPERATIONS = [
     roles: ADMIN,
     params: projectParams,
     status: 204,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/git/mappings/:project/tokens/:use`,
+    id: 'setProjectToken',
+    tag: 'Git',
+    summary: 'Store a token for one project',
+    description:
+      'For `git` the project clones and pushes with it, for `github-projects` its GitHub Projects are read with it. It replaces the project’s token of that use, is not offered anywhere else, is removed with the project and is tested at once. The token is never returned.',
+    roles: ADMIN,
+    ownerOnly: true,
+    params: tokenParams,
+    body: tokenBody.safeExtend(acceptance.shape),
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/git/mappings/:project/tokens/:use`,
+    id: 'removeProjectToken',
+    tag: 'Git',
+    summary: "Remove a project's own token",
+    description: 'The project goes back to the default.',
+    roles: ADMIN,
+    params: tokenParams,
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/mappings/:project/tokens/:use/test`,
+    id: 'testProjectToken',
+    tag: 'Git',
+    summary: "Test a project's own token",
+    description:
+      'Asks the host again what the stored token may do, and records the result on it.',
+    roles: ADMIN,
+    params: tokenParams,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/git/mappings/:project/projects-account`,
+    id: 'setGitProjectsAccount',
+    tag: 'Git',
+    summary: "Set a project's GitHub Projects account",
+    description:
+      "A GitHub account that is shared or the project's own; `null` for the account the project uses. `projectsNote` says what the account's last test shows it lacks. Nothing reads GitHub Projects yet.",
+    roles: ADMIN,
+    ownerOnly: true,
+    params: projectParams,
+    body: projectsAccountBody,
   },
   {
     method: 'GET',

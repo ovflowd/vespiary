@@ -130,6 +130,8 @@ const VOLATILE = new Set([
   'samples',
   'web_sessions',
   'leases',
+  // Counts audit entries, the guard's reports included. Their rows are compared.
+  'audit_counter',
   // What the token guard saw, refused requests included, saved on a timer.
   'token_activity',
   'token_sources',
@@ -756,6 +758,19 @@ const cases = () => [
     path: `/git/accounts/${ids.account}`,
     body: { secret: 'another-token' },
     sentence: 'Replace the credential of the Git account “Work”',
+  },
+  {
+    route: 'PUT /api/v1/git/mappings/:project/tokens/:use',
+    path: '/git/mappings/web/tokens/git',
+    terms: 'github',
+    body: { secret: 'not-a-real-token' },
+    sentence: 'Store a token on github.com for the project “web” only',
+  },
+  {
+    route: 'PUT /api/v1/git/mappings/:project/projects-account',
+    path: '/git/mappings/web/projects-account',
+    body: { account: null },
+    sentence: 'Read the GitHub Projects of “web” with its own Git account',
   },
   {
     route: 'PATCH /api/v1/git/accounts/:id/permissions',

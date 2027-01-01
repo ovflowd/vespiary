@@ -214,3 +214,45 @@ it('shows a switch turned off although the rest of the save is stale', async t =
   assert.deepEqual(calls, ['put', 'patch']);
   assert.equal(again().serverValue.orchestratorApproves, false);
 });
+
+it('saves nothing while a typed token is not stored', async t => {
+  const patch = t.mock.method(api, 'patch', async () => ({}));
+  const project = {
+    id: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/site.git',
+    revision: 1,
+  };
+  const session = { scope: 'test', store: createDraftStore() };
+  const options = {
+    key: 'project',
+    entityId: project.id,
+    fields: { account: {}, source: {} },
+    serverValue: { source: project.source, account: '' },
+    revision: project.revision,
+  };
+  bindDraftForm(session, options).set('source')(
+    'https://example.org/other.git'
+  );
+  bindDraftForm(session, options).setPending(
+    'projectToken.git',
+    'not stored',
+    true
+  );
+  const form = bindDraftForm(session, options);
+  const git = {
+    accounts: [],
+    rows: new Map(),
+    remotes: new Map(),
+    accountReady: true,
+    accountError: null,
+    retryAccounts() {},
+  };
+
+  const errors = await saveProject(form, project, { git });
+
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0]), /A token is typed but not stored/);
+  assert.equal(patch.mock.callCount(), 0);
+  assert.equal(form.isDirty(), true);
+});

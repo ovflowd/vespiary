@@ -15,7 +15,7 @@ import { parseInput } from '#core/validation.mjs';
 import { KNOWN_HOSTS } from '#git/constants.mjs';
 import { apiBase } from '#git/hosts.mjs';
 
-import { changed, hostName, OWNED } from './git-records.mjs';
+import { changed, hostName, SHARED } from './git-records.mjs';
 import { assertPerson, lockPeople } from './people-checks.mjs';
 
 /** @import { Queryable, Row } from '#store/types.d.ts' */
@@ -59,7 +59,7 @@ const toLink = row => ({
  */
 const serversOf = async ({ store }) => {
   const rows = await store.all(
-    `SELECT host, host_type, api_url FROM git_accounts WHERE ${OWNED}
+    `SELECT host, host_type, api_url FROM git_accounts WHERE ${SHARED}
      ORDER BY is_default DESC, label`,
     ['']
   );

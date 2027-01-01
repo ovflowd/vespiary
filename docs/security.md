@@ -2658,6 +2658,11 @@ API and the CLI, unless the same request gives the credential again. The last te
 cleared with a new URL, username or credential; a managed connection keeps it with a new username.
 An account's host cannot be changed, and an SSH key never goes to the API URL.
 
+A [token stored for one project](cli.md#a-token-for-one-project) is an account that only that
+project can use. Its jobs get from it what they would get from any other account of the project, and
+choosing a GitHub Projects account adds nothing to a job's or a node's git grant. Storing one and choosing
+that account need an owner's passkey or the CLI on the server.
+
 Who sees what:
 
 - **The daemon** reads a credential when it clones, fetches or pushes. A token reaches git through

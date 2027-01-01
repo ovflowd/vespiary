@@ -518,6 +518,33 @@ async function gitRoutes() {
       check: true,
     }
   );
+  for (const use of [[], ['--github-projects']]) {
+    await run(
+      [
+        'git',
+        'map',
+        'token',
+        'imported',
+        '--secret',
+        'env:PROJECT_TOKEN',
+        '--accept-terms',
+        ...use,
+      ],
+      { check: true, env: { PROJECT_TOKEN: 'project-token-value' } }
+    );
+  }
+  await run(['git', 'map', 'projects-account', 'imported', 'pat'], {
+    check: true,
+  });
+  await run(['git', 'map', 'projects-account', 'imported'], { check: true });
+  for (const use of [[], ['--github-projects']]) {
+    await run(['git', 'map', 'token', 'imported', '--test', ...use], {
+      check: true,
+    });
+    await run(['git', 'map', 'token', 'imported', '--remove', ...use], {
+      check: true,
+    });
+  }
   await run(['projects', 'ci', 'imported', '--refresh'], { check: true });
   await run(['projects', 'checks', 'imported'], { check: true });
   await run(['projects', 'checks', 'imported', '--everything']);

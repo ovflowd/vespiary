@@ -106,6 +106,11 @@ they keep. Owners see who is affected, for 30 days.
 
 ## Going back to an older version
 
+### To 0.3.0
+
+Remove the tokens that belong to one project first (the project page, **Remove token**): 0.3.0 does
+not know that they do, and lists them with the shared Git accounts.
+
 ### To 0.2.2
 
 You can go back without restoring the backup. Keep Node.js 26, or go back to 24 with it. On 0.2.2:

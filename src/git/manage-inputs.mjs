@@ -16,6 +16,19 @@ export const mappingBody = z.strictObject({
   tools: z.boolean().default(false),
 });
 
+export const tokenParams = z.strictObject({
+  project: z.string().min(1).max(100),
+  use: z.enum(['git', 'github-projects']),
+});
+
+export const tokenBody = z.strictObject({
+  secret: z.string().trim().min(1).max(32_768),
+});
+
+export const projectsAccountBody = z.strictObject({
+  account: z.string().min(1).max(100).nullable(),
+});
+
 /**
  * What a check needs from the route context.
  *

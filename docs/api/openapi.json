@@ -23032,7 +23032,7 @@
           "Git"
         ],
         "summary": "List the project mappings",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEach project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEach project's account and profile, its own tokens (`projectAccounts`, without the secret) and its GitHub Projects account. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -23162,6 +23162,261 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/mappings/{project}/tokens/{use}": {
+      "put": {
+        "operationId": "setProjectToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Store a token for one project",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nFor `git` the project clones and pushes with it, for `github-projects` its GitHub Projects are read with it. It replaces the project’s token of that use, is not offered anywhere else, is removed with the project and is tested at once. The token is never returned.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "use",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git",
+                "github-projects"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accepted": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "secret",
+                  "challengeId",
+                  "accepted",
+                  "termsVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "removeProjectToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Remove a project's own token",
+        "description": "Roles: `admin`.\n\nThe project goes back to the default.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "use",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git",
+                "github-projects"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/mappings/{project}/tokens/{use}/test": {
+      "post": {
+        "operationId": "testProjectToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Test a project's own token",
+        "description": "Roles: `admin`.\n\nAsks the host again what the stored token may do, and records the result on it.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "use",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git",
+                "github-projects"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/mappings/{project}/projects-account": {
+      "put": {
+        "operationId": "setGitProjectsAccount",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Set a project's GitHub Projects account",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nA GitHub account that is shared or the project's own; `null` for the account the project uses. `projectsNote` says what the account's last test shows it lacks. Nothing reads GitHub Projects yet.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "account": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "account"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]

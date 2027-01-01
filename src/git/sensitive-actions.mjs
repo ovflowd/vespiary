@@ -10,6 +10,10 @@ import {
   profileBody,
   profilePatch,
 } from './inputs.mjs';
+import {
+  choosesProjectsAccount,
+  storesProjectToken,
+} from './project-accounts.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { z } from 'zod' */
@@ -156,6 +160,8 @@ export const GIT_ACTIONS = {
   'POST /git/accounts': waysIn(addsAccount(accountBody)),
   'PATCH /git/accounts/:id': waysIn(replacesCredential(accountPatch, 'secret')),
   'POST /git/device': waysIn(addsAccount(deviceBody)),
+  'PUT /git/mappings/:project/tokens/:use': waysIn(storesProjectToken),
+  'PUT /git/mappings/:project/projects-account': waysIn(choosesProjectsAccount),
   'POST /git/profiles': waysIn(addsSigningKey(profileBody)),
   'PATCH /git/profiles/:id': waysIn(addsSigningKey(profilePatch)),
 };

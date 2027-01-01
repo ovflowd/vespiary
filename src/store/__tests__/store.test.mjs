@@ -102,6 +102,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '116_token_guard',
   '117_git_links',
   '119_task_boards',
+  '121_project_git_accounts',
   '122_board_card_added',
 ]);
 
@@ -738,6 +739,7 @@ for (const driver of DRIVERS) {
         '116_token_guard',
         '117_git_links',
         '119_task_boards',
+        '121_project_git_accounts',
         '122_board_card_added',
       ]);
       const repeated = await migrate(store);
