@@ -155,8 +155,12 @@ const listBoards = async (ctx, request) => {
   const boards = await ctx.services.tasks.boards(viewer);
   const project = await namedProjects(ctx);
 
+  const counts = await ctx.services.tasks.boardWarnings(viewer, boards);
   return {
-    boards: boards.map(board => answered(auth, viewer, board, project)),
+    boards: boards.map((board, index) => ({
+      ...answered(auth, viewer, board, project),
+      needsYou: counts[index],
+    })),
   };
 };
 

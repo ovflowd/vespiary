@@ -12,6 +12,7 @@ import { sqlList } from '#store/sql.mjs';
 
 import { insert } from './write.mjs';
 
+/** @import { Task } from '../issues/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { PlannedTask, TaskDeps, TaskWriter } from './types.d.ts' */
 
@@ -111,4 +112,26 @@ export const addIssue = async (deps, input, writer) => {
     },
     writer
   );
+};
+
+/**
+ * @param {TaskDeps} deps - The store
+ * @param {Task[]} page - Job-linked issues in readable projects
+ * @returns {Promise<(Task & { taskId: string | null })[]>} The page with links to written tasks
+ */
+export const withTaskIds = async ({ store }, page) => {
+  if (!page.length) {
+    return [];
+  }
+  const links = await store.all(
+    `SELECT id, project_id, issue_url FROM tasks WHERE ${page.map(() => '(project_id = ? AND issue_url = ?)').join(' OR ')}`,
+    page.flatMap(task => [task.projectId, task.url])
+  );
+  const ids = new Map(
+    links.map(row => [`${row.project_id} ${row.issue_url}`, String(row.id)])
+  );
+  return page.map(task => ({
+    ...task,
+    taskId: ids.get(`${task.projectId} ${task.url}`) ?? null,
+  }));
 };

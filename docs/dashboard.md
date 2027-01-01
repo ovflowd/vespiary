@@ -306,30 +306,35 @@ shows the original log, which may contain credentials that the transcript masks.
 
 ## Tasks
 
-The page opens on **Planned**, with the [tasks somebody wrote down](tasks.md). **Add task** writes
-one and **From issues** [adds open issues](tasks.md#tasks-from-issues). Choose a title to read or
+The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-board).
+**Add task** writes one task. Its menu offers **From issues** for [open issues](tasks.md#tasks-from-issues),
+**Add many** for a list of titles and **New goal** for a group of tasks. Choose a title to read or
 change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
-jobs](tasks.md#jobs-of-a-task). The menu links a job, marks the task done, moves it or leaves it
-out. On a board, [drag a card or use its handle](tasks.md#moving-cards); on a phone the other
-filters fold behind **Filters**. You see only what you [may do](tasks.md#who-may-do-what).
+jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
+out. On a board, [drag a card or use its handle](tasks.md#moving-cards). On a phone the other
+filters fold behind **Filters**.
 
-Switch between [**Table** and **Board**](tasks.md#table-and-board), which the browser remembers,
-filter by project, search titles and texts, and sort. A job's page names its task. **New board**
-makes [a board of your own](tasks.md#boards-of-your-own), shown as a tab beside **All tasks**.
+**New board** makes [a board of your own](tasks.md#boards-of-your-own). Choose **Board** or
+**Table** for its layout. To change it later, select the board's tab and choose **Change layout to
+table** or **Change layout to board** in its menu. A count on a tab shows how much work needs you.
+If you only have read access, **New board** is hidden and **Add task** explains why it is disabled.
 
-**New goal** groups tasks. Each [goal](tasks.md#goals) has a card above the table with how far it
-is, **Start**, **Pause** or **Resume**, and its tasks in order when unfolded.
+**Goals** and **Issues** follow the boards when there are goals or job-linked issues to show.
+Each [goal](tasks.md#goals) has a card with its progress, **Start**, **Pause** or **Resume**,
+and its tasks in order when unfolded.
 
-The other tabs, **In progress**, **Needs attention**, **Finished** and **All**, show the [issues
-that at least one job was given](issues.md#tasks), each with a count. A row has the issue's number
+**Issues** groups [issues given to jobs](issues.md#tasks) by status. Use **Add as task** for an
+open issue or **Open task** for one that already has a task. A row has the issue's number
 and whether it is open, a job and where it stands, the project and the last activity. The job is the
 newest one, unless another still goes on or waits for somebody, and a number such as **+2** lists
 the others. A row says why the merge queue holds the work up, such as **Merge queue is paused**.
 With a merge queue, finished work shows **Landed** or **Not landed**, and **Finished** only for a
 read-only job or when [the job that landed was deleted](issues.md#tasks).
 
-On these tabs the search looks in the issue number, the address and the job titles. The address
-keeps tab, view, filters and page. States update by themselves. Titles, and whether an issue is
+On **Issues** the search looks in the issue number, the address and the job titles. The address
+keeps the tab, filters and page. Old links with `state=in-progress`, `state=needs-attention`,
+`state=finished` or `state=all` open **Issues**. The page ignores `view`, `show` and `column`.
+States update by themselves. Titles, and whether an issue is
 open, are read from the Git host as you browse, and a slow host fills them in a few at a time.
 **Details unavailable** means that the host gave no answer ([reasons](issues.md#tasks)). An issue
 the project's Git account cannot read is left out but counted, and a line under the table says how

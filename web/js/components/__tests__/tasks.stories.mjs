@@ -237,6 +237,24 @@ const open =
         return Response.json({ boards: [] });
       }
 
+      if (url.pathname.endsWith('/tasks/planned/issues')) {
+        const { issue } = JSON.parse(String(init?.body));
+        const linked = daemon.tasks.find(item => item.url === issue);
+        linked.taskId = 'tk_added';
+        return Response.json({ task: { id: linked.taskId } });
+      }
+      if (url.pathname.endsWith('/tasks/planned/tk_added')) {
+        return Response.json({
+          task: {
+            id: 'tk_added',
+            title: 'Imported task',
+            projectId: 'p_web',
+            body: '',
+            revision: 1,
+            stage: 'open',
+          },
+        });
+      }
       if (url.pathname.endsWith('/tasks/planned')) {
         return Response.json({ tasks: [], total: 0, offset: 0, open: 0 });
       }
@@ -319,27 +337,18 @@ export const InProgress = {
     await expect(issue).toHaveAttribute('href', TASKS[0].url);
     await expect(
       canvas.getAllByRole('tab').map(tab => tab.textContent)
-    ).toEqual([
-      'Planned',
-      'In progress2',
-      'Needs attention2',
-      'Finished3',
-      'All7',
-    ]);
+    ).toEqual(['All tasks', 'Issues2']);
     await expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
-      'In progress'
+      'Issues'
     );
-    await expect(canvas.queryByText(/Dark mode/)).not.toBeInTheDocument();
     await expect(
       canvas.findByText(/Details unavailable/)
     ).resolves.toBeVisible();
     await expect(
       canvas.getByRole('link', { name: 'Return 429 with a Retry-After header' })
     ).toHaveAttribute('href', `#/jobs/${TASKS[1].jobs[0].id}`);
-    await userEvent.click(canvas.getByRole('tab', { name: /Needs attention/ }));
     await expect(canvas.findByText(/Dark mode/)).resolves.toBeVisible();
-    await expect(route.value.query.get('state')).toBe('needs-attention');
-    await expect(daemon.asked.at(-1)?.get('state')).toBe('needs-attention');
+    await expect(daemon.asked.at(-1)?.has('state')).toBe(false);
   },
 };
 
@@ -349,7 +358,11 @@ export const NeedsAttention = {
   play: async ({ canvas }) => {
     await canvas.findByText(/Dark mode/);
     await expect(canvas.getByText('Needs owner')).toBeVisible();
-    await expect(canvas.getByText('Failed')).toBeVisible();
+    await expect(
+      within(
+        canvas.getByRole('table', { name: 'Issues · Needs you' })
+      ).getByText('Failed')
+    ).toBeVisible();
   },
 };
 
@@ -377,8 +390,11 @@ export const LandingStopped = {
 export const All = {
   beforeEach: open('?state=all', { truncated: true }),
   play: async ({ canvas }) => {
-    const table = await canvas.findByRole('table');
-    await expect(within(table).getAllByRole('row')).toHaveLength(8);
+    const done = await canvas.findByText('Done');
+    await expect(done.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(done);
+    const table = canvas.getByRole('table', { name: 'Issues · Done' });
+    await expect(canvas.getAllByRole('row')).toHaveLength(10);
     await expect(daemon.asked.at(-1)?.has('state')).toBe(false);
     for (const text of ['Landed', 'Not landed', /#25 · Closed/]) {
       await expect(within(table).getByText(text)).toBeVisible();
@@ -413,6 +429,9 @@ export const OtherJobs = {
 export const OtherJobsOfLandedWork = {
   beforeEach: open('?state=finished'),
   play: async ({ canvas }) => {
+    const done = await canvas.findByText('Done');
+    await userEvent.click(done);
+
     const more = await canvas.findByRole('button', { name: 'Show 1 more job' });
     await userEvent.click(more);
     const panel = canvas.getByRole('group', { name: 'Show 1 more job' });
@@ -447,7 +466,7 @@ export const Filters = {
       'web',
       'theme',
     ]);
-    await userEvent.click(canvas.getByRole('tab', { name: /Finished/ }));
+    await userEvent.type(canvas.getByRole('searchbox'), 'missing');
     await expect(canvas.findByText('No matching tasks')).resolves.toBeVisible();
     await expect(
       canvas.getByText(/not in the issue's own title/)
@@ -455,9 +474,11 @@ export const Filters = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Reset filters' })
     );
-    await expect(canvas.findByText(/keyboard shortcut/)).resolves.toBeVisible();
+    await expect(
+      canvas.findByText(/shows the wrong total/)
+    ).resolves.toBeVisible();
     await expect(Object.fromEntries(route.value.query)).toEqual({
-      state: 'finished',
+      state: 'all',
     });
   },
 };
@@ -487,13 +508,14 @@ export const LiveUpdate = {
         ...others,
       ];
       const tab = canvas.getByRole('tab', {
-        name: [/Needs/, /Finished/][index],
+        name: /Issues/,
       });
-      const count = String([3, 4][index]);
+      const count = String([3, 2][index]);
       happens(type);
       await waitFor(() => expect(tab).toHaveTextContent(count));
     }
     await expect(requests()).toEqual(['states', 'states']);
+    await userEvent.click(canvas.getByText('Done'));
     await expect(canvas.getByText(/shows the wrong total/)).toBeVisible();
     await expect(canvas.queryByText('#17')).not.toBeInTheDocument();
 
@@ -543,6 +565,9 @@ export const HostGoesDown = {
 export const WaitingForTitles = {
   beforeEach: open('?state=all', { answers: 3, stuck: true }),
   play: async ({ canvas, canvasElement }) => {
+    const done = await canvas.findByText('Done');
+    await userEvent.click(done);
+
     await expect(
       canvas.findByRole('link', { name: '#44' })
     ).resolves.toBeVisible();
@@ -563,6 +588,9 @@ export const WaitingForTitles = {
 export const SlowHost = {
   beforeEach: open('?state=all', { answers: 3, refused: ['12'] }),
   play: async ({ canvas }) => {
+    const done = await canvas.findByText('Done');
+    await userEvent.click(done);
+
     await canvas.findByText(/shows the wrong total/);
     await expect(
       canvas.findByText(/still accept API v1/)
@@ -584,8 +612,8 @@ export const HostDown = {
   play: async ({ canvas }) => {
     await expect(
       canvas.findAllByText(/Details unavailable/)
-    ).resolves.toHaveLength(3);
-    await expect(requests()).toEqual(['states', 'titles of 3 from 0']);
+    ).resolves.toHaveLength(7);
+    await expect(requests()).toEqual(['states', 'titles of 7 from 0']);
   },
 };
 
@@ -611,7 +639,7 @@ export const LeavesAndReturns = {
     happens('job.updated');
     await expect(canvas.findByText('Issue 2')).resolves.toBeVisible();
     await expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
-      'In progress4'
+      'Issues2'
     );
   },
 };
@@ -627,7 +655,7 @@ export const Failed = {
     await expect(
       canvas.findByText(/The database is locked/)
     ).resolves.toBeVisible();
-    await expect(daemon.asked[0].get('state')).toBe('in-progress');
+    await expect(daemon.asked[0].has('state')).toBe(false);
     daemon.down = false;
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
     await expect(
@@ -648,6 +676,9 @@ export const Paged = {
     ),
   }),
   play: async ({ canvas, canvasElement }) => {
+    const done = await canvas.findByText('Done');
+    await userEvent.click(done);
+
     await canvas.findByText('1–50 of 60');
     await expectAttached(canvasElement);
     await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
@@ -722,16 +753,17 @@ export const ReadOnly = {
 export const NothingInProgress = {
   beforeEach: open('?state=in-progress', { tasks: TASKS.slice(2) }),
   play: async ({ canvas }) => {
-    await expect(
-      canvas.findByText('Nothing is in progress')
-    ).resolves.toBeVisible();
+    await expect(canvas.findByText(/Dark mode/)).resolves.toBeVisible();
     await expect(canvas.queryByText('No tasks yet')).not.toBeInTheDocument();
   },
 };
 
 /** @type {StoryObj<typeof TasksPage>} */
 export const LeftOut = {
-  beforeEach: open('?state=in-progress', { refused: ['3', '8'] }),
+  beforeEach: open('?state=in-progress', {
+    tasks: TASKS.slice(0, 2),
+    refused: ['3', '8'],
+  }),
   play: async ({ canvas }) => {
     await expect(
       canvas.findByText('The Git host shows none of these issues')
@@ -750,6 +782,20 @@ export const SomeLeftOut = {
   play: async ({ canvas }) => {
     await expect(
       canvas.findByText(/1 issue is left out/)
+    ).resolves.toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const AddAsTask = {
+  beforeEach: open('?state=issues', { tasks: [started('71')] }),
+  play: async ({ canvas }) => {
+    const add = await canvas.findByRole('button', { name: 'Add as task' });
+    await userEvent.click(add);
+    const openTask = await canvas.findByRole('button', { name: 'Open task' });
+    await userEvent.click(openTask);
+    await expect(
+      canvas.findByRole('dialog', { name: 'Edit task' })
     ).resolves.toBeVisible();
   },
 };

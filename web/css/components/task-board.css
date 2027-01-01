@@ -23,29 +23,10 @@ button.link-button:is(:hover, :focus-visible) {
   margin: 0;
 }
 
-/*
- * The tasks in columns by state. The done column takes only its heading's room
- * until it is unfolded. Where the columns do not fit, they scroll sideways, so
- * that each is reached without passing all cards of the ones before it.
- */
 .task-board {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
   gap: 1rem;
 }
-.task-board:has(> .unfolded) {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 @container (width < 54rem) {
-  .task-board,
-  .task-board:has(> .unfolded) {
-    grid-template-columns: none;
-    grid-auto-columns: min(85%, 20rem);
-    grid-auto-flow: column;
-    position: relative;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-  }
   .task-column {
     scroll-snap-align: start;
   }
@@ -418,4 +399,63 @@ button.link-button:is(:hover, :focus-visible) {
     grid-column: 3;
     justify-content: flex-end;
   }
+}
+
+.task-tabs,
+.task-add {
+  display: flex;
+  align-items: center;
+}
+.task-add:has(button + button) > button:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.task-add > button + button {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  margin-left: 1px;
+}
+.task-tabs {
+  position: relative;
+  margin-bottom: 1rem;
+}
+.task-tabs .tab-bar {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.task-tabs [role='tab'] {
+  flex: none;
+  white-space: nowrap;
+}
+@supports (anchor-name: --board) {
+  .task-tabs:has(.board-menu) [aria-selected='true'] {
+    anchor-name: --board;
+    padding-right: 2.5rem;
+  }
+  .board-menu {
+    position: absolute;
+    position-anchor: --board;
+    right: anchor(right);
+    top: anchor(center);
+    transform: translateY(-50%);
+    position-visibility: anchors-visible;
+  }
+}
+.task-group > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.4rem 0;
+}
+.task-group > summary .count {
+  margin-left: 0.35rem;
+}
+
+.issue-groups .task-group > summary {
+  padding: 0.75rem 1rem;
+}
+.issue-groups .task-group + .task-group {
+  border-top: 1px solid var(--border);
+}
+
+.task-tabs .task-tab-name {
+  max-width: min(40vw, 18rem);
 }

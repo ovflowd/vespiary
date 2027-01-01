@@ -4,6 +4,7 @@ import { bindOperations } from '#core/operations.mjs';
 
 import {
   boardTasks,
+  boardWarnings,
   candidatesFor,
   placeCard,
   putOnBoard,
@@ -28,7 +29,7 @@ import {
   updateGoal,
   viewGoal,
 } from './goals.mjs';
-import { addIssue, openIssues } from './import.mjs';
+import { addIssue, openIssues, withTaskIds } from './import.mjs';
 import { candidates, link, unlink } from './links.mjs';
 import { startPreview } from './preview.mjs';
 import { findTask } from './rows.mjs';
@@ -44,11 +45,11 @@ import { add, move, update } from './write.mjs';
  * @param {TaskDeps} deps - The store and the services tasks use
  * @returns {BoundOperations<{ find: typeof findTask, view: typeof view,
  * list: typeof list, taskOfJob: typeof taskOfJob, add: typeof add, addIssue:
- * typeof addIssue, openIssues: typeof openIssues, update: typeof update, move:
- * typeof move, candidates: typeof candidates, link: typeof link, unlink: typeof unlink, startPreview: typeof startPreview, start: typeof start,
+ * typeof addIssue, openIssues: typeof openIssues, withTaskIds: typeof withTaskIds,
+ * update: typeof update, move: typeof move, candidates: typeof candidates, link: typeof link, unlink: typeof unlink, startPreview: typeof startPreview, start: typeof start,
  * settle: typeof settle, boards: typeof listBoards, board: typeof findBoard,
  * addBoard: typeof addBoard, updateBoard: typeof updateBoard, removeBoard:
- * typeof removeBoard, boardTasks: typeof boardTasks, boardCandidates: typeof
+ * typeof removeBoard, boardWarnings: typeof boardWarnings, boardTasks: typeof boardTasks, boardCandidates: typeof
  * candidatesFor, putOnBoard: typeof putOnBoard, takeOffBoard: typeof
  * takeOffBoard, placeCard: typeof placeCard, goal: typeof findGoal, goals:
  * typeof listGoals, goalView: typeof viewGoal, goalPreview: typeof previewGoal,
@@ -65,6 +66,7 @@ export const createTasksService = deps =>
     add,
     addIssue,
     openIssues,
+    withTaskIds,
     update,
     move,
     candidates,
@@ -78,6 +80,7 @@ export const createTasksService = deps =>
     addBoard,
     updateBoard,
     removeBoard,
+    boardWarnings,
     boardTasks,
     boardCandidates: candidatesFor,
     putOnBoard,

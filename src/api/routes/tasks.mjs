@@ -79,7 +79,8 @@ const listTasks = async (ctx, request) => {
     scope,
     project: project?.id,
   });
-  const tasks = await withTitles(ctx, auth, page.tasks, {
+  const linked = await ctx.services.tasks.withTaskIds(page.tasks);
+  const tasks = await withTitles(ctx, auth, linked, {
     scope,
     titles,
   });
