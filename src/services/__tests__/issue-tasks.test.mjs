@@ -71,6 +71,30 @@ const repository = (t, name, overrides = {}) =>
 const queued = { mergeQueue: { enabled: true } };
 
 /**
+ * Moves a repository with waiting work after its owner confirms the new queue.
+ *
+ * @param {TestServices} t - The services
+ * @param {Project} project - The project with queued work
+ * @returns {Promise<void>}
+ */
+const moveRepository = async (t, project) => {
+  const { projects } = t.services;
+  const patch = { source: 'https://example.org/moved' };
+  await assert.rejects(projects.update(project.id, patch), {
+    code: 'E_FORBIDDEN',
+    message: /Only an owner/,
+  });
+  await projects.update(project.id, patch, {
+    confirmLoosening: async ({ sentence }) => {
+      assert.match(
+        sentence,
+        /Change the source of demo, which starts its merge queue empty/
+      );
+    },
+  });
+};
+
+/**
  * Queues a job linked to issues.
  *
  * @param {TestServices} t - The services
@@ -1088,33 +1112,27 @@ for (const driver of DRIVERS) {
       assert.equal(all.total, 4);
     });
 
-    // 0.3.0-rc.6 adopts such a queue in its first pass (`adoptQueues`), and
-    // until then Tasks counts only what landed in it. Whether Tasks should
-    // read it earlier is not decided.
-    const undecided = {
-      todo: 'a queue from before 0.3.0-rc.6, not adopted yet',
-    };
-    it(
-      'knows a queue of 0.3 before the first pass takes it over',
-      undecided,
-      async () => {
-        await using t = await open(driver);
-        const project = await repository(t, 'demo', queued);
-        const { id } = await linked(t, project, ['#1'], { mode: 'rw' });
-        await set(t, id, approved);
-        const { terms, base } = await laneFor(t, project);
-        await t.services.kv.set('merge.queue', terms, {
-          project: project.id,
-          name: 'demo',
-          base,
-          key: terms,
-          paused: false,
-          entries: [{ id, state: 'waiting' }],
-        });
-        const shown = await outcomes(t);
-        assert.deepEqual(shown, { 1: active });
-      }
-    );
+    it('knows a queue of 0.3 before the first pass takes it over', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo', queued);
+      const { id } = await linked(t, project, ['#1'], { mode: 'rw' });
+      await set(t, id, approved);
+      const { formerKey, base } = await laneFor(t, project);
+      await t.services.kv.set('merge.queue', formerKey, {
+        project: project.id,
+        name: 'demo',
+        base,
+        key: formerKey,
+        paused: false,
+        entries: [{ id, state: 'waiting' }],
+      });
+      const shown = await outcomes(t);
+      assert.deepEqual(shown, { 1: active });
+
+      await moveRepository(t, project);
+      const moved = await outcomes(t);
+      assert.deepEqual(moved, { 1: waiting });
+    });
 
     it('keeps its queue when a rule changes, and only what landed when the remote does', async () => {
       await using t = await open(driver);
@@ -1137,15 +1155,7 @@ for (const driver of DRIVERS) {
       const kept = await outcomes(t);
       assert.deepEqual(kept, before);
 
-      // A new remote starts a new queue and leaves this one behind, which only
-      // an owner may do while it holds work that has not landed.
-      const moved = { source: 'https://example.org/moved' };
-      await assert.rejects(t.services.projects.update(project.id, moved), {
-        code: 'E_FORBIDDEN',
-      });
-      await t.services.projects.update(project.id, moved, {
-        confirmLoosening: async () => {},
-      });
+      await moveRepository(t, project);
       const after = await outcomes(t);
       assert.deepEqual(after, { 1: landed, 2: waiting });
     });

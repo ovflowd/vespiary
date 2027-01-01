@@ -1,5 +1,4 @@
-import { laneBases, policyFor } from '#git/queue/policy.mjs';
-import { readLane } from '#git/queue/state.mjs';
+import { laneBases, laneFor, policyFor } from '#git/queue/policy.mjs';
 import { group } from '#git/queue/summary.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
@@ -332,9 +331,11 @@ const placesOf = async (deps, project, lanes) => {
   const current = new Set();
 
   for (const base of bases) {
-    const { key } = await readLane(ctx, project, base);
+    const { key, formerKey } = await laneFor(ctx, project, base);
 
     current.add(key);
+    // Before adoption, the 0.3 key still identifies this remote and policy.
+    current.add(formerKey);
   }
 
   const { entries, jobs, lines } = await entriesOf(

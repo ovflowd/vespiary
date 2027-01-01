@@ -4,11 +4,13 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { describe, it } from 'node:test';
 
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { createPaths } from '#core/paths.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
   FAKE_AGENT,
+  reviewOptions,
   waitForState,
 } from '#test/executor.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
@@ -31,6 +33,11 @@ describe('a node on which jobs cannot start', () => {
 
   it('stops leasing without using up attempts, and goes on once its check passes', async t => {
     const h = await createExecutorHarness({ isolated: true });
+    const options = await reviewOptions(h.paths.home);
+    const providers = Object.fromEntries(
+      PROVIDER_IDS.map(id => [id, { enabled: id === 'claude' }])
+    );
+    await h.services.settings.update('providers', providers);
     await h.services.settings.update('swarm', {
       memory: { pressureAvg10: 100 },
     });
@@ -74,7 +81,7 @@ describe('a node on which jobs cannot start', () => {
       source,
     });
     const umask = process.umask(0o007);
-    const executor = h.executor({ isolation: { socket, uid } });
+    const executor = h.executor({ ...options, isolation: { socket, uid } });
     t.after(async () => {
       await executor.stop();
       server.close();
