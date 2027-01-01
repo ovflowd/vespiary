@@ -82,16 +82,6 @@ const GROWS = [
     why: 'the project of each approval, for somebody who sees some projects only',
   },
   {
-    pages: /^\/(?:status|queue)/,
-    sql: /^SELECT \* FROM jobs WHERE id=\?$/,
-    why: 'whether the series of each waiting review is paused',
-  },
-  {
-    pages: /^\/queue/,
-    sql: /review_series_id|review_extensions/,
-    why: 'the rounds left of each waiting review',
-  },
-  {
     pages: /^\/followups/,
     sql: /^SELECT id, state, review_status FROM jobs WHERE id=\?$/,
     why: 'the work of each finding on the page, at most 50',

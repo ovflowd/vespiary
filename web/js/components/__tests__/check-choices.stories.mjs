@@ -3,7 +3,7 @@ import { expect, fn, spyOn, userEvent, waitFor } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
-import { CheckChoiceList, CheckChoices } from '../check-choices.mjs';
+import { CheckChoiceList, CheckChoices, Wrongs } from '../check-choices.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { CheckChoices as Choices } from '../../check-types.d.ts' */
@@ -12,7 +12,7 @@ import { CheckChoiceList, CheckChoices } from '../check-choices.mjs';
 export default {
   title: 'Components/CheckChoices',
   component: CheckChoices,
-  subcomponents: { CheckChoiceList },
+  subcomponents: { CheckChoiceList, Wrongs },
 };
 
 /** @param {string} name - Of a check
