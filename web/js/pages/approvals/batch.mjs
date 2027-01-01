@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { NoteDialog } from '../../components/note-dialog.mjs';
 import { Card } from '../../components/ui/card.mjs';
@@ -261,8 +262,8 @@ function useBatchNote() {
  */
 async function submit(command, rows, ask) {
   const { action, reviewChoice, option, type, label, withNote } = command;
-  const passkey =
-    action === 'approve' || type === 'land' || reviewChoice === 'land';
+  const landing = type === 'land' || reviewChoice === 'land';
+  const passkey = action === 'approve' || landing;
   const noted = Boolean(option) && (withNote || requiresNote(command, rows));
   const ids = rows.map(row => row.id);
   const draft = batchDraftKey(option, ids);
@@ -276,7 +277,10 @@ async function submit(command, rows, ask) {
   const confirmed = await confirmAction({
     title: `${label}?`,
     danger: true,
-    confirmLabel: `${label} · ${bulkQuantity(rows.length, 'request')}`,
+    confirmLabel: landing
+      ? html`<${Icon} name="git-merge" />${label} ·
+          ${bulkQuantity(rows.length, 'request')}`
+      : `${label} · ${bulkQuantity(rows.length, 'request')}`,
     bulk: {
       description:
         action === 'dismiss'
@@ -308,6 +312,15 @@ async function submit(command, rows, ask) {
   return result;
 }
 
+/** @param {Command} command - Shared decision
+ * @returns {string} Icon for the action */
+function actionIcon({ action, type, reviewChoice }) {
+  if (type === 'land' || reviewChoice === 'land') {
+    return 'git-merge';
+  }
+  return ['deny', 'dismiss'].includes(action) ? 'close' : 'check';
+}
+
 /** @param {any[]} selected - Pending selection
  * @param {(command:Command)=>Promise<void>} run - Confirms and submits one
  * @returns {{label:string, icon:string, count:number|undefined, choice:boolean, run:()=>Promise<void>}[]} What the bar offers for it */
@@ -316,7 +329,7 @@ const barActions = (selected, run) =>
     .flatMap(command => ways(command, selected))
     .map(command => ({
       label: command.label,
-      icon: ['deny', 'dismiss'].includes(command.action) ? 'close' : 'check',
+      icon: actionIcon(command),
       count: command.count,
       choice: command.action === 'choose',
       /** Confirm and submit this decision.

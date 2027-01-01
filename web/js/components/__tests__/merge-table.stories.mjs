@@ -210,6 +210,11 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
   const approve = canvas.getByRole('button', { name: /^Approve Land/ });
   await expect(approve).toHaveTextContent('');
   await expect(approve).toHaveClass('icon', 'primary');
+  await expect(
+    approve.querySelector(
+      'svg[aria-hidden="true"] path[d="M6 7v10M6 7c0 5 5 8 10 8"]'
+    )
+  ).toBeInTheDocument();
   const name = 'See the change on GitHub';
   await expect(
     canvas.getByRole('link', { name: 'View on GitHub' })
@@ -222,7 +227,9 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
     landingChange.url
   );
   await expect(dialog.getByText(/^Look at it there before/)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Land' })).toBeVisible();
+  const land = dialog.getByRole('button', { name: 'Land' });
+  await expect(land).toBeVisible();
+  await expect(land.querySelectorAll('svg path')).toHaveLength(2);
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   await expect(post).not.toHaveBeenCalled();
   post.mockRestore();
@@ -1079,7 +1086,7 @@ export const AutomaticLanding = {
     });
     await expect(approveAll).toBeVisible();
     await expect(approveAll.closest('.control-row')).not.toBeNull();
-    await expect(approveAll.querySelector('svg')).not.toBeNull();
+    await expect(approveAll.querySelectorAll('svg path')).toHaveLength(2);
   },
 };
 

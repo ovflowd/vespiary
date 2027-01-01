@@ -20,6 +20,7 @@ import {
   ChooseButton,
   useChoiceList,
 } from './decision-choices.mjs';
+import { Icon } from './icons.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
 import { NoteDialog } from './note-dialog.mjs';
@@ -74,9 +75,12 @@ const Outcome = ({ state, dismissed, detail }) => {
   if (state === 'expired') {
     unanswered = 'Expired without a selection.';
   }
+  const landed = detail.options.some(
+    option => option.label === detail.choice && option.action?.type === 'land'
+  );
   return html`<p class="decision-text">
       <strong
-        >${detail.choice ? `Selected: ${detail.choice}` : unanswered}</strong
+        >${landed && html`<${Icon} name="git-merge" /> `}${detail.choice ? `Selected: ${detail.choice}` : unanswered}</strong
       >
     </p>
     ${

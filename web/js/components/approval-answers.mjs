@@ -49,7 +49,7 @@ export const reviewAnswers = choices => {
         'land',
         'Accept findings',
         'Confirm with a passkey to file follow-ups and queue this commit for checks.',
-        'check',
+        'git-merge',
       ],
     ],
     [
@@ -71,7 +71,7 @@ export const reviewAnswers = choices => {
  * @returns {Markup} Markup for the control.
  */
 export const ReviewAnswers = ({ answers, main, refused, onDecide }) => {
-  const [[decision, label, help], ...rest] = answers;
+  const [[decision, label, help, primaryIcon], ...rest] = answers;
   const reason = reasonFor(decision, refused);
   const look = main ? ANSWER_LOOKS[decision] : undefined;
   if (!rest.length) {
@@ -81,7 +81,7 @@ export const ReviewAnswers = ({ answers, main, refused, onDecide }) => {
       opensDialog
       title=${help}
       onClick=${() => onDecide?.(decision)}
-      >${label}<//
+      >${primaryIcon === 'git-merge' && html`<${Icon} name=${primaryIcon} />`}${label}<//
     >`;
   }
   return html`<${SplitButton}
@@ -104,6 +104,6 @@ export const ReviewAnswers = ({ answers, main, refused, onDecide }) => {
           ><${Icon} name=${icon} />${name}<//
         >`
     )}
-    >${label}<//
+    >${primaryIcon === 'git-merge' && html`<${Icon} name=${primaryIcon} />`}${label}<//
   >`;
 };

@@ -1,5 +1,6 @@
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
@@ -22,7 +23,10 @@ export async function confirmOutcome(id, extra) {
     body: html`<p>Remote tip <code>${tip}</code></p>
       <p>Verified outcome <code>${outcome}</code></p>
       <p>${explanation}</p>`,
-    confirmLabel: outcome === 'not-landed' ? 'Requeue' : 'Mark as landed',
+    confirmLabel:
+      outcome === 'not-landed'
+        ? 'Requeue'
+        : html`<${Icon} name="git-merge" />Mark as landed`,
   });
   return confirmed ? outcome : undefined;
 }
@@ -70,7 +74,7 @@ export function confirmLanding(lane, item) {
       ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
       <${LandingChange} change=${item.change} commits=${item.commits} />
     </div>`,
-    confirmLabel: 'Land',
+    confirmLabel: html`<${Icon} name="git-merge" />Land`,
   });
 }
 

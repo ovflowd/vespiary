@@ -163,7 +163,7 @@ function nextAction(props, reviewFix) {
     );
   }
   return e.state === 'needs decision' && !e.landingDenied
-    ? button('approve', 'check', 'Approve Land', {
+    ? button('approve', 'git-merge', 'Approve Land', {
         candidate: e.candidate,
         expected: e.base,
       })

@@ -74,7 +74,7 @@ function Menu(props) {
   const primary = actions.find(action => !action.reason) ?? actions[0];
   return html`
     <div class="bulk-trigger" onKeyDown=${navigate}>
-      ${primary && html`<button type="button" class="bulk-primary" disabled=${disabled || Boolean(primary.reason)} aria-description=${primary.reason || undefined} onClick=${() => invoke(primary)}>${primary.label} (${format(primary.count ?? count)})</button>`}
+      ${primary && html`<button type="button" class="bulk-primary" disabled=${disabled || Boolean(primary.reason)} aria-description=${primary.reason || undefined} onClick=${() => invoke(primary)}>${primary.icon === 'git-merge' && html`<${Icon} name="git-merge" />`}${primary.label} (${format(primary.count ?? count)})</button>`}
       <button
         type="button"
         ref=${trigger}

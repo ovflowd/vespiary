@@ -8,6 +8,7 @@ import { html } from '../lib/html.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ApprovalKind } from './approval-card.mjs';
 import { confirmAction } from './dialog.mjs';
+import { Icon } from './icons.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
 
 /** @import { ApprovalFacts, Decision } from './approval-card.mjs' */
@@ -104,7 +105,7 @@ const confirmed = (approval, decision, facts) => {
     return confirmAction({
       title: `Accept the findings on ${approval.detail.head}?`,
       body: 'File follow-ups and queue this exact commit. Required checks and landing approvals still apply.',
-      confirmLabel: 'Accept findings',
+      confirmLabel: html`<${Icon} name="git-merge" />Accept findings`,
       danger: true,
     });
   }
