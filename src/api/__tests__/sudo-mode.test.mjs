@@ -1181,6 +1181,13 @@ const cases = () => [
     sentence: /^Change the job and memory limits of the node \S+$/,
   },
   {
+    route: 'PATCH /api/v1/nodes/:id/labels',
+    path: `/nodes/${d.daemon.ctx.nodeId}/labels`,
+    body: { labels: ['gpu'] },
+    sentence: /^Change the labels of the node \S+$/,
+    token: true,
+  },
+  {
     route: 'PATCH /api/v1/nodes/:id/forward',
     path: `/nodes/${d.daemon.ctx.nodeId}/forward`,
     body: {

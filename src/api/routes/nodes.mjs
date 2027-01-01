@@ -15,6 +15,7 @@ import { JOIN_ROUTES } from './node-join.mjs';
 import { NODE_LIMIT_ROUTES } from './node-limits.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 /**
@@ -114,6 +115,19 @@ const setCapabilities = async (ctx, request) => {
 };
 
 /**
+ * Labels decide which jobs and Git logins a satellite gets.
+ *
+ * @param {RouteContext} _ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction} The action
+ */
+const relabels = (_ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  return { line: 'commands', sentence: `Change the labels of the node ${id}` };
+};
+
+/**
  * Sets a satellite's labels (admin only) and audits the change.
  *
  * @param {RouteContext} ctx - The route context
@@ -201,6 +215,7 @@ const ROUTES = [
     method: 'PATCH',
     url: '/nodes/:id/labels',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: relabels },
     handler: setLabels,
   },
   {
