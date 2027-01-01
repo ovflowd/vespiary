@@ -461,7 +461,7 @@ describe('read cache, the order of things', () => {
     // so a new table has to be named here or in `CACHED_TABLES`.
     const every = [...TABLES.map(({ name }) => name), ...DERIVED_TABLES];
     const never = `access_groups accounts api_tokens approval_messages approvals
-      audit audit_counter board_cards boards events file_remotes git_accounts git_mappings
+      audit audit_counter board_cards boards events file_remotes git_accounts git_links git_mappings
       git_profiles installation_history integration_cache issue_deliveries
       job_personal_context job_prompts_config job_prompts_data
       job_prompts_docsize job_prompts_idx job_waits kv leases link_codes

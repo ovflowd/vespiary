@@ -9148,6 +9148,18 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "gitLinkApps": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
                       }
                     },
                     "additionalProperties": false
@@ -13780,7 +13792,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, `identityNames`, the display name and username behind each by `platform:id`, and `provenIdentities`, the `platform:id` of those that sent a link code and so may approve from chat; anyone else gets `platforms`, the chat platforms that reach the person.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, `identityNames`, the display name and username behind each by `platform:id`, and `provenIdentities`, the `platform:id` of those that sent a link code and so may approve from chat; anyone else gets `platforms`, the chat platforms that reach the person. An admin also gets `links`: the `id`, `host` and `login` of each Git account the person linked to themselves.",
         "responses": {
           "200": {
             "description": "OK",
@@ -14030,7 +14042,7 @@
           "People"
         ],
         "summary": "Read a person",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves, and `links`, as in the list.",
         "parameters": [
           {
             "name": "id",
@@ -14414,6 +14426,54 @@
         ],
         "summary": "Remove a person's own Git account",
         "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nBy the ids of both, with its credential. Only the person can connect or change one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/people/{id}/git-links/{item}": {
+      "delete": {
+        "operationId": "removePersonGitLink",
+        "tags": [
+          "People"
+        ],
+        "summary": "Remove a Git account a person linked",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nBy the ids of both. What the host shows under that account counts as theirs no more. Only the person can link one.",
         "parameters": [
           {
             "name": "id",
@@ -31646,6 +31706,193 @@
         ],
         "summary": "Remove a name you commit as",
         "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/links": {
+      "get": {
+        "operationId": "getOwnGitLinks",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Read the Git accounts you linked",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\n`links` with the host and your login there, and the `hosts` you can link on: `via` is `code` for a sign-in with a code, `redirect` for one the browser goes to the host for.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      },
+      "post": {
+        "operationId": "linkOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Sign in at a host to link your account there",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nProves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes, whose `accountId` is the link once done. A `redirect` host answers the `url` to open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/links/finish": {
+      "post": {
+        "operationId": "finishOwnGitLink",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Finish the sign-in a host sent you back from",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nWith the `code` and `state` of the address it sent you to.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "state": {
+                    "type": "string",
+                    "pattern": "^vgs_[\\w-]{43}$"
+                  }
+                },
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/links/{id}": {
+      "delete": {
+        "operationId": "unlinkOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Remove a Git account you linked",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.",
         "parameters": [
           {
             "name": "id",

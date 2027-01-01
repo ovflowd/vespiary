@@ -156,6 +156,7 @@ export const ID_PREFIX = Object.freeze({
   runnerMessage: 'rm',
   gitAccount: 'ga',
   gitProfile: 'gp',
+  gitLink: 'gl',
   fileRemote: 'fr',
   sourceWrite: 'sw',
   webUpload: 'wu',

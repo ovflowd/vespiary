@@ -12,6 +12,8 @@ import {
 import { cliExpiry } from './cli-tokens.mjs';
 import { accountNamed, saveSignIn } from './device-accounts.mjs';
 import { askHost, assertSameUser } from './host-identity.mjs';
+import { requireApi, whoami } from './hosts.mjs';
+import { saveLink } from './link-save.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -37,6 +39,10 @@ import { askHost, assertSameUser } from './host-identity.mjs';
  * the code
  */
 export const openCliLogin = async (deps, input, waitMs) => {
+  if (input.link) {
+    return startCliLogin(deps.host, input, { waitMs });
+  }
+
   const existing = await accountNamed(deps.services, input);
   if (existing && existing.method !== 'cli') {
     throw conflict(
@@ -123,6 +129,55 @@ const identify = async ({ services, host }, input, run, token) => {
   }
 
   return identity;
+};
+
+/**
+ * Links a person to whoever gh or glab signed in. The host is asked once, and
+ * the login with its token is removed whatever it answers.
+ *
+ * @param {CliSessionDeps} deps - The person's Git and the host
+ * @param {DeviceStart} input - Where they signed in
+ * @param {CliRun} run - The CLI that signed in
+ * @param {CliGuard & {token:string}} verification - Token and session guard
+ * @returns {Promise<string|null>} The link's id or cancellation
+ */
+const storeLink = async (
+  { services, host },
+  input,
+  run,
+  { token, owner, claim }
+) => {
+  const { hostType, apiUrl = null } = input;
+  const server = requireApi({ host: input.host, hostType, apiUrl });
+  let user;
+
+  try {
+    user = await whoami(
+      host,
+      /** @type {any} */ ({
+        host: input.host,
+        hostType,
+        apiUrl: server,
+        method: 'cli',
+      }),
+      token
+    );
+  } finally {
+    await removeCliLoginDir(run.dir);
+  }
+
+  if (!claim()) {
+    return null;
+  }
+
+  const id = await saveLink(
+    services,
+    /** @type {DeviceOwner & { personId: string }} */ (owner),
+    { host: input.host, hostType, server, user }
+  );
+  run.stored = true;
+
+  return id;
 };
 
 /**
@@ -240,7 +295,8 @@ const settleCliLogin = async (deps, input, run, guard) => {
       dir: run.dir,
       bin: deps.host[run.cli],
     });
-    const accountId = await storeCliLogin(deps, input, run, {
+    const store = input.link ? storeLink : storeCliLogin;
+    const accountId = await store(deps, input, run, {
       token,
       ...guard,
     });

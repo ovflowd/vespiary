@@ -253,6 +253,18 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       updated_at: 1,
     },
   ],
+  git_links: [
+    {
+      id: 'gl_1',
+      person_id: personId,
+      host: 'github.com',
+      host_type: 'github',
+      host_account_id: '583231',
+      server: 'https://api.github.com',
+      login: 'octocat',
+      linked_at: 1,
+    },
+  ],
   git_mappings: [
     { project_id: projectId, account_id: 'ga_1', tools: 1, updated_at: 1 },
   ],

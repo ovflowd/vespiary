@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS = new Map([
   ['git.personal.remove', 'Removed a personal Git account'],
   ['git.personal.name.add', 'Added a name to commit as'],
   ['git.personal.name.remove', 'Removed a name to commit as'],
+  ['git.link.add', 'Linked a Git account'],
+  ['git.link.remove', 'Removed a linked Git account'],
   ['git.branch.deleted', 'Deleted a branch'],
   ['git.branch.restored', 'Restored a branch'],
   ['git.policy.update', 'Updated the Git policy'],

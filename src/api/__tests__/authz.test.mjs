@@ -359,6 +359,7 @@ const NOT_SENSITIVE = {
     'DELETE /api/v1/people/:id',
     'DELETE /api/v1/people/:id/identities/:platform/:platformId',
     'DELETE /api/v1/people/:id/git/:item',
+    'DELETE /api/v1/people/:id/git-links/:item',
     'DELETE /api/v1/nodes/:id',
     'DELETE /api/v1/nodes/:id/files/queue/:drop',
     'POST /api/v1/files/held/:hold/reject',
@@ -531,6 +532,10 @@ const OWN = {
     'POST /api/v1/auth/profile/git/profiles',
     'PATCH /api/v1/auth/profile/git/profiles/:id',
     'DELETE /api/v1/auth/profile/git/profiles/:id',
+    'GET /api/v1/auth/profile/git/links',
+    'POST /api/v1/auth/profile/git/links',
+    'POST /api/v1/auth/profile/git/links/finish',
+    'DELETE /api/v1/auth/profile/git/links/:id',
   ]),
   'POST /api/v1/integrations/terms/challenge':
     'the terms of the account they connect',

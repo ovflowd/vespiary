@@ -219,17 +219,25 @@ export const registerWebRoutes = async app => {
   redirectPages(app);
   app.get('/integrations/git', async (request, reply) => {
     const incoming = new URL(request.url, 'https://dashboard.invalid');
+    // A person's own sign-in ends on their profile, which every member has,
+    // and says there why the host refused it.
+    const own = incoming.searchParams.get('state')?.startsWith('vgs_');
+    const keys = own
+      ? ['state', 'code', 'error', 'error_description']
+      : ['state', 'code'];
     const result = new URLSearchParams();
-    for (const key of ['state', 'code']) {
+    for (const key of keys) {
       const value = incoming.searchParams.get(key);
       if (value) {
         result.set(key, value);
       }
     }
+    const route = own ? 'profile' : 'integrations/git';
+
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
-      .redirect(`/#/integrations/git?${result}`);
+      .redirect(`/#/${route}?${result}`);
   });
 
   app.get('/assets/:digest/*', STATIC_ROUTE, serveVersioned(assets, prefix));

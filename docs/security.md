@@ -301,9 +301,9 @@ job, the orchestrator, a runner, a machine or an MCP client, nor one with such a
 ### What no token changes
 
 No token adds, changes or removes people, their roles or own permissions, groups and who is in them,
-chat identities and codes that link one, invites, passkeys, the setup code or wizard, or another
-person's Git account. Neither does it change the settings that decide who can sign in or who somebody
-is: `instance.publicUrl`, `dashboard.origins`, `dashboard.rpId`, `dashboard.sessionTtlHours`, the
+chat identities and codes that link one, invites, passkeys, the setup code or wizard, another
+person's Git account, or a [linked Git account](#linked-git-accounts). Neither does it change the settings that decide who can sign in or who somebody
+is: `instance.publicUrl`, `instance.gitLinkApps`, `dashboard.origins`, `dashboard.rpId`, `dashboard.sessionTtlHours`, the
 server a chat bot talks to and any other option of a channel that nobody has reviewed. Taking
 something away is included.
 
@@ -2897,6 +2897,53 @@ What this does not protect against:
 - **A credential no host confirmed is not masked** in diffs and issue texts unless its format is known.
   That is a person's SSH key, or their token for a plain Git host: anybody could type any words there
   and hide them from whoever reviews a job.
+
+### Linked Git accounts
+
+A person can link an account at a Git host to themselves, under **Profile**, to show that it is
+theirs. A link gives no access to the host: Vespiary stores the host, the number the host gives the
+account and the login, and no password or token. The login is only for showing. An account can be
+renamed and its old name taken by somebody else, so only the number says whose it is.
+
+- **Only a sign-in at the host makes a link:** with `gh` or `glab` and a code on GitHub and GitLab, and
+  in the browser on Gitea. A typed name or a pasted token links nothing, and connecting an
+  [account of your own](#peoples-own-git-accounts) doesn't either.
+- **Only the person can link one,** in their own dashboard session, after
+  [their passkey](#sensitive-actions). Owners, API tokens, agents, MCP clients and the CLI on the
+  server can't, and no route takes a person's ID for it. Sign in only with a code that you asked for
+  yourself, on your own screen.
+- **Owners see the host and the login** on each person's card under People, and can remove a link there.
+- **An account is one person's.** While one has linked it, nobody else can.
+- **The hosts are those Vespiary has a Git account for.** A self-managed GitLab and a Gitea host also
+  need [an application to sign in through](#applications-for-linking).
+- **The sign-in token is not kept, and GitHub and GitLab give it more than a name.** The sign-in is
+  `gh`'s or `glab`'s usual one, so the host asks to allow it their usual access, which is far more
+  than saying who you are. Vespiary only asks whose the token is, then deletes it. The host still
+  lists the authorization until you end it in your settings there, under Applications. Gitea is
+  asked for `read:user` alone, and keeps that grant until you revoke it.
+- **A link counts only on the server that proved it.** Vespiary keeps the API address that answered.
+  It removes a link once it has no account for a self-managed host, or reaches that host at another
+  address, since another server of the same name gives the same numbers to other people. A server
+  reinstalled at the same address looks the same: remove Vespiary's accounts for it, or the links.
+- **A link goes** also when its person is removed, and when somebody else gives them a passkey.
+
+#### Applications for linking
+
+An owner names them in [`instance.gitLinkApps`](configuration.md#instance), by host:
+
+```sh
+vespiary config set instance.gitLinkApps '{"git.example.com": "<client id>"}'
+```
+
+- **Gitea** needs an OAuth2 application for linking alone, and the instance's HTTPS public URL. In
+  Gitea, register an application that is not a confidential client, with the redirect URI
+  `<publicUrl>/integrations/git`, and give Vespiary its client ID. It cannot be the application that
+  [Vespiary's own account](git-hosts.md) signs in with: Gitea keeps one grant per person and
+  application and refuses a second scope, so whoever used it for one could not use it for the other.
+  Without an application for linking, Gitea is not offered.
+- **A self-managed GitLab** needs the client ID of an application `glab` can sign in with, unless one
+  of Vespiary's accounts for it already keeps one from a device sign-in. Without either, it is not
+  offered. `github.com`, GitHub Enterprise and `gitlab.com` need nothing.
 
 ## Commit signing
 

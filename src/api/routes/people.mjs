@@ -4,6 +4,7 @@ import { assertConfirmed } from '#access/sensitive.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
+import { removeLinkOf } from '#git/routes-links.mjs';
 import { removeOwnAccount } from '#git/routes-personal.mjs';
 import { assertMayGrant } from '#services/members.mjs';
 import { SERVER } from '#services/private-chats.mjs';
@@ -30,6 +31,7 @@ import { mountRoutes } from '../mount-routes.mjs';
 import { addAction, personAction } from '../sensitive-words.mjs';
 import { idParams, validate } from '../validation.mjs';
 
+/** @import { GitLink } from '#services/git-links.mjs' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { Person } from '#services/models.d.ts' */
@@ -99,7 +101,16 @@ const personView = (auth, person) => {
 };
 
 /**
- * Everyone Vespiary knows, with roles and, for an admin, chat identities.
+ * @param {GitLink[]} [links] - A person's linked accounts
+ * @returns {{ id: string, host: string, login: string }[]} What an owner sees
+ * of them
+ */
+const linksView = (links = []) =>
+  links.map(({ id, host, login }) => ({ id, host, login }));
+
+/**
+ * Everyone Vespiary knows, with roles and, for an admin, chat identities and
+ * linked Git accounts.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -109,12 +120,23 @@ const listPeople = async (ctx, request) => {
   const auth = authOf(request);
   const people = await ctx.services.people.list();
 
-  return { people: people.map(person => personView(auth, person)) };
+  if (auth.role !== 'admin') {
+    return { people: people.map(person => personView(auth, person)) };
+  }
+
+  const links = await ctx.services.git.gitLinksByPerson();
+
+  return {
+    people: people.map(person => ({
+      ...person,
+      links: linksView(links.get(person.id)),
+    })),
+  };
 };
 
 /**
  * A person by id or name. An owner also sees where the person connected Git
- * accounts of their own and as whom, to remove one.
+ * accounts of their own or linked one, and as whom, to remove one.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -130,6 +152,7 @@ const getPerson = async (ctx, request) => {
   }
 
   const accounts = await ctx.services.git.of(person.id).listAccounts();
+  const links = await ctx.services.git.of(person.id).gitLinks();
 
   return {
     ...person,
@@ -138,6 +161,7 @@ const getPerson = async (ctx, request) => {
       host: account.host,
       login: account.lastCheck?.login ?? null,
     })),
+    links: linksView(links),
   };
 };
 
@@ -153,6 +177,21 @@ const removeGit = async (ctx, request, reply) => {
   const { id, item } = validate(gitParams, request.params, 'params');
   const person = await ctx.services.people.get(id, { idOnly: true });
   await removeOwnAccount(ctx, request, { personId: person.id, id: item });
+  reply.status(204);
+};
+
+/**
+ * Removes an account a person linked. Only they can link it again.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<void>}
+ */
+const removeGitLinkOf = async (ctx, request, reply) => {
+  const { id, item } = validate(gitParams, request.params, 'params');
+  const person = await ctx.services.people.get(id, { idOnly: true });
+  await removeLinkOf(ctx, request, { personId: person.id, id: item });
   reply.status(204);
 };
 
@@ -437,6 +476,13 @@ const ROUTES = [
     noToken: true,
     preHandler: requireAdmin(),
     handler: removeGit,
+  },
+  {
+    method: 'DELETE',
+    url: '/people/:id/git-links/:item',
+    noToken: true,
+    preHandler: requireAdmin(),
+    handler: removeGitLinkOf,
   },
   {
     method: 'POST',

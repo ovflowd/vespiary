@@ -46,6 +46,8 @@ import { servicesOf } from './personal.mjs';
  * @property {{baseUrl:string,selection:Selection}} [connection] - Managed permissions
  * @property {GitAccountRecord} [replacement] - Connection snapshot to replace
  * @property {boolean} [isDefault] - Make it the host's default
+ * @property {boolean} [link] - Only link the person to the account that signs
+ * in, and keep no credential
  */
 
 /**
@@ -65,7 +67,7 @@ import { servicesOf } from './personal.mjs';
  * @property {string} verificationUri - Where they enter it
  * @property {number} intervalMs - How often to poll
  * @property {number} expiresAt - When the code expires
- * @property {string | null} accountId - The account, once signed in
+ * @property {string | null} accountId - The account or link, once signed in
  * @property {string | null} detail - Why it failed
  * @property {Promise<void>} [pending] - The shared poll
  * @property {boolean} [saving] - Persistence has won the race with cancellation

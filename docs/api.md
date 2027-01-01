@@ -518,6 +518,7 @@ Who Vespiary knows: groups, roles, permissions and chat identities.
 | `PUT /people/:id/groups`                              | admin                          | Set a person's groups in one project, or in every project |
 | `DELETE /people/:id`                                  | admin                          | Remove a person                                           |
 | `DELETE /people/:id/git/:item`                        | admin                          | Remove a person's own Git account                         |
+| `DELETE /people/:id/git-links/:item`                  | admin                          | Remove a Git account a person linked                      |
 | `POST /people/:id/identities`                         | admin                          | Link a chat identity to a person                          |
 | `DELETE /people/:id/identities/:platform/:platformId` | admin                          | Unlink a chat identity by person ID                       |
 | `POST /people/:id/link-code`                          | admin, any session for its own | Create a link code                                        |
@@ -811,6 +812,10 @@ Passkey sign-in, the setup code, invites, passkeys and web sessions.
 | `POST /auth/profile/git/profiles`          | any session | Add a name you commit as                         |
 | `PATCH /auth/profile/git/profiles/:id`     | any session | Make a name the one you commit as                |
 | `DELETE /auth/profile/git/profiles/:id`    | any session | Remove a name you commit as                      |
+| `GET /auth/profile/git/links`              | any session | Read the Git accounts you linked                 |
+| `POST /auth/profile/git/links`             | any session | Sign in at a host to link your account there     |
+| `POST /auth/profile/git/links/finish`      | any session | Finish the sign-in a host sent you back from     |
+| `DELETE /auth/profile/git/links/:id`       | any session | Remove a Git account you linked                  |
 
 ### Health
 

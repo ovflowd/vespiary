@@ -21,6 +21,15 @@ export const instanceSchema = z
       .url({ protocol: /^https$/ })
       .nullable()
       .default(null),
+    // The OAuth applications people sign in through to link their own account,
+    // by host. No default, so that the saved section stays readable by a node
+    // that does not know the key until somebody sets it.
+    gitLinkApps: z
+      .record(
+        z.string().regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?$/, 'a host name'),
+        z.string().trim().min(1).max(200)
+      )
+      .optional(),
   })
   .prefault({});
 

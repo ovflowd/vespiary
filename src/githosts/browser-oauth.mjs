@@ -95,7 +95,7 @@ const browserAccount = async ({ services }, input) => {
  * @param {GitRouteContext['host']} host - Guarded host transport
  * @param {HostTarget} target - Installation
  */
-const ensureScopedOAuth = async (host, target) => {
+export const ensureScopedOAuth = async (host, target) => {
   const report = await discover(host.fetch, target);
   if (!report.reachable || !report.auth.includes('oauth')) {
     throw invalid(

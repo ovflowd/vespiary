@@ -14,6 +14,7 @@ import {
   refuseTakenLabel,
 } from './git-account-rules.mjs';
 import { currentRef, replaceCredential } from './git-credential.mjs';
+import { accountChanged } from './git-links.mjs';
 import {
   accountCreate,
   accountUpdate,
@@ -167,7 +168,7 @@ export const createAccount = async (deps, input, connection) => {
       await clearDefaults(deps, 'git_accounts', { id, host: data.host });
     }
 
-    await changed(deps, 'account', id);
+    await accountChanged(deps, id);
   });
 
   return getAccount(deps, id);
@@ -286,7 +287,7 @@ const accountSideEffects = async (deps, account, data) => {
   ) {
     await forgetIntegration(deps, account.id);
   }
-  await changed(deps, 'account', account.id);
+  await accountChanged(deps, account.id);
 };
 
 /**
@@ -512,7 +513,7 @@ export const removeAccount = async (deps, idOrLabel, options) => {
       });
     }
     await forgetIntegration(deps, account.id);
-    await changed(deps, 'account', account.id);
+    await accountChanged(deps, account.id);
   });
 };
 

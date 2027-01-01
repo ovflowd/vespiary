@@ -111,6 +111,10 @@ export const TABLES = [
       strict: ['secret_ref', 'public_key'],
     }
   ),
+  table(
+    'git_links',
+    'id person_id host host_type host_account_id server login linked_at'
+  ),
   table('git_mappings', 'project_id account_id profile_id tools updated_at'),
   table(
     'git_profiles',

@@ -72,6 +72,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'instance.publicUrl': 'Public address',
   'instance.timezone': 'Time zone',
   'instance.issueBase': 'Issue links lead to',
+  'instance.gitLinkApps': 'Applications for linking Git accounts',
   'orchestrator.enabled': 'Run the orchestrator',
   'orchestrator.promptAppend': 'Your instructions',
   'orchestrator.statusLine': 'Vespiary’s status line',

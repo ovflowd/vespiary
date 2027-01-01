@@ -243,12 +243,13 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### instance
 
-| Key                  | Default    | Meaning                                                                                                                             |
-| -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `instance.name`      | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator                                                          |
-| `instance.publicUrl` | `null`     | The URL people reach this instance at, used for invite links and to add nodes. Jobs on a satellite use the address it joined with   |
-| `instance.timezone`  | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                |
-| `instance.issueBase` | `null`     | `https` URL that `#123` in chat links to, like `https://github.com/org/repo/issues/`. A channel's `options.issueBase` overrides it. |
+| Key                    | Default    | Meaning                                                                                                                             |
+| ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `instance.name`        | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator                                                          |
+| `instance.publicUrl`   | `null`     | The URL people reach this instance at, used for invite links and to add nodes. Jobs on a satellite use the address it joined with   |
+| `instance.timezone`    | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                |
+| `instance.issueBase`   | `null`     | `https` URL that `#123` in chat links to, like `https://github.com/org/repo/issues/`. A channel's `options.issueBase` overrides it. |
+| `instance.gitLinkApps` | unset      | Client IDs of the applications people [sign in through to link their accounts](security.md#applications-for-linking), by host       |
 
 ### orchestrator
 

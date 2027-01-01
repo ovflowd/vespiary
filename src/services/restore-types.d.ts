@@ -6,6 +6,7 @@ export interface Rights {
   passkeys: Row[];
   groups: Row[];
   secrets: Row[];
+  links: Row[];
 }
 
 export type AccessEnded = Record<'sessions' | 'tokens', number>;

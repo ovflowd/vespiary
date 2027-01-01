@@ -19,6 +19,7 @@ import {
   FORWARDS,
   RESTORED,
 } from './constants.mjs';
+import { keepGitLinks } from './git-links.mjs';
 import { holdCleanUps, holdRequests, pauseReviews } from './restore-loops.mjs';
 import { readRunning } from './restore-running.mjs';
 import { readSettings } from './restore-settings.mjs';
@@ -39,15 +40,17 @@ import { runningJobs } from './store-move.mjs';
  * The rights in a database, to keep over a restore.
  *
  * @param {Queryable} db - The database in use now
- * @returns {Promise<Rights>} People, passkeys, groups and stored credentials
+ * @returns {Promise<Rights>} People, passkeys, groups, linked Git accounts and
+ * stored credentials
  */
 export const readRights = async db => {
   const people = await db.all('SELECT * FROM people');
   const passkeys = await db.all('SELECT * FROM webauthn_credentials');
   const groups = await db.all('SELECT * FROM access_groups');
   const secrets = await db.all('SELECT * FROM secrets');
+  const links = await db.all('SELECT * FROM git_links');
 
-  return { people, passkeys, groups, secrets };
+  return { people, passkeys, groups, secrets, links };
 };
 
 /**
@@ -565,6 +568,7 @@ export const keepRights = async (db, now) => {
   const removedKeys = await keepPasskeys(db, now.passkeys, people);
   const removed = await keepPeople(db, now.people, people);
   await keepGroups(db, now.groups);
+  await keepGitLinks(db, now.links, people);
 
   return { people: removed, passkeys: removedKeys };
 };

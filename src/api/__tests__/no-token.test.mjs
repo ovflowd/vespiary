@@ -110,6 +110,20 @@ const probes = () => {
     'PATCH /api/v1/people/:id': { path: person, body: { roles: ['owner'] } },
     'DELETE /api/v1/people/:id': { path: person },
     'DELETE /api/v1/people/:id/git/:item': { path: `${person}/git/x0` },
+    'DELETE /api/v1/people/:id/git-links/:item': {
+      path: `${person}/git-links/x0`,
+    },
+    'POST /api/v1/auth/profile/git/links': {
+      path: '/api/v1/auth/profile/git/links',
+      body: { host: 'github.com' },
+    },
+    'POST /api/v1/auth/profile/git/links/finish': {
+      path: '/api/v1/auth/profile/git/links/finish',
+      body: { code: 'x', state: `vgs_${'a'.repeat(43)}` },
+    },
+    'DELETE /api/v1/auth/profile/git/links/:id': {
+      path: '/api/v1/auth/profile/git/links/x0',
+    },
     'POST /api/v1/people/:id/identities': {
       path: `${person}/identities`,
       body: identity,
@@ -463,6 +477,11 @@ describe('settings that decide who signs in', () => {
     ['PATCH', '/api/v1/settings/dashboard', { sessionTtlHours: 8000 }],
     ['PUT', '/api/v1/settings/instance', { publicUrl: 'https://e.example' }],
     ['PATCH', '/api/v1/settings', { dashboard: origins }],
+    [
+      'PATCH',
+      '/api/v1/settings/instance',
+      { gitLinkApps: { 'git.example.com': 'another-app' } },
+    ],
     ['PATCH', '/api/v1/settings/messaging', { channels }],
     ['PATCH', '/api/v1/messaging/channels/bot', moved],
   ])) {

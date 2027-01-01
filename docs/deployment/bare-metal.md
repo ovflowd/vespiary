@@ -620,6 +620,7 @@ again restores when you start it within those minutes.
 It refuses while a job runs or another node uses the database. It always ends sign-ins and tokens,
 keeps the owners and their passkeys, and switches off what only the backup has. An upload needs room
 on the data directory's disk, and a restore three times the backup plus 256 MiB.
+[Linked Git accounts](../security.md#linked-git-accounts) stay as they are now.
 `GET /api/v1/backups/status` says afterwards what came back without a credential or switched off.
 
 #### Keeping the credentials on an empty installation

@@ -864,6 +864,11 @@ owner also sees it on the card of somebody who has no passkey, and can remove an
   [Git accounts they connected](security.md#peoples-own-git-accounts). Their page lists those accounts,
   with a button to remove one.
 
+**Git accounts** are linked by their person too: **Profile** lists the hosts under _Your accounts on
+Git hosts_, and a sign-in there shows that the account is theirs
+([linked Git accounts](security.md#linked-git-accounts)). An owner sees them on each person's card
+and can remove one.
+
 Each chat identity shows with its platform's mark.
 
 There is always an owner: nothing removes the last one or takes the role away. The dashboard also

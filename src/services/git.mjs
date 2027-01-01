@@ -17,6 +17,13 @@ import {
 import { addressesOfPeople } from './git-addresses.mjs';
 import { oauthSnapshot, secretSnapshot } from './git-credential.mjs';
 import {
+  addGitLink,
+  gitLinks,
+  gitLinksByPerson,
+  personOfHostAccount,
+  removeGitLink,
+} from './git-links.mjs';
+import {
   addName,
   assertPasskeysSame,
   disconnect,
@@ -195,7 +202,8 @@ const ACCOUNTS = {
  * listMappings: typeof listMappings, getMapping: typeof getMapping, setMapping:
  * typeof setMapping, removeMapping: typeof removeMapping, disconnectedBy:
  * typeof disconnectedBy, forgetRemoved: typeof forgetRemoved, refreshAlone:
- * typeof refreshAlone }> & { of:
+ * typeof refreshAlone, personOfHostAccount: typeof personOfHostAccount,
+ * gitLinksByPerson: typeof gitLinksByPerson }> & { of:
  * (personId: string) => BoundOperations<{ listAccounts: typeof listAccounts,
  * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
  * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
@@ -206,7 +214,9 @@ const ACCOUNTS = {
  * ownAccounts: typeof ownAccounts, ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
  * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
  * makeDefault: typeof makeDefault, disconnect: typeof disconnect, passkeyGiven:
- * typeof passkeyGiven, assertPasskeysSame: typeof assertPasskeysSame }> }} The
+ * typeof passkeyGiven, assertPasskeysSame: typeof assertPasskeysSame, gitLinks:
+ * typeof gitLinks, addGitLink: typeof addGitLink, removeGitLink: typeof
+ * removeGitLink }> }} The
  * account, profile and mapping operations.
  */
 export const createGitService = (deps, { secrets }) => {
@@ -229,6 +239,8 @@ export const createGitService = (deps, { secrets }) => {
       removeMapping,
       disconnectedBy,
       forgetRemoved,
+      personOfHostAccount,
+      gitLinksByPerson,
     }),
 
     /**
@@ -247,8 +259,9 @@ export const createGitService = (deps, { secrets }) => {
      * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
      * makeDefault: typeof makeDefault, disconnect: typeof disconnect,
      * passkeyGiven: typeof passkeyGiven, assertPasskeysSame: typeof
-     * assertPasskeysSame
-     * }>} The operations on that person's accounts and names.
+     * assertPasskeysSame, gitLinks: typeof gitLinks, addGitLink: typeof
+     * addGitLink, removeGitLink: typeof removeGitLink
+     * }>} The operations on that person's accounts, names and links.
      */
     of: personId => {
       if (!personId) {
@@ -268,6 +281,9 @@ export const createGitService = (deps, { secrets }) => {
           disconnect,
           passkeyGiven,
           assertPasskeysSame,
+          gitLinks,
+          addGitLink,
+          removeGitLink,
         }
       );
     },

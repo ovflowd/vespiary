@@ -23,6 +23,10 @@ export const ADMIN_ROUTES = {
   'PATCH /api/v1/auth/passkeys/:id': 'owner',
   'GET /api/v1/auth/profile': 'read',
   'GET /api/v1/auth/profile/git': 'read',
+  'GET /api/v1/auth/profile/git/links': 'read',
+  'POST /api/v1/auth/profile/git/links': 'read',
+  'POST /api/v1/auth/profile/git/links/finish': 'read',
+  'DELETE /api/v1/auth/profile/git/links/:id': 'read',
   'POST /api/v1/auth/profile/git/accounts': 'read',
   'DELETE /api/v1/auth/profile/git/accounts/:id': 'read',
   'PATCH /api/v1/auth/profile/git/accounts/:id': 'read',
@@ -119,6 +123,7 @@ export const ADMIN_ROUTES = {
   'GET /api/v1/people/:id': 'read@S',
   'PATCH /api/v1/people/:id': 'owner',
   'DELETE /api/v1/people/:id/git/:item': 'owner',
+  'DELETE /api/v1/people/:id/git-links/:item': 'owner',
   'PUT /api/v1/people/:id/groups': {
     needs: 'manage@P',
     // Takes nothing from anybody: they keep what they have everywhere.

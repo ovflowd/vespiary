@@ -36,7 +36,7 @@ const TOKEN_HINTS = /** @type {Record<string, string>} */ ({
 });
 
 /** How a sign-in with a code of one's own goes on, checked by its session. */
-const SIGN_IN = {
+export const SIGN_IN = {
   /**
    * @param {string} id - The sign-in
    * @param {AbortSignal} signal - Cancels the request

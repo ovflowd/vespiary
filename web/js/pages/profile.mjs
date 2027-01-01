@@ -30,6 +30,7 @@ import { humanize } from '../lib/settings-labels.mjs';
 import { setTheme, theme } from '../lib/theme.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { DeliverySettings } from './profile/delivery.mjs';
+import { LinkedAccounts } from './profile/git-links.mjs';
 import { GitTab } from './profile/git.mjs';
 import { BrowserPush } from './profile/push.mjs';
 import { SessionsPanel } from './system/sessions-panel.mjs';
@@ -78,6 +79,7 @@ const OwnerProfile = ({ id }) => {
     selected=${id}
     platforms=${platforms}
     preferences=${html`<${BrowserPreferences} />`}
+    own=${html`<${LinkedAccounts} />`}
     compact
   />`;
 };
@@ -114,6 +116,7 @@ const MemberProfile = ({ sessions }) => {
       platforms=${platforms}
       onLinkCode=${setLinkCode}
       preferences=${html`<${BrowserPreferences} />`}
+      own=${html`<${LinkedAccounts} />`}
     />
     <${LinkCodeDialog}
       linkCode=${linkCode}

@@ -12,46 +12,47 @@ import { Icon } from '../icons.mjs';
 /** @typedef {{ id: string, host: string, login: string | null }} PersonAccount */
 
 /**
- * Removes an account of somebody else after a confirmation.
+ * Removes an account somebody else connected or linked, after a confirmation.
  *
- * @param {any} person - Whose
- * @param {PersonAccount} account - The account
+ * @param {{ title: string, body: string, done: string,
+ * remove: () => Promise<unknown> }} removal - What to say before and after,
+ * and what removes it
  * @param {() => Promise<void>} reload - Reads them again
  * @returns {Promise<void>}
  */
-const removeAccount = async (person, { id, host }, reload) => {
+const removeAccount = async ({ title, body, done, remove }, reload) => {
   const ok = await confirmAction({
-    title: `Remove the ${host} account of ${person.name}?`,
-    body: `Vespiary deletes its credential. Only ${person.name} can connect it again.`,
+    title,
+    body,
     confirmLabel: 'Remove',
     danger: true,
   });
 
   if (ok) {
-    await api.del(
-      `/people/${encodeURIComponent(person.id)}/git/${encodeURIComponent(id)}`
-    );
-    toast('Git account removed.', 'ok');
+    await remove();
+    toast(done, 'ok');
     await reload();
   }
 };
 
 /**
- * The Git accounts a person connected for themselves, as an owner sees them:
- * the host, the login there and a way to remove one. Nothing without any.
+ * Accounts on Git hosts, each with its host, the login there and a way to
+ * remove it. Nothing without any.
  *
- * @param {{ person: any }} props - The person
+ * @param {{ title: string, of?: string, accounts: PersonAccount[],
+ * removeLabel: (account: PersonAccount) => string,
+ * onRemove: (account: PersonAccount) => Promise<void> }} props - The heading,
+ * whose they are if not the reader's, the accounts and their removal
  * @returns {Markup} The section
  */
-export const PersonGit = ({ person }) => {
+export const GitAccountList = ({
+  title,
+  of,
+  accounts,
+  removeLabel,
+  onRemove,
+}) => {
   const titleId = usePrefixedId('git');
-  const { data, reload } = useResource(
-    signal => api.get(`/people/${encodeURIComponent(person.id)}`, { signal }),
-    [person.id],
-    { events: ['git.updated'] }
-  );
-  /** @type {PersonAccount[]} */
-  const accounts = data?.git ?? [];
 
   if (accounts.length === 0) {
     return null;
@@ -59,7 +60,7 @@ export const PersonGit = ({ person }) => {
 
   return html`<section class="access" aria-labelledby=${titleId}>
     <h4 class="access-title" id=${titleId}>
-      Git accounts<span class="sr-only"> of ${person.name}</span>
+      ${title}${of ? html`<span class="sr-only"> of ${of}</span>` : null}
     </h4>
     <ul class="access-list">
       ${accounts.map(
@@ -73,8 +74,8 @@ export const PersonGit = ({ person }) => {
             <span class="row-actions control-row" data-size="small">
               <${ActionButton}
                 class="small icon danger"
-                label=${`Remove the ${account.host} account of ${person.name}`}
-                onClick=${() => removeAccount(person, account, reload)}
+                label=${removeLabel(account)}
+                onClick=${() => onRemove(account)}
                 ><${Icon} name="trash"
               /><//>
             </span>
@@ -82,4 +83,70 @@ export const PersonGit = ({ person }) => {
       )}
     </ul>
   </section>`;
+};
+
+/**
+ * The Git accounts a person connected for themselves, as an owner sees them.
+ * Nothing without any.
+ *
+ * @param {{ person: any }} props - The person
+ * @returns {Markup} The section
+ */
+export const PersonGit = ({ person }) => {
+  const { data, reload } = useResource(
+    signal => api.get(`/people/${encodeURIComponent(person.id)}`, { signal }),
+    [person.id],
+    { events: ['git.updated'] }
+  );
+  const personId = encodeURIComponent(person.id);
+
+  return html`<${GitAccountList}
+    title="Git accounts"
+    of=${person.name}
+    accounts=${data?.git ?? []}
+    removeLabel=${(/** @type {PersonAccount} */ { host }) => `Remove the ${host} account of ${person.name}`}
+    onRemove=${(/** @type {PersonAccount} */ { id, host }) =>
+      removeAccount(
+        {
+          /** @returns {Promise<unknown>} Once it is gone */
+          remove: () =>
+            api.del(`/people/${personId}/git/${encodeURIComponent(id)}`),
+          title: `Remove the ${host} account of ${person.name}?`,
+          body: `Vespiary deletes its credential. Only ${person.name} can connect it again.`,
+          done: 'Git account removed.',
+        },
+        reload
+      )}
+  />`;
+};
+
+/**
+ * The accounts somebody else linked, on their card for an owner. Nothing
+ * without any.
+ *
+ * @param {{ person: any, reload: () => Promise<void> }} props - The person, as
+ * the list of people has them, and what reads it again
+ * @returns {Markup} The section
+ */
+export const PersonLinks = ({ person, reload }) => {
+  const personId = encodeURIComponent(person.id);
+
+  return html`<${GitAccountList}
+    title="Linked Git accounts"
+    of=${person.name}
+    accounts=${person.links ?? []}
+    removeLabel=${(/** @type {PersonAccount} */ { host }) => `Remove the linked ${host} account of ${person.name}`}
+    onRemove=${(/** @type {PersonAccount} */ { id, host }) =>
+      removeAccount(
+        {
+          /** @returns {Promise<unknown>} Once it is gone */
+          remove: () =>
+            api.del(`/people/${personId}/git-links/${encodeURIComponent(id)}`),
+          title: `Remove the linked ${host} account of ${person.name}?`,
+          body: `What ${host} shows under it no longer counts as theirs. Only ${person.name} can link it again.`,
+          done: 'Linked account removed.',
+        },
+        reload
+      )}
+  />`;
 };

@@ -17,6 +17,7 @@ import { html } from '../lib/html.mjs';
 import { href, location, navigate } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { integrationPath } from './integrations/sections.mjs';
+import { LinkedAccounts } from './profile/git-links.mjs';
 
 /** @import { Markup, Resource } from '../types.d.ts' */
 
@@ -105,5 +106,9 @@ export const MessagingPage = () => {
     }
   }, [channels]);
 
-  return html`<${PeoplePanel} platforms=${platforms} selected=${selected} />`;
+  return html`<${PeoplePanel}
+    platforms=${platforms}
+    selected=${selected}
+    own=${html`<${LinkedAccounts} />`}
+  />`;
 };

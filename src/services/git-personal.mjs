@@ -16,6 +16,7 @@ import {
   reachOf,
   sameAddress,
 } from './git-addresses.mjs';
+import { forgetGitLinksOf, gitLinks } from './git-links.mjs';
 import {
   createProfile,
   getProfile,
@@ -33,14 +34,17 @@ import { createSecretsService } from './secrets.mjs';
 
 /** @typedef {AccountDeps & { personId: string }} PersonDeps */
 /** @typedef {{ profile: GitProfileRecord, onlyOn: string | null, confirmed: boolean }} OwnName */
-/** @typedef {{ at: number, passkey: string, by: string | null }} Disconnected */
-/** @typedef {{ given: number, lost?: Disconnected }} PasskeyNote - When somebody else last gave a person a passkey, and the last one that cost them accounts */
+/** @typedef {{ at: number, passkey: string, by: string | null, accounts?: boolean, links?: boolean }} Disconnected - Without `accounts` or `links`, from a version that only removed accounts */
+/** @typedef {{ given: number, lost?: Disconnected }} PasskeyNote - When somebody else last gave a person a passkey, and the last one that cost them accounts or links */
 /** @typedef {{ accounts: number, logins: string[] }} GitGone - How many accounts went, and the directories of their logins, which their node still has to remove */
 
 /** Who `vespiary` on the server is, where a person would be named. */
 export const SERVER = 'cli';
 
 const PASSKEY_GIVEN = 'git.passkey-given';
+
+/** For how long the person is told what a passkey took. */
+export const LOST_SHOWN_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** A name to commit as: `POST /auth/profile/git/profiles`. */
 export const nameInput = z.strictObject({
@@ -351,7 +355,8 @@ export const disconnect = (deps, id) =>
   });
 
 /**
- * Removes everything of Git a person stored, inside the caller's transaction.
+ * Removes everything of Git a person stored or linked, inside the caller's
+ * transaction.
  *
  * @param {ServiceDeps} deps - The store and master key
  * @param {string} personId - Whose
@@ -375,6 +380,8 @@ export const forgetGitOf = async (deps, personId) => {
     await removeProfile(own, id);
   }
 
+  await forgetGitLinksOf(deps, personId);
+
   return { accounts: accounts.length, logins };
 };
 
@@ -389,7 +396,8 @@ export const forgetRemoved = deps =>
   deps.tx.run(async () => {
     await lockPeople(deps);
     const gone = await deps.store.all(
-      'SELECT DISTINCT person_id FROM git_accounts WHERE person_id IS NOT NULL AND person_id NOT IN (SELECT id FROM people)'
+      `SELECT person_id FROM git_accounts WHERE person_id IS NOT NULL AND person_id NOT IN (SELECT id FROM people)
+       UNION SELECT person_id FROM git_links WHERE person_id NOT IN (SELECT id FROM people)`
     );
     /** @type {string[]} */
     const logins = [];
@@ -401,6 +409,25 @@ export const forgetRemoved = deps =>
 
     return logins;
   });
+
+/**
+ * The loss a person is told of: what just went, with what an earlier passkey
+ * took while they are still told of that one.
+ *
+ * @param {Disconnected | undefined} earlier - The loss before this one
+ * @param {Required<Disconnected>} now - This one
+ * @returns {Disconnected} Both
+ */
+const toldLoss = (earlier, now) => {
+  const recent =
+    earlier && now.at - earlier.at <= LOST_SHOWN_MS ? earlier : undefined;
+
+  return {
+    ...now,
+    accounts: now.accounts || Boolean(recent && recent.accounts !== false),
+    links: now.links || Boolean(recent?.links),
+  };
+};
 
 /**
  * What a passkey somebody else put on a person's page does, inside the
@@ -419,17 +446,24 @@ export const guardNewPasskey = async (deps, { personId, by, passkey }) => {
     return { accounts: 0, logins: [] };
   }
 
+  const linked = await gitLinks({ ...deps, personId });
   const gone = await forgetGitOf(deps, personId);
   const now = deps.clock.now();
   /** @type {PasskeyNote | undefined} */
   const earlier = await getValue(deps, PASSKEY_GIVEN, personId);
   let lost = earlier?.lost;
 
-  if (gone.accounts > 0) {
+  if (gone.accounts > 0 || linked.length > 0) {
     const row = await deps.store.get('SELECT name FROM people WHERE id = ?', [
       by ?? '',
     ]);
-    lost = { at: now, passkey, by: row?.name ?? null };
+    lost = toldLoss(lost, {
+      at: now,
+      passkey,
+      by: row?.name ?? null,
+      accounts: gone.accounts > 0,
+      links: linked.length > 0,
+    });
   }
 
   /** @type {PasskeyNote} */

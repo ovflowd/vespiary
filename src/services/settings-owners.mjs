@@ -286,11 +286,12 @@ export const keptByRestore = (section, before, after) =>
 
 /**
  * The settings for owners that decide who can sign in, or who somebody is: the
- * dashboard's address and passkeys, how long a sign-in lasts, and what a chat
- * bot asks who wrote.
+ * dashboard's address and passkeys, how long a sign-in lasts, what a chat bot
+ * asks who wrote, and what a person signs in through to link a Git account.
  */
 const SIGN_IN_SETTINGS = [
   'instance.publicUrl',
+  'instance.gitLinkApps',
   'dashboard.origins',
   'dashboard.rpId',
   'dashboard.sessionTtlHours',

@@ -817,6 +817,12 @@ const cases = () => [
     elsewhere: ALONE,
   },
   {
+    route: 'POST /api/v1/auth/profile/git/links',
+    body: { host: 'git.example.net' },
+    sentence: 'Link your account on git.example.net to yourself',
+    elsewhere: ALONE,
+  },
+  {
     route: 'PATCH /api/v1/auth/profile/git/accounts/:id',
     path: `/auth/profile/git/accounts/${ids.own}`,
     body: { token: 'another-token' },

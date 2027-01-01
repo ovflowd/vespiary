@@ -37,7 +37,8 @@ export const PEOPLE = [
       'Chat identities are phone numbers and account ids, so only an admin gets `identities`, `identityNames`, ' +
       'the display name and username behind each by `platform:id`, and `provenIdentities`, the `platform:id` of those ' +
       'that sent a link code and so may approve from chat; anyone else gets ' +
-      '`platforms`, the chat platforms that reach the person.',
+      '`platforms`, the chat platforms that reach the person. An admin also gets `links`: the `id`, ' +
+      '`host` and `login` of each Git account the person linked to themselves.',
     roles: READ,
     projects: 'whole',
   },
@@ -48,7 +49,7 @@ export const PEOPLE = [
     tag: 'People',
     summary: 'Read a person',
     description:
-      'By id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves.',
+      'By id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves, and `links`, as in the list.',
     roles: READ,
     projects: 'whole',
     params: idParams,
@@ -115,6 +116,19 @@ export const PEOPLE = [
     summary: "Remove a person's own Git account",
     description:
       'By the ids of both, with its credential. Only the person can connect or change one.',
+    roles: ADMIN,
+    params: gitParams,
+    status: 204,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/people/:id/git-links/:item`,
+    id: 'removePersonGitLink',
+    noToken: true,
+    tag: 'People',
+    summary: 'Remove a Git account a person linked',
+    description:
+      'By the ids of both. What the host shows under that account counts as theirs no more. Only the person can link one.',
     roles: ADMIN,
     params: gitParams,
     status: 204,

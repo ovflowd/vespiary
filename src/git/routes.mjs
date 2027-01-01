@@ -30,6 +30,7 @@ import { buildGrant, releaseGrants } from './grant.mjs';
 import { accountView } from './job-tools.mjs';
 import { projectRows } from './mapping-routes.mjs';
 import { publications } from './queue/publications.mjs';
+import { linkRoutes } from './routes-links.mjs';
 import { manageRoutes } from './routes-manage.mjs';
 import { personalRoutes } from './routes-personal.mjs';
 import { signForJob } from './signing.mjs';
@@ -268,6 +269,7 @@ export const registerGitRoutes = async (app, ctx) => {
     ...manageRoutes({ admin, read, whole }),
     ...gitHostRoutes(admin),
     ...personalRoutes(),
+    ...linkRoutes(),
   ];
   mountRoutes(app, ctx, routes);
 };

@@ -69,9 +69,15 @@ const BROWSER_ONLY = new Set([
   'POST /auth/profile/git/profiles',
   'PATCH /auth/profile/git/profiles/x',
   'DELETE /auth/profile/git/profiles/x',
+  // Linking a Git account is a sign-in of one's own in the browser.
+  'GET /auth/profile/git/links',
+  'POST /auth/profile/git/links',
+  'POST /auth/profile/git/links/finish',
+  'DELETE /auth/profile/git/links/x',
   // An owner removes somebody's account on the People page. The API takes the
   // socket too, but the command for it comes later.
   'DELETE /people/x/git/x',
+  'DELETE /people/x/git-links/x',
   // The dashboard chat is a session's own thread: tokens and the socket are
   // refused, and the CLI has chat apps and `requests post` instead.
   'GET /messaging/web/commands',
