@@ -4,6 +4,7 @@ import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
@@ -18,28 +19,58 @@ import { useSubmit } from '../../lib/use-submit.mjs';
 /** How often the dialog asks whether the node has taken what was set. */
 const REFRESH_MS = 5000;
 
-/** The fields, in the order they show: key, label and what else to say. */
-const FIELDS = /** @type {const} */ ([
-  ['jobs', 'Jobs at once', '0 takes no new jobs.'],
-  [
-    'maxTotal',
-    'Memory for all jobs',
-    'A size such as 32G, or a share such as 75%.',
+const GROUPS = /** @type {const} */ ({
+  Jobs: [
+    [
+      'jobs',
+      'Jobs at once',
+      'Agent jobs and CI share slots. Linux normally allows one check run per 8 CPU threads (minimum 2).',
+      'Set 0 to pause new jobs. A job keeps its slot while it waits for or runs checks. Checks start anyway after 10 minutes of waiting, or 20 minutes in total per job.',
+    ],
   ],
-  ['reserveForHost', 'Memory left for the host', 'A size or a share.'],
-  ['memoryMax', 'Memory per job', 'A size such as 8G.'],
-  [
-    'cores',
-    'Processor cores per job',
-    'What a job gets unless its project asks for another number.',
+  Memory: [
+    [
+      'maxTotal',
+      'Memory for all jobs',
+      'Size or share of RAM',
+      'Enter a size such as 32G or a percentage such as 75%.',
+    ],
+    [
+      'reserveForHost',
+      'Memory left for the host',
+      'Size or share of RAM',
+      'Keep memory free for the system and other work, for example 4G or 10%.',
+    ],
+    [
+      'memoryMax',
+      'Memory per job',
+      'Size, for example 8G',
+      'This caps how much memory a single job can use.',
+    ],
   ],
-  ['tasksMax', 'Processes per job', 'Threads count too.'],
-  [
-    'loadPerCpu',
-    'Processor load limit',
-    'How busy the processor may be before this node takes no new job. 1.5 on 4 cores is a load of 6.',
+  Processor: [
+    [
+      'cores',
+      'Processor cores per job',
+      'Default core count',
+      'A project or job can request a different number of cores.',
+    ],
+    [
+      'tasksMax',
+      'Processes per job',
+      'Includes threads',
+      'Each thread counts toward the process limit.',
+    ],
+    [
+      'loadPerCpu',
+      'Processor load limit',
+      'One-minute load per core',
+      'The node pauses new jobs above this load. On 4 cores, 1.5 means a total load of 6.',
+    ],
   ],
-]);
+});
+
+const FIELDS = Object.values(GROUPS).flat();
 
 const NUMBERS = new Set(['jobs', 'cores', 'tasksMax', 'loadPerCpu']);
 
@@ -176,26 +207,36 @@ const valuesOf = draft =>
  * @returns {Markup} One input for each value
  */
 const Inputs = ({ node, report, draft, errors, edit }) =>
-  html`<div class="form-grid">
-    ${FIELDS.filter(
-      // The installed unit holds the task limit of an isolated job.
-      ([key]) => key !== 'tasksMax' || !report.isolated
-    ).map(
-      ([key, label, hint]) =>
-        html`<${TextField}
-          key=${key}
-          label=${label}
-          type=${NUMBERS.has(key) ? 'number' : 'text'}
-          step=${key === 'loadPerCpu' || key === 'cores' ? 'any' : undefined}
-          min=${NUMBERS.has(key) ? 0 : undefined}
-          value=${draft[key] ?? ''}
-          placeholder=${words(key, report.own[key])}
-          hint=${`${inForce(key, { report, pool: node.pool })} ${hint}`.trim()}
-          error=${errors[key]}
-          onInput=${(/** @type {string} */ text) => edit(key, text)}
-        />`
-    )}
-  </div>`;
+  Object.entries(GROUPS).map(
+    ([name, fields]) =>
+      html`<fieldset class="form-grid" key=${name}>
+        <legend>${name}</legend>
+        ${fields
+          .filter(
+            // The installed unit holds the task limit of an isolated job.
+            ([key]) => key !== 'tasksMax' || !report.isolated
+          )
+          .map(
+            ([key, label, hint, detail]) =>
+              html`<${TextField}
+                key=${key}
+                label=${label}
+                type=${NUMBERS.has(key) ? 'number' : 'text'}
+                step=${key === 'loadPerCpu' || key === 'cores' ? 'any' : undefined}
+                min=${NUMBERS.has(key) ? 0 : undefined}
+                value=${draft[key] ?? ''}
+                placeholder=${words(key, report.inForce[key])}
+                hint=${html`<${Tooltip}
+                  content=${`${inForce(key, { report, pool: node.pool })} ${detail}`}
+                >
+                  <button type="button" class="meter-detail">${hint}</button>
+                <//>`}
+                error=${errors[key]}
+                onInput=${(/** @type {string} */ text) => edit(key, text)}
+              />`
+          )}
+      </fieldset>`
+  );
 
 /**
  * @param {{ node: any, values: Record<string, unknown>, report: any,
@@ -232,16 +273,15 @@ const LimitsForm = ({ node, values, report, saved }) => {
     <${FormError}
       message=${Object.keys(form.errors).length ? null : form.error}
     />
+    <${RootBounds} report=${report} />
     <div class="actions control-row">
       <button
         type="button"
-        class="ghost flush-start"
         disabled=${form.busy || Object.keys(values).length === 0}
         onClick=${() => void form.run(() => save({}))}
       >
         Use the node's own
       </button>
-      <span class="spacer"></span>
       <${SubmitButton} busy=${form.busy} disabled=${!dirty}>Save<//>
     </div>
   </form>`;
@@ -277,7 +317,7 @@ export const NodeLimits = ({ node, reload }) => {
     >`;
   }
 
-  return html`<div class="stack">
+  return html`<div class="stack node-limits">
     <p class="muted small">
       An empty field keeps the node's own setting. Changes need no restart.
     </p>
@@ -293,6 +333,5 @@ export const NodeLimits = ({ node, reload }) => {
         await reload();
       }}
     />
-    <${RootBounds} report=${report} />
   </div>`;
 };
