@@ -19,6 +19,49 @@ import { redactText } from '#web/lib/redact.mjs';
 export const scrubText = (text, max = MAX_LOG_TEXT, ...secrets) =>
   scrubDiagnostic(redactText(maskDiagnosticBlocks(text)), max, ...secrets);
 
+/** How many scrubbed texts one memory keeps. */
+const SCRUBBED_KEPT = 4000;
+/** Longer texts are scrubbed each time, so that the memory stays small. */
+const SCRUBBED_TEXT = 2000;
+
+/**
+ * Keeps what texts scrubbed to, for pages that read the same few hundred
+ * again and again: masking them costs far more than reading them.
+ *
+ * Never put a scrub through it that takes known secrets, names or anything
+ * else beyond the text and the limit: only those two name an answer, so one
+ * caller would get what was masked for another, and a secret learned later
+ * would stay readable.
+ *
+ * @param {(text: string, max: number) => string} scrub - The masking
+ * @returns {(text: string, max: number) => string} The same, remembering
+ */
+export const remembered = scrub => {
+  /** @type {Map<string, string>} */
+  const kept = new Map();
+
+  return (text, max) => {
+    const key = `${max} ${text}`;
+    let clean = kept.get(key);
+    // The longest unused goes first.
+    kept.delete(key);
+    clean ??= scrub(text, max);
+
+    if (key.length <= SCRUBBED_TEXT) {
+      kept.set(key, clean);
+
+      if (kept.size > SCRUBBED_KEPT) {
+        kept.delete(/** @type {string} */ (kept.keys().next().value));
+      }
+    }
+
+    return clean;
+  };
+};
+
+/** What live and stored data says, as pages and streams show it. */
+const shown = remembered((text, max) => nameMasked(scrubText(text, max)));
+
 /** The most items an array of a recorded entry keeps. */
 const MAX_LOG_ITEMS = 20;
 
@@ -55,7 +98,9 @@ export const scrubActor = actor => {
  */
 const bound = (value, depth = 0, clip = true) => {
   if (typeof value === 'string') {
-    return nameMasked(scrubText(value, clip ? MAX_LOG_TEXT : Infinity));
+    return clip
+      ? nameMasked(scrubText(value, MAX_LOG_TEXT))
+      : shown(value, Infinity);
   }
 
   if (value === null || typeof value !== 'object') {

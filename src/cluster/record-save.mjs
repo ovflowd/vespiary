@@ -99,7 +99,7 @@ export const saveRecords = ({ services, clock }, nodeId, batch) =>
     /** @param {unknown} at - When the node took the record
      * @returns {number} The same moment by this clock */
     const timeOf = at => now - Math.min(RECORD_MAX_AGE_MS, ageOf(at));
-    let saved = 0;
+    const readings = [];
 
     // Samples first: they lock no job, and usage holds its job until the end.
     for (const sample of batch.samples) {
@@ -122,11 +122,12 @@ export const saveRecords = ({ services, clock }, nodeId, batch) =>
         continue;
       }
 
-      await services.samples.record(
-        /** @type {any} */ ({ ...sample, nodeId, at })
-      );
-      saved++;
+      readings.push(/** @type {any} */ ({ ...sample, nodeId, at }));
     }
+
+    // In one statement: every other write waits for this transaction.
+    await services.samples.recordAll(readings);
+    let saved = readings.length;
 
     const reported = [];
 

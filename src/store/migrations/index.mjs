@@ -106,6 +106,7 @@ import * as taskLinks from './110_task_links.mjs';
 import * as confirmationWindow from './111_confirmation_window.mjs';
 import * as convertedTokens from './112_converted_tokens.mjs';
 import * as identityProofs from './113_identity_proofs.mjs';
+import * as linkedJobStatistics from './114_linked_job_statistics.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -219,4 +220,5 @@ export const MIGRATIONS = [
   confirmationWindow,
   convertedTokens,
   identityProofs,
+  linkedJobStatistics,
 ];

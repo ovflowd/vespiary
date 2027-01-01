@@ -3,7 +3,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { migrate } from '#store/migrate.mjs';
+import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
+import { PG_URL } from '#test/stores.mjs';
 
 import { notifications } from '../notifications.mjs';
 
@@ -477,6 +480,44 @@ it('reads only the jobs with issues for the tasks', async () => {
   );
   assert.match(plan, /^SCAN jobs USING INDEX jobs_linked$/);
 });
+
+it(
+  'reads only the jobs with issues on PostgreSQL too, once upgraded',
+  { skip: !PG_URL && 'needs PostgreSQL' },
+  async () => {
+    await using t = await createTestServices({
+      driver: 'postgres',
+      migrate: false,
+    });
+    await migrate(t.store, {
+      migrations: MIGRATIONS.filter(({ id }) => id < '114'),
+    });
+    await createProject(t.services);
+    const { id } = await enqueue(t);
+    // As a real history: wide rows whose ids grow as they are added, three
+    // times as many as the tasks read. Wide without the text index, which
+    // would take long to fill.
+    await t.store.run(
+      `INSERT INTO jobs SELECT (jsonb_populate_record(job, jsonb_build_object(
+         'id', job.id || lpad(n::text, 6, '0'),
+         'result_summary', (SELECT string_agg(md5(n::text || part), '') FROM generate_series(1, 55) part)))).*
+       FROM jobs job, generate_series(1, 5000) n WHERE job.id = ?`,
+      [id]
+    );
+    // A database in use was analyzed by autovacuum.
+    await t.store.exec('ANALYZE jobs');
+    await migrate(t.store);
+    const reads = await readsOf(t, () =>
+      t.services.issues.tasks({ scope: null })
+    );
+    const read = reads.find(({ sql }) => /issue_links FROM jobs/.test(sql));
+    assert.ok(read);
+    const steps = await t.store.all(`EXPLAIN ${read.sql}`, read.params);
+    const plan = steps.map(step => step['QUERY PLAN']).join('\n');
+    assert.match(plan, /jobs_linked/);
+    assert.doesNotMatch(plan, /jobs_pkey|Seq Scan/);
+  }
+);
 
 it('compares used models only with prices of models that were used', async () => {
   await using t = await createTestServices();

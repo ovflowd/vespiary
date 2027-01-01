@@ -12,6 +12,7 @@ import { meet } from '#test/meet.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
 
+import { RECORDS_PER_WRITE } from '../constants.mjs';
 import { createClusterModule } from '../index.mjs';
 import { getRecords, getSamples, getUsage } from '../queue.mjs';
 import { createRecordBatch } from '../record-batch.mjs';
@@ -674,15 +675,72 @@ describe('a record batch', () => {
   });
 });
 
-it('collects for a member of a shared database, not for a standalone node', async t => {
+it('collects for a standalone lead too, and saves a batch a part at a time', async t => {
   const { lead, held } = await cluster(t);
   const { ctx } = lead.daemon;
-  assert.equal(getRecords(ctx), null);
-  assert.equal(getUsage(ctx), ctx.services.usage);
+  const records = getRecords(ctx);
+  assert.ok(records);
+  t.after(() => records.stop());
+  records.start();
+  /** @type {number[]} */
+  const writes = [];
+  const { recordAll } = ctx.services.samples;
+  ctx.services.samples.recordAll = inputs => {
+    writes.push(inputs.length);
+    return recordAll(inputs);
+  };
+  // The lead's own job: `held` is the joined node's.
+  await lead.services.queue.enqueue(
+    { project: 'demo', title: 'own', prompt: 'p', provider: 'claude' },
+    { by: 'test' }
+  );
+  const own = await lead.services.queue.lease({ nodeId: ctx.nodeId });
+  assert.ok(own);
+  for (let n = 0; n < RECORDS_PER_WRITE + 2; n++) {
+    await getSamples(ctx).record({
+      subjectKind: 'job',
+      subjectId: own.id,
+      data: {},
+    });
+  }
+  await getUsage(ctx).record(
+    {
+      jobId: own.id,
+      nodeId: ctx.nodeId,
+      provider: 'claude',
+      role: 'swarm',
+      snapshot: {
+        leaseToken: own.leaseToken,
+        attempt: 'first',
+        entries: entries(10),
+      },
+    },
+    { later: true }
+  );
+  const waiting = await samplesOf(lead, own.id);
+  assert.deepEqual(waiting, []);
+
+  await records.flush();
+
+  // One flush sends all, and no transaction holds more than its share: the
+  // usage report and samples up to the limit, then the rest.
+  assert.deepEqual(writes, [RECORDS_PER_WRITE - 1, 3]);
+  const saved = await samplesOf(lead, own.id);
+  assert.equal(saved.length, RECORDS_PER_WRITE + 2);
+  const counted = await tokensOf(lead, own.id);
+  assert.equal(counted, 10);
+  const others = await tokensOf(lead, held.id);
+  assert.equal(others, 0);
+});
+
+it('collects for a member of a shared database', async t => {
+  const { lead, held } = await cluster(t);
+  const { ctx } = lead.daemon;
 
   const member = {
     config: { ...ctx.config, cluster: { ...ctx.config.cluster } },
-    services: ctx.services,
+    // A node of its own, so it has a batch of its own.
+    services: { ...ctx.services },
     clock: ctx.clock,
     nodeId: NODE,
   };

@@ -38,6 +38,8 @@ export interface RecordBatchOptions {
   /** Whether the receiver takes batches. */
   supported?: () => boolean;
   now?: () => number;
+  /** Records one batch holds at most. */
+  limit?: number;
 }
 
 export interface RecordBatchState extends Required<RecordBatchOptions> {

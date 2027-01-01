@@ -170,6 +170,29 @@ for (const driver of DRIVERS) {
       });
     };
 
+    it('a project whose runs name more jobs than a statement takes values', async () => {
+      // SQLite takes 32,766 values: a run of each job, each on its own branch.
+      const JOBS = 33_000;
+      const PER = 500;
+      for (let from = 0; from < JOBS; from += PER) {
+        const rows = Array.from({ length: PER }, (_, i) => from + i);
+        await t.store.run(
+          `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,job_id,node,sha,branch,event,landed,at,duration_ms,result,failures)
+           VALUES ${rows.map(() => "(?,'step',?,'','local','step','',?,'n',?,?,'',1,?,1000,'passed',null)").join(',')}`,
+          rows.flatMap(n => [
+            project.id,
+            `run-${n}`,
+            `j_${n}`,
+            commit(n),
+            `branch-${n}`,
+            t.clock.now() - n,
+          ])
+        );
+      }
+      const seen = await step();
+      assert.ok(seen.runs.length > 0);
+    });
+
     it('24 checks of one commit push out no failure, also after a cleanup', async () => {
       const now = t.clock.now();
       const flakes = { result: 'flaky', run: 'flake' };

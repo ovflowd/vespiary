@@ -545,6 +545,15 @@ export const DELETE_CHUNK = 500;
 /** Job ids one delete request may name, and a delete's reply lists. */
 export const MAX_DELETE_IDS = 1000;
 
+/**
+ * Samples one statement writes, well below what either database takes in
+ * parameters.
+ */
+export const SAMPLES_PER_WRITE = 500;
+
+/** Job ids one query names. */
+export const JOB_IDS_PER_QUERY = 10_000;
+
 export const SAMPLE_LIMIT = 360;
 export const MAX_SAMPLE_LIMIT = 10_000;
 

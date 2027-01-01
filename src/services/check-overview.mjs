@@ -20,7 +20,7 @@ import {
   rowsOfRun,
   RUNS_KEPT,
 } from './check-runs.mjs';
-import { WORK_TRIES } from './constants.mjs';
+import { JOB_IDS_PER_QUERY, WORK_TRIES } from './constants.mjs';
 import { KEEPER, LEARNED } from './review/followup-rules.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -305,13 +305,17 @@ async function jobsLeft({ store }, project, steps) {
   // every row of the other, see rowsOfRun.
   const runs = steps.flatMap(step => [...step.runs, ...step.unclear]);
   const ids = [...new Set(runs.flatMap(run => run.jobId ?? []))];
-  if (!ids.length) {
-    return [];
+  const found = [];
+  // A project with many branches has more jobs than a statement takes values.
+  for (let at = 0; at < ids.length; at += JOB_IDS_PER_QUERY) {
+    const some = ids.slice(at, at + JOB_IDS_PER_QUERY);
+    const rows = await store.all(
+      `SELECT id FROM jobs WHERE project_id=? AND id IN ${sqlList(some)}`,
+      [project, ...some]
+    );
+    found.push(...rows);
   }
-  return store.all(
-    `SELECT id FROM jobs WHERE project_id=? AND id IN ${sqlList(ids)}`,
-    [project, ...ids]
-  );
+  return found;
 }
 
 /** @param {Row} row - Follow-up about a test

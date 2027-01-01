@@ -74,6 +74,9 @@ export const MAX_BACKOFF_STEPS = 10;
 /** Rows a satellite may send in one usage or samples call. */
 export const MAX_RECORDS = 500;
 
+/** Records a node with the database at hand saves in one transaction. */
+export const RECORDS_PER_WRITE = 40;
+
 /** How long a node collects usage and samples before it sends them. */
 export const RECORD_BATCH_MS = 10_000;
 /** Records waiting at which they are sent without waiting for the time. */

@@ -12,6 +12,7 @@ import { getReport } from '#updates/state.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import { LAST_RESTORE } from './constants.mjs';
+import { remembered } from './logs/redaction.mjs';
 import { pendingReviews } from './terms.mjs';
 
 /** @import { Account } from './models.d.ts' */
@@ -32,6 +33,9 @@ const OPENING_EMOJI =
 const plainTitle = title =>
   title.trim().replace(OPENING_EMOJI, '$1').replaceAll(/\s+/g, ' ') || title;
 
+/** Every inbox reads the same titles and details again. */
+const shown = remembered(scrubText);
+
 /**
  * Make a stable identity independent of presentation and polling time.
  * @param {string} kind - Source
@@ -51,8 +55,8 @@ export const item = (
     .digest('hex')
     .slice(0, 32),
   kind,
-  title: truncate(scrubText(plainTitle(title), Infinity), 120),
-  detail: scrubText(detail, kind === 'activity' ? 12000 : 200),
+  title: truncate(shown(plainTitle(title), Infinity), 120),
+  detail: shown(detail, kind === 'activity' ? 12000 : 200),
   at,
   path,
   severity,

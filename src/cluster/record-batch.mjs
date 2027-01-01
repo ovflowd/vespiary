@@ -44,7 +44,7 @@ const take = state => {
     count++;
     bytes += Buffer.byteLength(JSON.stringify(record));
 
-    return count === 1 || (count <= MAX_RECORDS && bytes <= BODY_LIMIT / 2);
+    return count === 1 || (count <= state.limit && bytes <= BODY_LIMIT / 2);
   };
   /** @type {WaitingBatch} */
   const batch = {
@@ -109,7 +109,7 @@ const deliver = async (state, batch) => {
 
 /**
  * Sends what waits: a batch that waited before, the records collected since,
- * and more while enough are left for another.
+ * in as many batches as they take, and more while enough are left for another.
  *
  * @param {RecordBatchState} state - What waits
  * @returns {Promise<void>}
@@ -123,11 +123,19 @@ const drain = async state => {
     return;
   }
 
+  // What waits now all goes: an ended job's records are skipped, so none may
+  // stay behind when its result is about to be sent.
+  let due = size(state);
   let more = true;
 
   while (more) {
     const again = state.waiting !== null;
-    state.waiting ??= take(state);
+
+    if (!again) {
+      const before = size(state);
+      state.waiting = take(state);
+      due -= before - size(state);
+    }
 
     if (!state.waiting) {
       return;
@@ -140,7 +148,7 @@ const drain = async state => {
     }
     state.waiting = null;
     // What was collected behind an old batch is due as well.
-    more = again || size(state) >= RECORD_BATCH_SIZE;
+    more = again || due > 0 || size(state) >= RECORD_BATCH_SIZE;
   }
 };
 
@@ -248,7 +256,8 @@ const sampleRecorder = state => ({
  * batches, every record is sent at once.
  *
  * @param {RecordBatchOptions} options - How to send a batch and one record,
- * whether the receiver takes batches, and the node's clock
+ * whether the receiver takes batches, the node's clock and how many records a
+ * batch holds at most
  * @returns {RecordBatch} The recorders, and what starts, flushes and stops them
  */
 export const createRecordBatch = ({
@@ -256,6 +265,7 @@ export const createRecordBatch = ({
   direct,
   supported = () => true,
   now = Date.now,
+  limit = MAX_RECORDS,
 }) => {
   /** @type {RecordBatchState} */
   const state = {
@@ -263,6 +273,7 @@ export const createRecordBatch = ({
     direct,
     supported,
     now,
+    limit,
     id: randomUUID(),
     usage: new Map(),
     samples: [],

@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 
+import { RECORDS_PER_WRITE } from './constants.mjs';
 import { createRecordBatch } from './record-batch.mjs';
 import { saveRecords } from './record-save.mjs';
 import { createRemoteQueueClient } from './remote-queue.mjs';
@@ -75,15 +76,15 @@ export const getRemoteQueue = ctx => {
 export const getQueue = ctx => getRemoteQueue(ctx) ?? ctx.services.queue;
 
 /** @type {WeakMap<ModuleContext['services'], RecordBatch>} */
-const memberBatches = new WeakMap();
+const localBatches = new WeakMap();
 
 /** @typedef {Pick<ModuleContext, 'config' | 'services' | 'clock' | 'nodeId'>} RecordContext */
 
 /**
- * @param {RecordContext} ctx - A member of a shared database
+ * @param {RecordContext} ctx - A node with the database at hand
  * @returns {RecordBatch} Its usage and samples, saved in batches
  */
-const memberBatch = ctx => {
+const localBatch = ctx => {
   const { usage, samples } = ctx.services;
   /** @param {RecordMessage} message - The batch
    * @returns {Promise<unknown>} What was saved */
@@ -95,25 +96,27 @@ const memberBatch = ctx => {
     send,
     direct: { usage: usage.record, samples: samples.record },
     now,
+    // Each batch is one transaction, and every other write waits for it.
+    limit: RECORDS_PER_WRITE,
   });
 };
 
 /**
  * What collects this node's usage and samples: for a satellite on their way
- * to the primary, for a member into the database it shares, where each record
- * would else be a commit of its own.
+ * to the primary, else into the node's own database, where each record would
+ * be a commit of its own. With many jobs those commits would keep whoever
+ * saves something waiting.
  *
  * @param {RecordContext} ctx - The node
- * @returns {RecordBatch | null} Null on a standalone node, which saves each
- * record as it comes
+ * @returns {RecordBatch | null} Null on a satellite without a primary
  */
 export const getRecords = ctx => {
-  if (ctx.config.cluster.mode !== 'member') {
+  if (ctx.config.cluster.mode === 'satellite') {
     return getRemoteQueue(ctx)?.records ?? null;
   }
 
-  const batch = memberBatches.get(ctx.services) ?? memberBatch(ctx);
-  memberBatches.set(ctx.services, batch);
+  const batch = localBatches.get(ctx.services) ?? localBatch(ctx);
+  localBatches.set(ctx.services, batch);
 
   return batch;
 };
