@@ -1,5 +1,5 @@
 ---
-'vespiary': patch
+"vespiary": patch
 ---
 
 An upgrade now logs each database migration as it starts and how long it took. On SQLite, the

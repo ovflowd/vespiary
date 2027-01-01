@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { logLines } from '#test/acp.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 
 import {
   ADAPTER_MANIFEST,
@@ -80,7 +81,7 @@ describe('installing the ACP adapter', () => {
     const calls = [];
     const before = await installedAdapter(home.path);
     const entry = await installAdapter(home.path, {
-      env: { PATH: '/usr/bin' },
+      env: { PATH: SYSTEM_PATH },
       run: fakeNpm(ADAPTER_VERSION, calls),
     });
     const after = await installedAdapter(home.path);
