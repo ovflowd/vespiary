@@ -6,6 +6,7 @@ import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
 import { retainedCheckoutBase, saveCheckoutBase } from './checkout-base.mjs';
 import {
   addCheckout,
+  addNewBranch,
   dropDeletedCheckouts,
   dropUnfinished,
   refuseUsed,
@@ -209,11 +210,10 @@ const addBranchWorktree = async (context, request, baseCommit) => {
   await loadFiles(context, repoDir, [local ?? start, baseCommit], auth);
   if (local) {
     await refuseUsed(context, request, branch);
+    await addCheckout(context, request, [worktree, branch]);
+  } else {
+    await addNewBranch(context, request, branch, start);
   }
-  const args = local
-    ? [worktree, branch]
-    : ['-b', branch, worktree, commitById(start)];
-  await addCheckout(context, request, args);
 
   return branch;
 };

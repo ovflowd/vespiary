@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { openConflicts } from './conflict-hunks.mjs';
+import { putBack } from './cut-merge.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { comparisonTree, mergeLists } from './merge-lists.mjs';
 import {
@@ -208,16 +209,19 @@ const prepareMerge = async (context, options, { base, gitDir, jobId }) => {
   );
   const saved = await readMerge(gitDir);
   let previous = pending?.trim();
+  let clean = false;
   if (saved && !saved.complete) {
     await installMerge(context, options, gitDir, {
       merged: saved,
-      resume: true,
+      resume: { jobId },
     });
     previous = saved.base;
+    // A clean merge that was cut off leaves nothing to resolve.
+    clean = !saved.entries.length;
   }
 
   if (previous === base) {
-    return { target: base, conflicts: true };
+    return { target: base, conflicts: !clean };
   }
   const status = await context.run(['status', '--porcelain'], options);
   let ours = 'HEAD';
@@ -237,10 +241,7 @@ const prepareMerge = async (context, options, { base, gitDir, jobId }) => {
   const merged = await mergeTree(context, options, ours, base);
   const state = { ...merged, ours, base, checkedOut: false, complete: false };
   await writeWorktreeFile(gitDir, MERGE_FILE, JSON.stringify(state));
-  await installMerge(context, options, gitDir, {
-    merged: state,
-    resume: false,
-  });
+  await installMerge(context, options, gitDir, { merged: state });
   const conflicts = await mergeLists(context, options, state);
   if (!conflicts && merged.entries.length) {
     await stageWork(context, options, gitDir, { jobId, pending: base });
@@ -248,12 +249,35 @@ const prepareMerge = async (context, options, { base, gitDir, jobId }) => {
   return { target: base, conflicts };
 };
 
+/** Saves what is on disk before a merge that was cut off is put back.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Job worktree
+ * @param {string} gitDir - Private Git directory
+ * @param {{jobId:string,merged:MergeState,index?:string}} cut - The plan, and
+ * the tree of the index */
+const undoCutOff = async (context, options, gitDir, cut) => {
+  const { jobId, merged, index } = cut;
+  const { ours, tree } = merged;
+  const own = await context.run(['rev-parse', `${ours}^{tree}`], options);
+  // Work that was staged since is not what read-tree left.
+  if (own.trim() !== index) {
+    return;
+  }
+  // Putting files back takes an ignored file in the way for one that can go,
+  // and the saved commit has none. Before anything is staged, so that the next
+  // try finds the checkout as this one did.
+  await protectIgnored(context, options, ours, gitDir);
+  const saved = await retainWork(context, options, gitDir, { jobId });
+  await putBack(context, options, { jobId, ours, tree, saved });
+};
+
 /** Resume at the last atomic index transition. Never check out a tree again
  * over an on-disk resolution after its conflict stages have been restored.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree
  * @param {string} gitDir - Private Git directory
- * @param {{merged:MergeState,resume:boolean}} plan - Durable checkout plan */
+ * @param {{merged:MergeState,resume?:{jobId:string}}} plan - Durable checkout
+ * plan, and whose it is if it was cut off */
 const installMerge = async (context, options, gitDir, { merged, resume }) => {
   const { base } = merged;
   let index;
@@ -265,6 +289,10 @@ const installMerge = async (context, options, gitDir, { merged, resume }) => {
   }
   if (!merged.checkedOut) {
     if (index?.trim() !== merged.tree) {
+      if (resume) {
+        const cut = { ...resume, merged, index: index?.trim() };
+        await undoCutOff(context, options, gitDir, cut);
+      }
       await protectIgnored(context, options, merged.tree, gitDir);
       await context.run(
         ['read-tree', '-m', '-u', merged.ours, merged.tree],

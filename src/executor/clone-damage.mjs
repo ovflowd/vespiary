@@ -327,3 +327,19 @@ const matching = async (dir, files) => {
  */
 export const assertPacksMatch = gitDir =>
   inFolder(gitDir, 'objects', objects => inFolder(objects, 'pack', matching));
+
+/**
+ * A job need not read what is damaged, so nothing would repair it. This reads
+ * what `doctor` reads too: sizes and refs, and no file's content.
+ *
+ * @param {string} gitDir - The Git folder of a clone
+ * @returns {Promise<void>} Once no file is empty or cut off
+ * @throws {Error} What Git would say of the first that is
+ */
+export const assertWhole = async gitDir => {
+  await assertPacksMatch(gitDir);
+  await scanClone(gitDir, ({ path }) => {
+    // Jobs choose names, and `isDamage` misses one with a line break in it.
+    throw new Error('object file or ref is empty or broken', { cause: path });
+  });
+};

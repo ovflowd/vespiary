@@ -241,6 +241,8 @@ export const createWorkspaceContext = ({
   const sources = new Map();
   /** @type {WorkspaceContext['tips']} */
   const tips = new Map();
+  /** @type {Set<string>} */
+  const scanned = new Set();
   /**
    * @template T
    * @param {(args: string[], options: GitOptions) => Promise<T>} start - Starts
@@ -274,6 +276,7 @@ export const createWorkspaceContext = ({
     gitDirs,
     sources,
     tips,
+    scanned,
 
     /**
      * Runs git, failing on a non-zero exit.

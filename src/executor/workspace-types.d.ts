@@ -333,6 +333,8 @@ export interface WorkspaceContext {
    * from its answer to the last fetch. The clone's own ones can be a job's.
    */
   tips: Map<string, Map<string, string>>;
+  /** Git dirs that a job of this daemon found no empty or cut off file in. */
+  scanned: Set<string>;
   run(args: string[], options: GitOptions): Promise<string>;
   probe(args: string[], options: GitOptions): Promise<string | null>;
   at(repoDir: string, timeoutMs?: number): GitOptions;

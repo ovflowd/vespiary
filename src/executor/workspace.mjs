@@ -13,6 +13,7 @@ import {
   stageResolution,
 } from './base-freshness.mjs';
 import { mergeBases } from './branches.mjs';
+import { assertPacksMatch, assertWhole } from './clone-damage.mjs';
 import { withSoundClone } from './clone-repair.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
@@ -136,13 +137,47 @@ const gitWorkspace = async (context, job, project, auth) => {
   };
 };
 
+/** What a machine left empty or cut off when it stopped is there when the
+ * daemon starts again, and finding it takes a second for some thousand files.
+ * So one job in the life of the daemon looks at all of a clone.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @returns {(gitDir: string) => Promise<void>} The check for a job's start */
+const wholeOnce = context => async gitDir => {
+  if (context.scanned.has(gitDir)) {
+    await assertPacksMatch(gitDir);
+    return;
+  }
+  await assertWhole(gitDir);
+  context.scanned.add(gitDir);
+};
+
 /** A git project's workspace, from a clone that is repaired if it has to be.
  *
  * @type {typeof gitWorkspace} */
-const soundGitWorkspace = (context, job, project, auth) =>
-  withSoundClone(context, { project, auth }, () =>
+const soundGitWorkspace = (context, job, project, auth) => {
+  // A job need not read what is damaged, so its start looks for it. A review
+  // keeps to what it reads: its own checks say where a history was cut.
+  const check = job.kind === 'review' ? undefined : wholeOnce(context);
+
+  return withSoundClone(context, { project, auth, check }, () =>
     gitWorkspace(context, job, project, auth)
   );
+};
+
+/** Runs work that reads a project's repository. Only a `git` project has a
+ * clone that can be repaired, so the work must be safe to run again.
+ *
+ * @template T
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {{ project: Project, auth: Record<string, string> }} clone - The
+ * project and the job's git credential
+ * @param {() => Promise<T>} work - What reads it
+ * @returns {Promise<T>} What it returned */
+const onClone = (context, clone, work) =>
+  clone.project.sourceKind === 'git'
+    ? withSoundClone(context, clone, work)
+    : work();
 
 /**
  * A file project's workspace: a worktree of its snapshot repository, which
@@ -331,22 +366,11 @@ export const createWorkspaceManager = deps => {
      * The refreshed comparison for the locked project checkout.
      */
     refreshBase(workspace, job, project, auth) {
-      return locks.run(project.id, async () => {
-        if (workspace.remote) {
-          await withSoundClone(context, { project, auth }, () =>
-            syncClone(context, project, auth)
-          );
-        }
-        await assertStillLockedDown(context, workspace);
-        if (job.mode === 'rw' && !isIntegration(job)) {
-          await stageResolution(context, workspace, job.id);
-        }
-        const target = await behindBase(context, workspace, job);
-        if (target && workspace.remote) {
-          await loadMerge(context, workspace, [target, 'HEAD'], auth);
-        }
-        return target;
-      });
+      return locks.run(project.id, () =>
+        onClone(context, { project, auth }, () =>
+          freshTarget(context, workspace, job, { project, auth })
+        )
+      );
     },
 
     /** Merge exactly the commit just compared, under the same project lock.
@@ -357,9 +381,13 @@ export const createWorkspaceManager = deps => {
      * @returns {Promise<Workspace>} Checkout for the next turn or publication
      */
     integrateTarget(workspace, job, project, remote) {
+      const { auth } = remote;
+
       return locks.run(project.id, async () => {
         await assertStillLockedDown(context, workspace);
-        return integrateBase(context, workspace, job, remote);
+        return onClone(context, { project, auth }, () =>
+          integrateBase(context, workspace, job, remote)
+        );
       });
     },
 
@@ -414,6 +442,27 @@ export const createWorkspaceManager = deps => {
   };
 };
 
+/** Fetch, then compare the checkout with its target.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Workspace} workspace - Prepared checkout
+ * @param {Job} job - Running job
+ * @param {{ project: Project, auth: Record<string,string> }} from - Source
+ * @returns {Promise<string | null>} The target that the checkout lacks */
+async function freshTarget(context, workspace, job, { project, auth }) {
+  if (workspace.remote) {
+    await syncClone(context, project, auth);
+  }
+  await assertStillLockedDown(context, workspace);
+  if (job.mode === 'rw' && !isIntegration(job)) {
+    await stageResolution(context, workspace, job.id);
+  }
+  const target = await behindBase(context, workspace, job);
+  if (target && workspace.remote) {
+    await loadMerge(context, workspace, [target, 'HEAD'], auth);
+  }
+  return target;
+}
+
 /** Recover before integrating a newer base so retained edits are included.
  * @param {WorkspaceContext} context - Git runner
  * @param {Job} job - Current job
@@ -429,7 +478,10 @@ async function prepareWorkspace(context, job, project, auth) {
   const prepare =
     project.sourceKind === 'git' ? soundGitWorkspace : folderWorkspace;
   const workspace = await prepare(context, job, project, auth);
-  await recover(context, workspace, job, project);
+  const clone = { project, auth };
+  await onClone(context, clone, () =>
+    recover(context, workspace, job, project)
+  );
   if (workspace.cwd !== workspace.root) {
     const cwdExists = await pathExists(workspace.cwd);
     if (!cwdExists) {
@@ -443,9 +495,12 @@ async function prepareWorkspace(context, job, project, auth) {
     workspace.testedContent = testedContent;
   }
   if (!readsHistory(job) || !workspace.isGit) {
-    return integrateBase(context, workspace, job, { auth });
+    return onClone(context, clone, () =>
+      integrateBase(context, workspace, job, { auth })
+    );
   }
-  // All that is read of a review from here on has ids of its content.
+  // All that is read of a review from here on has ids of its content. What is
+  // damaged there is for its own checks to say, so nothing runs again.
   const history = await shareHistory(
     context,
     job,

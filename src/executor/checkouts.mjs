@@ -19,6 +19,7 @@ import {
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { commitById } from './git.mjs';
 import { refusedBranch, retainedBranch } from './own-branch.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -208,6 +209,34 @@ export const addCheckout = async (context, place, args) => {
     throw error;
   }
   await chmodNoFollow(worktree, 0o2770);
+};
+
+/**
+ * Git keeps the branch it made for a checkout that then failed. A fix job takes
+ * no branch that is there, so its next try would fail for good.
+ *
+ * @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Job workspace
+ * @param {string} branch - The branch to make
+ * @param {string} start - Where it begins
+ */
+export const addNewBranch = async (context, request, branch, start) => {
+  const at = context.at(request.repoDir);
+  const ref = `refs/heads/${branch}`;
+  // Also one whose commit cannot be read, which stays.
+  const there = await context.probe(
+    ['rev-parse', '--verify', '--quiet', ref],
+    at
+  );
+  const args = ['-b', branch, request.worktree, commitById(start)];
+  try {
+    await addCheckout(context, request, args);
+  } catch (error) {
+    if (there === null) {
+      await context.probe(['update-ref', '--no-deref', '-d', ref, start], at);
+    }
+    throw error;
+  }
 };
 
 /**
