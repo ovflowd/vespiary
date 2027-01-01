@@ -61,7 +61,7 @@ export const currentOwnerRequest = async (runtime, key) => {
  * @returns {Promise<boolean>}
  * Whether the queued wake still refers to open work or a valid retry.
  */
-const currentMessage = async (runtime, { request, key }) => {
+export const currentMessage = async (runtime, { request, key }) => {
   if (!request) {
     return true;
   }

@@ -593,7 +593,8 @@ so Claude Code's dim or grey suggestion counts as empty. Before pressing Enter, 
 that the input contains exactly the nudge it typed. If the nudge remains, it retries Enter up to
 twice. The status shows `nudge pending submit` while the nudge remains. After 60 seconds
 the guard rechecks that the input contains only complete automatic nudges, clears it with
-Ctrl-U and checks for an empty prompt before resending once. It leaves human drafts alone.
+Ctrl-U and checks for an empty prompt before resending once. One Ctrl-U deletes one row of a
+wrapped text, so it presses it until the box is empty. It leaves human drafts alone.
 Capture and send cannot be atomic. A pane that changes after the last capture can still
 receive the keys.
 
@@ -602,8 +603,10 @@ alert. Successful recovery stops stale alerts for those waiting items. An ambigu
 delivery keeps the cooldown and approval decisions and does not count toward a restart.
 
 A queued message is different: it is held in the queue under another key before its first
-keystroke and is never cleared or typed again, across restarts and leader changes. Only Enter is
-repeated, while the input still holds it. It leaves the queue once the transcript shows its turn,
+keystroke and is never typed again while it may have been submitted, across restarts and leader
+changes. Only Enter is repeated, while the input still holds it (see
+[Unsent text and a blocked orchestrator](#unsent-text-and-a-blocked-orchestrator) for the one
+exception). It leaves the queue once the transcript shows its turn,
 whoever pressed Enter. Otherwise the guard raises `orchestrator.delivery_uncertain` and an admin
 [drops it](cli.md#orchestrators).
 
@@ -685,6 +688,36 @@ path is, so a symlink out of it is left alone. Your own `~/.claude.json` only ev
 entry, and your own settings nothing. Codex gets no such seeding: finish its screens once with
 `vespiary orchestrator attach`.
 
+### Unsent text and a blocked orchestrator
+
+Text the guard typed can stay in the input with nothing left that follows it, such as after a lost
+Enter or when the box is redrawn at another width. Vespiary notes what it types, so it can later
+tell it from a person's draft: the box must hold that text, or its first 24 characters or more, and
+nothing else (line breaks and indentation aside). Once such text has sat at an idle prompt for two
+minutes, and no attached terminal has typed for five:
+
+- a message of a person that exists nowhere else (a queued one, or an administrator's) is submitted
+  with Enter. After two attempts, or when only its start is left, it is deleted, which proves it was
+  never submitted, and queued again;
+- anything else is deleted, and the guard wakes the orchestrator from the current work.
+
+Any other text is never submitted or deleted. Vespiary's claim on a text ends once it shows in the
+transcript, someone edits it, or its box stays empty, so a message the CLI brings back or a nudge
+recalled with the arrow keys belongs to the person. After three attempts without a confirmed turn
+Vespiary presses nothing more.
+
+An orchestrator that cannot be woken for five minutes raises one `orchestrator.blocked` alert with
+the reason and what to do: unsent text, no readable input prompt, a confirmation dialog, a message
+not confirmed, or a busy screen that stopped changing while no tokens are spent. Sign-in and setup
+screens, select prompts and usage limits keep their own alerts. The alert waits while someone types,
+and ends once the orchestrator can be woken again, or stops.
+
+The last resort is a restart that continues the conversation. It happens only when the box holds
+text Vespiary can prove it typed, three attempts to send or delete it failed, 15 minutes have passed
+without tokens being spent, no terminal is attached and `restartMinIntervalSec` allows it. All it can
+lose is that text, and a person's message among it is queued again first. A queued message deleted from the input is the one case in
+which it is typed a second time.
+
 ### Select prompts
 
 Vespiary never presses a key in the orchestrator's session because of what the pane seems to show.
@@ -705,6 +738,7 @@ AskUserQuestion dialog shows, since its preview or question can quote either.
 | `orchestrator.needs_login`    | warn  | The orchestrator waits on its CLI's sign-in screen               |
 | `orchestrator.needs_setup`    | warn  | The orchestrator waits on its CLI's first-run (theme, trust...)  |
 | `orchestrator.prompt`         | warn  | The orchestrator waits 2 min on a select prompt (never answered) |
+| `orchestrator.blocked`        | warn  | The orchestrator cannot be woken for 5 min, with why             |
 | `orchestrator.prompt_cleared` | info  | That select prompt is gone                                       |
 
 ### Headless turns

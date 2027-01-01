@@ -697,9 +697,12 @@ including another orchestrator's, so over `--url` it needs a token that can do e
 can. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
 A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
-a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+a sign-in screen or a draft in its terminal needs you, so the nudge is refused there. Text Vespiary
+typed itself is [sent or deleted on its own](architecture.md#unsent-text-and-a-blocked-orchestrator)
+after a few minutes.
 
-A queued message is typed at most once. `vespiary orchestrator messages` lists IDs, kinds,
+A queued message is typed again only after it was found unsubmitted in the input and deleted there.
+`vespiary orchestrator messages` lists IDs, kinds,
 lengths and states. An `unconfirmed` one was typed but not seen submitted, also across restarts:
 check `vespiary orchestrator pane`, press Enter there if it still waits in the input, or discard
 it with `vespiary orchestrator drop <message-id>` and send it again. A drop cannot recall a

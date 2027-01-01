@@ -41,6 +41,8 @@ export interface Tmux {
   resize?: (size: { columns: number; rows: number }) => Promise<boolean>;
   killSession: () => Promise<void>;
   captureWithCursor?: () => Promise<CursorCapture>;
+  /** How long ago an attached terminal last typed, null with none attached. */
+  clientIdleMs?: () => Promise<number | null>;
   capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
   sendLine: (text: string) => Promise<void>;
   /** Pastes text of any length, newlines included, as one bracketed paste. */

@@ -424,8 +424,9 @@ describe('orchestrator controller (tmux mode)', () => {
       h.clock.advance(60 * MIN);
       await h.orchestrator.tick();
     }
-    assert.equal(typedLines(h).length, 2);
-    assert.equal(alertsOf(h, 'orchestrator.nudge_pending').length, 1);
+    // The text is then deleted and built again from current work.
+    assert.equal(typedLines(h).length, 3);
+    assert.equal(alertsOf(h, 'orchestrator.nudge_pending').length, 2);
     assert.equal(alertsOf(h, 'orchestrator.stale').length, 0);
   });
 

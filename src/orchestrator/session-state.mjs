@@ -237,8 +237,9 @@ export const SessionState = class SessionState {
     }
 
     // Both direct and queued delivery can retain exact composer contents.
+    const { outstanding, typed } = this.guard;
     await this.services.kv.set(this.kv, 'guard', this.guard, {
-      encrypt: Boolean(this.guard.outstanding),
+      encrypt: Boolean(outstanding || typed),
     });
     this.#guardSaved = json;
   }

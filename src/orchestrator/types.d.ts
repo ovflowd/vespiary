@@ -18,6 +18,9 @@ import type {
 import type { Approval, Services } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { UnstickState } from './leftover-types.d.ts';
+import type { WakeMessage } from './message-queue.mjs';
+
 /** One configured orchestrator: its own provider, account and switch. */
 export interface OrchestratorSpec {
   id: string;
@@ -160,9 +163,11 @@ export interface Wake {
   approvalRefs?: string[];
   messageKey?: string;
   recover?: string;
+  /** Words to queue again should they have to be deleted from the prompt. */
+  resend?: WakeMessage;
 }
 
-export interface GuardState {
+export interface GuardState extends UnstickState {
   doctor?: DoctorState;
   /** Pane fingerprint at the last snapshot. */
   signature: string | null;

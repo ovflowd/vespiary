@@ -1,16 +1,11 @@
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
 import { carryPause, observeAccount } from '../account.mjs';
-import {
-  ADOPTED,
-  EXIT_LINES,
-  NO_PANE_HINTS,
-  QUICK_EXIT_MS,
-} from '../constants.mjs';
+import { unstick } from '../blocked.mjs';
+import { EXIT_LINES, NO_PANE_HINTS, QUICK_EXIT_MS } from '../constants.mjs';
 import { detectDecision, finalPaneReply } from '../decisions.mjs';
 import { manageDoctor } from '../doctor.mjs';
 import { evaluateGuard, renewedGuardState } from '../guard.mjs';
-import { launchTarget } from '../instances.mjs';
 import { maskedCapture } from '../pane-capture.mjs';
 import { inputReader, blocksTyping } from '../pane-input.mjs';
 import { serverProblem } from '../setup.mjs';
@@ -18,15 +13,14 @@ import { endAlerts, StartBackoff } from '../start-backoff.mjs';
 import { TranscriptUsage } from '../transcript-usage.mjs';
 import { deliverQueuedToPane } from '../wake-events.mjs';
 import { beforeDelivery, sendWake } from '../wake.mjs';
+import { adoptSession } from './adopt.mjs';
 import { readForGuard, submitLine } from './input.mjs';
 import {
   buildInteractiveInvocation,
   conversationSince,
   hookRefresh,
-  isOpenSession,
   describeQuickExit as quickExit,
   lastStart,
-  paneStart,
   saveStart,
   startTarget,
   startTmuxSession,
@@ -215,34 +209,9 @@ export class TmuxDriver {
     await runtime.setState('starting', { reason });
   }
 
-  /**
-   * Takes over a session this node finds running after a daemon restart,
-   * counting its usage where the last run stopped.
-   *
-   * @returns {Promise<Session>} The adopted session
-   */
-  async adopt() {
-    const { runtime } = this;
-    const { settings, started } = await paneStart(runtime);
-    const counted = await this.usage.adopt(settings.provider);
-    const accountId = started?.accountId ?? counted;
-    const stale = await this.setup.staleHooks(settings, started?.hookCommands);
-    await runtime.signIn.begin({ adopted: true, accountId });
-    runtime.log.info('adopted the running orchestrator session');
-
-    return {
-      ...(started?.target ?? launchTarget(settings)),
-      mode: 'tmux',
-      accountId,
-      credential: started?.credential,
-      startedAt: runtime.clock.now(),
-      since: started?.since,
-      reason: ADOPTED,
-      // Without a record of its start the session is not known to have the
-      // gate: with the gate on, it is restarted.
-      gated: started?.gated === true,
-      staleHooks: stale || isOpenSession(runtime, started),
-    };
+  /** @returns {Promise<Session>} The session found running */
+  adopt() {
+    return adoptSession(this);
   }
 
   /**
@@ -393,8 +362,8 @@ export class TmuxDriver {
    *
    * @param {Session} session - The running session
    * @param {boolean} activity - It spent tokens since the last tick
-   * @returns {Promise<{ result: GuardResult, view: PaneView, pending: PendingWork }>} The guard's
-   * verdict and what the pane shows
+   * @returns {Promise<{ result: GuardResult, view: PaneView, text: string, pending: PendingWork }>}
+   * The guard's verdict and what the pane shows
    */
   async #watch(session, activity) {
     const { runtime } = this;
@@ -437,7 +406,7 @@ export class TmuxDriver {
       dialog: view.dialog || view.prompt !== null,
     });
 
-    return { result, view, pending };
+    return { result, view, text, pending };
   }
 
   /**
@@ -490,10 +459,18 @@ export class TmuxDriver {
     }
 
     const activity = await this.usage.collect();
-    const { result, view, pending } = await this.#watch(session, activity);
+    const seen = await this.#watch(session, activity);
+    const { result, view, pending } = seen;
     const stands = await this.stands(result.actions);
     if (!stands) {
       return;
+    }
+    const restart = await unstick(this, session.provider, {
+      ...seen,
+      activity,
+    });
+    if (restart) {
+      return this.#perform(restart, result.state);
     }
     const sent = await deliverQueuedToPane(this);
     if (sent) {

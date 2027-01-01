@@ -122,6 +122,8 @@ export const receiptCheck = (pane, input, wake) => {
     }
     runtime.guard = markTyped(runtime.guard, paneSignature(snapshot));
     delete runtime.guard.outstanding;
+    delete runtime.guard.typed;
+    delete runtime.guard.leftover;
     await runtime.services.requests.recordWake(wake.requests ?? []);
     return 'sent';
   };

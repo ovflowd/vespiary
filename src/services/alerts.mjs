@@ -46,6 +46,7 @@ const summaries = new Map([
     'orchestrator.account_waiting',
     'Unsent text keeps the orchestrator on its old account',
   ],
+  ['orchestrator.blocked', 'Orchestrator cannot be woken'],
   ['orchestrator.dialog', 'Orchestrator waits at a confirmation dialog'],
   ['orchestrator.failed', 'Orchestrator does not start'],
   ['orchestrator.needs_login', 'Orchestrator needs a sign-in'],

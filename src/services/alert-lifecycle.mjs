@@ -51,6 +51,7 @@ const ELSEWHERE = new Set(['job', 'request']);
 
 /** Problems an orchestrator is past once it works again, or is stopped. */
 const passing = new Set([
+  'orchestrator.blocked',
   'orchestrator.dialog',
   'orchestrator.nudge_pending',
   'orchestrator.prompt',

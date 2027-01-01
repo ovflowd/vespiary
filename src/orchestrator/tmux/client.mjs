@@ -248,6 +248,27 @@ const captureWithCursor = async (run, pane) => {
 };
 
 /**
+ * Only keys, resizes and focus changes of an attached terminal move its
+ * activity time; what Vespiary sends and the program prints do not.
+ * @param {TmuxRunner} run - Socket runner
+ * @param {string} target - Exact session target
+ * @returns {Promise<number | null>} Since a terminal last did, null with none
+ */
+const clientIdle = async (run, target) => {
+  const list = await run([
+    'list-clients',
+    '-t',
+    target,
+    '-F',
+    '#{client_activity}',
+  ]);
+  const times = list.split('\n').filter(Boolean).map(Number);
+  return times.length
+    ? Math.max(0, Date.now() - Math.max(...times) * 1000)
+    : null;
+};
+
+/**
  * Let tmux follow real clients again immediately after a detached resize.
  * @param {TmuxRunner} run - Socket runner
  * @param {string} pane - Exact session target
@@ -420,6 +441,7 @@ export const createTmux = (options = {}) => {
     },
 
     resize,
+    clientIdleMs: clientIdle.bind(null, run, `=${session}`),
     capture: capturePane.bind(null, read, pane),
 
     captureWithCursor: captureWithCursor.bind(null, read, pane),

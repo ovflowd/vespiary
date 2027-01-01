@@ -304,11 +304,13 @@ export const sendWake = async (driver, action, planned) => {
   const retryAt = action.type === 'nudge' ? action.usageRetry : undefined;
   /** Commit the original batch only when its turn has been accepted. */
   const onReply = async () => {
-    const { signature, selfTyped, outstanding, usageLimit } = runtime.guard;
+    const { signature, selfTyped, outstanding, typed, usageLimit } =
+      runtime.guard;
     runtime.guard = {
       ...planned,
       signature,
       selfTyped,
+      typed,
       outstanding,
       usageLimit,
     };
