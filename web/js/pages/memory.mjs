@@ -10,7 +10,6 @@ import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryHistory } from '../components/memory-history.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { changeMemories } from '../components/memory-selection.mjs';
-import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TagInput } from '../components/tag-input.mjs';
 import { Card } from '../components/ui/card.mjs';
@@ -27,16 +26,18 @@ import {
   memoryCommand,
   memoryCounts,
   memoryFilters,
+  memoryParams,
   memoryQuery,
   scopes,
   statuses,
   writableScope,
 } from '../lib/memory-filters.mjs';
 import { useProjects } from '../lib/resources.mjs';
-import { location } from '../lib/router.mjs';
+import { location, navigate } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
+import { useMemoryPages } from './memory/pages.mjs';
 import { Retrieval } from './memory/retrieval.mjs';
 
 /** @import { Markup, Resource } from '../types.d.ts' */
@@ -74,7 +75,7 @@ import { Retrieval } from './memory/retrieval.mjs';
  * tags: string[];
  * counts: Record<string, number>;
  * projects: Project[];
- * list: ReturnType<typeof useCursorList>
+ * list: ReturnType<typeof useMemoryPages>
  * }} Filtered memories, facet counts, and their data resources
  */
 const useMemoryData = filters => {
@@ -91,21 +92,7 @@ const useMemoryData = filters => {
   const { admin, personal, facets } = summary.data ?? {};
   const projects = useProjects();
   const query = memoryQuery(filters);
-  const list = useCursorList(
-    JSON.stringify(query),
-    async (cursor, signal) => {
-      const offset = Number(cursor);
-      const result = await api.post(
-        '/memories',
-        { ...query, offset, limit: 18 },
-        { signal }
-      );
-      const end = offset + result.items.length;
-      return { ...result, next: end < result.total ? String(end) : null };
-    },
-    ['changed.memory'],
-    60_000
-  );
+  const list = useMemoryPages(query);
   return {
     query,
     summary,
@@ -118,6 +105,23 @@ const useMemoryData = filters => {
     list,
   };
 };
+
+/** @param {Filters} next - View to restore on reload */
+const setFilters = next => {
+  const { path, query } = location.value;
+  const search = memoryParams(next, query).toString();
+  navigate(search ? `${path}?${search}` : path, {
+    replace: true,
+    keepFocus: true,
+  });
+};
+
+/**
+ * @param {Partial<Filters>} patch - Explicit changes also clear the job link
+ * @returns {void} No value
+ */
+const updateFilters = patch =>
+  setFilters(changeFilters(memoryFilters(location.value.query), patch));
 
 /** Keep counts and autocomplete independent of the current page and search.
  * @returns {ReturnType<typeof useMemoryData> & {
@@ -135,19 +139,12 @@ const useMemoryData = filters => {
  * }} Memory data, filters, and controls for editing and viewing history
  */
 const useMemoryPage = () => {
-  const [filters, setFilters] = useState(() =>
-    memoryFilters(location.value.query)
-  );
+  const filters = memoryFilters(location.value.query);
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   const [history, setHistory] = useState(/** @type {any} */ (null));
   const [revision, setRevision] = useState(0);
   const data = useMemoryData(filters);
   const { summary, list, query } = data;
-  /**
-   * @param {Partial<Filters>} patch - Explicit changes also clear the job link
-   * @returns {void} No value
-   */
-  const update = patch => setFilters(current => changeFilters(current, patch));
   /** Refresh visible rows even when the changed note is beyond page one. */
   const refresh = async () => {
     setRevision(value => value + 1);
@@ -185,7 +182,7 @@ const useMemoryPage = () => {
   };
   return {
     filters,
-    update,
+    update: updateFilters,
     /** Restore the default view.
      * @returns {void} No value
      */
@@ -350,7 +347,7 @@ const Results = ({ page }) => {
   if (list.loading) {
     return html`<${SkeletonCard}
       grid="memory-list"
-      count=${3}
+      count=${4}
       label="Loading memories"
     />`;
   }
@@ -358,6 +355,7 @@ const Results = ({ page }) => {
     return list.error ? null : html`<${NoResults} page=${page} />`;
   }
   return html`<${MemoryList}
+    key=${list.pages?.key}
     projects=${projects}
     items=${list.items}
     pages=${list.pages}
@@ -406,8 +404,10 @@ export const MemoryPage = () => {
       <${Toolbar} page=${page} />
       <${ErrorNotice} error=${summary.error} retry=${summary.reload} />
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
+      ${list.anchor}
+      ${list.pending !== undefined && html`<div class="row" role="status">Memories changed. The filters now match ${list.pending}. Selection uses the previous results. <button type="button" onClick=${list.reload}>Refresh memories</button></div>`}
       <${Results} page=${page} />
-      ${list.paging.next || list.items.length > 18 ? html`<${PagingFooter} paging=${list.paging} endLabel="No more memories" />` : null}
+      ${list.footer}
     </div>
     ${
       editing
