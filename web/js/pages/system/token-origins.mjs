@@ -81,19 +81,22 @@ export const UsedFrom = ({ used }) => {
  */
 const allow = async (token, { address, client, line, tried }) => {
   const ok = await confirmAction({
-    title: `Allow “${token.label}” from ${address}?`,
-    body: html`<dl>
+    title: 'Allow this token?',
+    body: html`<p class="muted small">
+        This lets the token take sensitive actions from this address, including
+        the held request. Allow only if you or your software tried it, and
+        otherwise revoke the token.
+      </p>
+      <dl class="kv">
+        <dt>Token</dt>
+        <dd>${token.label}</dd>
         <dt>Address</dt>
         <dd><code>${address}</code></dd>
         <dt>Client</dt>
         <dd>${client || 'not named'}</dd>
-        <dt>What was tried</dt>
+        <dt>Held action</dt>
         <dd>${tried || line}</dd>
-      </dl>
-      <p>
-        From then on this token takes sensitive actions from there. Allow only
-        what you or a program of yours did; otherwise revoke the token.
-      </p>`,
+      </dl>`,
     confirmLabel: 'Allow',
     danger: true,
   });
