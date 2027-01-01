@@ -468,29 +468,54 @@ export const StartFromBoard = {
 /** A task added from an issue, whose own text somebody wrote. */
 const IMPORTED = { ...TASKS[0], fromIssue: true };
 
-/**
- * The issue's words are shown too, as written on the Git host by anybody.
- *
- * @type {StoryObj<typeof TasksPage>}
- */
+const OUTSIDE_WORDS = {
+  title: 'Settings page is unreadable at night',
+  body: 'White on white.\nSteps: open <Settings> after sunset.\\u202e',
+  outside: true,
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
 export const StartFromIssue = {
   beforeEach: open('', {
-    tasks: [IMPORTED],
-    written: {
-      title: 'Settings page is unreadable at night',
-      body: 'White on white.\nSteps: open Settings after sunset.\\u202e',
-      outside: true,
-    },
+    tasks: [{ ...IMPORTED, body: '' }],
+    written: OUTSIDE_WORDS,
   }),
   play: async ({ canvas }) => {
     const table = await canvas.findByRole('table');
     await expect(within(table).getByText('From issue')).toBeVisible();
     await pressStart(canvas);
+    const dialog = await startDialog(canvas, OUTSIDE_WORDS.title);
+    const warning = within(dialog).getByText(
+      /Issue #12 is untrusted data from outside Vespiary/
+    );
+    await expect(warning).toHaveTextContent(
+      'By starting, you vouch for the text'
+    );
+    await expect(warning).toHaveTextContent('The job reads the issue again');
+    await expect(warning).toHaveTextContent('A person must approve landing');
+    const quote = within(dialog).getByRole('blockquote');
+    await expect(
+      Array.from(quote.children, child => child.textContent)
+    ).toEqual([OUTSIDE_WORDS.title, OUTSIDE_WORDS.body]);
+    await expect(dialog).not.toHaveTextContent(IMPORTED.title);
+    await expect(dialog).not.toHaveTextContent('has no text');
+    await expect(daemon.sent).toEqual([]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const StartIssueWithTitleOnly = {
+  beforeEach: open('', {
+    tasks: [IMPORTED],
+    written: { ...OUTSIDE_WORDS, body: '', outside: false },
+  }),
+  play: async ({ canvas }) => {
+    await pressStart(canvas);
     const dialog = await startDialog(canvas);
-    await expect(dialog).toHaveTextContent('by anybody, and untrusted');
-    await expect(dialog).toHaveTextContent('issue #12');
-    await expect(dialog).toHaveTextContent('open Settings after sunset.');
-    await expect(dialog).toHaveTextContent('who is not on Vespiary');
+    const quote = within(dialog).getByRole('blockquote');
+    await expect(quote.textContent).toBe(OUTSIDE_WORDS.title);
+    await expect(dialog).toHaveTextContent('Issue #12 is untrusted data');
+    await expect(dialog).not.toHaveTextContent('A person must approve landing');
   },
 };
 
@@ -500,7 +525,7 @@ export const StartIssueUnread = {
   play: async ({ canvas }) => {
     await pressStart(canvas);
     const dialog = await startDialog(canvas);
-    await expect(dialog).toHaveTextContent('The issue could not be read');
+    await expect(dialog).toHaveTextContent('Issue #12 could not be read');
   },
 };
 

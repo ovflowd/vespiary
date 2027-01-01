@@ -284,10 +284,10 @@ out, as `\u202e`.
 **Start** names the issue linked to the task. The job of an owner's Start may comment on it and
 close it, as the project is set up.
 
-For a task added from an issue, **Start** also shows the issue's title and text, marked as
-untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
-they can change after you start it. Where the Git host does not give them, Start says so. It
-also says when somebody who is not on Vespiary may have written them.
+For a task added from an issue, **Start** quotes the issue's title and text as untrusted data.
+It says when the text is from outside Vespiary and a person must approve landing. The job
+reads the issue again when it runs, so the text can change after you start it. Where the Git
+host does not give the text, Start says so.
 
 `vespiary tasks start <id>` prints the title and text and asks you. A script, or any run without a
 terminal or with `--json`, names the revision it read, from `vespiary tasks show <id> --json`:
