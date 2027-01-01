@@ -21,8 +21,12 @@ const startIn = (dialog, titleId, focusTitle) => {
     focusTitle || matchMedia('(pointer: coarse)').matches
       ? []
       : Array.from(dialog.querySelectorAll(FIELDS));
+  // A closed popover keeps its own start for when it opens.
+  const asked = Array.from(dialog.querySelectorAll('[autofocus]')).find(
+    element => !element.closest('[popover]:not(:popover-open)')
+  );
   const first =
-    dialog.querySelector('[autofocus]') ??
+    asked ??
     fields.find(field => field.getClientRects().length > 0) ??
     dialog.querySelector(`#${CSS.escape(titleId)}`);
   /** @type {HTMLElement | null} */ (first)?.focus();
