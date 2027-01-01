@@ -15,15 +15,51 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 /** @import { Shutdown } from './shutdown.mjs' */
 
 /**
- * Marks tasks done while the jobs that say their work landed are still there.
- *
- * @param {ModuleContext} ctx - The module context
- * @returns {Promise<void>}
+ * A lease of its own, not the leader's: an older member that leads the cluster
+ * saves no states.
  */
-const settleTasks = async ({ isLeader, services }) => {
-  if (isLeader()) {
-    await services.tasks.settle();
-  }
+const SETTLE_LEASE = 'settle-tasks';
+const SETTLE_LEASE_MS = 30_000;
+
+/**
+ * Saves how far tasks are, and marks those done whose work landed while the jobs
+ * that say so are still there. Most turns look only at the tasks whose jobs
+ * changed, and now and then one looks at all.
+ *
+ * @param {Pick<ModuleContext, 'services' | 'nodeId' | 'clock'>} ctx - The
+ * services, this node and its clock
+ * @param {Pick<typeof DEFAULT_INTERVALS, 'settleTasksMs' | 'settleAllTasksMs'>} intervals
+ * - How often a turn comes, and how often it looks at all
+ * @returns {() => Promise<void>} One turn, which does nothing while another node
+ * has the lease
+ */
+export const createSettleTurn = ({ services, nodeId, clock }, intervals) => {
+  let lastTurn = 0;
+  let lastFull = -Infinity;
+
+  return async () => {
+    const { acquired } = await services.leases.acquire(
+      SETTLE_LEASE,
+      nodeId,
+      SETTLE_LEASE_MS
+    );
+
+    if (!acquired) {
+      return;
+    }
+
+    const now = clock.now();
+    // One interval more, for a change that was not yet committed then.
+    const since = lastTurn - intervals.settleTasksMs;
+    const full = now - lastFull >= intervals.settleAllTasksMs;
+    lastTurn = now;
+
+    if (full) {
+      lastFull = now;
+    }
+
+    await services.tasks.settle(full ? {} : { since });
+  };
 };
 
 /**
@@ -37,6 +73,11 @@ const settleTasks = async ({ isLeader, services }) => {
 const startPrimaryTimers = (ctx, intervals, periodic) => {
   const { services, log } = ctx;
 
+  periodic(
+    'settle-tasks',
+    intervals.settleTasksMs,
+    createSettleTurn(ctx, intervals)
+  );
   periodic('landing-waits', intervals.landingWaitsMs, async () => {
     if (!ctx.isLeader()) {
       return;
@@ -119,7 +160,6 @@ export const startTimers = (ctx, core) => {
   periodic('request-maintenance', 60_000, async () => {
     await services.requests.closeObsolete();
     await services.requests.checkStale();
-    await settleTasks(ctx);
   });
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
 

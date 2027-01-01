@@ -12,6 +12,8 @@ export const DEFAULT_INTERVALS = {
   clockSyncMs: 15_000,
   sealChatsMs: 10 * MINUTE_MS,
   landingWaitsMs: 30_000,
+  settleTasksMs: 5_000,
+  settleAllTasksMs: 60_000,
 };
 
 /**

@@ -2,7 +2,10 @@ import type { ServiceDeps, Services } from '../types.d.ts';
 
 export type TaskStage = 'open' | 'done' | 'dropped';
 
-/** How far a task is, worked out from its jobs when it is read. */
+/**
+ * How far a task is. Its jobs say it. It is saved on the task, which lists read,
+ * and a single task works it out anew.
+ */
 export type TaskProgress =
   | 'todo'
   | 'queued'

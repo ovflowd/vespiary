@@ -65,7 +65,7 @@ export const TABLES = [
   ),
   table(
     'tasks',
-    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue',
+    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue state state_reason work_id startable state_at',
     { json: ['issue', 'writers'] }
   ),
   table(

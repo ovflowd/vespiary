@@ -1,9 +1,16 @@
 import { notFound } from '#core/errors.mjs';
 import { fromJson, num } from '#store/columns.mjs';
-import { forUpdate, inProjects, textSearch, whereClause } from '#store/sql.mjs';
+import {
+  forUpdate,
+  inProjects,
+  sqlList,
+  textSearch,
+  whereClause,
+} from '#store/sql.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { PlannedTask, TaskDeps, TaskQuery } from './types.d.ts' */
+/** @import { SqlCondition } from '../types.d.ts' */
+/** @import { PlannedTask, TaskDeps, TaskProgress, TaskQuery } from './types.d.ts' */
 
 /**
  * @param {Row} row - A stored task
@@ -59,65 +66,144 @@ const ORDERS = {
 };
 
 /**
+ * @param {TaskQuery} query - Readable projects and filters
+ * @returns {SqlCondition[]} The tasks they keep
+ */
+const filtersOf = ({ scope, project, q }) => [
+  inProjects('project_id', scope),
+  project ? ['project_id = ?', project] : null,
+  textSearch(['title', 'body'], q),
+];
+
+/**
+ * @param {TaskDeps} deps - The store
+ * @param {TaskQuery} query - Readable projects and filters
+ * @returns {Promise<{ open: number, done: number, leftOut: number }>} How many
+ * tasks there are by stage
+ */
+export const stageCounts = async ({ store }, query) => {
+  const { where, params } = whereClause(filtersOf(query));
+  const counts = await store.get(
+    `SELECT COUNT(*) AS total, SUM(CASE WHEN stage = 'open' THEN 1 ELSE 0 END) AS open,
+       SUM(CASE WHEN stage = 'done' THEN 1 ELSE 0 END) AS done
+     FROM tasks ${where}`,
+    params
+  );
+  const open = num(counts?.open) ?? 0;
+  const done = num(counts?.done) ?? 0;
+
+  return { open, done, leftOut: Number(counts?.total) - open - done };
+};
+
+/**
  * One page of tasks. By `order`, the open ones by project and place, then the
  * others, the latest first.
  *
  * @param {TaskDeps} deps - The store
- * @param {TaskQuery & { stage?: PlannedTask['stage'] }} query - Readable
- * projects, filters and the page, without a `limit` for all
+ * @param {TaskQuery & { stage?: PlannedTask['stage'], states?: readonly TaskProgress[] }} query
+ * - Readable projects, filters and the page. With `states`, only open tasks
+ * saved in one of them
  * @returns {Promise<{ rows: Row[], total: number, open: number, done: number, leftOut: number }>}
- * The page, how many match, and how many there are by stage
+ * The page, how many match the stage, and how many there are by stage
  */
-export const pageRows = async ({ store }, query) => {
-  const { scope, project, q, stage, sort = 'order', offset = 0, limit } = query;
-  const filters = [
-    inProjects('project_id', scope),
-    project
-      ? /** @type {[string, string]} */ (['project_id = ?', project])
-      : null,
-    textSearch(['title', 'body'], q),
-  ];
-  const all = whereClause(filters);
-  const counts = await store.get(
-    `SELECT COUNT(*) AS total, SUM(CASE WHEN stage = 'open' THEN 1 ELSE 0 END) AS open,
-       SUM(CASE WHEN stage = 'done' THEN 1 ELSE 0 END) AS done
-     FROM tasks ${all.where}`,
-    all.params
-  );
+export const pageRows = async (deps, query) => {
+  const { stage, states, sort = 'order', offset = 0, limit = 50 } = query;
+  const counts = await stageCounts(deps, query);
   const { where, params } = whereClause([
-    ...filters,
+    ...filtersOf(query),
     stage ? ['stage = ?', stage] : null,
+    // Written out, so that the index of the open tasks serves it.
+    states
+      ? [`stage = 'open' AND state IN ${sqlList(states)}`, ...states]
+      : null,
   ]);
-  const page = limit === undefined ? '' : 'LIMIT ? OFFSET ?';
-  const rows = await store.all(
-    `SELECT * FROM tasks ${where} ORDER BY ${ORDERS[sort]} ${page}`,
-    limit === undefined ? params : [...params, limit, offset]
+  const rows = await deps.store.all(
+    `SELECT * FROM tasks ${where} ORDER BY ${ORDERS[sort]} LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
   );
-  const open = num(counts?.open) ?? 0;
-  const done = num(counts?.done) ?? 0;
-  const every = Number(counts?.total);
-  const byStage = { open, done, dropped: every - open - done };
+  const { open, done, leftOut } = counts;
+  const byStage = { open, done, dropped: leftOut };
 
   return {
     rows,
-    total: stage ? byStage[stage] : every,
-    open,
-    done,
-    leftOut: byStage.dropped,
+    total: stage ? byStage[stage] : open + done + leftOut,
+    ...counts,
   };
 };
 
 /**
- * Where the open tasks of each project begin and end.
+ * @param {TaskDeps} deps - The store
+ * @param {TaskQuery} query - Readable projects and filters
+ * @returns {Promise<Map<string, number>>} How many open tasks each saved state
+ * has
+ */
+export const stateCounts = async ({ store }, query) => {
+  const { where, params } = whereClause([
+    ...filtersOf(query),
+    ["stage = 'open'"],
+  ]);
+  const rows = await store.all(
+    `SELECT state, COUNT(*) AS n FROM tasks ${where} GROUP BY state`,
+    params
+  );
+
+  return new Map(rows.map(row => [String(row.state), Number(row.n)]));
+};
+
+/**
+ * The first open tasks of every column, in one query.
  *
  * @param {TaskDeps} deps - The store
+ * @param {TaskQuery} query - Readable projects, filters, the sort and how many
+ * a column shows
+ * @param {Record<string, readonly TaskProgress[]>} columns - The states of each
+ * column, as named in code
+ * @returns {Promise<Row[]>} The tasks, those of one column in their order
+ */
+export const columnHeads = async ({ store }, query, columns) => {
+  const { sort = 'order', limit = 20 } = query;
+  const { where, params } = whereClause([
+    ...filtersOf(query),
+    ["stage = 'open'"],
+  ]);
+  const column = Object.entries(columns)
+    .map(
+      ([id, states]) =>
+        `WHEN state IN (${states.map(state => `'${state}'`).join(', ')}) THEN '${id}'`
+    )
+    .join(' ');
+  // Only ids are ranked: sorting would otherwise copy the texts of all.
+  const rows = await store.all(
+    `SELECT tasks.* FROM (
+       SELECT id AS card, ROW_NUMBER() OVER (
+         PARTITION BY CASE ${column} END ORDER BY ${ORDERS[sort]}) AS place
+       FROM tasks ${where}
+     ) AS ranked JOIN tasks ON tasks.id = ranked.card
+     WHERE ranked.place <= ? ORDER BY ranked.place`,
+    [...params, limit]
+  );
+
+  return rows;
+};
+
+/**
+ * Where the open tasks of some projects begin and end.
+ *
+ * @param {TaskDeps} deps - The store
+ * @param {string[]} projects - Their ids
  * @returns {Promise<Map<string, { first: number, last: number }>>} The ranks by
  * project
  */
-export const openEnds = async ({ store }) => {
+export const openEnds = async ({ store }, projects) => {
+  if (projects.length === 0) {
+    return new Map();
+  }
+
   const rows = await store.all(
     `SELECT project_id, MIN(rank) AS first, MAX(rank) AS last FROM tasks
-     WHERE stage = 'open' GROUP BY project_id`
+     WHERE stage = 'open' AND project_id IN ${sqlList(projects)}
+     GROUP BY project_id`,
+    projects
   );
 
   return new Map(

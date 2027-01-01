@@ -6,7 +6,8 @@ import { addIssue, openIssues } from './import.mjs';
 import { candidates, link, unlink } from './links.mjs';
 import { startPreview } from './preview.mjs';
 import { findTask } from './rows.mjs';
-import { settle, start } from './start.mjs';
+import { settle } from './saved.mjs';
+import { start } from './start.mjs';
 import { list, taskOfJob, view } from './views.mjs';
 import { add, move, update } from './write.mjs';
 

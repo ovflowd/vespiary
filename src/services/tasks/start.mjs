@@ -4,13 +4,14 @@ import { conflict } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 
 import { landingRefusal } from './landing.mjs';
-import { findTask, toTask } from './rows.mjs';
-import { runsOf, standings, startable } from './standing.mjs';
+import { findTask } from './rows.mjs';
+import { runsOf, startable } from './standing.mjs';
 import { assertFresh, taskStart } from './write.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Actor } from '../types.d.ts' */
 /** @import { PlannedTask, TaskDeps } from './types.d.ts' */
+/** @import { toTask } from './rows.mjs' */
 /** @import { Starter } from './words.mjs' */
 
 /**
@@ -45,10 +46,14 @@ const assertStartable = async (deps, task) => {
  * @returns {Promise<void>}
  */
 const claim = async ({ store, clock }, task, jobId) => {
+  const now = clock.now();
+  // Its one job at work was just queued, so nothing needs working out.
   const { changes } = await store.run(
-    `UPDATE tasks SET job_id = ?, revision = revision + 1, updated_at = ?
+    `UPDATE tasks SET job_id = ?, state = 'queued', state_reason = NULL,
+       work_id = ?, startable = 0, state_at = ?, revision = revision + 1,
+       updated_at = ?
      WHERE id = ? AND revision = ? AND stage = 'open' AND person_id IS NULL`,
-    [jobId, clock.now(), task.id, task.revision]
+    [jobId, jobId, now, now, task.id, task.revision]
   );
 
   if (!changes) {
@@ -132,43 +137,4 @@ export const start = async (deps, { id, input }, actor) => {
   );
 
   return findTask(deps, id);
-};
-
-/**
- * Marks the tasks done whose work landed, while their jobs are still there to
- * say so.
- *
- * @param {TaskDeps} deps - The store, projects and settings
- * @returns {Promise<number>} How many
- */
-export const settle = async deps => {
-  const rows = await deps.store.all(
-    `SELECT * FROM tasks WHERE stage = 'open' AND (job_id IS NOT NULL OR
-       id IN (SELECT task_id FROM jobs
-         WHERE task_linked = 1 AND task_id IS NOT NULL))`
-  );
-
-  if (rows.length === 0) {
-    return 0;
-  }
-
-  const tasks = rows.map(toTask);
-  const at = await standings(deps, tasks);
-  const done = tasks.filter(task => at.get(task.id)?.state === 'done');
-
-  if (done.length > 0) {
-    await deps.tx.run(async () => {
-      for (const task of done) {
-        await deps.store.run(
-          `UPDATE tasks SET stage = 'done', done_by = 'vespiary',
-             revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
-          [deps.clock.now(), task.id, task.revision]
-        );
-      }
-
-      await deps.tx.changed('task');
-    });
-  }
-
-  return done.length;
 };

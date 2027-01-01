@@ -12,6 +12,7 @@ import { fromJson } from '#store/columns.mjs';
 import { forUpdate, sqlList, textSearch, whereClause } from '#store/sql.mjs';
 
 import { findTask } from './rows.mjs';
+import { refresh } from './saved.mjs';
 import { runsOf, standsForItself } from './standing.mjs';
 import { holdIssueWork } from './words.mjs';
 
@@ -131,11 +132,12 @@ const assertFree = async (deps, task, job) => {
  * @param {TaskDeps} deps - The transaction
  * @param {string} id - A task whose jobs changed
  */
-const touch = async ({ store, clock }, id) => {
-  await store.run(
+const touch = async (deps, id) => {
+  await deps.store.run(
     'UPDATE tasks SET revision = revision + 1, updated_at = ? WHERE id = ?',
-    [clock.now(), id]
+    [deps.clock.now(), id]
   );
+  await refresh(deps, id);
 };
 
 /**

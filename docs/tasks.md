@@ -32,6 +32,10 @@ A task's jobs set its state. You only mark a task done or leave it out.
 A task follows the newest of its jobs that changes files. A read-only job counts only while it runs,
 or when the task has no other. While any job of the task runs or waits to run, the task says so.
 
+The table and the board show the state saved on each task. They are a few seconds behind a job, and
+up to a minute behind what happens to its work afterwards, such as a landing or a merged pull
+request. A task's own details are always current.
+
 A job that only succeeded does not make a task done: its work has to land, through the merge queue
 or a pull request that the Git host says was merged at that commit. If the work got there another
 way, or there was nothing to change, choose **Mark as done**.

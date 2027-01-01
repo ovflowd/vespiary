@@ -5,6 +5,7 @@ import { askedBy } from '#git/contributors.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
 import { finish, head } from '#test/review.mjs';
+import { assertSaved } from '#test/saved-tasks.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -107,6 +108,39 @@ const enroll = async (t, project, id, state) => {
   const lane = await readLane(t, project);
   const entries = [{ id, series: id, state }];
   await t.services.kv.set('merge.queue', lane.key, { ...lane, entries });
+};
+
+/**
+ * Open tasks whose job is gone, saved as if it still waited.
+ *
+ * @param {TestServices} t - The services
+ * @param {string} project - Their project
+ * @param {number} from - The first number
+ * @param {number} to - The last one
+ */
+const fallenBehind = async (t, project, from, to) => {
+  await t.store.run(
+    `INSERT INTO tasks (id, project_id, title, rank, writers, created_by,
+       created_at, updated_at, job_id, state, startable)
+     WITH RECURSIVE n(i) AS (SELECT CAST(? AS INTEGER) UNION ALL
+       SELECT i + 1 FROM n WHERE i < ?)
+     SELECT 'tk_' || i, ?, 'task', i, '[]', 'cli', 1, 1, 'j_gone', 'queued', 0
+     FROM n`,
+    [from, to, project]
+  );
+};
+
+/**
+ * @param {TestServices} t - The services
+ * @returns {Promise<Record<string, number>>} How many tasks are saved in each
+ * state
+ */
+const savedStates = async t => {
+  const rows = await t.store.all(
+    'SELECT state, COUNT(*) AS n FROM tasks GROUP BY state'
+  );
+
+  return Object.fromEntries(rows.map(row => [row.state, Number(row.n)]));
 };
 
 /**
@@ -309,6 +343,7 @@ for (const driver of DRIVERS) {
       await change(theirs.id, { stage: 'done' });
       const done = await tasks.view(theirs.id);
       assert.deepEqual([done.state, done.doneBy], ['done', writer.by]);
+      await assertSaved(t);
     });
 
     it('refuses a change made from an older copy', async () => {
@@ -351,6 +386,7 @@ for (const driver of DRIVERS) {
         [started.state, started.startable, started.jobId],
         ['queued', false, jobs[0]?.id]
       );
+      await assertSaved(t);
     });
 
     it('refuses a start where nothing would land the work', async () => {
@@ -406,6 +442,8 @@ for (const driver of DRIVERS) {
         assert.equal(view.startable, false);
         await assert.rejects(start(t, view), { code: 'E_CONFLICT' });
       }
+
+      await assertSaved(t);
     });
 
     it('says how far a task is from its job', async () => {
@@ -462,6 +500,8 @@ for (const driver of DRIVERS) {
         await enroll(t, project, id, entry ?? 'retired');
         const seen = await standing(t, task.id);
         assert.deepEqual(seen, [state, reason], JSON.stringify(columns));
+        await t.services.tasks.settle();
+        await assertSaved(t);
       }
     });
 
@@ -485,6 +525,8 @@ for (const driver of DRIVERS) {
       assert.deepEqual(deleted, ['needs-you', 'Its job was deleted.']);
       const again = await t.services.tasks.view(lost.id);
       assert.equal(again.startable, true);
+      await t.services.tasks.settle();
+      await assertSaved(t);
     });
 
     it('carries the task to reviews, reruns and sub-jobs, not to follow-ups', async () => {
@@ -540,6 +582,8 @@ for (const driver of DRIVERS) {
         seen.push(tied);
       }
       assert.deepEqual(seen, [task.id, task.id, null, null, null]);
+      await t.services.tasks.settle();
+      await assertSaved(t);
     });
 
     it('notes the task on what its jobs used', async () => {
@@ -598,6 +642,412 @@ for (const driver of DRIVERS) {
       const ctx = /** @type {any} */ ({ services: t.services });
       const { names } = await askedBy(ctx, lane, [part]);
       assert.deepEqual(new Set(names), new Set([ana.by, cris.by, lee.by]));
+    });
+  });
+
+  describe(`saved state of tasks (${driver})`, () => {
+    it('saves what a change does at once', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks, people } = t.services;
+      const sam = await people.create({ name: 'Sam', roles: ['member'] });
+      const task = await add(t, project, 'work');
+      await tasks.add(
+        { project: project.id, title: 'held', person: sam.id },
+        cli
+      );
+      await assertSaved(t);
+      /**
+       * @param {Record<string, unknown>} patch - What changes
+       * @returns {Promise<unknown[]>} How the list shows the first task then
+       */
+      const change = async patch => {
+        const { revision } = await tasks.find(task.id);
+        await tasks.update({ id: task.id, input: { revision, ...patch } }, cli);
+        await assertSaved(t);
+        const page = await tasks.list({ scope: null });
+        const shown = page.tasks.find(item => item.id === task.id);
+
+        return [shown?.state, shown?.startable];
+      };
+
+      const given = await change({ person: sam.id });
+      const taken = await change({ person: null });
+      const done = await change({ stage: 'done' });
+      const reopened = await change({ stage: 'open' });
+      const out = await change({ stage: 'dropped' });
+      const back = await change({ stage: 'open' });
+      const unstarted = await tasks.view(task.id);
+      await start(t, unstarted);
+      await assertSaved(t);
+      const queued = await tasks.list({ scope: null, state: 'active' });
+
+      assert.deepEqual(
+        [given, taken, done, reopened, out, back],
+        [
+          ['todo', false],
+          ['todo', true],
+          ['done', false],
+          ['todo', true],
+          ['left-out', false],
+          ['todo', true],
+        ]
+      );
+      assert.deepEqual(
+        queued.tasks.map(item => [item.id, item.state, item.startable]),
+        [[task.id, 'queued', false]]
+      );
+    });
+
+    it('changes neither revision nor time, and tells open pages once', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const task = await add(t, project, 'work');
+      const id = await start(t, task);
+      await set(t, id, { state: 'failed' });
+      const before = await tasks.find(task.id);
+      /** @returns {number} The signals that tasks changed */
+      const signals = () =>
+        t.eventsOf('data.changed').filter(event => event.data.area === 'task')
+          .length;
+      /** @returns {Promise<unknown[]>} What is saved */
+      const row = async () => {
+        const saved = await t.store.get(
+          'SELECT state, state_reason, state_at FROM tasks WHERE id = ?',
+          [task.id]
+        );
+
+        return [saved?.state, saved?.state_reason, Number(saved?.state_at)];
+      };
+      const told = signals();
+      const stale = await row();
+      t.clock.advance(1000);
+
+      const done = await tasks.settle();
+      const first = await row();
+      const once = signals();
+      t.clock.advance(1000);
+      await tasks.settle();
+      const second = await row();
+
+      const after = await tasks.find(task.id);
+      assert.equal(done, 0);
+      assert.deepEqual(stale.slice(0, 2), ['queued', null]);
+      assert.deepEqual(first, [
+        'needs-you',
+        'Its job failed.',
+        t.clock.now() - 1000,
+      ]);
+      assert.deepEqual(second, first);
+      assert.deepEqual([once - told, signals() - once], [1, 0]);
+      assert.deepEqual(
+        [after.revision, after.updatedAt],
+        [before.revision, before.updatedAt]
+      );
+    });
+
+    it('does not write over a task that changed while it was worked out', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const task = await add(t, project, 'work');
+      const id = await start(t, task);
+      await set(t, id, { state: 'failed' });
+      const { run } = t.store;
+      t.store.run = async (sql, params) => {
+        if (sql.startsWith('UPDATE tasks SET state')) {
+          await run('UPDATE tasks SET revision = revision + 1');
+        }
+
+        return run(sql, params);
+      };
+
+      await tasks.settle();
+      t.store.run = run;
+      const skipped = await t.store.get('SELECT state FROM tasks');
+      await tasks.settle();
+
+      assert.equal(skipped?.state, 'queued');
+      await assertSaved(t);
+    });
+
+    it('looks only at the tasks whose jobs changed since a time', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const quiet = await add(t, project, 'quiet');
+      const busy = await add(t, project, 'busy');
+      const old = await start(t, quiet);
+      const fresh = await start(t, busy);
+      await set(t, old, { state: 'failed' });
+      t.clock.advance(1000);
+      const since = t.clock.now();
+      await set(t, fresh, { state: 'failed', updated_at: since });
+      /** @returns {Promise<string[]>} The states as listed */
+      const states = async () => {
+        const page = await tasks.list({ scope: null });
+
+        return page.tasks.map(task => task.state);
+      };
+
+      await tasks.settle({ since });
+      const changed = await states();
+      await tasks.settle();
+      const every = await states();
+
+      assert.deepEqual(
+        [changed, every],
+        [
+          ['queued', 'needs-you'],
+          ['needs-you', 'needs-you'],
+        ]
+      );
+    });
+
+    it('finds landings and changed jobs by an index', async test => {
+      if (driver !== 'sqlite') {
+        test.skip('PostgreSQL walks a table this small');
+        return;
+      }
+
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const task = await add(t, project, 'work');
+      await start(t, task);
+      const { all } = t.store;
+      /** @type {{ sql: string, params: any }[]} */
+      const asked = [];
+      t.store.all = (sql, params) => {
+        asked.push({ sql, params });
+
+        return all(sql, params);
+      };
+      await tasks.settle({ since: 0 });
+      t.store.all = all;
+      /**
+       * @param {string} part - What the statement has
+       * @returns {Promise<string>} How the database runs it
+       */
+      const plan = async part => {
+        const found = asked.find(({ sql }) => sql.includes(part));
+        const steps = await all(
+          `EXPLAIN QUERY PLAN ${found?.sql}`,
+          found?.params
+        );
+
+        return steps.map(step => step.detail).join('; ');
+      };
+
+      const landings = await plan('FROM audit');
+      const changed = await plan('updated_at >= ?');
+
+      assert.match(landings, /INDEX audit_landings /);
+      assert.match(changed, /INDEX jobs_task_changed /);
+    });
+
+    it('settles a task with more jobs than one statement binds', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const task = await add(t, project, 'work');
+      // Two values each, over the 32,766 of SQLite and the 65,535 of PostgreSQL.
+      await t.store.run(
+        `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode,
+           task_id, task_linked, created_by, created_at, updated_at, state,
+           rank, max_attempts)
+         WITH RECURSIVE n(i) AS (SELECT 100000 UNION ALL
+           SELECT i + 1 FROM n WHERE i < 132999)
+         SELECT 'j_' || i, ?, 'x', 'x', 'agent', 'claude', 'rw', ?, 1, 'cli',
+           1, 1, 'failed', i, 1 FROM n`,
+        [project.id, task.id]
+      );
+
+      await tasks.settle();
+
+      const saved = await t.store.get(
+        'SELECT state, state_reason, work_id FROM tasks'
+      );
+      assert.deepEqual(
+        [saved?.state, saved?.state_reason, saved?.work_id],
+        ['needs-you', 'Its job failed.', 'j_132999']
+      );
+    });
+
+    it('works out a batch of tasks at a time', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      await fallenBehind(t, project.id, 1001, 1450);
+      const { all } = t.store;
+      /** @type {number[]} */
+      const batches = [];
+      t.store.all = (sql, params) => {
+        if (sql.includes('FROM jobs WHERE task_id IN')) {
+          batches.push(Object.keys(params ?? []).length);
+        }
+
+        return all(sql, params);
+      };
+
+      await t.services.tasks.settle();
+      t.store.all = all;
+
+      const states = await savedStates(t);
+      assert.deepEqual(batches, [200, 200, 50]);
+      assert.deepEqual(states, { 'needs-you': 450 });
+    });
+
+    it('goes on past a project it cannot work out', async () => {
+      await using t = await open(driver);
+      const demo = await repository(t, 'demo');
+      const other = await repository(t, 'other');
+      // The broken one comes first, in the same batch as the other one.
+      const [broken, fine] = [demo.id, other.id].toSorted();
+      await fallenBehind(t, String(broken), 1000, 1000);
+      await fallenBehind(t, String(fine), 1001, 1449);
+      const { all } = t.store;
+      t.store.all = async (sql, params) => {
+        if (
+          sql.includes('FROM jobs WHERE task_id IN') &&
+          Object.values(params ?? []).includes('tk_1000')
+        ) {
+          throw new Error('broken records');
+        }
+
+        const rows = await all(sql, params);
+
+        return rows;
+      };
+
+      await assert.rejects(t.services.tasks.settle(), /broken records/);
+      t.store.all = all;
+
+      const states = await savedStates(t);
+      assert.deepEqual(states, { 'needs-you': 449, queued: 1 });
+    });
+
+    it('keeps up with a linked job that is deleted', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks, queue } = t.services;
+      const task = await add(t, project, 'work');
+      const job = await queue.enqueue(
+        { project: project.id, title: 'x', prompt: 'x' },
+        actor
+      );
+      await tasks.link(task.id, { job: job.id });
+      await assertSaved(t);
+      await t.store.run('DELETE FROM jobs WHERE id = ?', [job.id]);
+
+      await tasks.settle();
+
+      await assertSaved(t);
+    });
+
+    it('offers Start again once nobody has the task', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks, people } = t.services;
+      const sam = await people.create({ name: 'Sam', roles: ['member'] });
+      await tasks.add(
+        { project: project.id, title: 'held', person: sam.id },
+        cli
+      );
+      // As an older version does after a rollback: it saves no state.
+      await t.store.run('UPDATE tasks SET person_id = NULL');
+
+      await tasks.settle();
+
+      await assertSaved(t);
+    });
+
+    it('answers 10,000 tasks with as many queries as 10', async () => {
+      await using t = await open(driver);
+      const { store } = t;
+      const { tasks } = t.services;
+      /** @type {string[]} */
+      const projects = [];
+
+      for (let index = 0; index < 25; index += 1) {
+        const project = await repository(t, `demo-${index}`);
+        projects.push(project.id);
+      }
+
+      /**
+       * Every third task is done, and of the open ones each column gets some.
+       *
+       * @param {number} from - The first number
+       * @param {number} to - The last one
+       */
+      const fill = async (from, to) => {
+        for (const [index, project] of projects.entries()) {
+          await store.run(
+            `INSERT INTO tasks (id, project_id, title, rank, writers,
+               created_by, created_at, updated_at, stage, state)
+             WITH RECURSIVE n(i) AS (SELECT CAST(? AS INTEGER) UNION ALL
+               SELECT i + 1 FROM n WHERE i < ?)
+             SELECT 'tk_' || i, ?, 'task ' || i, i, '[]', 'cli', 1, i,
+               CASE WHEN i % 3 = 0 THEN 'done' ELSE 'open' END,
+               CASE WHEN i % 3 = 0 THEN 'done' WHEN i % 7 = 0 THEN 'needs-you'
+                 WHEN i % 5 = 0 THEN 'running' ELSE 'todo' END
+             FROM n WHERE i % 25 = ?`,
+            [from, to, project, index]
+          );
+        }
+      };
+      const pages = /** @type {const} */ ([
+        { view: 'board' },
+        { state: 'active', offset: 5 },
+        { state: 'needs-you' },
+        { state: 'done' },
+        { state: 'open', sort: 'title' },
+        {},
+      ]);
+      /** @returns {Promise<string[][]>} The statements of each page */
+      const read = async () => {
+        const { all, get } = store;
+        /** @type {string[][]} */
+        const seen = [];
+        /**
+         * @template {(...args: any[]) => any} T
+         * @param {T} query - A query method
+         * @returns {T} The same, noting what it is asked
+         */
+        const noted = query =>
+          /** @type {T} */ (
+            (sql, params) => {
+              seen.at(-1)?.push(sql.replaceAll(/\?(?:,\s*\?)+/g, '?'));
+
+              return query(sql, params);
+            }
+          );
+        Object.assign(store, { all: noted(all), get: noted(get) });
+
+        for (const page of pages) {
+          seen.push([]);
+          await tasks.list({ scope: null, limit: 25, ...page });
+        }
+
+        Object.assign(store, { all, get });
+
+        return seen;
+      };
+
+      await fill(1, 100);
+      const few = await read();
+      await fill(101, 10_000);
+      const many = await read();
+      const board = await tasks.list({ scope: null, view: 'board' });
+
+      assert.deepEqual(many, few);
+      assert.deepEqual(board.columns, {
+        todo: 4571,
+        active: 1144,
+        'needs-you': 952,
+      });
+      assert.equal(board.open, 6667);
+      assert.equal(board.tasks.length, 60);
     });
   });
 }

@@ -12,6 +12,7 @@ import { assignments } from '#store/sql.mjs';
 import { ACTIVE_STATES } from '../constants.mjs';
 import { lockProject } from '../queue/rows.mjs';
 import { findTask } from './rows.mjs';
+import { refresh } from './saved.mjs';
 
 /** @import { Project } from '../types.d.ts' */
 /** @import { PlannedTask, TaskDeps, TaskIssue, TaskWriter } from './types.d.ts' */
@@ -186,8 +187,9 @@ export const insert = async (deps, task, writer) => {
     await assertIssueFree(deps, project, linked);
     await deps.store.run(
       `INSERT INTO tasks (id, project_id, title, body, rank, person_id, issue,
-         issue_url, writers, created_by, created_at, updated_at, from_issue)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         issue_url, writers, created_by, created_at, updated_at, from_issue,
+         startable, state_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         project,
@@ -202,6 +204,8 @@ export const insert = async (deps, task, writer) => {
         now,
         now,
         task.fromIssue ? 1 : 0,
+        who ? 0 : 1,
+        now,
       ]
     );
 
@@ -451,6 +455,7 @@ export const update = async (deps, { id, input }, writer) => {
       `UPDATE tasks SET ${set}, revision = revision + 1, updated_at = ? WHERE id = ?`,
       [...params, deps.clock.now(), id]
     );
+    await refresh(deps, id);
 
     return findTask(deps, id);
   });

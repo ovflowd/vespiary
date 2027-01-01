@@ -1,8 +1,18 @@
 /** Tasks as they are read: with how far they are, listed or as a board. */
 
-import { findTask, openEnds, pageRows, toTask } from './rows.mjs';
-import { runsOf, standings, standsForItself } from './standing.mjs';
+import {
+  columnHeads,
+  findTask,
+  openEnds,
+  pageRows,
+  stageCounts,
+  stateCounts,
+  toTask,
+} from './rows.mjs';
+import { runsOf, settled, standings, standsForItself } from './standing.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Standing } from './standing.mjs' */
 /** @import { TaskColumn, TaskDeps, TaskDetail, TaskPage, TaskProgress, TaskQuery, TaskView } from './types.d.ts' */
 
 /**
@@ -26,22 +36,25 @@ const STAGES = /** @type {const} */ ({
 const SHOWN_JOBS = 20;
 
 /**
- * @param {TaskDeps} deps - The store, projects and settings
+ * @param {TaskDeps} deps - The store
  * @param {ReturnType<typeof toTask>[]} tasks - Stored tasks
- * @returns {Promise<TaskView[]>} Each with how far it is
+ * @param {(task: ReturnType<typeof toTask>, index: number) => Standing} standingOf
+ * - How far each is
+ * @returns {Promise<TaskView[]>} Each with that, and its place in its project
  */
-const views = async (deps, tasks) => {
-  const at = await standings(deps, tasks);
-  const ends = await openEnds(deps);
+const placed = async (deps, tasks, standingOf) => {
+  const open = tasks.filter(task => task.stage === 'open');
+  const ends = await openEnds(deps, [
+    ...new Set(open.map(task => task.projectId)),
+  ]);
 
-  return tasks.map(({ writers: _writers, rank, ...task }) => {
+  return tasks.map((stored, index) => {
+    const { writers: _writers, rank, ...task } = stored;
     const end = task.stage === 'open' ? ends.get(task.projectId) : undefined;
 
     return {
       ...task,
-      .../** @type {NonNullable<ReturnType<typeof at.get>>} */ (
-        at.get(task.id)
-      ),
+      ...standingOf(stored, index),
       first: end?.first === rank,
       last: end?.last === rank,
     };
@@ -49,30 +62,77 @@ const views = async (deps, tasks) => {
 };
 
 /**
- * How far an open task is comes from its jobs, so all open ones are read to
- * tell them apart. A project has a limit of them.
+ * An open task says how far it is with what was saved on it. A closed one needs
+ * no saved state, and names the job it has now.
  *
  * @param {TaskDeps} deps - The store
- * @param {TaskQuery} query - Readable projects, filters and the sort
- * @returns {Promise<{ counts: Omit<TaskPage, 'tasks' | 'total' | 'offset'>, inColumn: (column: TaskColumn) => TaskView[] }>}
- * The open tasks by column, and how many tasks there are
+ * @param {Row[]} rows - Stored tasks
+ * @returns {Promise<TaskView[]>} Them as a list shows them
  */
-const openColumns = async (deps, query) => {
-  const { rows, open, done, leftOut } = await pageRows(deps, {
-    ...query,
-    stage: 'open',
-    limit: undefined,
+const listed = async (deps, rows) => {
+  const tasks = rows.map(toTask);
+  const runs = await runsOf(
+    deps,
+    tasks.filter(task => task.stage !== 'open')
+  );
+
+  return placed(deps, tasks, (task, index) => {
+    if (task.stage !== 'open') {
+      const own = runs.get(task.id) ?? [];
+      const at = /** @type {NonNullable<ReturnType<typeof settled>>} */ (
+        settled(task, own)
+      );
+
+      return { ...at, startable: false };
+    }
+
+    const row = /** @type {Row} */ (rows[index]);
+
+    return {
+      state: /** @type {TaskProgress} */ (row.state),
+      reason: row.state_reason === null ? null : String(row.state_reason),
+      workId: row.work_id === null ? null : String(row.work_id),
+      // An older member may have given it to a person since.
+      startable: Boolean(row.startable) && !task.personId,
+    };
   });
-  const tasks = await views(deps, rows.map(toTask));
+};
 
-  /**
-   * @param {TaskColumn} column - A column of the board
-   * @returns {TaskView[]} Its tasks
-   */
-  const inColumn = column =>
-    tasks.filter(task => COLUMNS[column].includes(task.state));
+/**
+ * @param {TaskDeps} deps - The store, projects and settings
+ * @param {ReturnType<typeof toTask>} task - A stored task
+ * @returns {Promise<TaskView>} It, with how far its jobs say it is now
+ */
+const live = async (deps, task) => {
+  const at = await standings(deps, [task]);
+  const [shown] = await placed(
+    deps,
+    [task],
+    () => /** @type {Standing} */ (at.get(task.id))
+  );
 
-  return { counts: { open, done, leftOut }, inColumn };
+  return /** @type {TaskView} */ (shown);
+};
+
+/**
+ * @param {TaskDeps} deps - The store
+ * @param {TaskQuery} query - Readable projects, filters and the sort
+ * @returns {Promise<{ counts: Omit<TaskPage, 'tasks' | 'total' | 'offset' | 'columns'>, columns: Record<TaskColumn, number> }>}
+ * How many tasks there are by stage, and in each column
+ */
+const countColumns = async (deps, query) => {
+  const counts = await stageCounts(deps, query);
+  const byState = await stateCounts(deps, query);
+  const columns = /** @type {Record<TaskColumn, number>} */ (
+    Object.fromEntries(
+      Object.entries(COLUMNS).map(([id, states]) => [
+        id,
+        states.reduce((sum, state) => sum + (byState.get(state) ?? 0), 0),
+      ])
+    )
+  );
+
+  return { counts, columns };
 };
 
 /**
@@ -82,22 +142,18 @@ const openColumns = async (deps, query) => {
  * @returns {Promise<TaskPage>} The first tasks of each column, one after another
  */
 const board = async (deps, query) => {
-  const { limit = 20 } = query;
-  const { counts, inColumn } = await openColumns(deps, query);
-  const all = Object.keys(COLUMNS).map(id => {
-    const column = /** @type {TaskColumn} */ (id);
-
-    return [column, inColumn(column)];
-  });
-  const columns = /** @type {Record<TaskColumn, number>} */ (
-    Object.fromEntries(all.map(([id, tasks]) => [id, tasks.length]))
+  const { counts, columns } = await countColumns(deps, query);
+  const rows = await columnHeads(deps, query, COLUMNS);
+  const found = await listed(
+    deps,
+    Object.values(COLUMNS).flatMap(states =>
+      rows.filter(row =>
+        states.includes(/** @type {TaskProgress} */ (row.state))
+      )
+    )
   );
   // A card shows no text, and a board has hundreds.
-  const tasks = all.flatMap(([, own]) =>
-    /** @type {TaskView[]} */ (own)
-      .slice(0, limit)
-      .map(({ body: _body, ...card }) => card)
-  );
+  const tasks = found.map(({ body: _body, ...card }) => card);
 
   return { tasks, total: counts.open, offset: 0, ...counts, columns };
 };
@@ -109,15 +165,17 @@ const board = async (deps, query) => {
  */
 const columnPage = async (deps, query) => {
   const { state, offset = 0, limit = 50 } = query;
-  const { counts, inColumn } = await openColumns(deps, query);
-  const found = inColumn(state);
+  const { counts, columns } = await countColumns(deps, query);
+  const { rows } = await pageRows(deps, {
+    ...query,
+    states: COLUMNS[state],
+    offset,
+    limit,
+  });
+  const tasks = await listed(deps, rows);
+  const total = columns[state];
 
-  return {
-    tasks: found.slice(offset, offset + limit),
-    total: found.length,
-    offset: Math.min(offset, found.length),
-    ...counts,
-  };
+  return { tasks, total, offset: Math.min(offset, total), ...counts };
 };
 
 /**
@@ -144,7 +202,7 @@ export const list = async (deps, query) => {
     stage: state && STAGES[/** @type {keyof typeof STAGES} */ (state)],
     limit,
   });
-  const tasks = await views(deps, rows.map(toTask));
+  const tasks = await listed(deps, rows);
 
   return {
     tasks,
@@ -163,12 +221,12 @@ export const list = async (deps, query) => {
  */
 export const view = async (deps, id) => {
   const task = await findTask(deps, id);
-  const [shown] = await views(deps, [task]);
+  const shown = await live(deps, task);
   const runs = await runsOf(deps, [task]);
   const own = (runs.get(id) ?? []).filter(standsForItself).toReversed();
 
   return {
-    .../** @type {TaskView} */ (shown),
+    ...shown,
     jobs: own.slice(0, SHOWN_JOBS).map(job => ({
       id: String(job.id),
       title: String(job.title),
@@ -204,10 +262,7 @@ export const taskOfJob = async (deps, jobId) => {
     return null;
   }
 
-  const [shown] = await views(deps, [task]);
+  const shown = await live(deps, task);
 
-  return {
-    .../** @type {TaskView} */ (shown),
-    jobLinked: Boolean(job.task_linked),
-  };
+  return { ...shown, jobLinked: Boolean(job.task_linked) };
 };

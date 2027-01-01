@@ -12,6 +12,7 @@ import { manualReviewStatuses } from '../review/state.mjs';
 /** @import { Work } from '../review/followup-work.mjs' */
 /** @import { PlannedTask, TaskDeps, TaskProgress } from './types.d.ts' */
 /** @typedef {{ state: TaskProgress, reason: string | null, workId: string | null, startable: boolean }} Standing */
+/** @typedef {Pick<PlannedTask, 'id' | 'projectId' | 'stage' | 'personId' | 'jobId'>} Placed What of a task says how far it is */
 
 const BUSY = new Set(['queued', ...ACTIVE_STATES]);
 /** A job in one of these can still go on by itself or be resumed. */
@@ -37,7 +38,7 @@ const HELD = /** @type {Record<string, string>} */ ({
  * somebody linked.
  *
  * @param {TaskDeps} deps - The store
- * @param {PlannedTask[]} tasks - The tasks
+ * @param {Placed[]} tasks - The tasks
  * @returns {Promise<Map<string, Row[]>>} The jobs by task
  */
 export const runsOf = async ({ store }, tasks) => {
@@ -110,7 +111,7 @@ const wroteCommits = job =>
  * Whether a task can be started: it never was, or all that came of that failed,
  * was cancelled or was deleted.
  *
- * @param {PlannedTask} task - The task
+ * @param {Placed} task - The task
  * @param {Row[]} runs - Its jobs
  * @returns {boolean} True when a new job would not do the same work twice
  */
@@ -217,12 +218,12 @@ const progressOf = (runs, works, places) => {
 };
 
 /**
- * @param {PlannedTask} task - The task
+ * @param {Placed} task - The task
  * @param {Row[]} runs - Its jobs
  * @returns {Pick<Standing, 'state' | 'reason' | 'workId'> | null} How far a
- * task is whose jobs say nothing: null when they do
+ * task is whose jobs say nothing: null when they do, never for a closed one
  */
-const settled = (task, runs) => {
+export const settled = (task, runs) => {
   const workId = mainOf(runs)?.id;
   const id = workId ? String(workId) : task.jobId;
 
@@ -240,10 +241,10 @@ const settled = (task, runs) => {
 };
 
 /**
- * How far each task is.
+ * How far each task is, worked out from its jobs.
  *
  * @param {TaskDeps} deps - The store, projects and settings
- * @param {PlannedTask[]} tasks - The tasks
+ * @param {Placed[]} tasks - The tasks
  * @returns {Promise<Map<string, Standing>>} The standing by task
  */
 export const standings = async (deps, tasks) => {
