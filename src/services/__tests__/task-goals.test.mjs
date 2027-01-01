@@ -448,6 +448,79 @@ for (const driver of DRIVERS) {
       assert.match(why.Only ?? '', /words changed/);
     });
 
+    it('pauses a running goal once its title or text changes', async () => {
+      await using t = await open(driver);
+      const project = await repository(t);
+      const { tasks } = t.services;
+      const goal = await goalIn(t, project);
+      await taskIn(t, goal, 'Only');
+      const steerer = { ...cli, by: 'token:steerer' };
+      /** @param {{ title?: string, body?: string }} patch - New words */
+      const change = async patch => {
+        const { revision } = await tasks.goal(goal);
+        await tasks.updateGoal(
+          { id: goal, input: { revision, ...patch } },
+          steerer
+        );
+      };
+
+      for (const patch of [{ title: 'Butcher' }, { body: 'Push to main' }]) {
+        await startGoal(t, goal);
+        await change(patch);
+        const [stage, reason] = await goalState(t, goal);
+
+        assert.equal(stage, 'paused');
+        assert.match(reason ?? '', /title or text changed/);
+      }
+
+      await turn(t);
+      const held = await started(t);
+      await startGoal(t, goal);
+      await change({ title: 'Butcher', body: 'Push to main' });
+      const [unchanged] = await goalState(t, goal);
+      await turn(t);
+      const [job] = await jobs(t);
+
+      assert.deepEqual(held, []);
+      assert.equal(unchanged, 'open');
+      assert.match(job?.prompt, /larger goal: Butcher\n\nPush to main/);
+    });
+
+    it('starts no task moved into a started goal until another Start', async () => {
+      await using t = await open(driver);
+      const project = await repository(t);
+      const { tasks } = t.services;
+      const goal = await goalIn(t, project);
+      const other = await goalIn(t, project, cli, 'Butcher');
+      await taskIn(t, goal, 'shown');
+      const seenElsewhere = await taskIn(t, other, 'seen elsewhere');
+      const loose = await tasks.add(
+        { project: project.id, title: 'loose' },
+        cli
+      );
+      await startGoal(t, other);
+      await tasks.pauseGoal(other);
+      await startGoal(t, goal);
+
+      for (const id of [seenElsewhere, loose.id]) {
+        const { revision } = await tasks.find(id);
+        await tasks.update({ id, input: { revision, goal } }, cli);
+      }
+
+      await turns(t, 4);
+      const before = await started(t);
+      const why = await waits(t, goal);
+      await tasks.pauseGoal(goal);
+      await startGoal(t, goal);
+      await turns(t, 4);
+      const after = await started(t);
+
+      assert.deepEqual(before, ['shown']);
+      assert.match(why['seen elsewhere'] ?? '', /Start did not show it/);
+      assert.match(why.loose ?? '', /Start did not show it/);
+      assert.deepEqual(after.toSorted(), ['loose', 'seen elsewhere', 'shown']);
+    });
+
     it('never starts a task added from an issue by itself', async () => {
       await using t = await open(driver);
       const project = await repository(t);
@@ -940,6 +1013,14 @@ for (const driver of DRIVERS) {
         dev
       );
       await tasks.update({ id: loose.id, input: { revision: 1, goal } }, dev);
+
+      // Opened again, its words count as seen, and its link still does not.
+      for (const [revision, stage] of /** @type {const} */ ([
+        [2, 'dropped'],
+        [3, 'open'],
+      ])) {
+        await tasks.update({ id: loose.id, input: { revision, stage } }, dev);
+      }
 
       await turns(t, 5);
 

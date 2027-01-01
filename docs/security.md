@@ -1328,7 +1328,8 @@ A [started goal](tasks.md#goals) queues the jobs of its tasks with nobody lookin
 - Only a person starts one, with the permission to steer work and to change the queue, after being
   shown every task's text. That permission is read again before each job, as is the token used.
 - It starts only tasks whose title, text and issue are as that person, or somebody who may steer
-  since, last saw or wrote them. Nothing from an issue or a Git host starts by itself.
+  since, last saw or wrote them. A task moved into the goal waits for another Start, and changing the
+  goal's title or text pauses it. Nothing from an issue or a Git host starts by itself.
 - A job may comment on and close its task's linked issue only when an owner started the goal and saw
   that link at Start, or linked it themselves since.
 - Each job counts as asked for by everybody whose words it is told, so the orchestrator approves its

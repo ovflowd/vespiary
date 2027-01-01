@@ -101,7 +101,12 @@ export const holdOf = (task, { started, needed }) => {
   }
 
   if (started && !task.jobId && task.vouched !== wordsDigest(task)) {
-    return 'Its words changed since this goal was started. Pause the goal and start it again.';
+    const why =
+      task.vouched === null
+        ? "This goal's Start did not show it."
+        : 'Its words changed since this goal was started.';
+
+    return `${why} Pause the goal and start it again.`;
   }
 
   return waitsFor(unmet(task, needed));

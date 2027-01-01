@@ -80,6 +80,13 @@ const textColumns = ({ title: name, body: text }, linked) => ({
 
 /**
  * @param {PlannedTask} task - The stored task
+ * @param {string | null | undefined} goal - The goal asked for, if any
+ * @returns {boolean} Whether it leaves where it is for that
+ */
+const movesTo = (task, goal) => goal !== undefined && goal !== task.goalId;
+
+/**
+ * @param {PlannedTask} task - The stored task
  * @param {{ goal?: string | null }} patch - What changes
  * @param {{ linked: TaskIssue | null | undefined, writer: TaskWriter, into: StoredGoal | null }} context
  * - The new issue, if it changes, who changes it, and the goal it is in after
@@ -95,7 +102,7 @@ const seenColumns = (task, { goal }, { linked, writer, into }) => {
   }
 
   // What one goal's starter saw says nothing about another goal.
-  return goal !== undefined && goal !== task.goalId ? { issue_seen: null } : {};
+  return movesTo(task, goal) ? { issue_seen: null } : {};
 };
 
 /**
@@ -118,19 +125,20 @@ const goalColumns = ({ goal, needs }) => ({
 export const changedColumns = (task, patch, { linked, writer, into }) => {
   const { title: name, body: text, person: who, stage } = patch;
   const wrote = writesWords(task, patch, linked);
-  const joins = Boolean(patch.goal) && patch.goal !== task.goalId;
+  const moves = movesTo(task, patch.goal);
   const writers = writersAfter(task, wrote, writer);
   const reopens = stage === 'open' && task.stage !== 'open';
-  // Who may steer vouches for what they write, bring into a started goal or
-  // open again there.
+  // Who may steer vouches for what they write or open again in a started goal.
+  // What they move into one waits for a Start that shows it.
   const vouches =
-    writer.steer && isStarted(into) && (wrote || joins || reopens);
+    !moves && writer.steer && isStarted(into) && (wrote || reopens);
 
   return {
     ...textColumns(patch, linked),
     ...(who !== undefined && { person_id: who }),
     ...goalColumns(patch),
     ...seenColumns(task, patch, { linked, writer, into }),
+    ...(moves && { vouched: null }),
     ...(vouches && {
       vouched: wordsDigest({
         title: name ?? task.title,

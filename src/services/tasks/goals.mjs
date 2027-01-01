@@ -26,6 +26,8 @@ import { digestOf, wordsDigest } from './vouch.mjs';
 /** @import { GoalDetail, GoalPage, GoalQuery, GoalStartPreview, GoalView, TaskDeps, TaskGoal, TaskWriter } from './types.d.ts' */
 
 const CHANGED = 'This goal changed meanwhile. Read it again.';
+const REWRITTEN =
+  'Its title or text changed. Resume it, which shows what it says now.';
 const title = z.string().trim().min(1).max(200);
 const body = z.string().max(GOAL_BODY_MAX);
 
@@ -464,7 +466,8 @@ export const addGoal = async (deps, input, writer) => {
 };
 
 /**
- * Changes the words of a goal, unless it changed since the writer read it.
+ * Changes the words of a goal, unless it changed since the writer read it. A
+ * running one pauses, as its jobs would be told words that no Start showed.
  *
  * @param {TaskDeps} deps - The store
  * @param {{ id: string, input: z.input<typeof goalPatch> }} change - The goal
@@ -487,6 +490,7 @@ export const updateGoal = async (deps, { id, input }, writer) => {
       [patch.title, goal.title],
       [patch.body, goal.body],
     ].some(([next, known]) => next !== undefined && next !== known);
+    const pauses = wrote && goal.stage === 'open';
     const writers = new Set(goal.writers);
 
     if (wrote && writer.personId) {
@@ -496,12 +500,17 @@ export const updateGoal = async (deps, { id, input }, writer) => {
     const { set, params } = assignments({
       ...patch,
       writers: toJson([...writers]),
+      ...(pauses && { stage: 'paused', reason: REWRITTEN }),
     });
     await deps.store.run(
       `UPDATE task_goals SET ${set}, revision = revision + 1, updated_at = ?
        WHERE id = ?`,
       [...params, deps.clock.now(), id]
     );
+
+    if (pauses) {
+      await deps.tx.changed('task');
+    }
   });
 };
 

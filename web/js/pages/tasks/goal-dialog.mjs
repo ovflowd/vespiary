@@ -99,7 +99,11 @@ export const GoalDialog = ({ goal, projects, chosen, onClose, onSaved }) => {
       value=${draft.body}
       onInput=${change('body')}
       maxlength=${TEXT_MAX}
-      hint="Whoever works on one of its tasks reads this."
+      hint=${
+        goal?.stage === 'open'
+          ? 'Whoever works on one of its tasks reads this. Changing it or the title pauses the goal until somebody resumes it.'
+          : 'Whoever works on one of its tasks reads this.'
+      }
     />
     ${submission.error && html`<p class="error" role="alert">${submission.error}</p>`}
     <${DialogActions}

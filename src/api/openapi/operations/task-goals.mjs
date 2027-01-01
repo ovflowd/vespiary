@@ -60,7 +60,7 @@ export const TASK_GOAL_OPERATIONS = [
     id: 'updateTaskGoal',
     tag: 'Tasks',
     summary: 'Change the words of a goal',
-    description: `\`revision\` is the one you read: a goal that changed since is a 409. Whoever may steer work changes every goal, others their own until it is started.`,
+    description: `\`revision\` is the one you read: a goal that changed since is a 409. Whoever may steer work changes every goal, others their own until it is started. Changing the title or body of a running goal pauses it until it is started again.`,
     roles: ADMIN,
     action: 'request',
     personOnly: true,

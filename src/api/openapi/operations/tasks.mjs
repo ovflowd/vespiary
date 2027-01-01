@@ -72,7 +72,7 @@ export const TASK_OPERATIONS = [
     id: 'updateTask',
     tag: 'Tasks',
     summary: 'Change a task, or close or reopen it',
-    description: `\`revision\` is the one you read: a task that changed since is a 409. \`stage\` marks it \`done\`, leaves it out as \`dropped\`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. \`goal\` moves it to another goal, or with null out of its goal, which drops what it waited for; \`needs\` sets that. In a started goal every change takes the right to steer work, other than marking a task of your own done. Whoever may steer work changes every task; whoever added one changes and leaves it out until it or its goal is started; whoever it is assigned to marks it done.`,
+    description: `\`revision\` is the one you read: a task that changed since is a 409. \`stage\` marks it \`done\`, leaves it out as \`dropped\`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. \`goal\` moves it to another goal, or with null out of its goal, which drops what it waited for; \`needs\` sets that. A started goal does not start a task moved into it until it is paused and started again. In a started goal every change takes the right to steer work, other than marking a task of your own done. Whoever may steer work changes every task; whoever added one changes and leaves it out until it or its goal is started; whoever it is assigned to marks it done.`,
     roles: ADMIN,
     action: 'request',
     personOnly: true,

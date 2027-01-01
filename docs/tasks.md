@@ -155,13 +155,15 @@ Vespiary then works through the goal:
 Vespiary never starts a task that a person does, or a
 [task added from an issue](#tasks-from-issues): the goal says so, and you start that one yourself.
 It also leaves a task whose title, text or issue changed without somebody who may steer vouching
-for it, such as through an older member of a cluster. Who may steer and opens a task again in a
-started goal vouches for it as it is.
+for it, such as through an older member of a cluster, and a task moved into a started goal. **Pause**
+and **Resume** show them and vouch for them. Who may steer and writes a new task into a started goal,
+or opens one again there, vouches for it as it is.
 
 **Pause** stops it from starting more tasks. Jobs at work go on. **Resume** shows the goal again, as
-it now is, and asks. Vespiary also pauses a goal, and says why, when whoever started it may no longer
-steer work and change the queue there, when the token they used ends, or when nothing would land the
-work any more. The state is kept in the database, so a restart carries on where it was.
+it now is, and asks. Changing the title or text of a running goal pauses it too, as its jobs are told
+both. Vespiary also pauses a goal, and says why, when whoever started it may no longer steer work and
+change the queue there, when the token they used ends, or when nothing would land the work any more.
+The state is kept in the database, so a restart carries on where it was.
 
 ### Rules of a goal
 
