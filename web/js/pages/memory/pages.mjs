@@ -1,4 +1,4 @@
-import { useMemo } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import { readPage } from '../../lib/pagination.mjs';
@@ -132,3 +132,24 @@ export function useMemoryPages(query) {
     },
   };
 }
+
+/** @param {{status:string,count:number}[] | undefined} groups - Unfiltered, readable totals
+ * @param {string} status - Selected status
+ * @param {() => void} showActive - Apply the Active status
+ */
+export const useSuggestionStatus = (groups, status, showActive) => {
+  const hasSuggestions = groups?.some(
+    group => group.status === 'pending' && group.count > 0
+  );
+  const hadSuggestions = useRef(false);
+  useLayoutEffect(() => {
+    if (hasSuggestions === undefined) {
+      return;
+    }
+    const emptied = hadSuggestions.current && !hasSuggestions;
+    hadSuggestions.current = hasSuggestions;
+    if (emptied && status === 'pending') {
+      showActive();
+    }
+  }, [hasSuggestions, status]);
+};
