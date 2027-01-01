@@ -20,6 +20,7 @@ import { createIntegrationsModule } from '#integrations/index.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { openStore } from '#store/index.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
@@ -292,7 +293,7 @@ describe('vespiary init (non-interactive)', () => {
         '--non-interactive',
         '--json',
       ],
-      { env: { ...env, PATH: `${bin}:/usr/bin:/bin` } }
+      { env: { ...env, PATH: `${bin}:${SYSTEM_PATH}` } }
     );
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stderr, /Claude Code terms changed.*dashboard/);

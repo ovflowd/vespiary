@@ -1,11 +1,19 @@
 /**
  * Loaded with `--import` before every test file: the test gets a home, a temp
  * folder and Git settings of its own, whatever the machine or the Vespiary job
- * around the suite has, and does not wait for the disk.
+ * around the suite has, finds no agent CLI of the machine, and does not wait for
+ * the disk.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 import { getEnvironmentData, setEnvironmentData } from 'node:worker_threads';
 
@@ -16,8 +24,53 @@ const INHERITED =
 /** Tells the threads of a test, such as those of a store, that they are one's. */
 const IN_TEST = 'vespiary.test';
 
+/**
+ * The programs Vespiary runs as agents and local model servers. Not imported,
+ * which would load modules before a test can mock them.
+ */
+const AGENTS = [
+  'claude',
+  'codex',
+  'copilot',
+  'grok',
+  'mlx_lm.server',
+  'ollama',
+  'opencode',
+];
+
 /** Tests that each start hundreds of Git processes. */
 const STARTS_MANY = /[\\/]git[\\/]queue[\\/]__tests__[\\/]/;
+
+/**
+ * Puts a stand-in before each agent CLI this machine has, so that a test never
+ * runs one: it would take seconds of CPU and could read a real login. A CLI the
+ * machine lacks gets none, so that a test still finds nothing under its name.
+ *
+ * @param {string} temp - The test's temp folder
+ */
+const standInForAgents = temp => {
+  const folder = join(temp, 'agent-clis');
+  const path = process.env.PATH ?? '/usr/bin:/bin';
+  // Tests build PATHs of their own from the system's folders and Node.js's.
+  const searched = [
+    ...path.split(delimiter).filter(Boolean),
+    '/usr/bin',
+    '/bin',
+    dirname(process.execPath),
+  ];
+  mkdirSync(folder);
+
+  for (const name of AGENTS) {
+    if (searched.some(dir => existsSync(join(dir, name)))) {
+      symlinkSync(
+        join(import.meta.dirname, 'no-agent-cli'),
+        join(folder, name)
+      );
+    }
+  }
+
+  process.env.PATH = `${folder}${delimiter}${path}`;
+};
 
 const isolate = () => {
   for (const name of Object.keys(process.env)) {
@@ -34,6 +87,7 @@ const isolate = () => {
   process.env.TMPDIR = temp;
   process.env.HOME = join(temp, 'home');
   mkdirSync(process.env.HOME, { mode: 0o700 });
+  standInForAgents(temp);
 };
 
 // Only the test files: what they start gets the environment they give it.

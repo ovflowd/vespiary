@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { after, beforeEach, describe, it, mock } from 'node:test';
 
 import { UNIT_METADATA_DENY } from '#core/constants.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import * as constants from '../constants.mjs';
@@ -90,7 +91,7 @@ ${setpriv}`,
     user: 'vespiary',
     home,
     listen,
-    env: { PATH: `${bin}:/usr/bin:/bin` },
+    env: { PATH: `${bin}:${SYSTEM_PATH}` },
     resolvConf: join(etc, 'resolv.conf'),
   });
 

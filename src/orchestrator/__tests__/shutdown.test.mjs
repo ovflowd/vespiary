@@ -5,6 +5,7 @@ import { it } from 'node:test';
 import { isProcessAlive } from '#core/proc.mjs';
 import { LEADER_STOP_TIMEOUT_MS, STOP_TIMEOUT_MS } from '#src/constants.mjs';
 import { createModuleRegistry } from '#src/modules.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { KILL_GRACE_MS, OUTPUT_GRACE_MS } from '../constants.mjs';
@@ -56,7 +57,7 @@ const runTurns = async (t, others = []) => {
       return child;
     },
     tickMs: 0,
-    env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+    env: { PATH: SYSTEM_PATH, HOME: '/home/test' },
   });
   const registry = createModuleRegistry({ modules: [module], ctx: h.ctx });
   await registry.start();

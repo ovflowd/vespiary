@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { ROOT, readText } from '#test/repo.mjs';
 import { socketPath } from '#test/socket.mjs';
 
@@ -221,7 +222,7 @@ esac`,
 
     return reviewUserCheck({
       config,
-      env: { PATH: `${bin}:/usr/bin:/bin` },
+      env: { PATH: `${bin}:${SYSTEM_PATH}` },
       platform,
     });
   };

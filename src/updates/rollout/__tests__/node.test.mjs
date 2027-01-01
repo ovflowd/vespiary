@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 import { VERSION } from '#core/version.mjs';
+import { AGENT_CLIS } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { KV_NAMESPACE, SUPERVISOR } from '../../constants.mjs';
@@ -36,7 +37,7 @@ it('hands a release only to an installer that checks build provenance', async t 
   const clean = {
     TMPDIR: dir.path,
     HOME: dir.path,
-    PATH: `${dir.path}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    PATH: `${dir.path}:${AGENT_CLIS}:${dirname(process.execPath)}:/usr/bin:/bin`,
   };
   process.env = clean;
   await using node = await startTestDaemon({ env: clean });
@@ -91,7 +92,7 @@ it('updates a node whose Git is too old for the merge queue', async t => {
   t.after(() => {
     process.env = env;
   });
-  const PATH = `${dir.path}:${dirname(process.execPath)}:/usr/bin:/bin`;
+  const PATH = `${dir.path}:${AGENT_CLIS}:${dirname(process.execPath)}:/usr/bin:/bin`;
   const clean = {
     TMPDIR: dir.path,
     HOME: dir.path,

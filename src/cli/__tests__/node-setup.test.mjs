@@ -19,6 +19,7 @@ import { createClusterModule } from '#cluster/index.mjs';
 import { writeBootstrapConfig } from '#config/bootstrap.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 import { readText } from '#test/repo.mjs';
@@ -418,7 +419,7 @@ chmod +x "${root}/usr/local/bin/vespiary"`,
     spawnSync(shell, ['-c', script], {
       encoding: 'utf8',
       env: {
-        PATH: `${root}/usr/local/sbin:${root}/usr/local/bin:${bin}:/usr/bin:/bin`,
+        PATH: `${root}/usr/local/sbin:${root}/usr/local/bin:${bin}:${SYSTEM_PATH}`,
         TMPDIR: temp.path,
         ...env,
       },
@@ -602,7 +603,7 @@ describe('the setup script', { skip: process.platform !== 'linux' }, () => {
         ['-ec', '. "$1"; printf %s "$VESPIARY_HOME"', 'sh', profile],
         {
           encoding: 'utf8',
-          env: { PATH: `${box.bin}:/usr/bin:/bin`, FAKE_USER: user },
+          env: { PATH: `${box.bin}:${SYSTEM_PATH}`, FAKE_USER: user },
         }
       );
       assert.equal(status, 0);

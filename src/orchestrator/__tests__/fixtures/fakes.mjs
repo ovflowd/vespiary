@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { buildClaudeInteractive } from '#providers/claude/invocation.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
@@ -377,7 +378,7 @@ export async function createHarness(options = {}) {
     tickMs: 0,
     wakeDebounceMs: 0,
     env: {
-      PATH: '/usr/bin:/bin',
+      PATH: SYSTEM_PATH,
       HOME: '/home/test',
       SECRET_DAEMON_TOKEN: 'must-not-leak',
     },

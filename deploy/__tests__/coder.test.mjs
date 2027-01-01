@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import { parse } from 'yaml';
 
 import { SYSTEM_HARDENING } from '#cli/constants.mjs';
+import { AGENT_CLIS } from '#test/constants.mjs';
 import { directives, readText } from '#test/repo.mjs';
 import { fakeSigstore } from '#test/sigstore.mjs';
 
@@ -459,7 +460,7 @@ describe('Coder template for Azure VMs', async () => {
         spawnSync('sh', ['-c', script], {
           encoding: 'utf8',
           env: {
-            PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+            PATH: `${AGENT_CLIS}:${dirname(process.execPath)}:/usr/bin:/bin`,
             LIMITED: limited,
           },
           timeout: 30_000,

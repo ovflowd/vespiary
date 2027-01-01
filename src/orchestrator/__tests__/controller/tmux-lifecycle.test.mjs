@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { gateCheck } from '#cli/doctor/environment.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
@@ -74,7 +75,7 @@ describe('orchestrator controller (tmux mode)', () => {
     const env = JSON.parse(envText);
     assert.equal(env.VESPIARY_URL, 'http://127.0.0.1:7777');
     assert.equal(env.FAKE_PROVIDER_ENV, '1');
-    assert.equal(env.PATH, '/usr/bin:/bin');
+    assert.equal(env.PATH, SYSTEM_PATH);
     assert.equal(
       env.SECRET_DAEMON_TOKEN,
       undefined,

@@ -14,6 +14,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { StoreAway } from '#store/errors.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 /** @import { Check } from '../types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -338,7 +339,7 @@ describe('vespiary doctor', () => {
       env: {
         VESPIARY_HOME: d.home,
         HOME: temp.dir,
-        PATH: `${bin}:/usr/bin:/bin`,
+        PATH: `${bin}:${SYSTEM_PATH}`,
       },
     });
     const report = result.json();
@@ -371,7 +372,7 @@ describe('vespiary doctor', () => {
       env: {
         VESPIARY_HOME: d.home,
         HOME: temp.dir,
-        PATH: `${bin}:/usr/bin:/bin`,
+        PATH: `${bin}:${SYSTEM_PATH}`,
       },
     });
     const check = result
@@ -400,7 +401,7 @@ describe('vespiary doctor', () => {
     const env = {
       VESPIARY_HOME: d.home,
       HOME: temp.dir,
-      PATH: `${bin}:/usr/bin:/bin`,
+      PATH: `${bin}:${SYSTEM_PATH}`,
     };
     const checks = [];
 
@@ -525,11 +526,11 @@ describe('vespiary doctor', () => {
     });
     await using unit = await startTestDaemon({
       env: {
-        PATH: `${unitBin}:/usr/bin:/bin`,
+        PATH: `${unitBin}:${SYSTEM_PATH}`,
         VESPIARY_AGENT_USER: 'vespiary-agent',
       },
       modules: [
-        createProvidersModule({ env: { PATH: `${unitBin}:/usr/bin:/bin` } }),
+        createProvidersModule({ env: { PATH: `${unitBin}:${SYSTEM_PATH}` } }),
       ],
     });
     // With an agent user, its group passes through the home.

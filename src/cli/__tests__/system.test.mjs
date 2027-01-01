@@ -17,6 +17,7 @@ import {
 import { runInstallerScript } from '#providers/installer-download.mjs';
 import { runAgentInstall } from '#providers/installers.mjs';
 import { pendingReviews } from '#services/terms.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 
@@ -200,7 +201,7 @@ describe('install service', () => {
       systemctl: `echo "$@" >> "${join(temp.dir, 'systemctl.log')}"`,
     });
     env = {
-      PATH: `${bin}:/usr/bin:/bin`,
+      PATH: `${bin}:${SYSTEM_PATH}`,
       XDG_CONFIG_HOME: join(temp.dir, 'config'),
       HOME: temp.dir,
     };
@@ -506,7 +507,7 @@ describe('install service', () => {
       user: me,
       home,
       listen,
-      env: { ...env, PATH: `${bin}:/usr/bin:/bin` },
+      env: { ...env, PATH: `${bin}:${SYSTEM_PATH}` },
     });
     assert.match(
       ready.unit,
@@ -524,7 +525,7 @@ describe('install service', () => {
       scope: 'user',
       home: join(temp.dir, 'other-home'),
       listen,
-      env: { ...env, PATH: `${bin}:/usr/bin:/bin` },
+      env: { ...env, PATH: `${bin}:${SYSTEM_PATH}` },
     });
     assert.equal(result.systemctl?.ok, false);
     assert.equal(result.systemctl?.detail, 'Failed to connect to bus');
@@ -694,7 +695,7 @@ describe('install agents', () => {
         'echo "added 1 package" >> "$2/npm.log"',
       ].join('\n'),
     });
-    const env = { HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` };
+    const env = { HOME: temp.dir, PATH: `${bin}:${SYSTEM_PATH}` };
     const target = { ...env, VESPIARY_SOCKET: daemon.socket };
     const terms = await cli(['terms', 'codex', '--json'], { env: target });
     const refused = await cli(
@@ -784,7 +785,7 @@ describe('install agents', () => {
       env: {},
     });
     const [result] = await runAgentInstall(steps, {
-      env: { HOME: temp.dir, PATH: `${bin}:/bin` },
+      env: { HOME: temp.dir, PATH: `${bin}:${SYSTEM_PATH}` },
     });
     assert.equal(result?.ok, false);
     assert.equal(result?.error, 'E404 not found');
@@ -793,7 +794,7 @@ describe('install agents', () => {
   it('runs a vendor script only when every hop is https', async t => {
     const marker = join(temp.dir, 'script-ran');
     const script = `#!/bin/sh\ntouch '${marker}'\n`;
-    const env = { PATH: '/usr/bin:/bin' };
+    const env = { PATH: SYSTEM_PATH };
     /** @type {Record<string, string>} */
     let redirects = {};
     const fetched = t.mock.method(
