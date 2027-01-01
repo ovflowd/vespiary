@@ -249,6 +249,7 @@ export const Header = {
 
 /** @type {StoryObj<typeof JobHeader>} */
 export const HeaderWithMergeFailure = {
+  tags: ['touch'],
   render: () => {
     const job = {
       ...JOB,
@@ -275,9 +276,22 @@ export const HeaderWithMergeFailure = {
     });
     const refresh = canvas.getByRole('button', { name: 'Refresh CI' });
     const linkedBadge = within(merge).getByText('Merge failed');
+    const badges = [state, linkedBadge, ci, review];
+    const metrics = getComputedStyle(state);
     const rect = state.getBoundingClientRect();
-    for (const badge of [linkedBadge, ci, review]) {
-      await expect(badge.getBoundingClientRect().height).toBe(rect.height);
+    const label = document.createRange();
+    label.selectNode(/** @type {Text} */ (state.lastChild));
+    const labelOffset = label.getBoundingClientRect().top - rect.top;
+    for (const badge of badges.slice(1)) {
+      const box = badge.getBoundingClientRect();
+      const style = getComputedStyle(badge);
+      label.selectNode(/** @type {Text} */ (badge.lastChild));
+      await expect(box.height).toBe(rect.height);
+      await expect(label.getBoundingClientRect().top - box.top).toBe(
+        labelOffset
+      );
+      await expect(style.padding).toBe(metrics.padding);
+      await expect(style.borderRadius).toBe(metrics.borderRadius);
     }
     // The link and its badge must occupy the same vertical space on any line.
     await expect(linkedBadge.getBoundingClientRect().top).toBe(
@@ -286,14 +300,19 @@ export const HeaderWithMergeFailure = {
     await expect(linkedBadge.getBoundingClientRect().bottom).toBe(
       merge.getBoundingClientRect().bottom
     );
-    if (matchMedia('(min-width: 900px)').matches) {
-      for (const badge of [linkedBadge, ci, review]) {
-        await expect(badge.getBoundingClientRect().top).toBe(rect.top);
+    const boxes = [...badges, refresh].map(item =>
+      item.getBoundingClientRect()
+    );
+    const wide = matchMedia('(min-width: 900px)').matches;
+    for (let i = 1; i < boxes.length; i++) {
+      const previous = boxes[i - 1];
+      const box = boxes[i];
+      // On a phone the row wraps. Items on each line still share a centre.
+      if (wide || box.left >= previous.right) {
+        await expect(box.top + box.height / 2).toBe(
+          previous.top + previous.height / 2
+        );
       }
-      const button = refresh.getBoundingClientRect();
-      await expect(button.top + button.height / 2).toBe(
-        rect.top + rect.height / 2
-      );
     }
   },
 };

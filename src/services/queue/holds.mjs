@@ -21,6 +21,7 @@ import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { hasSlotFor, hasSlots, matching, unmatched } from './node-match.mjs';
 import { possibleTarget } from './node-target.mjs';
+import { runsSomewhere } from './runner-fit.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
@@ -134,6 +135,7 @@ export const jobHold = async (deps, id, nodes, offerOf) => {
       accounts,
       fallbacks,
       now,
+      runs: runsSomewhere.bind(null, deps),
     }
   );
   return hold?.reason ?? null;
@@ -270,7 +272,8 @@ export async function holds(deps, nodes, query = {}) {
   const fleet = { nodes, live: liveNodes(nodes, now) };
   const { review, fallbacks } = await deps.settings.get('swarm');
   const limits = await providerLimits(deps, now);
-  const policy = { ...limits, now, fallbacks };
+  const runs = runsSomewhere.bind(null, deps);
+  const policy = { ...limits, now, fallbacks, runs };
   const waiting = [];
   for (const row of rows) {
     const hold = await holdReason(deps, row, fleet, {
@@ -320,7 +323,8 @@ const queuedRows = async (deps, query) => {
   ]);
   return deps.store.all(
     `SELECT id, title, project_id, kind, mode, created_by, parent_id, review_root, labels,
-      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
+      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at,
+      created_at
       FROM jobs ${where}`,
     params
   );

@@ -68,11 +68,25 @@ Skip this section for a new installation.
 2. [Move to Node.js 26](#move-to-nodejs-26) first. The version you have runs on it too.
 3. With PostgreSQL, stop every member sharing the database before starting any on 0.3.0.
 4. Read [which chat accounts are removed](#chat-accounts-are-removed).
+5. Replace old role tokens, before or after: **tokens with a role and no person stop working** and
+   get a 401, `/metrics` scrapers and other machines' CLIs included. Convert each under
+   **System → API tokens** or with `vespiary tokens convert <id>`, or make a new one
+   ([how](security.md#converting-an-old-token)). `vespiary doctor` names them.
+6. Expect to sign in once more on each browser and installed app, and reload tabs left open.
+7. With PostgreSQL, change a password of `change-me` first: 0.3.0 does not start with it.
+8. After updating, [run `vespiary install service` again](#refresh-systemd-units), and on runner
+   nodes `vespiary install runners` with the options of the first install.
 
 You can go back to 0.2.2 without restoring the backup. Keep Node.js 26, or go back to 24 with it.
 On 0.2.2:
 
 - The removed chat accounts stay removed. Restore the backup to get them back.
+- A settings section saved on 0.3.0 with a setting 0.2.2 does not know is read as its defaults.
+  Write down `dashboard.origins`, `dashboard.rpId` and `dashboard.sessionTtlHours` first: without
+  them a dashboard behind a proxy refuses sign-in, and `vespiary config set` on the server sets them
+  again. The same goes for `janitor` and for the merge queue with a local repair model set.
+- Remove `store.synchronous` and `store.cache` from `config.yaml`: 0.2.2 does not start with them.
+- Role tokens that 0.3.0 stopped work again.
 - Private chat text that 0.3.0 encrypted, older chats included, reads as
   `[Encrypted. Update Vespiary to read this.]`.
 - **Allow orchestrator to approve** does nothing. The switch stays saved and works again after you

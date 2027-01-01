@@ -206,7 +206,7 @@ async function replacementPlan(deps, row, options, { excluded, move }) {
   const takes = reviewers.filter(target => canReplace(row, target, route));
   const only = onlyOn(row, move?.set, { retryModel, takes });
   // A held review waits for a node rather than for a repaired setting.
-  const waiting = Boolean(only) || Boolean(move?.held && !excluded);
+  const waiting = Boolean(only || move?.away || (move?.held && !excluded));
   return { providers, targets, route, only, waiting };
 }
 

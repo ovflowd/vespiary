@@ -8,7 +8,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { recordFailures, recordLost } from '../check-history.mjs';
-import { published } from '../ci.mjs';
+import { publishedJob } from '../ci-receipt.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
@@ -258,11 +258,14 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = deps.clock.now();
     const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
+    // Evidence of this attempt alone, which `publishedJob` reads.
+    delete rest.replacedCommit;
     const input = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, round, ...push } = completionOutcome(row, input);
     await recordChecks(deps, row, metadata);
 
-    await published(deps, row.project_id, result.metadata ?? {});
+    // After the checks, as its insert shares the project lock they take alone.
+    await publishedJob(deps, row, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     const completed = { ...result, metadata, round };
     await onCompletion(deps, { ...row, branch }, completed, now);

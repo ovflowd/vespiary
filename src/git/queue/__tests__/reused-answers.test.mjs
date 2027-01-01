@@ -2,6 +2,7 @@
 // Each test here changes something in between that such an answer must not hide.
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -11,6 +12,7 @@ import {
   truncate,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
@@ -28,6 +30,12 @@ import { includesCommit } from '../reviewed-range.mjs';
 import { repository } from './merge-repo.mjs';
 import { activateGrant, entriesOf, submitAll } from './queue-lab.mjs';
 import { ADA, BEA, queued, twoOwners } from './waiting-aside-lab.mjs';
+
+// These tests write Git settings into HOME and remove them. However they are
+// started, that is never the `~/.gitconfig` of whoever started them.
+const ownHome = mkdtempSync(join(tmpdir(), 'home-'));
+process.env.HOME = ownHome;
+process.on('exit', () => rmSync(ownHome, { recursive: true, force: true }));
 
 /** @import { TestContext } from 'node:test' */
 /** @import { TestServices } from '#test/types.d.ts' */

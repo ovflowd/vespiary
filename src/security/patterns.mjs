@@ -188,7 +188,7 @@ const VESPIARY_ADMIN = [
   'store (?:move|undo)',
   'config (?:add|edit|import|remove|reset|set|unset)',
   'git accounts (?:add|login|remove|rm|set)',
-  'git hosts (?:connect|oauth-finish|replace)',
+  'git hosts (?:connect|disable-ci-write|enable-ci-write|oauth-finish|replace)',
   'git map (?:remove|rm|set)',
   'git profiles (?:add|remove|rm|set)',
   'init',

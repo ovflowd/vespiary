@@ -173,9 +173,9 @@ an owner can; and then it still can't make one.
   a token, and an empty one only reads. Left out are the person's private [notes](memories.md), and
   even their number, and, without "Everything an owner can do", the pages only owners open.
 - **"Everything an owner can do"** is for an owner's CLI on another machine. Of the
-  [sensitive actions](#sensitive-actions) without a "yes" in the table, it can only do two things:
-  approve a new MCP server or an unsigned skill, and approve a landing of work its person did not
-  ask for. It ends for good once its person is no longer an owner.
+  [sensitive actions](#sensitive-actions) without a "yes" in the table, it can only do three things:
+  approve a new MCP server or an unsigned skill, approve a landing of work its person did not ask
+  for, and accept a review's open findings. It ends for good once its person is no longer an owner.
 - **It ends** after 90 days, unless its person chose another time or none, and they are told a week
   before. It also ends when they or an owner revoke it, and when they are removed from People.
 - **It can't approve what its person asked for,** nor what another token of theirs did: two programs

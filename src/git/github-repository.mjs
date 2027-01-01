@@ -12,7 +12,7 @@ import { httpsToken, httpsUsername } from './credentials.mjs';
 import { refusal } from './github-rate-limit.mjs';
 import { resolveProject } from './grant.mjs';
 import { apiBase, installationRepository } from './hosts.mjs';
-import { hostRequest, expectOk } from './http.mjs';
+import { hostRequest, expectOk, HostHttpError } from './http.mjs';
 import { effectivePolicy } from './policy.mjs';
 
 /** @import { GitAccountRecord, HostDeps, RepoRef } from './types.d.ts' */
@@ -71,7 +71,7 @@ const repositoryTarget = (account, repo) => {
 };
 
 /**
- * @param {boolean|'ci'|'cleanup'} pulls - Requested capability
+ * @param {boolean|'ci'|'cleanup'|'cancel'} pulls - Requested capability
  * @returns {Readonly<Record<string, string>> | undefined}
  * Effective permission names for the authenticated installation.
  */
@@ -85,6 +85,9 @@ const permissionsFor = pulls => {
       metadata: 'read',
       pull_requests: 'read',
     };
+  }
+  if (pulls === 'cancel') {
+    return { contents: 'read', administration: 'read', actions: 'write' };
   }
   if (pulls === 'ci') {
     permissions = {
@@ -137,11 +140,47 @@ function repositoryBody(response, suffix, method, ci) {
   return expectOk(response, 'GitHub request').body;
 }
 
+/** @param {Context['services']} services - Primary
+ * @param {Project} project - Configured repository
+ * @param {string} suffix - Repository endpoint
+ * @param {{response:Awaited<ReturnType<typeof hostRequest>>,askedAt:number}} answer
+ * - GitHub reply and when it was asked for */
+async function observeBranch(services, project, suffix, { response, askedAt }) {
+  if (
+    /^\/branches\/[^/]+$/.test(suffix) &&
+    [200, 404].includes(response.status)
+  ) {
+    const defaults = await services.settings.get('gitPolicy');
+    const policy = effectivePolicy(defaults, project.providerOverrides);
+    const name = decodeURIComponent(suffix.slice('/branches/'.length));
+    await observe(services, project, name, {
+      sha:
+        response.status === 404 ? null : (response.body?.commit?.sha ?? null),
+      maxMinutes: policy.ownershipMaxAgeMinutes,
+      askedAt,
+    });
+  }
+}
+
+/** Ask the owner for the access that GitHub just refused.
+ * @param {Context} ctx - Primary
+ * @param {GitAccountRecord} account - Whose request it was
+ * @param {{suffix:string,method:string}} request - What was refused
+ * @returns {ReturnType<typeof requestPermission>} The stored request */
+function askFor({ services, clock }, account, { suffix, method }) {
+  return requestPermission(services.git, account.id, {
+    group: capabilityOf(suffix),
+    access: method === 'GET' ? 'read' : 'write',
+    now: clock.now(),
+    revision: account.connectionRevision ?? 0,
+  });
+}
+
 /**
  * Open only the configured GitHub repository.
  * @param {Context} ctx - Primary
  * @param {Project} project - Saved source
- * @param {boolean|'ci'|'cleanup'} pulls - Request PR or required CI permissions for an app
+ * @param {boolean|'ci'|'cleanup'|'cancel'} pulls - Request PR or required CI permissions for an app
  * @returns {Promise<{ target: { apiUrl: string; baseUrl: string; }; fetch: FetchLike; account: GitAccountRecord; token: string; expiresAt: number | null; get: (suffix: string, method?: string, body?: unknown) => Promise<any>; repo: { path: string; host: string; transport: 'https' | 'ssh' | 'other'; }; }>}
  * A host client and credential scoped to the configured repository.
  */
@@ -155,13 +194,25 @@ export const githubRepository = async (ctx, project, pulls = false) => {
   }
   const { target, path } = repositoryTarget(account, repo);
 
-  if (pulls === 'cleanup') {
+  const ci = pulls === 'ci' || pulls === 'cancel';
+  const limited = pulls === 'cleanup' || pulls === 'cancel';
+  if (limited) {
     await checkLimit(ctx, account.id);
   }
-  const permissions = permissionsFor(pulls);
-  const { token, apiHost, expiresAt } = await httpsToken(ctx, account, {
-    repo: path,
-    permissions,
+  const { token, apiHost, expiresAt, checkCurrent } = await httpsToken(
+    ctx,
+    account,
+    {
+      repo: path,
+      permissions: permissionsFor(pulls),
+    }
+  ).catch(async error => {
+    if (limited && error instanceof HostHttpError) {
+      // Record throttling while preserving explicit permission errors for the caller.
+      await checkResponse(ctx, account.id, error.response, null);
+      await checkLimit(ctx, account.id);
+    }
+    throw error;
   });
   const fetch = apiHost.fetch;
   /** @param {string} suffix - Repository endpoint
@@ -170,41 +221,29 @@ export const githubRepository = async (ctx, project, pulls = false) => {
    * @returns {Promise<any>} The accepted API response body.
    */
   const get = async (suffix, method = 'GET', body = undefined) => {
-    if (pulls === 'cleanup') {
+    if (limited) {
       await checkLimit(ctx, account.id);
     }
+    await checkCurrent?.();
     const askedAt = ctx.clock.now();
     const response = await hostRequest(
       fetch,
       `${target.apiUrl}/repos/${path}${suffix}`,
       { token, verifyEndpoint: true, method, body }
     );
-    if (pulls === 'cleanup') {
+    if (limited) {
       await observeLimit(ctx, account.id, response);
     }
-    if (account.connection && permissionDenied(response)) {
-      await requestPermission(services.git, account.id, {
-        group: capabilityOf(suffix),
-        access: method === 'GET' ? 'read' : 'write',
-        now: ctx.clock.now(),
-        revision: account.connectionRevision ?? 0,
-      });
-    }
     if (
-      /^\/branches\/[^/]+$/.test(suffix) &&
-      [200, 404].includes(response.status)
+      pulls !== 'cancel' &&
+      account.connection &&
+      permissionDenied(response)
     ) {
-      const defaults = await services.settings.get('gitPolicy');
-      const policy = effectivePolicy(defaults, project.providerOverrides);
-      const name = decodeURIComponent(suffix.slice('/branches/'.length));
-      await observe(services, project, name, {
-        sha:
-          response.status === 404 ? null : (response.body?.commit?.sha ?? null),
-        maxMinutes: policy.ownershipMaxAgeMinutes,
-        askedAt,
-      });
+      await askFor(ctx, account, { suffix, method });
     }
-    return repositoryBody(response, suffix, method, pulls === 'ci');
+    const answer = { response, askedAt };
+    await observeBranch(services, project, suffix, answer);
+    return repositoryBody(response, suffix, method, ci);
   };
   const auth = { account, token, expiresAt };
 

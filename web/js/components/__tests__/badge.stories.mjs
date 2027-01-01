@@ -1,6 +1,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { Icon } from '../icons.mjs';
 import { Badge } from '../ui/badge.mjs';
 import { DataTable } from '../ui/data-table.mjs';
 import { StateBadge } from '../ui/state-badge.mjs';
@@ -73,7 +74,9 @@ export const MixedRow = {
       <${Badge} tone="ok">Passed<//>
       <a href="#checks"><${Badge} plain=${true}>Details<//></a>
       <${Badge} tone="warn" icon="clock">Waiting<//>
-      <button type="button" class="badge info">Review</button>
+      <button type="button" class="badge info iconic">
+        <${Icon} name="clock" />Review
+      </button>
       <button type="button">Refresh</button>
     </div>`,
   play: async ({ canvasElement }) => {
@@ -94,6 +97,28 @@ export const MixedRow = {
       );
       await expect(style.padding).toBe(metrics.padding);
       await expect(style.borderRadius).toBe(metrics.borderRadius);
+    }
+    const [icon, buttonIcon] = canvasElement.querySelectorAll('.badge svg');
+    await expect(buttonIcon.getBoundingClientRect().height).toBe(
+      icon.getBoundingClientRect().height
+    );
+  },
+};
+
+/** @type {StoryObj<typeof Badge>} */
+export const BaselineRow = {
+  render: () =>
+    html`<div class="row" style="align-items: baseline">
+      <${Badge} tone="ok">Passed<//>
+      <a href="#checks"><${Badge} plain=${true}>Details<//></a>
+      <${Badge} tone="warn" icon="clock">Waiting<//>
+      <a class="badge info" href="#review">Review</a>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const [first, ...rest] = canvasElement.querySelectorAll('.badge');
+    const { top } = first.getBoundingClientRect();
+    for (const badge of rest) {
+      await expect(badge.getBoundingClientRect().top).toBe(top);
     }
   },
 };

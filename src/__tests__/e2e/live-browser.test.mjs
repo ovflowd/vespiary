@@ -173,12 +173,15 @@ const runningJob = async output => {
  * Opens signed-in tabs of one browser, which share its connections.
  *
  * @param {TestContext} t - The test, which closes them
- * @param {{ url?: string, session?: string }} [options] - The dashboard's
+ * @param {{ url?: string, session?: string, prepare?: (page: Page) => Promise<void> }} [options] - The dashboard's
  * address, by default the daemon's own, and whose session, by default the
- * owner's
+ * owner's, and optional page setup before navigation
  * @returns {Promise<(path: string) => Promise<Tab>>} Opens a tab on a page
  */
-const openTabs = async (t, { url = daemon.url, session = sessionId } = {}) => {
+const openTabs = async (
+  t,
+  { url = daemon.url, session = sessionId, prepare } = {}
+) => {
   const context = await /** @type {Browser} */ (browser).newContext();
   t.after(() => context.close());
   await context.addCookies([
@@ -205,6 +208,7 @@ const openTabs = async (t, { url = daemon.url, session = sessionId } = {}) => {
 
   return async path => {
     const page = await context.newPage();
+    await prepare?.(page);
     let sockets = 0;
     page.on('websocket', () => {
       sockets += 1;
@@ -392,6 +396,78 @@ describe(
       await browser?.close();
       await daemon.stop();
       await home[Symbol.asyncDispose]();
+    });
+
+    it('updates the one-hour standing approval estimate after 30 minutes', async t => {
+      const openedAt = Date.UTC(2026, 11, 31, 12);
+      const hour = 3600000;
+      const entry = {
+        id: 'j_waiting',
+        title: 'Update the guide',
+        head: 'a'.repeat(40),
+        state: 'waiting',
+        category: 'Waiting',
+        reviewedAt: openedAt - hour,
+        grantReview: 'waiting',
+      };
+      const lane = {
+        key: 'main',
+        project: 'p_mine',
+        name: 'Mine',
+        base: 'main',
+        approvalMode: 'standing',
+        approvalHours: 1,
+        grant: { actor: 'passkey:Ada', until: openedAt + hour },
+        entries: [entry],
+        checks: [['npm', 'test']],
+        requiredChecks: ['build'],
+        grantPreview: {
+          github: 'passing',
+          reviews: [{ id: entry.id, key: 'b'.repeat(64) }],
+        },
+      };
+
+      for (const [flow, action] of /** @type {const} */ ([
+        ['Renew until', /^Renew until /],
+        ['Include waiting work (1)', /^Include waiting work \(1\)$/],
+      ])) {
+        await t.test(flow, async test => {
+          const open = await openTabs(test, {
+            prepare: async page => {
+              await page.clock.install({ time: openedAt });
+              await page.route(/\/api\/v1\/merge-queue(?:\?|$)/, route =>
+                route.fulfill({ json: [lane] })
+              );
+            },
+          });
+          const { page } = await open('/queue?view=merge');
+          await page.getByRole('button', { name: action }).click();
+          const dialog = page.getByRole('dialog', {
+            name: 'Renew standing approval for 1 hour',
+          });
+          const times = await page.evaluate(
+            values =>
+              values.map(value =>
+                new Intl.DateTimeFormat(undefined, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                }).format(value)
+              ),
+            [openedAt + hour, openedAt + 1.5 * hour]
+          );
+          await dialog
+            .getByText(`it ends around ${times[0]}.`, {
+              exact: false,
+            })
+            .waitFor({ timeout: 5000 });
+          await page.clock.fastForward(hour / 2);
+          await dialog
+            .getByText(`it ends around ${times[1]}.`, {
+              exact: false,
+            })
+            .waitFor({ timeout: 5000 });
+        });
+      }
     });
 
     it('keeps seven tabs of one browser working', async t => {

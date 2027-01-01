@@ -22,6 +22,7 @@ import {
 import { cleanup, sweepBranches } from '#git/branches/cleanup.mjs';
 import { watchPush } from '#git/branches/ownership.mjs';
 import { batchSize } from '#git/branches/plan.mjs';
+import { pending } from '#git/ci/replaced.mjs';
 import {
   cleanupDestination,
   githubRepository,
@@ -297,8 +298,14 @@ for (const round of ['', '-r1']) {
     f.routes[key] = { body: { ...branch, protected: true } };
     await assert.rejects(f.scan(input), /plan changed/);
     f.routes[key] = { body: branch };
+    const before = await t.services.kv.keys(pending);
+    assert.deepEqual(before, []);
     const result = await f.scan(input);
     assert.equal(result.deleted?.length, 1);
+    const [queued] = await t.services.kv.keys(pending);
+    const move = await t.services.kv.get(pending, queued);
+    assert.equal(move.branch, name);
+    assert.equal(move.sha, f.sha);
     const absent = await gitTry(
       ['rev-parse', '--verify', `refs/heads/${name}`],
       f.options

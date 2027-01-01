@@ -969,6 +969,47 @@ export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
 
+const longBranch =
+  'release/2027-01-keep-the-selected-project-in-the-picker-after-navigation';
+
+/** A branch name longer than the card leaves the project's name whole and the
+ * header's controls in view, and turning the grant on shares their row.
+ * @type {StoryObj<typeof MergeTable>} */
+export const LongBranchGrantOff = {
+  ...viewportAt(390, { entries: [] }),
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_review', 'waiting', { grantReview: 'waiting' }),
+          entry('j_ask', 'needs decision', { decisionRef: 'LAND' }),
+        ],
+        { base: longBranch, approvalMode: 'standing', approvalHours: 8 }
+      ),
+    ]),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(window.innerWidth).toBe(390);
+    await expectNoOverflow(canvasElement);
+    const project = canvasElement.querySelector('.merge-name h2 .truncate');
+    await expect(project?.scrollWidth).toBe(project?.clientWidth);
+    const turnOn = canvas.getByRole('button', { name: 'Approve for 8 h' });
+    await expect(turnOn.parentElement).toBe(
+      canvas.getByRole('button', { name: 'Include waiting work (1)' })
+        .parentElement
+    );
+    const edge = canvasElement
+      .querySelector('.merge-lane')
+      ?.getBoundingClientRect().right;
+    for (const control of canvasElement.querySelectorAll(
+      '.merge-head button'
+    )) {
+      await expect(control.getBoundingClientRect().right).toBeLessThanOrEqual(
+        Number(edge)
+      );
+    }
+  },
+};
+
 /** @param {number} width - Window width in CSS pixels
  * @returns {StoryObj} Job titles remain pointer targets in selection mode */
 const selectedTitlesAt = width => {
@@ -996,12 +1037,6 @@ const selectedTitlesAt = width => {
 };
 export const SelectedTitles780 = selectedTitlesAt(780);
 export const SelectedTitles800 = selectedTitlesAt(800);
-
-/** @param {ReturnType<typeof within>} canvas - Story
- * @param {string} kind - The grant whose menu to open
- * @returns {Promise<void>} When it is open */
-const openActions = (canvas, kind) =>
-  userEvent.click(canvas.getByRole('button', { name: `${kind} actions` }));
 
 /** @type {StoryObj<typeof MergeTable>} */
 export const AutomaticLanding = {
@@ -1033,7 +1068,6 @@ export const AutomaticLanding = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Automatic landing · On')).toBeVisible();
     await expect(canvas.getByText('1 local, 2 GitHub checks')).toBeVisible();
-    await openActions(canvas, 'Automatic landing');
     await expect(
       canvas.getByRole('button', { name: 'Include waiting work (1)' })
     ).toBeVisible();
@@ -1044,8 +1078,7 @@ export const AutomaticLanding = {
       name: /Approve all waiting/,
     });
     await expect(approveAll).toBeVisible();
-    // It is one of the menu's entries, not a row of its own inside the menu.
-    await expect(approveAll.closest('.toggletip')).not.toBeNull();
+    await expect(approveAll.closest('.control-row')).not.toBeNull();
     await expect(approveAll.querySelector('svg')).not.toBeNull();
   },
 };
@@ -1086,7 +1119,7 @@ export const ExpiredGrant = {
     });
     await expect(
       within(dialog).getByText(
-        'The approval window starts when the grant is saved.'
+        /The approval window starts when the grant is saved\./
       )
     ).toBeVisible();
     const confirm = await within(dialog).findByRole('button', {
@@ -1125,8 +1158,7 @@ export const GrantForOperator = {
       )
     ),
   play: async ({ canvas, canvasElement }) => {
-    // The expired grant has nothing left for an operator: it gets no menu.
-    await openActions(canvas, 'Automatic landing');
+    // Only the active grant can be revoked.
     await expect(
       canvas.getByRole('button', { name: 'Revoke automatic landing' })
     ).toBeVisible();
@@ -1169,7 +1201,7 @@ export const GrantForViewer = {
 const blockedByGitHub =
   'The standing approval does not apply, so a person has to approve this. The protection of main names no required check. Add a required status check in a GitHub ruleset or classic branch protection, or turn off waitForRequiredCI for personal approvals.';
 const candidate = 'b'.repeat(40);
-const lastCheckNotice = 'Last candidate check result';
+const lastCheckNotice = 'No required GitHub checks at the last check';
 const lastCheckResult =
   'GitHub reported no required status checks at the last check for this candidate.';
 const coveredReview = entry('j_covered', 'needs decision', {
@@ -1196,10 +1228,12 @@ const previewed = shown => ({
   ...shown,
   grantPreview: {
     github: 'passing',
-    reviews: shown.entries.map((/** @type {{id:string}} */ { id }) => ({
-      id,
-      key: id,
-    })),
+    reviews: shown.entries
+      .filter((/** @type {any} */ row) => !row.approved)
+      .map((/** @type {{id:string}} */ { id }) => ({
+        id,
+        key: id,
+      })),
   },
 });
 
@@ -1243,8 +1277,7 @@ export const StandingApproval = {
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('5 local checks')).toBeVisible();
     await expect(canvas.getByText(lastCheckNotice)).toBeVisible();
-    await openActions(canvas, 'Standing approval');
-    const renew = canvas.getByRole('button', { name: 'Renew for 168 h' });
+    const renew = canvas.getByRole('button', { name: /^Renew until / });
     const include = canvas.getByRole('button', {
       name: 'Include waiting work (9)',
     });
@@ -1252,7 +1285,17 @@ export const StandingApproval = {
       name: 'Revoke standing approval',
     });
     await expect(renew.parentElement).toBe(include.parentElement);
-    await expect(revoke.parentElement).toBe(include.parentElement);
+    await expect(revoke.parentElement).not.toBe(include.parentElement);
+    const includeBox = include.getBoundingClientRect();
+    const revokeBox = revoke.getBoundingClientRect();
+    await expect(
+      revokeBox.left > includeBox.right || revokeBox.top > includeBox.bottom
+    ).toBe(true);
+    await expect(
+      canvas.getByText(lastCheckNotice).parentElement
+    ).toHaveTextContent(
+      'Add a required status check in GitHub branch protection or a ruleset'
+    );
     await expectNoOverflow(canvasElement);
     await userEvent.click(renew);
     const dialog = await within(canvasElement.ownerDocument.body).findByRole(
@@ -1263,7 +1306,7 @@ export const StandingApproval = {
     );
     await expect(
       within(dialog).getByText(
-        'The approval window starts when the grant is saved.'
+        /The approval window starts when the grant is saved\./
       )
     ).toBeVisible();
     await expect(
@@ -1277,12 +1320,30 @@ export const StandingApproval = {
   },
 };
 
+/** @type {StoryObj<typeof MergeTable>} */
+export const StandingApprovalWithoutLocalChecks = {
+  render: () => page([{ ...renewable, checks: [], requiredChecks: ['build'] }]),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('No local checks run')).toBeVisible();
+    await expect(canvas.getByText('1 GitHub check')).toBeVisible();
+    await expectNoOverflow(canvasElement);
+  },
+};
+
 const savedUntil = Date.now() + 168 * 3600000 + 5 * 60000;
+const arrivedReview = entry('j_arrived', 'waiting', {
+  title: 'Restore the last selected filter',
+  grantReview: 'waiting',
+});
 
 /** Reproduce the refreshed queue after the server saves the included review.
- * @param {{approvalMode:string,allowBaselineFailures?:boolean}} props - Saved queue policy
+ * @param {{approvalMode:string,allowBaselineFailures?:boolean,arrived:boolean}} props - Saved policy and whether another review joins before the preview
  * @returns {VNode} The replacement grant with its saved expiry */
-function IncludesWaitingStory({ approvalMode, allowBaselineFailures }) {
+function IncludesWaitingStory({
+  approvalMode,
+  allowBaselineFailures,
+  arrived,
+}) {
   const [included, setIncluded] = useState(false);
   let until = included ? savedUntil : standing.grant.until;
   if (approvalMode === 'automatic') {
@@ -1296,6 +1357,9 @@ function IncludesWaitingStory({ approvalMode, allowBaselineFailures }) {
           included
             ? { ...earlierReview, grantReview: 'covered' }
             : earlierReview,
+          ...(included && arrived
+            ? [{ ...arrivedReview, grantReview: 'covered' }]
+            : []),
         ],
         {
           ...standing,
@@ -1315,21 +1379,29 @@ function IncludesWaitingStory({ approvalMode, allowBaselineFailures }) {
 
 /** @param {'standing'|'automatic'} approvalMode - Grant to replace
  * @param {boolean} [allowBaselineFailures] - Local checks when specified
+ * @param {boolean} [arrived] - Whether a new review joins before the preview
  * @returns {StoryObj<typeof MergeTable>} Confirmation and save of the complete snapshot */
-const includesWaiting = (approvalMode, allowBaselineFailures) => ({
+const includesWaiting = (
+  approvalMode,
+  allowBaselineFailures,
+  arrived = false
+) => ({
   render: () =>
     html`<${IncludesWaitingStory}
-      ...${{ approvalMode, allowBaselineFailures }}
+      ...${{ approvalMode, allowBaselineFailures, arrived }}
     />`,
   beforeEach: () => {
     const previous = authState.peek();
     const get = api.get;
-    const shown = lane([coveredReview, earlierReview], {
-      ...standing,
-      approvalMode,
-      allowBaselineFailures,
-      checks: allowBaselineFailures === undefined ? [] : [['npm', 'test']],
-    });
+    const shown = lane(
+      [coveredReview, earlierReview, ...(arrived ? [arrivedReview] : [])],
+      {
+        ...standing,
+        approvalMode,
+        allowBaselineFailures,
+        checks: allowBaselineFailures === undefined ? [] : [['npm', 'test']],
+      }
+    );
     const state = spyOn(api, 'get').mockImplementation((path, options) => {
       if (path === '/auth/state') {
         return Promise.resolve({ authenticated: false });
@@ -1394,9 +1466,6 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
       )
     ).toBeVisible();
     await expectNoOverflow(canvasElement);
-    const kind =
-      approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval';
-    await openActions(canvas, kind);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Include waiting work (1)' })
     );
@@ -1405,8 +1474,11 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
     );
     const confirmation = within(dialog);
     const listed = confirmation.getAllByRole('listitem');
-    await expect(listed).toHaveLength(2);
+    await expect(listed).toHaveLength(arrived ? 3 : 2);
     await expect(listed[0]).toHaveTextContent('Update the shortcuts guide');
+    await expect(
+      confirmation.getByRole('checkbox', { name: /Keep .* covered/ })
+    ).toBeChecked();
     await expect(listed[1]).toHaveTextContent('Fix focus in the search box');
     await expect(
       confirmation.getByText(policy, { exact: false })
@@ -1417,7 +1489,7 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
       );
       await expect(
         confirmation.getByText(
-          'The approval window starts when the grant is saved.'
+          /The approval window starts when the grant is saved\./
         )
       ).toBeVisible();
     }
@@ -1436,7 +1508,11 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
       ).toBeVisible();
     }
     await expect(
-      canvas.getByText(/includes 1 additional review/)
+      canvas.getByText(
+        arrived
+          ? /includes 2 additional reviews/
+          : /includes 1 additional review/
+      )
     ).toBeVisible();
     await waitFor(() =>
       expect(
@@ -1448,6 +1524,11 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
 });
 export const IncludesWaitingWork = includesWaiting('standing');
 export const IncludesWaitingWorkAutomatic = includesWaiting('automatic');
+export const IncludesNewlyWaitingReview = includesWaiting(
+  'standing',
+  undefined,
+  true
+);
 export const IncludesWaitingWorkMatchingFailures = includesWaiting(
   'standing',
   true
@@ -1493,7 +1574,7 @@ const savedCheckResult = (approvalMode, approved) => {
         await expect(canvas.queryByText(lastCheckNotice)).toBeNull();
       } else {
         const notice = canvas.getByText(lastCheckNotice).parentElement;
-        await expect(notice).toHaveTextContent(lastCheckResult);
+        await expect(notice).toHaveTextContent('Add a required status check');
         await expect(notice).toHaveTextContent(
           'This candidate still needs individual approval.'
         );
@@ -1524,10 +1605,6 @@ const savedCheckResult = (approvalMode, approved) => {
       await expect(spoken).not.toHaveTextContent('Add a required status check');
       await userEvent.keyboard('{Escape}');
       await expectNoOverflow(canvasElement);
-      await openActions(
-        canvas,
-        approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval'
-      );
       await userEvent.click(
         canvas.getByRole('button', { name: 'Include waiting work (1)' })
       );

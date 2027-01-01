@@ -1,5 +1,3 @@
-import { ActionButton } from '../../components/buttons/action-button.mjs';
-import { Icon } from '../../components/icons.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { html } from '../../lib/html.mjs';
 import { GrantNote } from './grant-note.mjs';
@@ -35,33 +33,24 @@ function why({ why: cause, by, at, changed }, dateTime) {
   }
 }
 
-/** A grant that is off: why, and for who may give one, the way back on.
- * @param {{lane:any,label:string,dateTime:Intl.DateTimeFormat,turnOn?:()=>Promise<void>}} props - The queue,
- * what turning it on is called, and doing so where the caller may
- * @returns {Markup} The note and the button */
-export function GrantOff({ lane, label, dateTime, turnOn }) {
+/** Why a grant is off, and how it comes back on.
+ * @param {{lane:any,dateTime:Intl.DateTimeFormat,mayTurnOn:boolean}} props - The
+ * queue, and whether the caller has the button that turns it on
+ * @returns {Markup|false|undefined} The note, where there is news to tell */
+export function GrantOff({ lane, dateTime, mayTurnOn }) {
   const ended = lane.grantEnded;
   // Where the orchestrator approves, a grant nobody had is no news.
   const told = ended || !lane.orchestratorApproves;
-  const next = turnOn
+  const next = mayTurnOn
     ? 'Changes need individual approval until you turn it on.'
     : 'An owner can turn it on with a passkey.';
-  return html`${
+  return (
     told &&
     html`<${GrantNote}
       tone="warn"
       title=${lane.grant ? 'Approval window expired' : 'Landing grant is off'}
     >
-      ${ended && why(ended, dateTime)} ${(!ended || !turnOn) && next}
+      ${ended && why(ended, dateTime)} ${(!ended || !mayTurnOn) && next}
     <//>`
-  }
-  ${
-    turnOn &&
-    html`<${ActionButton}
-      class="small primary merge-turn-on"
-      opensDialog
-      onClick=${turnOn}
-      ><${Icon} name="check" />${label}<//
-    >`
-  }`;
+  );
 }

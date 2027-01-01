@@ -63,7 +63,9 @@ reviews stay on it: another of its models that is independent where required com
 other provider, also while it has to wait for a node. Another provider is picked only when the set
 one has no independent model that a node can run. Without a set provider, another provider comes
 before another model of the one that reviewed. A queued review whose provider no node can run
-moves to such a reviewer when a node asks for work.
+moves to such a reviewer when a node asks for work. A node that is offline, draining or at a usage
+limit is waited for only in the review's first 5 minutes in the queue; after that it no longer
+keeps the review on its provider. A node heard from in the last minute counts as online.
 
 Codex reviews keep the CLI home and temporary files in separate directories inside
 the same private scratch space. A PATH alias warning alone does not stop a review.

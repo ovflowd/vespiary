@@ -15,7 +15,7 @@ const STATES = /** @type {const} */ ({
 
 /**
  * Display capabilities and what the host was able to verify.
- * @param {{account:any, now?:number, onVerify:()=>Promise<void>, onEdit:()=>void}} props - Grant report and actions
+ * @param {{account:any, now?:number, onVerify:()=>Promise<void>, onEdit:()=>void, onToggleCiWrite?:()=>Promise<void>}} props - Grant report and actions
  * @returns {Markup} Connection permissions
  */
 export const GitGrantsPanel = ({
@@ -23,6 +23,7 @@ export const GitGrantsPanel = ({
   now = Date.now(),
   onVerify,
   onEdit,
+  onToggleCiWrite,
 }) => {
   const { inspection, needs } = account.connection;
   const expired = account.expiresAt !== null && account.expiresAt <= now;
@@ -71,6 +72,7 @@ export const GitGrantsPanel = ({
       <button type="button" onClick=${onEdit}>
         ${needsMore || expired ? 'Re-authorize' : 'Edit permissions'}
       </button>
+      ${onToggleCiWrite ? html`<${ActionButton} opensDialog onClick=${onToggleCiWrite}>${account.connection.selection.ci === 'write' ? 'Disable CI write' : 'Allow CI write'}<//>` : null}
     </div>
   </section>`;
 };

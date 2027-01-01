@@ -12,9 +12,10 @@ import { setReviewer } from './refusal-targets.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Project, QueueDeps } from '../types.d.ts' */
 
-/** @typedef {(project: Project, row: Row, provider: string) => Promise<boolean>} Runs Whether any node could run a queued job on a provider */
+/** @typedef {(project: Project, row: Row, provider: string) => Promise<'soon'|'later'|undefined>} Runs When a node could run a queued job on a provider, as `runsSomewhere` tells */
 
-/** @typedef {{independent:{provider:string,model:string|null}[],held?:boolean,set?:string}} ReviewMove */
+/** @typedef {{independent:{provider:string,model:string|null}[],held?:boolean,away?:boolean,set?:string}} ReviewMove `away`: too
+ * late to wait for a node, which still keeps the job from being given up */
 
 /** Who queues the reviews whose provider nobody named. */
 const PICKED = new Set(['review-autopilot', 'review-triage']);
@@ -64,18 +65,25 @@ export async function reviewMove(deps, row, { runs, reason, excluded }) {
   const swarm = await deps.settings.get('swarm');
   const set = setReviewer(swarm, project)?.provider;
   const current = await runs(project, row, row.provider);
-  const move = { independent, held: !current };
+  const move = {
+    independent,
+    held: current !== 'soon',
+    away: current === 'later',
+  };
   if (!set) {
     return move;
   }
   const elsewhere = await runs(project, row, set);
-  return elsewhere ? { ...move, set } : move;
+  if (elsewhere === 'soon') {
+    return { ...move, set };
+  }
+  return elsewhere ? { ...move, away: true } : move;
 }
 
-/** While a node runs the set review provider, only that one may take a picked
- * review.
+/** While a node runs the set review provider, or is still waited for, only that
+ * one may take a picked review.
  * @param {Row} row - Queued job
- * @param {string|undefined} set - That provider, if a node runs it
+ * @param {string|undefined} set - That provider, if so
  * @param {{retryModel:boolean,takes:{provider:string,problem?:string}[]}} route - Whether
  * the job has to leave its model, and the targets that may replace it
  * @returns {string|undefined} The only provider the job may have */

@@ -508,7 +508,8 @@ while it is signed out, disabled or not installed: the job waits for them. Run
 
 A review whose provider Vespiary picked also moves without a listed target, once no node can run
 its provider. It takes another reviewer the loop would choose, so it stays independent where the
-loop requires that, and the set review provider comes first.
+loop requires that, and the set review provider comes first. A node that is offline, draining or
+at a usage limit counts for such a review only in its first 5 minutes in the queue.
 
 ## Examples
 
@@ -726,6 +727,11 @@ Git accounts say how Vespiary reaches a host, profiles say who commits and how c
 and each project picks one of each (or takes its host's defaults). They live on the primary, so
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
+
+Use `vespiary git hosts disable-ci-write <id>` to turn off queued run cancellation
+for a managed GitHub connection.
+Use `vespiary git hosts enable-ci-write <id>` on the server to allow queued run cancellation
+with an existing [managed GitHub App](git-hosts.md#inspect-and-renew-a-connection).
 
 For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)
 for the `projects set` command.

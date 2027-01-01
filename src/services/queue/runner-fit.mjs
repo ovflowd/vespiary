@@ -1,6 +1,7 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { OTHER_NODE_WAIT_MS } from '../constants.mjs';
 import { list as listNodes, runsAgents } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
@@ -77,11 +78,15 @@ export async function runnerFit(deps, { project, labels, affinity, offered }) {
 }
 
 /**
+ * A node that is offline, draining or at a usage limit is waited for only in
+ * the job's first `OTHER_NODE_WAIT_MS` of being ready.
+ *
  * @param {QueueDeps} deps - Queue services
  * @param {Project} project - Project of the job
  * @param {Row} row - Queued job
  * @param {string} provider - Candidate provider
- * @returns {Promise<boolean>} Whether any node could run it there, at some time
+ * @returns {Promise<'soon'|'later'|undefined>} Whether a node takes it now or
+ * is still waited for, only one no longer waited for could, or none ever does
  */
 export async function runsSomewhere(deps, project, row, provider) {
   const fit = await runnerFit(deps, {
@@ -91,5 +96,7 @@ export async function runsSomewhere(deps, project, row, provider) {
     offered: false,
   });
   const found = await fit(provider);
-  return found !== undefined;
+  const since = Number(row.available_at ?? row.created_at);
+  const waited = deps.clock.now() - since >= OTHER_NODE_WAIT_MS;
+  return found === 'now' || (found && !waited) ? 'soon' : found;
 }

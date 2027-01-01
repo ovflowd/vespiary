@@ -53,20 +53,20 @@ export function MergeQueue({ approvals = false }) {
  */
 export function MergeList({ resource, projects = [], approvals = false }) {
   const lanes = resource.data ?? [];
-  // One queue with a grant keeps the joint approval in its menu.
+  // One queue with a grant keeps the joint approval in its header.
   // The Approvals page is for deciding: its joint approval stays in view.
-  const inMenu = !approvals && lanes.length === 1 && hasGrant(lanes[0]);
+  const inHeader = !approvals && lanes.length === 1 && hasGrant(lanes[0]);
   const more =
-    inMenu && waitingDecisions(lanes).length > 0
+    inHeader && waitingDecisions(lanes).length > 0
       ? html`<${ApproveWaiting}
-          menuItem
+          inline
           lanes=${lanes}
           reload=${resource.reload}
         />`
       : undefined;
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
-    ${!inMenu && html`<${ApproveWaiting} lanes=${lanes} reload=${resource.reload} />`}
+    ${!inHeader && html`<${ApproveWaiting} lanes=${lanes} reload=${resource.reload} />`}
     <${Loaded}
       loading=${resource.loading}
       skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}

@@ -51,12 +51,23 @@ async function cluster(t, pushBranches = true) {
 
 /** @param {TestServices} t - Services
  * @param {'leader'|'sat'} nodeId - Node asking for work
+ * @param {Record<string,string>} [more] - What else it cannot run
  * @returns {Promise<LeasedJob | null>} */
-const ask = (t, nodeId) =>
+const ask = (t, nodeId, more = {}) =>
   t.services.queue.lease({
     nodeId,
-    unavailable: nodeId === 'sat' ? { claude: 'is signed out' } : {},
+    unavailable: {
+      ...(nodeId === 'sat' && { claude: 'is signed out' }),
+      ...more,
+    },
   });
+
+/** Codex could review on the satellite too, until it loses that sign-in.
+ * @param {TestServices} t - Services */
+const loseCodex = async t => {
+  const leased = await ask(t, 'sat', { codex: 'is signed out' });
+  assert.equal(leased, null);
+};
 
 /** @param {TestServices} t - Services
  * @param {string} commit - Finished work
@@ -152,6 +163,7 @@ for (const driver of DRIVERS) {
     );
     const early = await ask(t, 'leader');
     assert.equal(early, null);
+    await loseCodex(t);
     const waiting = await held(t);
     assert.deepEqual(waiting, {
       total: 1,
@@ -182,6 +194,17 @@ for (const driver of DRIVERS) {
     assert.equal(saved.nodeAffinity, null);
   });
 
+  it(`shows no hold while the satellite with the commit can review on another provider (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const project = await cluster(t, false);
+    await enqueue(t, project.id);
+    await work(t, head, false);
+    const waiting = await held(t);
+    assert.deepEqual(waiting, { total: 0, reasons: {} });
+    const review = await ask(t, 'sat');
+    assert.equal(review?.provider, 'codex');
+  });
+
   it(`keeps the node somebody asked for until they let it go (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { queue } = t.services;
@@ -192,6 +215,7 @@ for (const driver of DRIVERS) {
     assert.equal(review.nodeAffinity, 'sat');
     const refused = await ask(t, 'leader');
     assert.equal(refused, null);
+    await loseCodex(t);
     const { waiting } = await held(t);
     assert.deepEqual(
       waiting?.map(({ bound, movable }) => ({ bound, movable })),

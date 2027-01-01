@@ -1,18 +1,16 @@
 import { join } from 'node:path';
 
-import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { needsCredential } from '#git/credential-wait.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
-import { watchLandings } from '#git/queue/publications.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { leavesDrafts } from '#services/job-model.mjs';
 import { isStoreAway } from '#store/errors.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
+import { branchRecords } from './branch-records.mjs';
 import { errorKind } from './failure-kind.mjs';
 import { recordFinal } from './final-commits.mjs';
 import { commitAccess } from './git-access/commit-token.mjs';
@@ -187,44 +185,6 @@ const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
 };
 
 /**
- * What Vespiary knows of the repository's branches. Only the primary's store
- * has it, so a satellite asks the primary for confirmed landings and goes
- * without the rest.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {GitGrant} grant - Its grant
- * @returns {Pick<FinalizeInput,'owner'|'names'|'landings'|'observe'>} The records
- */
-const branchRecords = (runtime, item, grant) => {
-  const { services, config, clock } = runtime.ctx;
-  const { job } = item.state;
-  const satellite = config.cluster.mode === 'satellite';
-  const remote = getRemoteQueue(runtime.ctx);
-  return {
-    owner: jobBranchOwner(services.kv, job.projectId, item.id),
-    names: satellite ? undefined : { services, job, identity: grant.identity },
-    landings: watchLandings(
-      services.kv,
-      job.projectId,
-      grant.pushProject,
-      remote ? () => remote.gitPublications(item.id, item.token) : undefined
-    ),
-    observe: satellite
-      ? undefined
-      : watchPush(
-          services,
-          {
-            projectId: job.projectId,
-            jobId: item.id,
-            now: clock.now.bind(clock),
-          },
-          grant
-        ),
-  };
-};
-
-/**
  * Commits as the job's git profile (else `executor.gitUser`) and pushes with
  * its account. When the host cannot be asked, the commit stays on this node.
  *
@@ -249,10 +209,11 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       legacy: settings.signing,
       fetched: !unasked,
     });
+    const receipt = {};
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
-      ...branchRecords(runtime, item, grant),
+      ...branchRecords(runtime, item, grant, receipt),
       account: grant.transport,
       job,
       push: push && !offline,
@@ -270,6 +231,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
+    Object.assign(result, receipt);
     return publicationResult(runtime, item, result, offline);
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.
@@ -373,6 +335,7 @@ const branchMetadata = ({ state }, git) => ({
   replay: git.replay,
   committed: git.committed,
   pushed: git.pushed,
+  replacedCommit: git.replacedCommit,
   pushSkipped:
     state.localBranches && !git.error && git.commits > 0
       ? 'project-disabled'

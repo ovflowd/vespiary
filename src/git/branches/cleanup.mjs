@@ -10,6 +10,7 @@ import {
 } from '#services/job-branch.mjs';
 
 import { Limited } from '../ci/client.mjs';
+import { replaced } from '../ci/replaced.mjs';
 import { pages } from '../github-pages.mjs';
 import { cleanupDestination, githubRepository } from '../github-repository.mjs';
 import { resolveProject } from '../grant.mjs';
@@ -212,6 +213,7 @@ async function apply(session, config, remove) {
   }
   await pushTips(options, url, remove);
   for (const branch of remove) {
+    await replaced(services.kv, project, branch.name, branch.commit.sha);
     await services.audit.record({
       actor,
       ...behind,
@@ -290,9 +292,7 @@ async function run(session, input) {
     await apply(session, config, remove);
   }
   await services.kv.set('git.cleanup.errors', project.id, 0);
-  for (const b of remove) {
-    names.delete(b.name);
-  }
+  remove.forEach(b => names.delete(b.name));
   const restoredTips = await recoverable(options, clock.now());
   return {
     deleted: remove,

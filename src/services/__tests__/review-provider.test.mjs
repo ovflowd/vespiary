@@ -243,3 +243,109 @@ it('stays on the set provider while the primary account waits', async () => {
   const target = await queued(t);
   assert.equal(target, 'codex:gpt-b');
 });
+
+const MINUTE = 60_000;
+const DOWN = { codex: 'is signed out' };
+
+/** A queued review on codex beside the node `laptop`, which could run it.
+ * @param {TestServices} t - Test store
+ * @param {Record<string,string>} [laptop] - What the laptop cannot run */
+async function queuedBeside(t, laptop = {}) {
+  await configure(t);
+  await node(t, 'node', {});
+  await node(t, 'laptop', laptop);
+  await setup(t);
+  await t.services.reviews.tick();
+}
+
+/** @param {TestServices} t - Test store
+ * @param {Record<string,string>} [unavailable] - What `node` cannot run
+ * @returns {Promise<{provider:string|undefined,hold:string|null}>} What `node`
+ * got, else why the review is held */
+async function poll(t, unavailable = DOWN) {
+  const { queue, nodes } = t.services;
+  await nodes.heartbeat('node');
+  const lease = await queue.lease({ nodeId: 'node', unavailable });
+  const [job] = await queue.list({ state: 'queued' });
+  const known = await nodes.list();
+  assert.ok(job || lease);
+  let hold = null;
+  if (job) {
+    hold = await queue.jobHold(job.id, known);
+  }
+  return { provider: lease?.provider, hold };
+}
+
+for (const [state, offer, change] of /** @type {const} */ ([
+  ['offline', {}, async () => {}],
+  [
+    'draining',
+    {},
+    async (/** @type {TestServices} */ t) => {
+      await t.services.nodes.setDraining('laptop', true, by);
+      await t.services.nodes.heartbeat('laptop');
+    },
+  ],
+  [
+    'at its usage limit',
+    { codex: 'hit its usage limit' },
+    async (/** @type {TestServices} */ t) => {
+      await t.services.nodes.heartbeat('laptop');
+    },
+  ],
+])) {
+  it(`takes a listed fallback after 5 minutes of a node ${state}`, async () => {
+    await using t = await createTestServices();
+    await queuedBeside(t, offer);
+    t.clock.advance(4 * MINUTE);
+    await change(t);
+    const early = await poll(t);
+    assert.equal(early.provider, undefined);
+    t.clock.advance(MINUTE);
+    await change(t);
+    const late = await poll(t);
+    assert.equal(late.provider, 'claude');
+  });
+}
+
+it('says why a review waits for a node that is away', async () => {
+  await using t = await createTestServices();
+  await queuedBeside(t);
+  t.clock.advance(2 * MINUTE);
+  const { hold } = await poll(t);
+  assert.equal(hold, 'OpenAI Codex is signed out');
+  const { queue, nodes } = t.services;
+  const known = await nodes.list();
+  const held = await queue.holds(known);
+  assert.deepEqual(held.reasons, { 'OpenAI Codex is signed out': 1 });
+});
+
+it('leaves an old review to a node seen seconds ago', async () => {
+  await using t = await createTestServices();
+  await queuedBeside(t);
+  t.clock.advance(60 * MINUTE);
+  await t.services.nodes.heartbeat('laptop');
+  t.clock.advance(5_000);
+  const { provider } = await poll(t);
+  assert.equal(provider, undefined);
+});
+
+it('moves without a listed fallback after a node is gone for days', async () => {
+  await using t = await createTestServices();
+  await queuedBeside(t);
+  await t.services.settings.update('swarm', { fallbacks: [] });
+  t.clock.advance(30 * 24 * 60 * MINUTE);
+  const { provider } = await poll(t);
+  assert.equal(provider, 'claude');
+});
+
+it('keeps a refused retry queued while only an away node could run it', async () => {
+  await using t = await createTestServices();
+  await configure(t);
+  await node(t, 'node', {});
+  await node(t, 'laptop', {});
+  await refused(t);
+  t.clock.advance(60 * MINUTE);
+  const { hold } = await poll(t, { ...DOWN, claude: 'is signed out' });
+  assert.equal(hold, 'OpenAI Codex is signed out');
+});

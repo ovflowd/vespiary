@@ -22920,8 +22920,8 @@
         "tags": [
           "Git"
         ],
-        "summary": "Verify and replace a git host token",
-        "description": "Roles: `admin`.",
+        "summary": "Replace a credential or change GitHub CI write",
+        "description": "Roles: `admin`.\n\nCredential replacement and CI-write opt-in require a recent passkey in browser sessions. Opt-out takes effect immediately.",
         "parameters": [
           {
             "name": "id",
@@ -22939,45 +22939,61 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "confirmWrites": {
-                    "type": "boolean"
-                  },
-                  "selection": {
+                "anyOf": [
+                  {
                     "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "enum": [
-                        "code",
-                        "issues",
-                        "projects",
-                        "pulls",
-                        "ci",
-                        "webhooks",
-                        "profile",
-                        "packages"
-                      ]
+                    "properties": {
+                      "confirmWrites": {
+                        "type": "boolean"
+                      },
+                      "selection": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "code",
+                            "issues",
+                            "projects",
+                            "pulls",
+                            "ci",
+                            "webhooks",
+                            "profile",
+                            "packages"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "write"
+                          ]
+                        }
+                      },
+                      "token": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32768
+                      }
                     },
-                    "additionalProperties": {
-                      "type": "string",
-                      "enum": [
-                        "read",
-                        "write"
-                      ]
-                    }
+                    "required": [
+                      "selection",
+                      "token"
+                    ],
+                    "additionalProperties": false
                   },
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 32768
+                  {
+                    "type": "object",
+                    "properties": {
+                      "enableCiWrite": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "enableCiWrite"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "selection",
-                  "token"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }

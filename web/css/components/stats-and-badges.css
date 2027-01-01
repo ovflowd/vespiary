@@ -158,7 +158,8 @@ a.stat:hover {
 
 .badge {
   display: inline-flex;
-  align-items: center;
+  /* The label supplies the badge's baseline, including in baseline rows. */
+  align-items: baseline;
   gap: 0.3rem;
   padding: 0.05rem 0.5rem;
   border-radius: 999px;
@@ -177,6 +178,7 @@ a.stat:hover {
 /* Give the link the badge's box without an extra line box around it. */
 a:has(> .badge:only-child) {
   display: inline-flex;
+  align-items: center;
   vertical-align: middle;
 }
 /* Flex rows space their badges with gap already, and in a right-aligned cell
@@ -188,6 +190,11 @@ a:has(> .badge:only-child) {
 td.actions-cell > .badge,
 td.num > .badge {
   margin-inline-end: 0;
+}
+.badge::before,
+.badge > :is(svg.icon, .live-indicator) {
+  align-self: center;
+  flex-shrink: 0;
 }
 .badge::before {
   content: '';

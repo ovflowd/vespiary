@@ -96,6 +96,44 @@ export const verifyGrants = async (account, reload) => {
 };
 
 /**
+ * Confirm a change to cancellation access for the existing connection.
+ * @param {any} account - Managed GitHub connection
+ * @param {()=>Promise<void>} reload - Account listing
+ */
+const toggleCiWrite = async (account, reload) => {
+  const enabled = account.connection.selection.ci !== 'write';
+  const label = enabled ? 'Allow CI write' : 'Disable CI write';
+  const ok = await confirmAction({
+    title: `${label} for “${account.label}”?`,
+    body: enabled
+      ? 'Vespiary can cancel queued runs for replaced commits where this App has Actions write access.'
+      : 'Vespiary will stop cancelling queued runs with this connection. The existing credential stays in use.',
+    confirmLabel: label,
+  });
+  if (ok) {
+    await api.patch(
+      `/git/accounts/${encodeURIComponent(account.id)}/permissions`,
+      { enableCiWrite: enabled }
+    );
+    toast(enabled ? 'CI write enabled.' : 'CI write disabled.', 'ok');
+    await reload();
+  }
+};
+
+/**
+ * Offer in-place cancellation controls for managed GitHub connections.
+ * @param {any} account - Git account
+ * @param {()=>Promise<void>} reload - Account listing
+ * @returns {(() => Promise<void>) | undefined} Available account action
+ */
+const ciWriteAction = (account, reload) =>
+  account.hostType === 'github' &&
+  ((account.method === 'github-app' && account.connection?.auth === 'app') ||
+    account.connection?.selection.ci === 'write')
+    ? () => toggleCiWrite(account, reload)
+    : undefined;
+
+/**
  * The dialog that changes what an account with managed permissions may do.
  *
  * @param {{ account: any, onClose: () => void }} props - The account, or
@@ -121,8 +159,7 @@ export const EditPermissions = ({ account, onClose }) =>
  */
 export const AccountsPanel = ({ data, loading, reload }) => {
   const [dialog, setDialog] = useState(/** @type {string | null} */ (null));
-  /** @type {any[]} */
-  const accounts = data?.accounts ?? [];
+  const accounts = /** @type {any[]} */ (data?.accounts ?? []);
   const bulk = useListActions(accounts, accountCommands, reload);
   const reauthorize = location.value.query.get('reauthorize');
   const editing = accounts.find(
@@ -135,12 +172,6 @@ export const AccountsPanel = ({ data, loading, reload }) => {
     void reload();
   };
   const dropSettings = useDropSettings();
-  /**
-   * @param {any} account - The account to remove, once confirmed
-   * @returns {Promise<void>} A promise that settles after removal and reload
-   * finish
-   */
-  const remove = account => removeAndReload(account, { dropSettings, reload });
 
   return html`<div class="stack">
     <${SectionHeader} description="How Vespiary signs in to each git host.">
@@ -168,9 +199,10 @@ export const AccountsPanel = ({ data, loading, reload }) => {
               page=${integrationPath({ group: 'git', ref: account.id })}
               check=${bulk.check(account)}
               onTest=${testAccount}
-              onRemove=${remove}
+              onRemove=${() => removeAndReload(account, { dropSettings, reload })}
               onVerify=${() => verifyGrants(account, reload)}
               onEdit=${() => setDialog(account.id)}
+              onToggleCiWrite=${ciWriteAction(account, reload)}
             />`
         )}
       </div>

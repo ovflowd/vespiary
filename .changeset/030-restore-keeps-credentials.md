@@ -2,7 +2,7 @@
 "vespiary": patch
 ---
 
-A restore keeps your accounts, tokens and file servers as they are now, so an edited backup cannot
+A restore keeps your Git accounts, their tokens and your file servers as they are now, so an edited backup cannot
 send one of them somewhere else. Accounts only the backup has come back without their password or
 token: enter it again. A project that only the backup has uses none of your Git accounts or file
 servers by what the backup says: add such a file project again. The CI of such a project is not
