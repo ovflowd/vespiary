@@ -16,6 +16,7 @@ import { summarizeGateFailure } from '#web/lib/gate-failure.mjs';
 import { authorSkips } from './author-plan.mjs';
 import { changedFiles, checkCommand, checkOutcome } from './check-command.mjs';
 import { withResolutionsStaged } from './check-index.mjs';
+import { checkTurn } from './check-slot.mjs';
 import {
   correctedReport,
   repairEvidence,
@@ -140,52 +141,45 @@ const checkGate = async (run, supervisor, io, gateRound) => {
     return null;
   }
 
-  const timer = setTimeout(
-    () => supervisor.stop('timeout'),
-    run.spec.timeoutMs
-  );
-  try {
-    const ctx = { run, supervisor, output: io.output, gateRound };
-    const decisions = [];
-    const commands = await authorSkips(ctx, io.collector.result().finalText);
-    for (const [index, argv] of commands) {
-      const attempt = await checkCommand(ctx, index);
-      const { record, exit: result, known } = attempt;
-      if (known.length && record.state !== 'blocked') {
-        const pending = judgment(run, io, record, known);
-        if (pending?.stop) {
-          return pending;
-        }
-        if (pending) {
-          decisions.push(pending);
-        }
-        continue;
+  using _turn = await checkTurn(run, supervisor, io.output);
+  const ctx = { run, supervisor, output: io.output, gateRound };
+  const decisions = [];
+  const commands = await authorSkips(ctx, io.collector.result().finalText);
+  for (const [index, argv] of commands) {
+    const attempt = await checkCommand(ctx, index);
+    const { record, exit: result, known } = attempt;
+    if (known.length && record.state !== 'blocked') {
+      const pending = judgment(run, io, record, known);
+      if (pending?.stop) {
+        return pending;
       }
-      if (
-        record.state === 'blocked' ||
-        result.code !== 0 ||
-        supervisor.reason !== 'exit'
-      ) {
-        return describeFailed(
-          run,
-          argv,
-          checkOutcome(record, result, supervisor),
-          attempt
-        );
+      if (pending) {
+        decisions.push(pending);
       }
+      continue;
     }
-    return decisions.length
-      ? {
-          ...decisions[0],
-          feedback: cutText(
-            decisions.map(d => d.feedback).join('\n'),
-            FEEDBACK_MAX
-          ),
-        }
-      : null;
-  } finally {
-    clearTimeout(timer);
+    if (
+      record.state === 'blocked' ||
+      result.code !== 0 ||
+      supervisor.reason !== 'exit'
+    ) {
+      return describeFailed(
+        run,
+        argv,
+        checkOutcome(record, result, supervisor),
+        attempt
+      );
+    }
   }
+  return decisions.length
+    ? {
+        ...decisions[0],
+        feedback: cutText(
+          decisions.map(d => d.feedback).join('\n'),
+          FEEDBACK_MAX
+        ),
+      }
+    : null;
 };
 
 /** Run the push hooks, which print to the job's stderr.
@@ -347,25 +341,21 @@ async function measureTarget(run, supervisor, io) {
     stopFile: join(run.files.dir, STOP_FILE),
   });
   const ctx = { run, supervisor: own, output: io.output };
-  const timer = setTimeout(() => own.stop('timeout'), run.spec.timeoutMs);
-  try {
-    const changed = await changedFiles(ctx);
-    if (changed?.length !== 0) {
-      return;
+  using _turn = await checkTurn(run, own, io.output);
+  const changed = await changedFiles(ctx);
+  if (changed?.length !== 0) {
+    return;
+  }
+  run.spec.targetRuns = [];
+  for (const [index, reader] of run.spec.readers.entries()) {
+    if (!reader) {
+      continue;
     }
-    run.spec.targetRuns = [];
-    for (const [index, reader] of run.spec.readers.entries()) {
-      if (!reader) {
-        continue;
-      }
-      const { record } = await checkCommand(ctx, index, true);
-      run.spec.targetRuns.push(record);
-      if (own.reason !== 'exit') {
-        break;
-      }
+    const { record } = await checkCommand(ctx, index, true);
+    run.spec.targetRuns.push(record);
+    if (own.reason !== 'exit') {
+      break;
     }
-  } finally {
-    clearTimeout(timer);
   }
 }
 

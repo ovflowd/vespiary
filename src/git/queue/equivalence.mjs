@@ -18,7 +18,7 @@ import {
 import { access, fetchHistory } from './land.mjs';
 import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
-import { origins } from './repair-origin.mjs';
+import { movedBranch, remoteHeads } from './remote-heads.mjs';
 import { retireFailed, tidy } from './retention.mjs';
 import { reviewExpired } from './review-approval.mjs';
 import { includesCommit } from './reviewed-range.mjs';
@@ -28,6 +28,7 @@ import { failureText } from './summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
+/** @import {Heads} from './remote-heads.mjs' */
 
 /** Comparing takes several Git processes per entry, and the lane saves only
  * after the pass. The rest follows on the next ticks. */
@@ -265,19 +266,6 @@ async function prove(options, remote, entry, { ctx, lane, bases, removed }) {
   }
 }
 
-/** @param {string} output - Of git ls-remote
- * @returns {Map<string,string>} Commits by ref */
-const advertised = output =>
-  new Map(
-    output
-      .trim()
-      .split('\n')
-      .map(line => {
-        const [sha, ref] = line.split('\t');
-        return [ref, sha];
-      })
-  );
-
 /** Overlapping paths could cancel a change from an earlier review.
  * @param {GitOptions} options - Local history
  * @param {string} head - Newest commit
@@ -349,9 +337,9 @@ async function compare(ctx, options, target, entry) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Current queue
- * @param {Entry[]} entries - Work to inspect
+ * @param {{entries:Entry[],heads?:Heads}} work - What to inspect, and what other lanes were told in this pass
  * @returns {Promise<{refs:Map<string,string>,settled:(e:Entry)=>boolean}|undefined>} Remote branches and the entries whose comparison is done */
-async function inspect(ctx, p, lane, entries) {
+async function inspect(ctx, p, lane, { entries, heads }) {
   const unproven = await boundaries(ctx, p, lane, entries);
   if (resting(ctx, lane, unproven.keys())) {
     return;
@@ -359,8 +347,7 @@ async function inspect(ctx, p, lane, entries) {
   await using cleanup = new AsyncDisposableStack();
   try {
     const { options } = await access(ctx, p, cleanup, entries[0]);
-    const output = await git(['ls-remote', '--heads', '--', p.source], options);
-    const refs = advertised(output);
+    const refs = await remoteHeads(p, lane, { entries, options, heads });
     const tip = refs.get(`refs/heads/${qualifiedBranchName(lane.base)}`);
     if (!tip || !/^[a-f0-9]{40}$/.test(tip)) {
       return;
@@ -423,7 +410,7 @@ async function inspect(ctx, p, lane, entries) {
  * @param {Job} job - Reviewed work */
 export async function rejectDuplicate(ctx, p, lane, job) {
   const added = await checkAddition(ctx, lane, job);
-  await inspect(ctx, p, lane, [added]);
+  await inspect(ctx, p, lane, { entries: [added] });
   if (added.state === 'failed') {
     throw conflict(added.reason ?? 'Queue dependency cycle');
   }
@@ -432,7 +419,7 @@ export async function rejectDuplicate(ctx, p, lane, job) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Lane} lane - Leased queue
- * @param {{staleDays:number,failedRetentionHours:number,historyDays:number}} policy - Maximum ages */
+ * @param {{staleDays:number,failedRetentionHours:number,historyDays:number,heads?:Heads}} policy - Maximum ages, and what other lanes were told in this pass */
 export async function sweep(ctx, p, lane, policy) {
   if (
     lane.entries.some(
@@ -446,7 +433,8 @@ export async function sweep(ctx, p, lane, policy) {
   await prune(ctx, p, lane);
   const entries = lane.entries.filter(live);
   if (entries.length) {
-    const seen = await inspect(ctx, p, lane, entries);
+    const { heads } = policy;
+    const seen = await inspect(ctx, p, lane, { entries, heads });
     /** Work that may be on the target must not leave as deleted or failed.
      * @param {Entry} e - Live work
      * @returns {boolean | undefined}
@@ -468,18 +456,4 @@ export async function sweep(ctx, p, lane, policy) {
     await retireFailed(ctx, lane, rest, policy.failedRetentionHours);
   }
   await tidy(ctx, p, lane, policy);
-}
-
-/** @param {Map<string,string>} refs - Branches of the remote
- * @param {Lane} lane - Leased queue
- * @param {Entry} e - Queue entry
- * @returns {string|undefined} Whether a branch behind this approval moved */
-function movedBranch(refs, lane, e) {
-  for (const row of [e, ...origins(lane, e)]) {
-    const tip = refs.get(`refs/heads/${row.sourceBranch}`);
-    if (row.sourceBranch && tip !== row.head) {
-      const reason = tip ? 'Reviewed branch moved' : 'Source branch deleted';
-      return row === e ? reason : `${reason} for ${row.id}`;
-    }
-  }
 }
