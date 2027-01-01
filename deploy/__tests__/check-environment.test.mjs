@@ -69,7 +69,7 @@ for (const layout of ['/home/vespiary', '/var/lib/vespiary']) {
           env,
           mask: new KeyMask(environmentKeys(env)),
           spec,
-          files: { scratch },
+          files: { dir: dirname(scratch), scratch },
         })
       );
       const io = /** @type {AgentIo} */ (
