@@ -10,8 +10,6 @@ import {
   sep,
 } from 'node:path';
 
-import { fileTypeFromBuffer } from 'file-type';
-
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 
@@ -137,6 +135,8 @@ export const fetchFile = async (ctx, node, params) => {
     }
     const prefix = Buffer.alloc(Math.min(got.size, 8192));
     await handle.read(prefix, 0, prefix.length, 0);
+    // Loaded here: every `vespiary` command would pay for it otherwise.
+    const { fileTypeFromBuffer } = await import('file-type');
     const type = await fileTypeFromBuffer(prefix);
     return { path: join(dir, name), name, ...got, type: type?.mime ?? null };
   } catch (error) {

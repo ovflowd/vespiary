@@ -21,7 +21,7 @@ import {
   releaseLanded,
 } from './queue/landing-wait.mjs';
 import { lease } from './queue/lease/transaction.mjs';
-import { list, page } from './queue/listing.mjs';
+import { list, page, queuedProviders } from './queue/listing.mjs';
 import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
 import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
@@ -62,7 +62,7 @@ const defaultBackoffMs = attempt =>
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
  * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
- * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page,
+ * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page, queuedProviders: typeof queuedProviders,
  * holds: typeof holds, jobHold: typeof jobHold, releaseLanded: typeof
  * releaseLanded, landingWait: typeof landingWait, landingWaiting: typeof
  * landingWaiting, lease: typeof lease,
@@ -93,6 +93,7 @@ export const createQueueService = (deps, services, options = {}) =>
       enqueue,
       list,
       page,
+      queuedProviders,
       holds,
       jobHold,
       releaseLanded,

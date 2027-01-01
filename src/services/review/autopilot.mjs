@@ -15,6 +15,7 @@ import { dismissWaiting } from './dismissal.mjs';
 import { latestPinnedReview, queueReview, reattach } from './dispatch.mjs';
 import { endFinishedLoops } from './loop-upkeep.mjs';
 import { reviewMetrics, waitingCount } from './metrics.mjs';
+import { createOwnerWaits } from './owner-waits.mjs';
 import { resolveOwner } from './owner.mjs';
 import { policyFor } from './policy.mjs';
 import {
@@ -204,16 +205,20 @@ async function advanceLocked(ctx, row, probe, { recovering, cancelled }) {
   }
 }
 
-/** @param {Deps} deps - Services */
-async function tick(deps) {
+/** @param {Deps} deps - Services
+ * @param {ReturnType<typeof createOwnerWaits>} dueRows - Leaves out series that
+ * only wait for a person */
+async function tick(deps, dueRows) {
   const rows = await deps.store.all(
     `SELECT id,review_status,review_data FROM jobs WHERE review_status IN ${sqlList(polled)} ORDER BY id`,
     polled
   );
-  for (const row of rows) {
+  const due = await dueRows(deps, rows);
+  for (const { row, stepped } of due) {
     try {
       const probe = await probeConflict(deps, row);
       await deps.tx.run(() => step(deps, row.id, probe));
+      stepped();
     } catch (err) {
       if (
         err instanceof z.ZodError ||
@@ -356,7 +361,7 @@ export const createReviewService = deps => ({
    * @returns {ReturnType<typeof tick>} Settles when every series has been
    * visited.
    */
-  tick: () => tick(deps),
+  tick: tick.bind(null, deps, createOwnerWaits()),
   /** @param {Job} root - Series
    * @param {Job} work - Current work
    * @param {Job} candidate - Candidate review
