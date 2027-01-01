@@ -320,7 +320,9 @@ export const Held = {
         name: 'Allow deploys from 203.0.113.9',
       })
     );
-    const dialog = await within(root).findByRole('alertdialog');
+    const dialog = await within(root).findByRole('alertdialog', {
+      name: 'Allow this token?',
+    });
     // A client writes its own name: it is shown as text.
     await expect(dialog).toHaveTextContent('<img src=x onerror=alert(1)>');
     await expect(dialog).toHaveTextContent(
@@ -335,6 +337,48 @@ export const Held = {
         address: '203.0.113.9',
       })
     );
+  },
+};
+
+const LONG_LABEL = 'Production deployment and release automation';
+const LONG_ADDRESS = '2001:0db8:0123:4567:89ab:cdef:0123:4567';
+const LONG_CLIENT = 'production-release-automation-eu-central-1/2026.12.31';
+const LONG_ACTION =
+  'Change the command that starts Claude for the production deployment project';
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const AllowHeldAction = {
+  render: Held.render,
+  beforeEach: () =>
+    signedIn({
+      ...OWNER,
+      tokens: [
+        token(LONG_LABEL, {
+          person: frank,
+          permissions: ['owner'],
+          used: {
+            sources: [],
+            held: [held(LONG_ADDRESS, LONG_CLIENT, LONG_ACTION)],
+            activity: { wouldHold: 0 },
+          },
+        }),
+      ],
+    }),
+  play: async ({ canvas }) => {
+    const allow = await canvas.findByRole('button', {
+      name: `Allow ${LONG_LABEL} from ${LONG_ADDRESS}`,
+    });
+    await userEvent.click(allow);
+    const dialog = await canvas.findByRole('alertdialog', {
+      name: 'Allow this token?',
+    });
+    for (const value of [LONG_LABEL, LONG_ADDRESS, LONG_CLIENT, LONG_ACTION]) {
+      await expect(within(dialog).getByText(value)).toBeVisible();
+    }
+    await expect(dialog).toHaveTextContent(
+      'Allow only if you or your software tried it.'
+    );
+    await expect(api.post).not.toHaveBeenCalled();
   },
 };
 
