@@ -69,7 +69,7 @@ const placed = async (deps, tasks, standingOf) => {
  * @param {Row[]} rows - Stored tasks
  * @returns {Promise<TaskView[]>} Them as a list shows them
  */
-const listed = async (deps, rows) => {
+export const listed = async (deps, rows) => {
   const tasks = rows.map(toTask);
   const runs = await runsOf(
     deps,

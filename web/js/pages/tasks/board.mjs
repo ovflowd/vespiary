@@ -18,16 +18,22 @@ import { plannedView, useDoneTasks } from './use-planned.mjs';
 const STEP = 20;
 
 /**
- * @param {{ task: any, project: any, onOpen: () => void, onJobs: () => void, reload: () => unknown }}
- * props - The task, its project, how to open it and its jobs, and how to read
- * the board again
+ * @param {{ task: any, project: any, said?: boolean, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * props - The task, its project, whether its column says its state already,
+ * how to open it and its jobs, how to read the board again, and how to take it
+ * off a board filled by hand
  * @returns {Markup} Its card
  */
-const TaskCard = ({ task, project, onOpen, onJobs, reload }) => {
+export const TaskCard = ({
+  task,
+  project,
+  said = ['todo', 'needs-you'].includes(task.state) || task.stage === 'done',
+  onOpen,
+  onJobs,
+  reload,
+  take,
+}) => {
   const [words, tone] = STATES[task.state] ?? [task.state, 'neutral'];
-  // The column says these already.
-  const said =
-    ['todo', 'needs-you'].includes(task.state) || task.stage === 'done';
 
   return html`<li class="task-card">
     <button type="button" class="task-card-title" onClick=${onOpen}>
@@ -49,6 +55,7 @@ const TaskCard = ({ task, project, onOpen, onJobs, reload }) => {
           onEdit=${onOpen}
           onJobs=${onJobs}
           reload=${reload}
+          take=${take}
         />
       </div>
     </div>
@@ -97,7 +104,7 @@ const Cards = ({ id, tasks, total, card }) => {
  * and its cards
  * @returns {Markup} The column
  */
-const Column = ({ label, total, class: extra, toggle, children }) =>
+export const Column = ({ label, total, class: extra, toggle, children }) =>
   html`<section class=${classes('task-column', extra)} aria-label=${label}>
     <div class="task-column-head">
       <h2>${label} <span class="count calm">${total}</span></h2>

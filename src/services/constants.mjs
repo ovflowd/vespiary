@@ -78,6 +78,25 @@ export const TASKS_SHOWN = /** @type {const} */ ([
   'left-out',
 ]);
 export const TASK_SORTS = /** @type {const} */ (['order', 'updated', 'title']);
+/**
+ * The states a column of a board can hold. `todo` is none of them: what nobody
+ * started is not moved by work.
+ */
+export const BOARD_STATES = /** @type {const} */ ([
+  'queued',
+  'running',
+  'review',
+  'landing',
+  'needs-you',
+  'done',
+  'left-out',
+]);
+export const BOARD_MEMBERSHIPS = /** @type {const} */ (['matching', 'added']);
+export const BOARD_LAYOUTS = /** @type {const} */ (['board', 'table']);
+export const BOARD_COLUMNS_MAX = 12;
+export const BOARD_PROJECTS_MAX = 100;
+/** The boards one person, or the command on the server, can have. */
+export const BOARDS_MAX = 50;
 /** The longest text a job search looks for. */
 export const MAX_JOB_SEARCH = 200;
 export const COMMIT_SUBJECT_MAX = 100;

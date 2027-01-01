@@ -261,7 +261,8 @@ The rest are groups of subcommands:
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
-  `candidates`, `link`, `unlink`, `issues`, `add-issue`. `ls` lists
+  `candidates`, `link`, `unlink`, `issues`, `add-issue`, and
+  [`boards`](tasks.md#boards-of-your-own). `ls` lists
   [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`

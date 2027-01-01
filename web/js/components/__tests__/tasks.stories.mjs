@@ -223,6 +223,10 @@ const open =
         return Response.json({ projects: daemon.projects });
       }
 
+      if (url.pathname.endsWith('/tasks/boards')) {
+        return Response.json({ boards: [] });
+      }
+
       if (url.pathname.endsWith('/tasks/planned')) {
         return Response.json({ tasks: [], total: 0, offset: 0, open: 0 });
       }

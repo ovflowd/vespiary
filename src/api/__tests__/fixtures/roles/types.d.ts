@@ -8,6 +8,8 @@ export interface Things {
   request: string;
   /** Made only for a call to a task. */
   task?: string;
+  /** Made only for a call to a board. */
+  board?: string;
 }
 
 /**

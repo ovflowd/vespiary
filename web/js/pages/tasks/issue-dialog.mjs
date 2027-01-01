@@ -13,6 +13,26 @@ import { Picker } from './picker.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
+ * @param {any} issue - An open issue
+ * @returns {boolean} Whether it has a task
+ */
+const hasTask = issue => Boolean(issue.taskId);
+
+/**
+ * @param {string} project - A project's name
+ * @param {any} issue - One of its open issues
+ * @returns {Promise<any>} The task added for it
+ */
+export const addIssueTask = async (project, issue) => {
+  const answer = await api.post('/tasks/planned/issues', {
+    project,
+    issue: issue.url,
+  });
+
+  return answer.task;
+};
+
+/**
  * @param {{ issue: any, added: boolean, onAdd: () => void }} props - An open
  * issue, whether it has a task, and how to add one
  * @returns {Markup} Its row
@@ -54,13 +74,14 @@ const issuesOf = project => async (q, page, signal) => {
 };
 
 /**
- * Adds open issues of a project as tasks, one at a time.
+ * The open issues of a project, each with a button that adds it.
  *
- * @param {{ projects: any[], chosen: string, onClose: () => void }} props - The
- * projects, the one the list shows, and how to close
- * @returns {Markup} The dialog
+ * @param {{ projects: any[], chosen: string, add: (project: string, issue: any) => Promise<unknown>, has?: (issue: any) => boolean }}
+ * props - The projects, the one the list shows, what adding an issue does, and
+ * which issues are added already
+ * @returns {Markup} The project choice and its issues
  */
-export const IssueDialog = ({ projects, chosen, onClose }) => {
+export const IssuePicker = ({ projects, chosen, add, has = hasTask }) => {
   const open = projects.filter(
     project => project.sourceKind === 'git' && may('request', project)
   );
@@ -69,12 +90,9 @@ export const IssueDialog = ({ projects, chosen, onClose }) => {
   );
   const [added, setAdded] = useState(() => new Set());
   /** @param {any} issue - The issue to add */
-  const add = async issue => {
+  const press = async issue => {
     try {
-      await api.post('/tasks/planned/issues', {
-        project: name,
-        issue: issue.url,
-      });
+      await add(name, issue);
       setAdded(known => new Set(known).add(issue.url));
       toast(`Added issue #${issue.key}.`, 'ok');
     } catch (error) {
@@ -82,13 +100,7 @@ export const IssueDialog = ({ projects, chosen, onClose }) => {
     }
   };
 
-  return html`<${Modal}
-    open=${true}
-    title="Add tasks from issues"
-    size="md"
-    onClose=${onClose}
-  >
-    <${SelectField}
+  return html`<${SelectField}
       label="Project"
       value=${name}
       onChange=${setName}
@@ -111,11 +123,39 @@ export const IssueDialog = ({ projects, chosen, onClose }) => {
               html`<${IssueRow}
                 key=${issue.url}
                 issue=${issue}
-                added=${Boolean(issue.taskId) || added.has(issue.url)}
-                onAdd=${() => add(issue)}
+                added=${has(issue) || added.has(issue.url)}
+                onAdd=${() => press(issue)}
               />`}
           />`
         : html`<p class="muted">No project has a Git repository.</p>`
-    }
-  <//>`;
+    }`;
 };
+
+/**
+ * Adds open issues of a project as tasks, one at a time.
+ *
+ * @param {{ projects: any[], chosen: string, add?: (project: string, issue: any) => Promise<unknown>, has?: (issue: any) => boolean, onClose: () => void }}
+ * props - The projects, the one the list shows, what adding an issue does,
+ * which issues are added already, and how to close
+ * @returns {Markup} The dialog
+ */
+export const IssueDialog = ({
+  projects,
+  chosen,
+  add = addIssueTask,
+  has,
+  onClose,
+}) =>
+  html`<${Modal}
+    open=${true}
+    title="Add tasks from issues"
+    size="md"
+    onClose=${onClose}
+  >
+    <${IssuePicker}
+      projects=${projects}
+      chosen=${chosen}
+      add=${add}
+      has=${has}
+    />
+  <//>`;

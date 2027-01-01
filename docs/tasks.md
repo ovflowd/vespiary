@@ -115,6 +115,51 @@ the top, and in the table also up or down. You cannot drag cards.
 vespiary tasks planned --state needs-you --sort updated
 ```
 
+## Boards of your own
+
+Beside the list of all tasks, which stays as above, you can make boards. **New board** on the
+[Tasks page](dashboard.md#tasks) asks for a name, which tasks it shows and its columns. Each board
+opens as columns or as a table, and you can switch.
+
+```sh
+vespiary tasks boards add 'Release' --project web --project api --shared
+vespiary tasks boards set Release --column Later --column 'Doing=queued,running,review,landing' \
+  --column 'Blocked=needs-you' --column 'Shipped=done'
+vespiary tasks boards show Release --by-column
+```
+
+**Which tasks.** A board shows **all that match**: the projects you name, or every project, narrowed
+to who does them and to words in the title or text. Or it shows **only those added by hand**, from
+the tasks and open issues of its projects:
+
+```sh
+vespiary tasks boards add 'This week' --tasks added --project web
+vespiary tasks boards candidates 'This week'
+vespiary tasks boards put 'This week' <task>
+vespiary tasks boards take 'This week' <task>
+```
+
+**Columns.** A board has up to 12, each with a name of its own. A column can hold states: queued,
+running, in review, landing, needs you, done and left out, and a state is held by one column at
+most. A task stands in the column that holds its state. One that is not started, or whose state no
+column holds, stands in the first column that holds nothing; the board says how many are in no
+column. Done and left-out tasks show only in a column that holds them, and a column of those alone
+stays folded. A new board has the columns of the list of all tasks. A column shows 25 cards, more on
+demand, and beyond 100 in the table.
+
+The order is the project's, grouped by project, on every board. A board that leaves tasks of a
+project out offers only **Move to top**, as a step up or down could pass a task it does not show.
+You cannot drag cards.
+
+**Private and shared.** A board is yours alone unless you share it. A shared board names its
+projects, and only who can read every one of them sees it, its name included. Sharing or changing it
+takes the permission to steer in each, and only its maker makes it private again. Cards and counts
+are always cut to what you may read. Deleting a board deletes no task. One person has at most 50.
+
+A board made with the command on the server belongs to that command, so share it to see it on the
+dashboard. An orchestrator reads shared boards without their names, titles or texts, and a board's
+word filter is not applied for it.
+
 ## Starting a task
 
 Whoever starts a task vouches for its text, which somebody else may have written or changed. So
@@ -159,6 +204,8 @@ landing](merge-queue.md), the task shows **Needs you** until somebody approves.
 | List open issues and add one as a task      | Post requests              |
 | Change, order, assign, close or reopen any  | Steer                      |
 | Start, link a job or unlink one             | Steer and change the queue |
+| Make or change a board of your own          | Post requests              |
+| Share a board, or change a shared one       | Steer, in each project     |
 
 Only people write and start tasks: on the dashboard, with a token of their own, or with the command on
 the server. Orchestrators, jobs and tokens with a role of their own read them at most, and an

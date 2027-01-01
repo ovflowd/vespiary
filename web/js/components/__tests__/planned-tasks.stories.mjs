@@ -275,6 +275,10 @@ const open =
         });
       }
 
+      if (url.pathname.endsWith('/tasks/boards')) {
+        return Response.json({ boards: [] });
+      }
+
       if (!url.pathname.includes('/tasks/planned')) {
         return real(input, init);
       }

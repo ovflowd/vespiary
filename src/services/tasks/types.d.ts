@@ -101,6 +101,66 @@ export interface TaskQuery {
   limit?: number;
 }
 
+export type BoardMembership = 'matching' | 'added';
+export type BoardLayout = 'board' | 'table';
+
+export interface BoardColumn {
+  id: string;
+  name: string;
+  /** The states it holds, none of them for one that work moves nothing into. */
+  states: Exclude<TaskProgress, 'todo'>[];
+}
+
+export interface Board {
+  id: string;
+  name: string;
+  /** `person:<id>`, or `cli` for the command on the server. */
+  ownerId: string;
+  shared: boolean;
+  membership: BoardMembership;
+  /** Null for every project, which only a private board may say. */
+  projects: string[] | null;
+  /** `person` is `me`, `nobody` or a person's id. */
+  filter: { person?: string; q?: string };
+  columns: BoardColumn[];
+  layout: BoardLayout;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Who reads a board. */
+export interface BoardViewer {
+  by: string;
+  personId: string | null;
+  /** The projects they may read, or null for all. */
+  scope: string[] | null;
+  /** An orchestrator, which may search no words. */
+  blind?: boolean;
+}
+
+export interface BoardQuery {
+  view?: 'board';
+  column?: string;
+  project?: string;
+  q?: string;
+  sort?: TaskSort;
+  offset?: number;
+  limit?: number;
+}
+
+export type BoardTask = TaskView & { columnId: string };
+
+export interface BoardTaskPage {
+  columns: (BoardColumn & { total: number })[];
+  /** Those of the board view come without their `body`. */
+  tasks: (Omit<BoardTask, 'body'> & { body?: string })[];
+  total: number;
+  offset: number;
+  /** The open tasks of the board that no column takes. */
+  unplaced: number;
+}
+
 /** Who writes a task. */
 export interface TaskWriter {
   /** `person:<id>`, or `cli` for the command on the server. */

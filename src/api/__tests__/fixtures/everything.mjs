@@ -371,6 +371,53 @@ const addRequests = async (api, each, people) => {
 };
 
 /**
+ * Adds `count` tasks of a project, and as many shared boards of it, the first
+ * one `bd_page`.
+ *
+ * @param {Api} api - The API
+ * @param {string} projectId - Their project
+ * @param {number} count - How many of each
+ * @returns {Promise<void>}
+ */
+const addBoards = async (api, projectId, count) => {
+  const each = Array.from({ length: count }, (_, index) => index);
+  await insert(
+    api,
+    'tasks',
+    each.map(index => ({
+      id: idAt('tk', index),
+      project_id: projectId,
+      title: `Task ${index}`,
+      rank: index,
+      stage: index % 3 ? 'open' : 'done',
+      state: index % 3 ? 'todo' : 'done',
+      writers: '[]',
+      created_by: 'cli',
+      created_at: 1,
+      updated_at: index,
+    }))
+  );
+  await insert(
+    api,
+    'boards',
+    each.map(index => ({
+      id: index ? idAt('bd', index) : 'bd_page',
+      name: `Board ${index}`,
+      owner_id: 'cli',
+      shared: 1,
+      projects: JSON.stringify([projectId]),
+      filter: '{}',
+      columns: JSON.stringify([
+        { id: 'bc_todo', name: 'To do', states: [] },
+        { id: 'bc_done', name: 'Done', states: ['done'] },
+      ]),
+      created_at: 1,
+      updated_at: 1,
+    }))
+  );
+};
+
+/**
  * Fills a new store with `count` rows of whatever the pages list, half of the
  * jobs in the project `alpha`.
  *
@@ -443,6 +490,7 @@ export const fillEverything = async (api, count) => {
     );
     await addHistory(api, each, projectId);
     await addRequests(api, each, ids);
+    await addBoards(api, projectId, count);
 
     const orchestrators = each
       .slice(0, MAX_ORCHESTRATORS)

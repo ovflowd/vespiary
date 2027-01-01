@@ -39,12 +39,13 @@ const entryButton = ([shown, icon, words, onClick]) =>
   />`;
 
 /**
- * @param {{ task: any, rights: ReturnType<typeof taskRights>, ordered: boolean | 'top', set: (stage: string) => unknown, move: (to: string) => unknown }}
+ * @param {{ task: any, rights: ReturnType<typeof taskRights>, ordered: boolean | 'top', set: (stage: string) => unknown, move: (to: string) => unknown, take?: () => unknown }}
  * props - The task, what the viewer may do with it, whether the list is in
- * project order (`top` where a step up or down would not show), and how to do it
+ * project order (`top` where a step up or down would not show), how to do it,
+ * and how to take it off a board filled by hand
  * @returns {Entry[]} The entries of its menu that apply, without editing
  */
-const entries = ({ task, rights, ordered, set, move }) => {
+const entries = ({ task, rights, ordered, set, move, take }) => {
   const open = task.stage === 'open';
   const order = open && ordered && rights.steer;
   const step = order && ordered !== 'top';
@@ -56,6 +57,7 @@ const entries = ({ task, rights, ordered, set, move }) => {
     [step && !task.last, 'down', 'Move down', () => move('down')],
     [open && rights.edit, 'close', 'Leave out', () => set('dropped')],
     [!open && rights.steer, 'refresh', 'Open again', () => set('open')],
+    [Boolean(take), 'close', 'Take off this board', take],
   ]).filter(([shown]) => shown);
 };
 
@@ -101,9 +103,10 @@ const TaskMenu = ({ task, rights, entries: rest, onEdit, onJobs }) => {
 /**
  * Start, and a menu with the rest of what the viewer may do with a task.
  *
- * @param {{ task: any, project: any, ordered?: boolean | 'top', compact?: boolean, onEdit: () => void, onJobs: () => void, reload: () => unknown }}
+ * @param {{ task: any, project: any, ordered?: boolean | 'top', compact?: boolean, onEdit: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, how it can be moved, whether Start is an
- * icon only, how to edit it and list its jobs, and how to read the list again
+ * icon only, how to edit it and list its jobs, how to read the list again,
+ * and how to take it off a board filled by hand
  * @returns {Markup} The buttons
  */
 export const TaskActions = ({
@@ -114,6 +117,7 @@ export const TaskActions = ({
   onEdit,
   onJobs,
   reload,
+  take,
 }) => {
   const rights = taskRights(task, project);
   /**
@@ -163,7 +167,7 @@ export const TaskActions = ({
     <${TaskMenu}
       task=${task}
       rights=${rights}
-      entries=${entries({ task, rights, ordered, set, move })}
+      entries=${entries({ task, rights, ordered, set, move, take })}
       onEdit=${onEdit}
       onJobs=${onJobs}
     />`;

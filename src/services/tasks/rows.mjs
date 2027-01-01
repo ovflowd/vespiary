@@ -57,7 +57,7 @@ export const findTask = async ({ store }, id, { lock } = {}) => {
   return toTask(row);
 };
 
-const ORDERS = {
+export const ORDERS = {
   order: `CASE WHEN stage = 'open' THEN 0 ELSE 1 END,
     CASE WHEN stage = 'open' THEN project_id END,
     CASE WHEN stage = 'open' THEN rank END, updated_at DESC, id`,
@@ -151,37 +151,53 @@ export const stateCounts = async ({ store }, query) => {
 };
 
 /**
- * The first open tasks of every column, in one query.
+ * The first tasks of every column, in one query.
  *
  * @param {TaskDeps} deps - The store
- * @param {TaskQuery} query - Readable projects, filters, the sort and how many
- * a column shows
- * @param {Record<string, readonly TaskProgress[]>} columns - The states of each
- * column, as named in code
+ * @param {{ place: string, conditions: SqlCondition[], sort?: TaskQuery['sort'], limit: number }}
+ * columns - The column of a row as SQL written in code, the tasks asked for,
+ * their order and how many a column shows
  * @returns {Promise<Row[]>} The tasks, those of one column in their order
  */
-export const columnHeads = async ({ store }, query, columns) => {
-  const { sort = 'order', limit = 20 } = query;
-  const { where, params } = whereClause([
-    ...filtersOf(query),
-    ["stage = 'open'"],
-  ]);
-  const column = Object.entries(columns)
-    .map(
-      ([id, states]) =>
-        `WHEN state IN (${states.map(state => `'${state}'`).join(', ')}) THEN '${id}'`
-    )
-    .join(' ');
+export const headsOf = async (
+  { store },
+  { place, conditions, sort = 'order', limit }
+) => {
+  const { where, params } = whereClause(conditions);
+
   // Only ids are ranked: sorting would otherwise copy the texts of all.
-  const rows = await store.all(
+  return store.all(
     `SELECT tasks.* FROM (
        SELECT id AS card, ROW_NUMBER() OVER (
-         PARTITION BY CASE ${column} END ORDER BY ${ORDERS[sort]}) AS place
+         PARTITION BY ${place} ORDER BY ${ORDERS[sort]}) AS place
        FROM tasks ${where}
      ) AS ranked JOIN tasks ON tasks.id = ranked.card
      WHERE ranked.place <= ? ORDER BY ranked.place`,
     [...params, limit]
   );
+};
+
+/**
+ * @param {TaskDeps} deps - The store
+ * @param {TaskQuery} query - Readable projects, filters, the sort and how many
+ * a column shows
+ * @param {Record<string, readonly TaskProgress[]>} columns - The states of each
+ * column, as named in code
+ * @returns {Promise<Row[]>} The first open tasks of every column
+ */
+export const columnHeads = async (deps, query, columns) => {
+  const cases = Object.entries(columns)
+    .map(
+      ([id, states]) =>
+        `WHEN state IN (${states.map(state => `'${state}'`).join(', ')}) THEN '${id}'`
+    )
+    .join(' ');
+  const rows = await headsOf(deps, {
+    place: `CASE ${cases} END`,
+    conditions: [...filtersOf(query), ["stage = 'open'"]],
+    sort: query.sort,
+    limit: query.limit ?? 20,
+  });
 
   return rows;
 };

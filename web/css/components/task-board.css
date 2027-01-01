@@ -153,3 +153,54 @@ button.link-button:is(:hover, :focus-visible) {
 .job-task > .truncate {
   min-width: 0;
 }
+
+/* The columns of a board in its form: one line each. */
+.board-columns {
+  display: grid;
+  /* Else the input's own width would push the buttons out of the dialog. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.board-columns li {
+  flex-wrap: nowrap;
+}
+.board-columns input {
+  flex: 1;
+  min-width: 0;
+}
+/* Seven short choices, side by side also on a phone. */
+.form-grid.board-holds {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+}
+
+/*
+ * A board somebody made has up to twelve columns, which share the width and
+ * scroll sideways past it. A folded one takes its heading's room.
+ */
+.task-board.made {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+}
+.task-board.made > .task-column {
+  flex: 1 0 13rem;
+  align-content: start;
+}
+.task-board.made > .task-column.folded {
+  flex: 0 0 auto;
+}
+@container (width < 54rem) {
+  .task-board.made {
+    scroll-snap-type: x mandatory;
+  }
+  .task-board.made > .task-column {
+    flex: 0 0 min(85%, 20rem);
+  }
+  .task-board.made > .task-column.folded {
+    flex: 0 0 auto;
+  }
+}

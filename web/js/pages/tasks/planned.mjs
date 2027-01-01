@@ -6,7 +6,9 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, location, setQuery } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import { putOnBoard } from './board-add.mjs';
 import { Board } from './board.mjs';
+import { BoardListed, projectsOf } from './boards.mjs';
 import { JobsDialog } from './jobs-dialog.mjs';
 import { FoldedAway, PlannedTable } from './planned-table.mjs';
 import { TaskDialog } from './task-dialog.mjs';
@@ -119,33 +121,13 @@ const Listed = ({ planned, projects, filters, onOpen, onJobs }) => {
 };
 
 /**
- * The tasks somebody wrote down, and the dialogs of one.
+ * Reads a task whose card came without its text.
  *
- * @param {{ filters: TaskFilters, planned: any, projects?: any[], adding: boolean, onAdded: () => void }}
- * props - The filters, the loaded tasks, the projects once loaded, whether the
- * add dialog is open, and how to close it
- * @returns {Markup} The list
+ * @returns {{ opened: any, setOpened: (task: any) => void, open: (task: any) => Promise<void> }}
+ * The task whose dialog is open, and how to open one
  */
-export const PlannedTasks = ({
-  filters,
-  planned,
-  projects,
-  adding,
-  onAdded,
-}) => {
+const useOpened = () => {
   const [opened, setOpened] = useState(/** @type {any} */ (null));
-  const jobsOf = location.value.query.get('task');
-  const list = projects ?? [];
-  /** Closes whichever dialog is open. */
-  const close = () => {
-    setOpened(null);
-    onAdded();
-  };
-  /** Closes the dialog and reads what it wrote. */
-  const saved = () => {
-    close();
-    void planned.reload();
-  };
   /**
    * The board leaves the texts out of its cards, so one is read to be opened.
    *
@@ -166,31 +148,103 @@ export const PlannedTasks = ({
     }
   };
 
+  return { opened, setOpened, open };
+};
+
+/**
+ * A task written while a board filled by hand shows is put on it.
+ *
+ * @param {any} board - The board shown, or null
+ * @param {any} task - The task just written
+ * @returns {Promise<void>} Once it is there, or the error shown
+ */
+const keepOnBoard = async (board, task) => {
+  if (board?.membership !== 'added' || !board.editable) {
+    return;
+  }
+
+  try {
+    await putOnBoard(board, task.id);
+  } catch (error) {
+    toastError(/** @type {Error} */ (error));
+  }
+};
+
+/**
+ * @param {any} task - The task whose jobs to list
+ * @returns {void}
+ */
+const listJobs = task => setQuery({ task: task.id });
+
+/**
+ * The tasks somebody wrote down, and the dialogs of one.
+ *
+ * @param {{ filters: TaskFilters, written: any, projects?: any[], adding: boolean, onAdded: () => void }}
+ * props - The filters, the loaded tasks and boards, the projects once loaded,
+ * whether the add dialog is open, and how to close it
+ * @returns {Markup} The list
+ */
+export const PlannedTasks = ({
+  filters,
+  written,
+  projects,
+  adding,
+  onAdded,
+}) => {
+  const { opened, setOpened, open } = useOpened();
+  const jobsOf = location.value.query.get('task');
+  const list = projects ?? [];
+  const { board, page, planned } = written;
+  /** Closes whichever dialog is open. */
+  const close = () => {
+    setOpened(null);
+    onAdded();
+  };
+  /**
+   * Closes the dialog and reads what it wrote.
+   *
+   * @param {{ task: any }} answer - The stored task
+   */
+  const saved = async ({ task }) => {
+    const added = !opened;
+    close();
+
+    if (added) {
+      await keepOnBoard(board, task);
+    }
+
+    await written.reload();
+  };
+  const shown = { projects: list, filters, onOpen: open, onJobs: listJobs };
+
   return html`${
-      (adding || opened) &&
-      html`<${TaskDialog}
-        task=${opened ?? undefined}
-        projects=${list}
-        chosen=${filters.project}
-        onClose=${close}
-        onSaved=${saved}
-      />`
-    }
-    ${
-      jobsOf &&
-      projects &&
-      html`<${JobsDialog}
-        key=${jobsOf}
-        id=${jobsOf}
-        projects=${list}
-        onClose=${() => setQuery({ task: null })}
-      />`
-    }
-    <${Listed}
-      planned=${planned}
+    (adding || opened) &&
+    html`<${TaskDialog}
+      task=${opened ?? undefined}
+      projects=${opened ? list : projectsOf(board, list)}
+      chosen=${filters.project}
+      onClose=${close}
+      onSaved=${saved}
+    />`
+  }
+  ${
+    jobsOf &&
+    projects &&
+    html`<${JobsDialog}
+      key=${jobsOf}
+      id=${jobsOf}
       projects=${list}
-      filters=${filters}
-      onOpen=${open}
-      onJobs=${(/** @type {any} */ task) => setQuery({ task: task.id })}
-    />`;
+      onClose=${() => setQuery({ task: null })}
+    />`
+  }
+  ${
+    board
+      ? html`<${BoardListed}
+          key=${board.id}
+          board=${board}
+          page=${page}
+          ...${shown}
+        />`
+      : html`<${Listed} planned=${planned} ...${shown} />`
+  }`;
 };

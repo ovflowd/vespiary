@@ -32,6 +32,20 @@ export const DONE = { id: 'done', label: 'Done' };
 /** The cards of one column the server gives at most. */
 export const BOARD_LIMIT = 100;
 
+/** The cards a column of a board somebody made shows, and adds at a time. */
+export const COLUMN_STEP = 25;
+
+/** The states a column of such a board can hold. */
+export const HELD = [
+  'queued',
+  'running',
+  'review',
+  'landing',
+  'needs-you',
+  'done',
+  'left-out',
+];
+
 /** What can change the written tasks or how far they are. */
 export const TASK_EVENTS = [
   'changed.task',

@@ -99,6 +99,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '113_identity_proofs',
   '114_linked_job_statistics',
   '115_task_states',
+  '119_task_boards',
 ]);
 
 const TABLES = [
@@ -127,6 +128,8 @@ const TABLES = [
   'approval_messages',
   'job_waits',
   'tasks',
+  'boards',
+  'board_cards',
   'webauthn_credentials',
   'web_sessions',
   'push_devices',
@@ -497,7 +500,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '115_task_states');
+      assert.equal(applied.at(-1), '119_task_boards');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -585,7 +588,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '115_task_states']
+        ['030_audit_publication', '119_task_boards']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -676,7 +679,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '115_task_states');
+          assert.equal(applied.at(-1), '119_task_boards');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -729,6 +732,7 @@ for (const driver of DRIVERS) {
         '113_identity_proofs',
         '114_linked_job_statistics',
         '115_task_states',
+        '119_task_boards',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);

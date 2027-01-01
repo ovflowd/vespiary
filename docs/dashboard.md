@@ -309,7 +309,8 @@ jobs](tasks.md#jobs-of-a-task). The menu links a job, marks the task done, moves
 out. You see only what you [may do](tasks.md#who-may-do-what).
 
 Switch between [**Table** and **Board**](tasks.md#table-and-board), which the browser remembers,
-filter by project, search titles and texts, and sort. A job's page names its task.
+filter by project, search titles and texts, and sort. A job's page names its task. **New board**
+makes [a board of your own](tasks.md#boards-of-your-own), shown as a tab beside **All tasks**.
 
 The other tabs, **In progress**, **Needs attention**, **Finished** and **All**, show the [issues
 that at least one job was given](issues.md#tasks), each with a count. A row has the issue's number

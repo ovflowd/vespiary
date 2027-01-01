@@ -176,6 +176,31 @@ export const REST_ROUTES = {
   'GET /api/v1/sources/writes/:id/files': 'read',
   'GET /api/v1/status': 'read',
   'GET /api/v1/tasks': 'read',
+  // The boards of the test are shared and name the place's project alone.
+  'GET /api/v1/tasks/boards': 'read',
+  // A board of one's own names no project.
+  'POST /api/v1/tasks/boards': {
+    needs: 'request',
+    body: () => ({ name: 'Mine' }),
+  },
+  'GET /api/v1/tasks/boards/:id': 'read@P',
+  'PATCH /api/v1/tasks/boards/:id': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1, name: 'Changed' }),
+  },
+  'DELETE /api/v1/tasks/boards/:id': 'steer@P',
+  'GET /api/v1/tasks/boards/:id/tasks': 'read@P',
+  // The board finds its tasks itself, which is answered only to who may
+  // change it.
+  'GET /api/v1/tasks/boards/:id/candidates': 'steer@P',
+  'POST /api/v1/tasks/boards/:id/tasks': {
+    needs: 'steer@P',
+    body: (_, ids) => ({ task: ids.task }),
+  },
+  'DELETE /api/v1/tasks/boards/:id/tasks/:taskId': {
+    needs: 'steer@P',
+    path: (_, ids) => `/api/v1/tasks/boards/${ids.board}/tasks/${ids.task}`,
+  },
   'GET /api/v1/tasks/planned': 'read',
   'POST /api/v1/tasks/planned': {
     needs: 'request@P',

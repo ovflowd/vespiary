@@ -1,0 +1,785 @@
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html, render } from '../../lib/html.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
+import { location as route, navigate } from '../../lib/router.mjs';
+import { TasksPage } from '../../pages/tasks.mjs';
+import { ConfirmHost } from '../dialog.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+const PROJECTS = [
+  {
+    id: 'p_web',
+    name: 'web',
+    source: 'https://github.com/acme/web.git',
+    sourceKind: 'git',
+  },
+  {
+    id: 'p_api',
+    name: 'api',
+    source: 'https://github.com/acme/api.git',
+    sourceKind: 'git',
+  },
+];
+
+const COLUMNS = [
+  { id: 'bc_later', name: 'Later', states: [] },
+  {
+    id: 'bc_doing',
+    name: 'Doing',
+    states: ['queued', 'running', 'review', 'landing'],
+  },
+  { id: 'bc_blocked', name: 'Blocked', states: ['needs-you'] },
+  { id: 'bc_shipped', name: 'Shipped', states: ['done'] },
+];
+
+/**
+ * @param {string} id - The board
+ * @param {string} name - Its name
+ * @param {Record<string, unknown>} [fields] - What differs
+ * @returns {any} A board of GET /tasks/boards
+ */
+const board = (id, name, fields = {}) => ({
+  id,
+  name,
+  shared: true,
+  membership: 'matching',
+  projects: ['p_web', 'p_api'],
+  filter: {},
+  columns: COLUMNS,
+  layout: 'board',
+  revision: 3,
+  mine: true,
+  editable: true,
+  ...fields,
+});
+
+const BOARDS = [
+  board('bd_release', 'Release 2.0'),
+  board('bd_week', 'This week', {
+    shared: false,
+    membership: 'added',
+    projects: ['p_web'],
+    layout: 'table',
+  }),
+];
+
+/**
+ * @param {string} title - Its title
+ * @param {string} columnId - Where it stands
+ * @param {Record<string, unknown>} [fields] - What differs
+ * @returns {any} A task of a board
+ */
+const task = (title, columnId, fields = {}) => ({
+  id: `tk_${title.toLowerCase().replaceAll(/\W+/g, '_')}`,
+  projectId: 'p_web',
+  title,
+  body: '',
+  stage: 'open',
+  personId: null,
+  issue: null,
+  jobId: null,
+  createdBy: 'person:person_story',
+  revision: 1,
+  state: 'todo',
+  reason: null,
+  workId: null,
+  startable: true,
+  first: false,
+  last: false,
+  columnId,
+  ...fields,
+});
+
+const underWay = { startable: false, jobId: 'j_1', workId: 'j_1' };
+
+const TASKS = [
+  task('Add a dark mode to the settings page', 'bc_later'),
+  task('Write the migration guide', 'bc_later', { projectId: 'p_api' }),
+  task('Show the total of an order before it is paid', 'bc_doing', {
+    ...underWay,
+    state: 'running',
+  }),
+  task('Upload large files in parts', 'bc_blocked', {
+    ...underWay,
+    state: 'needs-you',
+    reason: 'Its landing waits for a decision.',
+  }),
+  task('Send one email per order', 'bc_shipped', {
+    stage: 'done',
+    state: 'done',
+    startable: false,
+  }),
+];
+
+/** What the daemon has, and what it was told. */
+const daemon = {
+  boards: BOARDS,
+  tasks: TASKS,
+  picked: /** @type {string[]} */ ([]),
+  sent: /** @type {{ method: string, path: string, body: any }[]} */ ([]),
+  /** The queries the tasks of a board were read with. */
+  read: /** @type {string[]} */ ([]),
+  events: new EventTarget(),
+};
+
+/** Tells the page that tasks or boards changed. */
+const tellOfTasks = () => {
+  const type = 'data.changed';
+  const data = JSON.stringify({ type, data: { area: 'task' } });
+  daemon.events.dispatchEvent(new MessageEvent(type, { data }));
+};
+
+/**
+ * @param {URL} url - A request for the tasks of a board
+ * @returns {Record<string, unknown>} The page, as the daemon narrows it
+ */
+const pageOf = url => {
+  const id = url.pathname.split('/').at(-2);
+  const shown = /** @type {any} */ (daemon.boards.find(item => item.id === id));
+  const q = url.searchParams.get('q') ?? '';
+  const all = daemon.tasks.filter(
+    item =>
+      item.title.includes(q) &&
+      (shown.membership !== 'added' || daemon.picked.includes(item.id))
+  );
+  const column = url.searchParams.get('column');
+  const limit = Number(url.searchParams.get('limit'));
+  const inColumn = all.filter(item => !column || item.columnId === column);
+  const byColumn = shown.columns.flatMap((/** @type {any} */ one) =>
+    inColumn.filter(item => item.columnId === one.id).slice(0, limit)
+  );
+
+  return {
+    columns: shown.columns.map((/** @type {any} */ one) => ({
+      ...one,
+      total: all.filter(item => item.columnId === one.id).length,
+    })),
+    tasks:
+      url.searchParams.get('view') === 'board'
+        ? byColumn
+        : inColumn.slice(0, limit),
+    total: inColumn.length,
+    offset: 0,
+    unplaced: 0,
+  };
+};
+
+/**
+ * @param {string} path - A board, below the tasks
+ * @param {string} method - The method
+ * @param {any} body - What it sent
+ * @returns {Response} The answer to making, changing or deleting a board
+ */
+const written = (path, method, body) => {
+  if (method === 'DELETE') {
+    daemon.boards = daemon.boards.slice(1);
+
+    return Response.json({ removed: true });
+  }
+
+  const stored = daemon.boards.find(item => path === `/boards/${item.id}`);
+
+  if (method === 'PATCH' && stored && body.revision !== stored.revision) {
+    const error = {
+      code: 'E_CONFLICT',
+      message: 'This board changed meanwhile. Read it again.',
+    };
+
+    return Response.json({ error }, { status: 409 });
+  }
+
+  const made = board('bd_new', body.name ?? 'Release 2.0');
+
+  if (method === 'POST') {
+    daemon.boards = [...daemon.boards, made];
+  }
+
+  return Response.json({ board: made });
+};
+
+/**
+ * @param {URL} url - The request
+ * @param {string} method - Its method
+ * @param {any} body - What it sent
+ * @returns {Response} The answer about boards and tasks
+ */
+const answer = (url, method, body) => {
+  const path = url.pathname.replace(/^.*?\/tasks/, '');
+
+  if (method !== 'GET') {
+    daemon.sent.push({ method, path, body });
+  }
+
+  if (path === '/boards' && method === 'GET') {
+    return Response.json({ boards: daemon.boards });
+  }
+
+  if (path.endsWith('/tasks') && method === 'GET') {
+    daemon.read.push(url.search);
+
+    return Response.json(pageOf(url));
+  }
+
+  if (path === '/planned/issues') {
+    const issue = {
+      key: '12',
+      url: 'https://github.com/acme/web/issues/12',
+      title: 'Settings page is unreadable at night',
+      taskId: TASKS[0].id,
+    };
+
+    return Response.json({ issues: [issue], page: 1, more: false });
+  }
+
+  if (path.endsWith('/candidates')) {
+    const tasks = daemon.tasks.filter(
+      item => !daemon.picked.includes(item.id) && item.stage === 'open'
+    );
+
+    return Response.json({ tasks, page: 1, more: false });
+  }
+
+  if (path.endsWith('/tasks') && method === 'POST') {
+    daemon.picked = [...daemon.picked, body.task];
+
+    return Response.json({ added: true });
+  }
+
+  if (path.startsWith('/boards')) {
+    return written(path, method, body);
+  }
+
+  return Response.json({
+    tasks: [],
+    total: 0,
+    offset: 0,
+    open: daemon.tasks.filter(item => item.stage === 'open').length,
+    done: 0,
+    leftOut: 0,
+  });
+};
+
+/**
+ * Opens the page on a daemon with some boards.
+ *
+ * @param {string} [query] - The page's query string
+ * @param {Partial<typeof daemon>} [state] - What the daemon has
+ * @returns {(context: { canvasElement: HTMLElement }) => () => void} Sets the
+ * story up
+ */
+const open =
+  (query = '', state = {}) =>
+  (/** @type {{ canvasElement: HTMLElement }} */ { canvasElement }) => {
+    const before = route.peek();
+    const real = globalThis.fetch;
+    const events = Object.assign(new EventTarget(), {
+      /** Closes the simulated stream. */
+      close() {},
+    });
+    const stream = spyOn(api, 'stream').mockReturnValue(
+      /** @type {EventSource} */ (events)
+    );
+    Object.assign(
+      daemon,
+      { boards: BOARDS, tasks: TASKS, picked: [], sent: [], read: [], events },
+      state
+    );
+    connectLive();
+    navigate(`/tasks${query}`, { replace: true });
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input), window.location.href);
+
+      if (url.pathname.endsWith('/projects')) {
+        return Response.json({ projects: PROJECTS });
+      }
+
+      if (url.pathname.endsWith('/people')) {
+        return Response.json({ people: [] });
+      }
+
+      if (url.pathname.endsWith('/v1/tasks')) {
+        return Response.json({
+          tasks: [],
+          total: 0,
+          offset: 0,
+          counts: { 'in-progress': 0, 'needs-attention': 0, finished: 0 },
+        });
+      }
+
+      if (!url.pathname.includes('/tasks')) {
+        return real(input, init);
+      }
+
+      return answer(
+        url,
+        init?.method ?? 'GET',
+        init?.body ? JSON.parse(String(init.body)) : undefined
+      );
+    };
+
+    return () => {
+      render(null, canvasElement);
+      disconnectLive();
+      globalThis.fetch = real;
+      stream.mockRestore();
+      navigate(`${before.path}?${before.query}`, { replace: true });
+    };
+  };
+
+/** @type {Meta<typeof TasksPage>} */
+export default {
+  title: 'Pages/TaskBoards',
+  component: TasksPage,
+  render: () => html`<${TasksPage} /><${ConfirmHost} />`,
+};
+
+/**
+ * With no board made, the page has one button more and no tabs of boards.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const NoBoard = {
+  beforeEach: open('', { boards: [] }),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.findByRole('button', { name: 'New board' })
+    ).resolves.toBeVisible();
+    await expect(
+      canvas.queryByRole('tablist', { name: 'Boards' })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * A board's own columns, with the one of finished work folded away.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const Columns = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const blocked = await canvas.findByRole('region', { name: 'Blocked' });
+    await expect(
+      within(blocked).getByRole('button', { name: /^Upload large files/ })
+    ).toBeVisible();
+    // The column says the state alone.
+    await expect(
+      within(blocked).queryByText('Needs you')
+    ).not.toBeInTheDocument();
+    const shipped = canvas.getByRole('region', { name: 'Shipped' });
+    await expect(
+      within(shipped).queryByRole('listitem')
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      within(shipped).getByRole('button', { name: 'Show 1 in Shipped' })
+    );
+    await expect(within(shipped).getByRole('listitem')).toBeVisible();
+    await userEvent.click(
+      within(shipped).getByRole('button', { name: 'Hide 1 in Shipped' })
+    );
+  },
+};
+
+/** Enough tasks for a column to hold some back. */
+const MANY = Array.from({ length: 30 }, (_, index) =>
+  task(`Task number ${index + 1}`, 'bc_later')
+);
+
+/**
+ * A column shows 25 cards, and more on demand.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const ShowMore = {
+  beforeEach: open('?board=bd_release', { tasks: MANY }),
+  play: async ({ canvas }) => {
+    const later = await canvas.findByRole('region', { name: 'Later' });
+    await expect(within(later).getAllByRole('listitem')).toHaveLength(25);
+    await userEvent.click(
+      within(later).getByRole('button', { name: 'Show more' })
+    );
+    await waitFor(() =>
+      expect(within(later).getAllByRole('listitem')).toHaveLength(30)
+    );
+    // Cards, without the texts a table page carries.
+    const more = new URLSearchParams(
+      daemon.read.findLast(query => query.includes('column=bc_later'))
+    );
+    await expect(more.get('view')).toBe('board');
+  },
+};
+
+/**
+ * The same board as a table, which names the column of each task.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const Table = {
+  beforeEach: open('?board=bd_release&view=table'),
+  play: async ({ canvas }) => {
+    const table = await canvas.findByRole('table');
+    await expect(within(table).getAllByRole('row')).toHaveLength(6);
+    await expect(within(table).getByText('Blocked')).toBeInTheDocument();
+    await expect(
+      canvas.getByRole('tab', { selected: true, name: 'Release 2.0' })
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Actions for Add a dark mode/ })
+    );
+    await expect(canvas.getByRole('button', { name: 'Move up' })).toBeVisible();
+  },
+};
+
+/**
+ * Where the next task of the project may not show, only the move to the top is
+ * offered, as a step would seem to do nothing.
+ *
+ * @param {string} query - A page that narrows a board's table
+ * @param {Partial<typeof daemon>} [state] - What the daemon has
+ * @returns {StoryObj<typeof TasksPage>} The story
+ */
+const noSteps = (query, state) => ({
+  beforeEach: open(query, state),
+  play: async ({ canvas }) => {
+    const actions = await canvas.findByRole('button', {
+      name: /^Actions for Add a dark mode/,
+    });
+    await userEvent.click(actions);
+    await expect(
+      canvas.getByRole('button', { name: 'Move to top' })
+    ).toBeVisible();
+
+    for (const name of ['Move up', 'Move down']) {
+      await expect(
+        canvas.queryByRole('button', { name })
+      ).not.toBeInTheDocument();
+    }
+  },
+});
+
+export const MovesByHand = noSteps('?board=bd_week', {
+  picked: [TASKS[0].id],
+});
+
+export const MovesInOneColumn = noSteps(
+  '?board=bd_release&view=table&column=bc_later'
+);
+
+export const MovesInASearch = noSteps('?board=bd_release&view=table&q=dark');
+
+export const MovesOnAFilteredBoard = noSteps('?board=bd_release&view=table', {
+  boards: [board('bd_release', 'Release 2.0', { filter: { q: 'a' } })],
+});
+
+/**
+ * A board filled by hand starts empty, and takes tasks from a search.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const ByHand = {
+  beforeEach: open('?board=bd_week'),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.findByText(/Nothing is on this board yet/)
+    ).resolves.toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Add to board' }));
+    const dialog = canvas.getByRole('dialog', {
+      name: 'Add tasks to This week',
+    });
+    const button = await within(dialog).findByRole('button', {
+      name: 'Add Add a dark mode to the settings page',
+    });
+    await userEvent.click(button);
+    await expect(within(dialog).getByText('Added')).toBeVisible();
+    await expect(daemon.sent).toEqual([
+      {
+        method: 'POST',
+        path: '/boards/bd_week/tasks',
+        body: { task: TASKS[0].id },
+      },
+    ]);
+  },
+};
+
+/**
+ * A card of a board filled by hand can be taken off it.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const TakeOff = {
+  beforeEach: open('?board=bd_week&view=board', { picked: [TASKS[0].id] }),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: /^Actions for Add a dark mode/,
+    });
+    await userEvent.click(button);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Take off this board' })
+    );
+    await waitFor(() =>
+      expect(daemon.sent.map(({ method, path }) => [method, path])).toEqual([
+        ['DELETE', `/boards/bd_week/tasks/${TASKS[0].id}`],
+      ])
+    );
+  },
+};
+
+/**
+ * A new board starts with the four columns of the list of all tasks.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const NewBoard = {
+  beforeEach: open('', { boards: [] }),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'New board' });
+    await userEvent.click(button);
+    const dialog = canvas.getByRole('dialog', { name: 'New board' });
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: /^Name/ }),
+      'Quarter'
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Create board' })
+    );
+    await waitFor(() => expect(daemon.sent).toHaveLength(1));
+    await expect(daemon.sent[0]?.body).toEqual({
+      name: 'Quarter',
+      shared: false,
+      membership: 'matching',
+      layout: 'board',
+      projects: null,
+      filter: {},
+      columns: [
+        { name: 'To do', states: [] },
+        {
+          name: 'In progress',
+          states: ['queued', 'running', 'review', 'landing'],
+        },
+        { name: 'Needs you', states: ['needs-you'] },
+        { name: 'Done', states: ['done'] },
+      ],
+    });
+  },
+};
+
+/**
+ * The form of a board keeps each column's id, and a state has one column.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const EditBoard = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(button);
+    const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Move column 2 up' })
+    );
+    await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Left out' }),
+      'Shipped'
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(daemon.sent).toHaveLength(1));
+    const { revision, columns, projects } = daemon.sent[0]?.body ?? {};
+    await expect([revision, projects]).toEqual([3, undefined]);
+    await expect(
+      columns.map((/** @type {any} */ one) => [one.id, one.states.length])
+    ).toEqual([
+      ['bc_doing', 4],
+      ['bc_later', 0],
+      ['bc_blocked', 1],
+      ['bc_shipped', 2],
+    ]);
+  },
+};
+
+/**
+ * The projects are sent once somebody changed them.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const EditProjects = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(button);
+    const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove api' })
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(daemon.sent).toHaveLength(1));
+    await expect(daemon.sent[0]?.body.projects).toEqual(['p_web']);
+  },
+};
+
+/**
+ * A board naming a project that is not listed, as a deleted one is not, keeps
+ * naming it. Else it would show every project.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const UnlistedProject = {
+  beforeEach: open('?board=bd_old', {
+    boards: [
+      board('bd_old', 'Old work', { shared: false, projects: ['p_gone'] }),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(button);
+    const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
+    await expect(
+      within(dialog).getByRole('button', { name: 'Remove p_gone' })
+    ).toBeVisible();
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: /^Name/ }),
+      ' again'
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(daemon.sent).toHaveLength(1));
+    await expect(daemon.sent[0]?.body).not.toHaveProperty('projects');
+  },
+};
+
+/**
+ * What somebody else changed while the form was open is not written over.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const ChangedMeanwhile = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(button);
+    const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
+    daemon.boards = [board('bd_release', 'Renamed', { revision: 4 })];
+    tellOfTasks();
+    await canvas.findByRole('tab', { name: 'Renamed', hidden: true });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await expect(within(dialog).findByRole('alert')).resolves.toHaveTextContent(
+      'This board changed meanwhile'
+    );
+    await expect(daemon.sent[0]?.body.revision).toBe(3);
+  },
+};
+
+/**
+ * On a board filled by hand, an issue that has a task can still be put on it.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const FromIssues = {
+  beforeEach: open('?board=bd_week'),
+  play: async ({ canvas }) => {
+    await canvas.findByText(/Nothing is on this board yet/);
+    await userEvent.click(canvas.getByRole('button', { name: 'From issues' }));
+    const dialog = canvas.getByRole('dialog', {
+      name: 'Add tasks from issues',
+    });
+    const add = await within(dialog).findByRole('button', {
+      name: 'Add issue #12',
+    });
+    await userEvent.click(add);
+    await waitFor(() =>
+      expect(daemon.sent).toEqual([
+        {
+          method: 'POST',
+          path: '/boards/bd_week/tasks',
+          body: { task: TASKS[0].id },
+        },
+      ])
+    );
+  },
+};
+
+/**
+ * Opening a board drops a project filter it has no tasks of.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const LeavesAProjectBehind = {
+  beforeEach: open('?project=api'),
+  play: async ({ canvas }) => {
+    const tab = await canvas.findByRole('tab', { name: 'This week' });
+    await userEvent.click(tab);
+    await waitFor(() => expect(route.value.query.get('board')).toBe('bd_week'));
+    await expect(route.value.query.get('project')).toBeNull();
+  },
+};
+
+/**
+ * An address that names such a project shows the board's tasks all the same.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const PastedProject = {
+  beforeEach: open('?board=bd_week&project=api', { picked: [TASKS[0].id] }),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table');
+    await waitFor(() =>
+      expect(new URLSearchParams(daemon.read.at(-1)).get('project')).toBeNull()
+    );
+    await expect(
+      canvas.getByRole('combobox', { name: 'Project', hidden: true })
+    ).toHaveValue('');
+  },
+};
+
+/**
+ * The form, as it opens.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const BoardForm = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(button);
+    await expect(
+      canvas.getByRole('dialog', { name: 'Edit board' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const DeleteBoard = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(button);
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete board' }));
+    const sure = await canvas.findByRole('alertdialog', {
+      name: 'Delete this board?',
+    });
+    await userEvent.click(within(sure).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(route.value.query.get('board')).toBeNull());
+    await expect(daemon.sent.map(item => item.method)).toEqual(['DELETE']);
+  },
+};
+
+/**
+ * Somebody who may not change a shared board reads it without its buttons.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const OnlyReading = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
+  beforeEach: open('?board=bd_release', {
+    boards: [board('bd_release', 'Release 2.0', { editable: false })],
+  }),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('region', { name: 'Doing' });
+    for (const name of ['Edit board', 'New board', 'Add to board']) {
+      await expect(
+        canvas.queryByRole('button', { name })
+      ).not.toBeInTheDocument();
+    }
+  },
+};

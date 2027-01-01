@@ -2,6 +2,19 @@
 
 import { bindOperations } from '#core/operations.mjs';
 
+import {
+  boardTasks,
+  candidatesFor,
+  putOnBoard,
+  takeOffBoard,
+} from './board-tasks.mjs';
+import {
+  addBoard,
+  findBoard,
+  listBoards,
+  removeBoard,
+  updateBoard,
+} from './boards.mjs';
 import { addIssue, openIssues } from './import.mjs';
 import { candidates, link, unlink } from './links.mjs';
 import { startPreview } from './preview.mjs';
@@ -20,7 +33,11 @@ import { add, move, update } from './write.mjs';
  * list: typeof list, taskOfJob: typeof taskOfJob, add: typeof add, addIssue:
  * typeof addIssue, openIssues: typeof openIssues, update: typeof update, move:
  * typeof move, candidates: typeof candidates, link: typeof link, unlink: typeof unlink, startPreview: typeof startPreview, start: typeof start,
- * settle: typeof settle }>} The service
+ * settle: typeof settle, boards: typeof listBoards, board: typeof findBoard,
+ * addBoard: typeof addBoard, updateBoard: typeof updateBoard, removeBoard:
+ * typeof removeBoard, boardTasks: typeof boardTasks, boardCandidates: typeof
+ * candidatesFor, putOnBoard: typeof putOnBoard, takeOffBoard: typeof
+ * takeOffBoard }>} The service
  */
 export const createTasksService = deps =>
   bindOperations(deps, {
@@ -39,4 +56,13 @@ export const createTasksService = deps =>
     startPreview,
     start,
     settle,
+    boards: listBoards,
+    board: findBoard,
+    addBoard,
+    updateBoard,
+    removeBoard,
+    boardTasks,
+    boardCandidates: candidatesFor,
+    putOnBoard,
+    takeOffBoard,
   });

@@ -770,6 +770,38 @@ async function plannedTaskRoutes() {
     const answer = await run(args);
     assert.notEqual(answer.code, 0, args.join(' '));
   }
+
+  await taskBoardRoutes(id);
+}
+
+/**
+ * Makes a board, fills it and deletes it, as the Tasks page does.
+ *
+ * @param {string} id - A task of the project `demo`
+ */
+async function taskBoardRoutes(id) {
+  const made = await json([
+    'tasks',
+    'boards',
+    'add',
+    'Picked',
+    '--tasks',
+    'added',
+    '--project',
+    'demo',
+  ]);
+
+  for (const args of [
+    ['ls'],
+    ['set', 'Picked', '--name', 'Chosen', '--column', 'Later'],
+    ['candidates', made.board.id],
+    ['put', made.board.id, id],
+    ['show', made.board.id, '--by-column'],
+    ['take', made.board.id, id],
+    ['rm', made.board.id],
+  ]) {
+    await run(['tasks', 'boards', ...args], { check: true });
+  }
 }
 
 /** Lists and dismisses alerts as their page does. */

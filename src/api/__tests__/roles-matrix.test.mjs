@@ -219,6 +219,24 @@ const makeTask = async project => {
   return id;
 };
 
+/** How many boards the calls made. */
+let boardMakers = 0;
+
+/**
+ * @param {Place} project - The project
+ * @returns {Promise<string>} A shared board that names it alone
+ */
+const makeBoard = async project => {
+  const named = await d.services.projects.get(project);
+  const board = await d.services.tasks.addBoard(
+    { name: 'Shared', shared: true, projects: [named.id] },
+    // A maker has only so many, and the calls need many.
+    { by: `maker-${(boardMakers += 1)}`, personId: null, scope: null }
+  );
+
+  return board.id;
+};
+
 /** @type {Map<string, Things>} */
 const shared = new Map();
 
@@ -249,8 +267,14 @@ const things = async place => {
 const thingsFor = async (url, place) => {
   const ids = await things(place);
 
-  if (url.startsWith('/api/v1/tasks/planned/') && !ids.task) {
+  const board = url.startsWith('/api/v1/tasks/boards/');
+
+  if ((board || url.startsWith('/api/v1/tasks/planned/')) && !ids.task) {
     ids.task = await makeTask(place);
+  }
+
+  if (board && !ids.board) {
+    ids.board = await makeBoard(place);
   }
 
   return ids;
@@ -270,7 +294,7 @@ const pathOf = (url, place, ids) => {
     jobs: ids.job,
     requests: ids.request,
     projects: place,
-    tasks: ids.task,
+    tasks: url.startsWith('/api/v1/tasks/boards/') ? ids.board : ids.task,
   }[area ?? ''];
 
   return url

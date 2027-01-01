@@ -53,12 +53,13 @@ export const plannedView = () => {
 
 /**
  * @param {TaskFilters} filters - The tab and the filters
+ * @param {boolean} elsewhere - Whether a board somebody made shows instead
  * @returns {string} The query of GET /tasks/planned
  */
-const paramsOf = ({ state, project, q }) => {
+const paramsOf = ({ state, project, q }, elsewhere) => {
   const { board, show, sort } = plannedView();
   const { size, offset } = readPage(location.value.query);
-  const shown = state === 'planned';
+  const shown = state === 'planned' && !elsewhere;
   /** @type {Record<string, string>} */
   let page = { limit: '1' };
 
@@ -77,15 +78,17 @@ const paramsOf = ({ state, project, q }) => {
 
 /**
  * The tasks somebody wrote down, read again when they or their jobs change.
- * With another tab open only their number is asked.
+ * With another tab or a board of somebody's open only their number is asked.
  *
  * @param {TaskFilters} filters - The tab and the filters
+ * @param {boolean} [elsewhere] - Whether a board somebody made shows instead
  * @returns {{ data: any, error: Error | null, loading: boolean, reload: () => Promise<void>, anchor: any, footer: any }}
  * The page of tasks, its pager and where the pager scrolls to
  */
-export const usePlanned = filters => {
-  const paged = filters.state === 'planned' && !plannedView().board;
-  const params = paramsOf(filters);
+export const usePlanned = (filters, elsewhere = false) => {
+  const paged =
+    filters.state === 'planned' && !elsewhere && !plannedView().board;
+  const params = paramsOf(filters, elsewhere);
   const resource = useResource(
     signal => api.get(`/tasks/planned?${params}`, { signal }),
     [params],

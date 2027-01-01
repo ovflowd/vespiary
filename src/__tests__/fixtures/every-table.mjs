@@ -441,6 +441,19 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
     },
   ],
   web_chat_reads: [{ person_id: personId, read_id: 1, updated_at: 1 }],
+  boards: [
+    {
+      id: 'bd_1',
+      name: 'a board é 😀',
+      owner_id: 'cli',
+      projects: `["${projectId}"]`,
+      filter: '{"q":"é"}',
+      columns: '[{"id":"bc_1","name":"To do","states":[]}]',
+      created_at: 1,
+      updated_at: 1,
+    },
+  ],
+  board_cards: [{ board_id: 'bd_1', task_id: 't_1', column_id: 'bc_1' }],
 });
 
 /**
