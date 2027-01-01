@@ -55,6 +55,11 @@ const install = async (
   home = '/srv/vespiary'
 ) => {
   const bin = await fakeBin(root, {
+    id: `case "$*" in
+"-G -- vespiary-agent") echo 990 ;;
+"-G -- vespiary") echo 980 ${process.getgroups?.().join(' ')} ;;
+*) exit 1 ;;
+esac`,
     getent: `case "$1 $2" in
 "passwd vespiary-agent") echo "$2:x:990:990::/nonexistent:/bin/false" ;;
 passwd*) echo "$2:x:${uid}:980::/srv/vespiary:/bin/sh" ;;
@@ -66,9 +71,12 @@ daemon-reload) ls "${units}" > "${root}/reloaded" ;;
 "is-active user@990.service") test -e "${root}/active" ;;
 esac`,
     crontab: 'echo "no crontab for vespiary-agent" >&2; exit 1',
-    // The install tries the folders whose mode keeps the agent user out, such
-    // as a private home above this checkout.
-    setpriv: `case "$*" in *" test -x "*) exit ${enters} ;; esac\n${setpriv}`,
+    // Only the fixture's private folder denies access, regardless of the host.
+    setpriv: `case "$*" in
+*" test -x "*/people) exit ${enters} ;;
+*" test -x "*) exit 0 ;;
+esac
+${setpriv}`,
     ...commands,
   });
   const { hints } = await installService({

@@ -99,6 +99,7 @@ const alreadyThere = async (context, options, tested, work) => {
  * @param {string} target - Newest target commit
  * @returns {Promise<{tested:string|null,conflicts:string[],kept?:boolean}>} The target commit it was checked on, and the files somebody has to resolve */
 export async function compareTarget(context, workspace, job, target) {
+  await assertRebased(workspace.gitDir, true);
   const options = worktreeOptions(context, workspace);
   const pending = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
@@ -156,6 +157,7 @@ export async function integrateBase(context, workspace, job, remote = {}) {
   if (!base) {
     return workspace;
   }
+  await assertRebased(workspace.gitDir, true);
   await loadMerge(context, workspace, [base, 'HEAD'], auth);
   const options = worktreeOptions(context, workspace);
   const shared = await keepLinear(context, options, job, {

@@ -14,9 +14,10 @@ const REBASE_STATE = ['rebase-merge', 'rebase-apply/head-name'];
 /** A commit now would miss what the rebase has yet to replay, and would leave
  * the branch where it was.
  * @param {string|null} gitDir - Private Git directory
+ * @param {boolean} [updatingTarget] - Whether a newer target needs integration
  * @returns {Promise<void>}
  * @throws {UnresolvedMerge} While a rebase is under way */
-export async function assertRebased(gitDir) {
+export async function assertRebased(gitDir, updatingTarget = false) {
   if (!gitDir) {
     return;
   }
@@ -24,7 +25,9 @@ export async function assertRebased(gitDir) {
     const underWay = await pathExists(join(gitDir, state));
     if (underWay) {
       throw new UnresolvedMerge(
-        'A rebase is unfinished, so nothing is committed. Finish it with git rebase --continue, or undo it with git rebase --abort'
+        updatingTarget
+          ? 'The target moved and a rebase is unfinished. Retry only after the rebase is complete. Otherwise, save any edits you need and start a new job. Uncommitted work stays in this checkout.'
+          : 'A rebase is unfinished, so nothing is committed. Finish it with git rebase --continue, or undo it with git rebase --abort'
       );
     }
   }

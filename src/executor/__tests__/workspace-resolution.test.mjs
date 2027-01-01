@@ -705,3 +705,45 @@ for (const [name, prepare] of Object.entries(unsettled)) {
     assert.equal(git(root, ['show', `${own}:README.md`]), 'resolved');
   });
 }
+
+it('preserves an unfinished rebase when the target moves before retry', async t => {
+  const { source, manager } = await setup(t);
+  const repo = project(source);
+  const task = job('j_rebase', { title: 'edit', metadata: {} });
+  const workspace = await manager.prepare(task, repo);
+  const { root } = workspace;
+  const file = join(root, 'README.md');
+  await writeFile(file, 'ours\n');
+  git(root, ['commit', '-am', 'ours']);
+  git(source, ['checkout', '-b', 'side']);
+  await writeFile(join(source, 'README.md'), 'theirs\n');
+  git(source, ['commit', '-am', 'theirs']);
+  git(source, ['checkout', 'main']);
+  assert.throws(() => git(root, ['rebase', 'side']));
+  const refused = await manager.finalize({
+    workspace,
+    job: task,
+    ...completion,
+  });
+  assert.match(refused.error ?? '', /A rebase is unfinished/);
+
+  git(source, ['commit', '--allow-empty', '-m', 'move target']);
+  const retry = () => manager.prepare(task, repo);
+  const reason = /target moved.*rebase is unfinished.*new job/;
+  const target = git(source, ['rev-parse', 'HEAD']);
+  const conflicts = git(root, ['ls-files', '-u']);
+  assert.ok(conflicts);
+  await writeFile(file, 'resolution\n');
+  await assert.rejects(retry, reason);
+  assert.equal(git(root, ['ls-files', '-u']), conflicts);
+  git(root, ['add', 'README.md']);
+  await writeFile(file, 'further edits\n');
+  await writeFile(join(root, 'draft'), 'untracked\n');
+  await assert.rejects(retry, reason);
+  await assert.rejects(manager.compareTarget(workspace, task, target), reason);
+  assert.equal(git(root, ['show', ':README.md']), 'resolution');
+  const working = await readFile(file, 'utf8');
+  assert.equal(working, 'further edits\n');
+  const draft = await readFile(join(root, 'draft'), 'utf8');
+  assert.equal(draft, 'untracked\n');
+});

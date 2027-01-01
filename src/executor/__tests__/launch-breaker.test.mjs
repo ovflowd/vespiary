@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createPaths } from '#core/paths.mjs';
@@ -31,6 +32,14 @@ describe('a node on which jobs cannot start', () => {
 
   it('stops leasing without using up attempts, and goes on once its check passes', async t => {
     const h = await createExecutorHarness({ isolated: true });
+    // Keep provider discovery independent of the host's PATH.
+    const missing = { command: join(h.paths.home, 'missing-agent') };
+    await h.services.settings.update('providers', {
+      codex: missing,
+      opencode: missing,
+      grok: missing,
+      copilot: missing,
+    });
     await h.services.settings.update('swarm', {
       memory: { pressureAvg10: 100 },
     });
