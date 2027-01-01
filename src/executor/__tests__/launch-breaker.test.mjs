@@ -103,10 +103,12 @@ describe('a node on which jobs cannot start', () => {
       },
       { by: 'test' }
     );
+    // The node stops being ready before the last job is back in the queue.
     await waitUntil(async () => {
       await executor.poke();
       const { ready } = await executor.status();
-      return !ready;
+      const { state } = await h.services.jobs.get(job.id);
+      return !ready && state === 'queued';
     });
 
     const { notReady } = await executor.status();

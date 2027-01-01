@@ -74,6 +74,7 @@ const GLOBAL = {
   'GET /api/v1/login-tools': 'the sign-in CLIs',
   'GET /api/v1/providers': 'the agent CLIs',
   'GET /api/v1/providers/:id': 'an agent CLI',
+  'GET /api/v1/providers/:id/acp': "an agent CLI's adapter switch",
   'GET /api/v1/providers/:id/models': "an agent CLI's models",
   'DELETE /mcp': 'ends an MCP session without reading data',
   'GET /api/v1/security/gate': "the gate's rules",
