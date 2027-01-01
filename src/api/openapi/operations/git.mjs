@@ -283,6 +283,7 @@ export const GIT_OPERATIONS = [
       'Asks the host again what the stored token may do, and records the result on it.',
     roles: ADMIN,
     params: tokenParams,
+    body: 'none',
   },
   {
     method: 'PUT',
