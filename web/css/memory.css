@@ -103,6 +103,10 @@
 }
 .memory-list {
   display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(24rem, 45%)), 1fr)
+  );
   gap: 0.65rem;
 }
 /* Where the title has too little room, its actions move under it together. */

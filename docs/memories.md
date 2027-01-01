@@ -6,6 +6,12 @@ narrows to one project. Search by text or add tags one at a time. A card shows h
 the note and when, except a suggestion, which no job receives yet. Its actions are icon buttons with
 tooltips. **Archive** stops the use of a note, and **Restore** under **Archived** brings it back.
 
+Memory shows two cards per row on wide screens and one on narrow screens. Use the page numbers
+and **Rows** to browse. The link keeps your page and filters. Changing a filter starts on page one.
+**Select page** checks the visible cards. **Select all matching** includes every page of the filtered
+list. Changing pages clears the selection. If another person changes which cards belong on this
+page, choose **Refresh memories** when you are ready to see them.
+
 ## Test memory retrieval
 
 Owners open **Test memory retrieval** with the magnifying glass in the **Memory** header. Choose a

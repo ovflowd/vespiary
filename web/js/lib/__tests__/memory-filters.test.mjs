@@ -6,6 +6,7 @@ import {
   isFiltered,
   memoryCounts,
   memoryFilters,
+  memoryParams,
   memoryQuery,
   writableScope,
 } from '../memory-filters.mjs';
@@ -83,4 +84,19 @@ it('only suggests destinations the viewer can write', () => {
   assert.equal(writableScope('person', true, false), null);
   assert.equal(writableScope('all', false, true), 'person');
   assert.equal(writableScope('all', false, false), null);
+});
+
+it('shares a filtered view without carrying over the old page or job link', () => {
+  const previous = new URLSearchParams(
+    'page=8&rows=25&id=m&scope=project&project=p'
+  );
+  const next = changeFilters(memoryFilters(previous), {
+    status: 'pending',
+    search: 'C++ & tests',
+    tags: ['sales, EU', 'beta'],
+  });
+  const params = memoryParams(next, previous);
+  assert.equal(params.has('page'), false);
+  assert.equal(params.get('rows'), '25');
+  assert.deepEqual(memoryFilters(new URLSearchParams(params.toString())), next);
 });

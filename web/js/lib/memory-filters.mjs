@@ -20,11 +20,42 @@ export const memoryFilters = (query = new URLSearchParams()) => ({
     statuses.find(s => s.value === query.get('status'))?.value ?? 'active',
   project: query.get('project') ?? '',
   id: query.get('id') || undefined,
-  search: '',
-  tags: /** @type {string[]} */ ([]),
+  search: query.get('search') ?? '',
+  tags: query.getAll('tag'),
 });
 
 /** @typedef {ReturnType<typeof memoryFilters>} Filters */
+
+/** @param {Filters} filters - New view
+ * @param {URLSearchParams} current - Current page and row preference
+ * @returns {URLSearchParams} First page of the new view
+ */
+export function memoryParams(filters, current) {
+  const next = new URLSearchParams();
+  for (const key of ['rows', 'size']) {
+    const value = current.get(key);
+    if (value) {
+      next.set(key, value);
+    }
+  }
+  const { scope, status, project, search, tags } = filters;
+  if (scope !== 'all') {
+    next.set('scope', scope);
+  }
+  if (status !== 'active') {
+    next.set('status', status);
+  }
+  if (project) {
+    next.set('project', project);
+  }
+  if (search) {
+    next.set('search', search);
+  }
+  for (const tag of tags) {
+    next.append('tag', tag);
+  }
+  return next;
+}
 
 /** How many filters besides the search narrow the list, a tag at a time.
  * @param {Filters} filters - Applied controls

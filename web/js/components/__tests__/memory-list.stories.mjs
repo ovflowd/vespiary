@@ -11,6 +11,8 @@ import {
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
+import { location, navigate } from '../../lib/router.mjs';
 import { MemoryPage } from '../../pages/memory.mjs';
 import { Retrieval } from '../../pages/memory/retrieval.mjs';
 import { ConfirmHost } from '../dialog.mjs';
@@ -332,7 +334,9 @@ const changed = (rows, q) => {
   if (q.action === 'update') {
     return rows.map(item => (item.id === q.id ? { ...item, ...q } : item));
   }
-  return q.action === 'reject' ? rows.filter(item => item.id !== q.id) : null;
+  return ['reject', 'delete'].includes(q.action)
+    ? rows.filter(item => item.id !== q.id)
+    : null;
 };
 
 /** Mock the paged command API, including unfiltered counts.
@@ -346,6 +350,9 @@ const page = (records, admin = true, waitForSave, edited) => ({
   render: (_, { id }) =>
     html`<${DraftProvider} scope=${id}><${MemoryPage} /><${ConfirmHost} /><//>`,
   beforeEach: () => {
+    const previous = location.value;
+    const url = window.location.href;
+    navigate('/memory?rows=10', { replace: true });
     const real = globalThis.fetch;
     let rows = [...records];
     globalThis.fetch = async (input, init) => {
@@ -454,6 +461,8 @@ const page = (records, admin = true, waitForSave, edited) => ({
     };
     return () => {
       globalThis.fetch = real;
+      window.history.replaceState(null, '', url);
+      location.value = previous;
     };
   },
 });
@@ -693,17 +702,178 @@ export const EditSaveRejected = delayedSave('update', true);
 /** @type {StoryObj<typeof MemoryPage>} */
 export const ManyItems = {
   ...page(
-    Array.from({ length: 40 }, (_, i) => ({
+    Array.from({ length: 1003 }, (_, i) => ({
+      ...note,
+      id: String(i),
+      title: `Note ${i + 1}`,
+    }))
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByText('1–10 of 1003');
+    const cards = canvasElement.querySelectorAll('.memory-card');
+    await expect(cards).toHaveLength(10);
+    const top = Array.from(cards, card => card.getBoundingClientRect().top);
+    await expect(top.filter(y => y === top[0])).toHaveLength(
+      innerWidth > 900 ? 2 : 1
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await canvas.findByText('Note 11');
+    await expect(canvas.queryByText('Note 1')).toBeNull();
+    await expect(location.value.query.get('page')).toBe('2');
+    await selectVisible(canvas);
+    await canvas.findByText('10 selected');
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await canvas.findByText('Note 21');
+    window.history.back();
+    await canvas.findByText('Note 11');
+    await expect(location.value.query.get('page')).toBe('2');
+    navigate('/memory?rows=10&page=101', { replace: true });
+    await canvas.findByText('1001–1003 of 1003');
+    await expect(canvas.queryByText('10 selected')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const FilterLaterPage = {
+  ...page(
+    Array.from({ length: 12 }, (_, i) => ({
+      ...note,
+      id: String(i),
+      title: `Note ${i + 1}`,
+    }))
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByText('Note 1');
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await canvas.findByText('Note 11');
+    await openFilters(canvasElement);
+    await userEvent.type(canvas.getByRole('searchbox'), 'Note 3');
+    await canvas.findByText('Note 3');
+    await expect(location.value.query.has('page')).toBe(false);
+    await expect(location.value.query.get('search')).toBe('Note 3');
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const AcceptLastOnPage = {
+  ...page(
+    Array.from({ length: 11 }, (_, i) => ({
+      ...suggestion,
+      id: String(i),
+      title: `Suggestion ${i + 1}`,
+    }))
+  ),
+  play: async ({ canvas }) => {
+    navigate('/memory?status=pending&page=2&rows=10', { replace: true });
+    const accept = await canvas.findByRole('button', {
+      name: 'Accept Suggestion 11',
+    });
+    await userEvent.click(accept);
+    await confirmAccept(canvas, suggestion.body);
+    await canvas.findByText('Suggestion 1');
+    await expect(location.value.query.get('page')).toBe('1');
+    await expect(waiting(canvas)).toBe(10);
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const DeleteLastOnPage = {
+  ...page(
+    Array.from({ length: 21 }, (_, i) => ({
       ...note,
       id: String(i),
       title: `Note ${i + 1}`,
     }))
   ),
   play: async ({ canvas }) => {
-    const next = await canvas.findByRole('button', { name: 'Load older' });
-    next.scrollIntoView();
-    await canvas.findByText('Note 19');
-    await expect(canvas.getByText('Note 1')).toBeInTheDocument();
+    navigate('/memory?rows=10&page=3', { replace: true });
+    const remove = await canvas.findByRole('button', {
+      name: 'Delete Note 21',
+    });
+    await userEvent.click(remove);
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Delete memory?',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete' })
+    );
+    await canvas.findByText('11–20 of 20');
+    await canvas.findByText('Note 11');
+    await expect(location.value.query.get('page')).toBe('2');
+    await expect(canvas.queryByText('Note 21')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const LiveWhileSelecting = {
+  ...page(
+    Array.from({ length: 13 }, (_, i) => ({
+      ...note,
+      id: String(i),
+      title: `Note ${i + 1}`,
+    }))
+  ),
+  play: async ({ canvas }) => {
+    /** @type {EventTarget} */
+    const stream = Object.assign(new EventTarget(), { close: fn() });
+    const mock = spyOn(api, 'stream').mockReturnValue(
+      /** @type {EventSource} */ (stream)
+    );
+    connectLive();
+    try {
+      navigate('/memory?rows=10&page=2', { replace: true });
+      await canvas.findByText('Note 11');
+      await selectVisible(canvas);
+      await api.post('/memories', { action: 'delete', id: '0' });
+      stream.dispatchEvent(
+        new MessageEvent('data.changed', {
+          data: JSON.stringify({
+            type: 'data.changed',
+            data: { area: 'memory' },
+          }),
+        })
+      );
+      const refresh = await canvas.findByRole('button', {
+        name: 'Refresh memories',
+      });
+      await expect(canvas.getByText('3 selected')).toBeVisible();
+      await expect(canvas.getByText('Note 11')).toBeVisible();
+      await expect(canvas.getByText('11–12 of 12')).toBeInTheDocument();
+      await userEvent.click(refresh);
+      await waitFor(() => expect(canvas.queryByText('Note 11')).toBeNull());
+      await expect(canvas.getByText('Note 12')).toBeVisible();
+      await expect(canvas.queryByText('3 selected')).toBeNull();
+    } finally {
+      disconnectLive();
+      mock.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const ReviewFromLastPage = {
+  ...page(
+    Array.from({ length: 102 }, (_, i) => ({
+      ...suggestion,
+      id: String(i),
+      title: `Suggestion ${i + 1}`,
+    }))
+  ),
+  play: async ({ canvas }) => {
+    navigate('/memory?status=pending&page=11&rows=10', { replace: true });
+    await canvas.findByText('Suggestion 101');
+    await openSelection(canvas);
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Accept 2' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    const all = await dialog.findByRole('radio', {
+      name: 'All matching filters 102',
+    });
+    await expect(all).not.toBeChecked();
+    await readySubmit(dialog, 'Accept 2 suggestions');
+    await userEvent.click(all);
+    await dialog.findByText('Suggestion 1');
+    await dialog.findByText('Suggestion 102');
   },
 };
 
