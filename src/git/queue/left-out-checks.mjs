@@ -5,6 +5,7 @@ import { WAIT_MS } from '#services/check-plan-records.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
+import { askToLeaveOut } from './ask-left-out.mjs';
 import { countChecks, enqueueCheck } from './check-jobs.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
@@ -193,6 +194,7 @@ async function runLater(ctx, p, record) {
 export async function settleChecks(ctx, p, lane) {
   try {
     await settle(ctx, p, lane, qualifiedBranchName(lane.base));
+    await askToLeaveOut(ctx, p);
   } catch (error) {
     ctx.log.warn({ err: error }, 'Could not follow up on left-out checks');
   }

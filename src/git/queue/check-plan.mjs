@@ -13,10 +13,10 @@ import {
   partOf,
   plannable,
   setsUpChecks,
-  sureness,
 } from '#services/check-plan.mjs';
 import { matchSteps } from '#services/check-step-match.mjs';
 import { listMark, stepsOf } from '#services/check-steps.mjs';
+import { ASKED, trialSteps, untried } from '#services/check-trials.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { approvalsOf } from './entry-approvals.mjs';
@@ -29,7 +29,7 @@ import { replaced } from './range-approval.mjs';
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { Step, StepList } from '#services/check-steps.mjs' */
-/** @import { Proposal } from '#services/check-plan.mjs' */
+/** @import { Choice, Proposal, StepFacts } from '#services/check-plan.mjs' */
 /** @import { PlanRecord } from '#services/check-plan-records.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
@@ -229,33 +229,40 @@ async function proposalsFor({ services }, { lane, entry: e }, names) {
     : new Map();
 }
 
+/** @param {Step[]} steps - All steps, under the names the items have
+ * @param {Choice['left']} left - Checks of a plan
+ * @returns {PlanRecord['left']} As they are kept */
+const recorded = (steps, left) =>
+  left.map(item => {
+    const step = /** @type {Step} */ (
+      steps.find(one => one.name === item.name)
+    );
+    return {
+      name: item.name,
+      items: itemsOf(step),
+      run: wholeCommand(step),
+      ci: step.ci,
+      estimated: item.sure !== null,
+    };
+  });
+
 /** Keep the record of a plan that leaves something out, without which nothing
- * would run it afterwards.
+ * would run it afterwards, and of the checks that were only tried.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {{lane:Lane,steps:Step[],entry:Entry}} work - Planned entry */
-async function keepRecord({ services }, p, { lane, steps, entry: e }) {
-  const { plan } = e;
-  if (!plan?.left.length) {
+ * @param {{lane:Lane,steps:Step[],entry:Entry,folder?:string,trials?:PlanRecord['left']}} work - Planned entry */
+async function keepRecord({ services }, p, work) {
+  const { lane, steps, entry: e, trials = [] } = work;
+  const left = [...recorded(steps, e.plan?.left ?? []), ...trials];
+  if (!left.length) {
     return;
   }
   await services.checkHistory.notePlan(p.id, {
     entry: e.id,
-    sha: plan.candidate,
+    sha: String(e.plan?.candidate ?? e.candidate),
     branch: qualifiedBranchName(lane.base),
-    folder: plan.folder,
-    left: plan.left.map(item => {
-      const step = /** @type {Step} */ (
-        steps.find(one => one.name === item.name)
-      );
-      return {
-        name: item.name,
-        items: itemsOf(step),
-        run: wholeCommand(step),
-        ci: step.ci,
-        estimated: item.sure !== null,
-      };
-    }),
+    folder: String(e.plan?.folder ?? work.folder),
+    left,
   });
 }
 
@@ -341,8 +348,30 @@ function commandsFor(steps, left, { facts, whole }) {
   });
 }
 
-/** Plan what this candidate can do without. Whatever fails here leaves no
- * plan, so every check runs.
+/** What a yes to the checks that are tried would have left out. The floor is
+ * that of real use, and what runs stays as it is.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{open:ReturnType<typeof untried>,facts:StepFacts[],proposals:Map<string,Proposal>,all?:string,alone:boolean}} about - The checks and the change
+ * @returns {Promise<PlanRecord['left']>} Items of a record */
+async function trialsOf({ services }, p, { open, facts, ...change }) {
+  const asked = /** @type {any} */ (await services.kv.get(ASKED, p.id));
+  const { list, names } = trialSteps(open, facts, asked);
+  const { left } = choose(list, facts, change);
+  const tried = left.filter(item => names.has(item.name));
+  return recorded(list, tried).map(item => ({ ...item, trial: true }));
+}
+
+/** @param {Step[]} steps - All steps
+ * @param {Project} p - Its list of them
+ * @param {unknown[]} unseen - What lets work land there without a person
+ * @returns {ReturnType<typeof untried>} The checks to try, none where a yes
+ * would change nothing */
+const triedIn = (steps, p, unseen) =>
+  unseen.some(Boolean) ? { list: steps, names: new Set() } : untried(steps, p);
+
+/** Plan what this candidate can do without, and what it could if a person said
+ * yes. Whatever fails here leaves no plan, so every check runs.
  * @param {ModuleContext} ctx - Leader
  * @param {GitOptions} options - Private repo with the candidate
  * @param {{p:Project,lane:Lane,entry:Entry,policy:Policy}} work - Entry and project */
@@ -351,11 +380,21 @@ export async function planChecks(ctx, options, { p, lane, entry: e, policy }) {
   try {
     const list = stepsOf(policy, p);
     const { steps, unreadable } = list;
-    if (unreadable || !steps.some(step => plannable(step) || step.selects)) {
+    const byItself = await switchedOn(ctx, lane);
+    const automatic = policy.approvalMode === 'automatic';
+    const open = triedIn(steps, p, [lane.grant, byItself, automatic]);
+    const real = steps.some(step => plannable(step) || step.selects);
+    if (unreadable || !(real || open.names.size)) {
       return;
     }
-    const names = new Set(steps.filter(plannable).map(step => step.name));
+    const names = new Set([
+      ...steps.filter(plannable).map(step => step.name),
+      ...open.names,
+    ]);
     const proposals = await proposalsFor(ctx, { lane, entry: e }, names);
+    if (!real && !proposals.size) {
+      return;
+    }
     const about = { p, list, policy, proposals };
     const { all: always, folder, change } = await readChange(options, e, about);
     const runner = await laterNode(ctx, p);
@@ -368,36 +407,25 @@ export async function planChecks(ctx, options, { p, lane, entry: e, policy }) {
       work: { entry: e.id, root },
       branch: qualifiedBranchName(lane.base),
     });
-    const facts = history.facts.map((fact, i) => ({ ...fact, ...change[i] }));
-    const byItself = await switchedOn(ctx, lane);
+    const facts = /** @type {StepFacts[]} */ (
+      history.facts.map((fact, i) => ({ ...fact, ...change[i] }))
+    );
     // An approval of an earlier candidate carries over, unseen.
     const alone = Boolean(lane.grant) || byItself || approvalsOf(e).length > 0;
-    const { left, kept, of } = choose(steps, /** @type {any} */ (facts), {
-      proposals,
-      all,
-      alone,
-    });
-    const { held, tried } = history;
-    const candidate = String(e.candidate);
-    const sure = sureness(left, history);
-    const follow = await followed(ctx, p);
-    const run = commandsFor(steps, left, {
-      facts,
-      whole: alone || Boolean(all),
-    });
-    const plan = {
-      candidate,
-      folder,
-      left,
-      kept,
-      of,
-      sure,
-      held,
-      tried,
-      followed: false,
-    };
-    e.plan = { ...plan, ...(follow ? { run } : { off: true }) };
-    await keepRecord(ctx, p, { lane, steps, entry: e });
+    const said = { proposals, all, alone };
+    const trials = await trialsOf(ctx, p, { open, facts, ...said });
+    if (real) {
+      const { left, kept, of } = choose(steps, facts, said);
+      const candidate = String(e.candidate);
+      const follow = await followed(ctx, p);
+      const run = commandsFor(steps, left, {
+        facts,
+        whole: alone || Boolean(all),
+      });
+      const plan = { candidate, folder, left, kept, of, followed: false };
+      e.plan = { ...plan, ...(follow ? { run } : { off: true }) };
+    }
+    await keepRecord(ctx, p, { lane, steps, entry: e, folder, trials });
   } catch (error) {
     delete e.plan;
     ctx.log.warn({ err: error, id: e.id }, 'Could not plan the checks');

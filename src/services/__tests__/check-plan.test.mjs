@@ -3,13 +3,12 @@ import { describe, it } from 'node:test';
 
 import { validateFindings } from '#src/review/contract.mjs';
 
-import { tallyOf } from '../check-plan-records.mjs';
+import { countsOf, tallyOf } from '../check-plan-records.mjs';
 import {
   choose,
   parsePlan,
   planNote,
   setsUpChecks,
-  sureness,
   withoutPlan,
 } from '../check-plan.mjs';
 import { stepsOf } from '../check-steps.mjs';
@@ -316,7 +315,6 @@ describe('the floor', () => {
       left.map(item => [item.name, item.how, item.sure]),
       [['e2e', 'later', null]]
     );
-    assert.equal(sureness(left, { held: 0, tried: 0 }), null);
   });
 });
 
@@ -332,48 +330,55 @@ const item = (end, estimated = true) => ({
   left: [{ name: 'e2e', items: [], run: [], estimated, end }],
 });
 
-describe('how sure', () => {
-  const left = [
-    {
-      name: 'e2e',
-      how: /** @type {const} */ ('skip'),
-      sure: 97,
-      text: '',
-      stopped: 0,
-    },
-    {
-      name: 'unit',
-      how: /** @type {const} */ ('skip'),
-      sure: 99,
-      text: '',
-      stopped: 0,
-    },
-  ];
+/** @param {string} sha - Of the plan
+ * @param {'held'|'wrong'|'unknown'|undefined} end - What came of it
+ * @param {{on?:string,trial?:boolean}} [more] - Where it ran
+ * @returns {Parameters<typeof countsOf>[0][number]} A plan of `e` */
+const one = (sha, end, more) => ({
+  ...item(end),
+  sha,
+  left: [{ name: 'e', items: ['e'], run: [], estimated: false, end, ...more }],
+});
 
-  it('is the estimate, and never more than earlier choices held', () => {
-    assert.equal(sureness(left, { held: 0, tried: 9 }), 96);
-    assert.equal(sureness(left, { held: 11, tried: 12 }), 91);
-    assert.equal(sureness(left, { held: 12, tried: 12 }), 96);
+describe('what history says', () => {
+  it('counts each commit with a result once, also of a trial', () => {
+    const list = [
+      one('a', 'held', { on: 'c' }),
+      one('b', 'held', { on: 'c' }),
+      one('d', 'held', { trial: true }),
+      one('f', 'wrong'),
+      one('g', 'unknown'),
+      one('h', undefined),
+    ];
+    assert.deepEqual(countsOf(list, ['e']), { held: 2, tried: 3 });
+    assert.deepEqual(countsOf(list, ['changed']), { held: 0, tried: 0 });
+    assert.deepEqual(tallyOf(list), { held: 2, tried: 3 });
   });
 
-  it('is not said while a left-out check has no estimate', () => {
-    const later = { ...left[0], how: /** @type {const} */ ('later') };
-    const mixed = [left[1], { ...later, sure: null }];
-    assert.equal(sureness(mixed, { held: 0, tried: 0 }), null);
-    assert.equal(sureness([], { held: 0, tried: 0 }), null);
+  it('is kept with each left-out check, also one without an estimate', () => {
+    const list = steps({ run: 'after-landing' });
+    const proof = { held: 3, tried: 4 };
+    const { left } = choose(list, [facts(), facts({ proof }), facts()], {
+      proposals: new Map(),
+    });
+    assert.deepEqual(left[0].proof, proof);
   });
 
-  it('counts only estimated choices with a result', () => {
+  it('counts choices with a result, and no trial', () => {
     const list = [
       item('held'),
       item('wrong'),
       item('unknown'),
       item(undefined),
       item('held', false),
+      {
+        ...item('held'),
+        left: [{ ...item('wrong').left[0], trial: true }],
+      },
     ];
     assert.deepEqual(tallyOf(list), {
-      held: 1,
-      tried: 2,
+      held: 2,
+      tried: 3,
     });
   });
 

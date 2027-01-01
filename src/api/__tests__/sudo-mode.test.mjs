@@ -495,6 +495,42 @@ const seed = async () => {
     source: 'https://github.com/example/listed.git',
     providerOverrides: /** @type {any} */ (listing()),
   });
+  // A question about one of its checks waits: ten trials of it were right.
+  const asked = await projects.create({
+    name: 'asked',
+    sourceKind: 'git',
+    source: 'https://github.com/example/asked.git',
+    providerOverrides: {
+      mergeQueue: {
+        checks: [
+          ['npm', 'test'],
+          ['npm', 'run', 'lint'],
+        ],
+      },
+      land: { enabled: true, approvalMode: 'per-entry' },
+    },
+  });
+  await d.services.kv.set('checks.asked', asked.id, {
+    [NPM_TEST_ID]: { ms: 60_000 },
+  });
+  for (let i = 0; i < 10; i++) {
+    await d.services.checkHistory.notePlan(asked.id, {
+      entry: `w${i}`,
+      sha: String(i),
+      branch: 'main',
+      folder: '',
+      left: [
+        {
+          name: 'npm test',
+          items: [NPM_TEST_ID],
+          run: ['npm', 'test'],
+          estimated: true,
+          trial: true,
+          end: 'held',
+        },
+      ],
+    });
+  }
   await mkdir(join(d.home, 'folder'));
   const pinned = await projects.create({
     name: 'pinned',
@@ -624,6 +660,7 @@ const seed = async () => {
     web: web.id,
     stepped: stepped.id,
     listed: listed.id,
+    asked: asked.id,
     pinned: pinned.id,
     local: local.id,
     account: account.id,
@@ -1186,6 +1223,14 @@ const cases = () => [
     path: `/projects/${ids.listed}/check-steps`,
     body: { alone: { [NPM_TEST_ID]: true } },
     sentence: `${UNSEEN}listed`,
+    unseen: true,
+  },
+  {
+    route: 'POST /api/v1/projects/:id/check-steps/answer',
+    path: `/projects/${ids.asked}/check-steps/answer`,
+    body: { check: NPM_TEST_ID, leaveOut: true },
+    sentence: 'Skip npm test when it cannot matter, in the project asked',
+    // Refused to the CLI on the server too.
     unseen: true,
   },
   {

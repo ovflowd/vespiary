@@ -14218,7 +14218,7 @@
           "Projects"
         ],
         "summary": "See what a project checks and what it can leave out",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held. `suggested` holds the questions nobody answered yet: a check that in `held` changes would have been left out and passed, and takes about `minutes`.",
         "parameters": [
           {
             "name": "id",
@@ -14329,6 +14329,73 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/check-steps/answer": {
+      "post": {
+        "operationId": "answerCheckQuestion",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Answer whether a check may be left out",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nAnswers one of the `suggested` questions of `GET /projects/:id/check-steps`, named by its `check`. `leaveOut: true` sets the check to `when-it-matters`, which asks for the passkey; `false` keeps it running and the question does not come back. Only a person answers: tokens and the socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "check": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "leaveOut": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "check",
+                  "leaveOut"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]

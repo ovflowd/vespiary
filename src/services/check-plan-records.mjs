@@ -6,6 +6,7 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { sqlList } from '#store/sql.mjs';
 
+import { endAlerts } from './alert-lifecycle.mjs';
 import { perCommit, statsOf } from './check-labels.mjs';
 import { localItem } from './check-results.mjs';
 import { counted, KEPT_MS } from './check-runs.mjs';
@@ -19,8 +20,9 @@ import { deleteKey, getValue, setValue } from './kv.mjs';
 /** @import { ServiceDeps } from './types.d.ts' */
 /** A left-out check of a plan. `items` are its ids in the history, `run` the
  * command that runs all of it, `on` the commit on which the queue's checks of
- * the landing ran it, and `red` the commit it failed on.
- * @typedef {{name:string,items:string[],run:string[],ci?:string,estimated:boolean,end?:'held'|'wrong'|'unknown',on?:string,red?:string}} Recorded */
+ * the landing ran it, and `red` the commit it failed on. A `trial` was only
+ * tried: the check ran as before and nothing of it shows.
+ * @typedef {{name:string,items:string[],run:string[],ci?:string,estimated:boolean,trial?:boolean,end?:'held'|'wrong'|'unknown',on?:string,red?:string}} Recorded */
 /** `job` is the check that runs afterwards what nothing ran, `done` once that
  * one was read, `told` once a person heard that it waits. `silent` names the
  * checks of which that run ended without a result.
@@ -102,9 +104,22 @@ export const isUnread = record => Boolean(record.job) && !record.done;
  * @returns {number} 1 if it has nothing more to tell, else 0 */
 const spent = record => Number(!isOpen(record) && !isUnread(record));
 
-/** @param {PlanRecord[]} list - Oldest first
+/** @param {PlanRecord} record - A plan
+ * @returns {boolean} Whether nothing was really left out */
+const trialOnly = record => record.left.every(item => item.trial);
+
+/** Trials have room of their own: they must not push out what was done.
+ * @param {PlanRecord[]} list - Oldest first
  * @returns {Set<PlanRecord>} Those there is no room for */
-function surplus(list) {
+const surplus = list =>
+  new Set([
+    ...surplusOf(list.filter(record => !trialOnly(record))),
+    ...surplusOf(list.filter(trialOnly)),
+  ]);
+
+/** @param {PlanRecord[]} list - Oldest first
+ * @returns {PlanRecord[]} Those there is no room for */
+function surplusOf(list) {
   const unlanded = list.filter(
     record =>
       !record.landedAt && record.left.every(item => item.end !== 'wrong')
@@ -113,10 +128,10 @@ function surplus(list) {
   const told = list
     .filter(record => !unlanded.includes(record))
     .toSorted((a, b) => spent(b) - spent(a));
-  return new Set([
+  return [
     ...unlanded.slice(0, -UNLANDED_KEPT),
     ...told.slice(0, Math.max(0, told.length - PLANS_KEPT)),
-  ]);
+  ];
 }
 
 /** A plan of the same commit of the same work replaces the earlier one, but not
@@ -130,8 +145,16 @@ export async function notePlan(deps, project, record) {
     const same = /** @type {(old:PlanRecord)=>boolean} */ (
       old => old.entry === record.entry && old.sha === record.sha
     );
+    // The write before a push names only what was really left out, so open
+    // trials stay, unless it names their check itself.
     const known =
-      plans.list.find(same)?.left.filter(item => item.end !== undefined) ?? [];
+      plans.list
+        .find(same)
+        ?.left.filter(
+          item =>
+            item.end !== undefined ||
+            (item.trial && record.left.every(one => one.name !== item.name))
+        ) ?? [];
     const left = [
       ...known,
       ...record.left.filter(item => known.every(old => old.name !== item.name)),
@@ -191,14 +214,36 @@ export async function planRan(deps, project, { entry, sha }, change) {
   });
 }
 
+/** One run says one thing, however many records name it, as those of a batch
+ * do. Also what was only shown counts.
+ * @param {PlanRecord[]} list - All plans
+ * @param {string[]} ids - Of one check in the history
+ * @returns {{held:number,tried:number}} On how many of the commits that left it
+ * out, and that have a result, it held */
+export function countsOf(list, ids) {
+  /** @type {Map<string,boolean>} */
+  const wrong = new Map();
+  for (const record of list) {
+    for (const item of record.left) {
+      const ended = item.end === 'held' || item.end === 'wrong';
+      if (ended && item.items.some(id => ids.includes(id))) {
+        const on = item.on ?? record.sha;
+        wrong.set(on, wrong.get(on) || item.end === 'wrong');
+      }
+    }
+  }
+  const held = [...wrong.values()].filter(failed => !failed).length;
+  return { held, tried: wrong.size };
+}
+
 /** @param {PlanRecord[]} list - All plans
- * @returns {{held:number,tried:number}} Of those with a reviewer's estimate and
- * a result, how many were right */
+ * @returns {{held:number,tried:number}} Of those that left something out and
+ * have a result, how many were right. A trial left nothing out */
 export function tallyOf(list) {
   let held = 0;
   let tried = 0;
   for (const { left } of list) {
-    const own = left.filter(item => item.estimated);
+    const own = left.filter(item => !item.trial);
     if (own.some(item => item.end === 'wrong')) {
       tried++;
     } else if (own.length && own.every(item => item.end === 'held')) {
@@ -334,14 +379,14 @@ function tellingRuns(step, own, trusted) {
     .toSorted((a, b) => b.at - a.at);
 }
 
-/** @typedef {Pick<StepFacts,'red'|'failedHere'|'wrongHere'|'runs'|'unclear'|'waiting'|'usualMs'|'failed'|'stopped'>} HistoryFacts */
+/** @typedef {Pick<StepFacts,'red'|'failedHere'|'wrongHere'|'runs'|'unclear'|'waiting'|'usualMs'|'failed'|'stopped'|'proof'>} HistoryFacts */
 
 /** Only landed commits count, and only what a node that is known to be no
  * satellite saw: a satellite's word leaves nothing out.
  * @param {ServiceDeps} deps - Database
  * @param {string} project - Project id
  * @param {{steps:Step[],folder:string,work?:{entry:string,root:string},branch?:string}} change - The steps, the part of the code, whose work it is and where it is to land, if that is known
- * @returns {Promise<{facts:HistoryFacts[],held:number,tried:number}>} In the order of the steps */
+ * @returns {Promise<{facts:HistoryFacts[]}>} In the order of the steps */
 export async function planFacts(
   deps,
   project,
@@ -363,7 +408,8 @@ export async function planFacts(
     list.flatMap(one => {
       const old = one.landedAt && one.landedAt < now - WAIT_MS;
       return one.left
-        .filter(item => !item.end && (old || one.silent?.includes(item.name)))
+        .filter(item => !item.trial && !item.end)
+        .filter(item => old || one.silent?.includes(item.name))
         .flatMap(item => item.items);
     })
   );
@@ -398,15 +444,16 @@ export async function planFacts(
       unclear: unclearAt > passedAt,
       waiting: ids.some(id => late.has(id)),
       stopped: ids.reduce((sum, id) => sum + (before.get(id)?.stopped ?? 0), 0),
+      proof: countsOf(list, ids),
     };
   });
-  return { facts, ...tallyOf(list) };
+  return { facts };
 }
 
 /** @param {PlanRecord} record - A plan
  * @returns {number} Checks of it that were wrongly left out */
 const wrongIn = record =>
-  record.left.filter(item => item.end === 'wrong').length;
+  record.left.filter(item => item.end === 'wrong' && !item.trial).length;
 
 /** @param {PlanRecord} record - A plan
  * @returns {number} When it landed, or else was made */
@@ -425,6 +472,7 @@ export async function followPlans(deps, project, mark) {
     }
     const since = plans.off?.at ?? 0;
     const wrong = plans.list
+      .filter(record => !trialOnly(record))
       .filter(record => record.landedAt || wrongIn(record))
       .filter(record => when(record) > since)
       .toSorted((a, b) => when(b) - when(a))
@@ -443,4 +491,10 @@ export async function followPlans(deps, project, mark) {
  * @param {string} project - Project id */
 export async function forgetPlans(deps, project) {
   await deleteKey(deps, PLANS, project);
+  await deleteKey(deps, 'checks.asked', project);
+  await endAlerts(
+    deps,
+    { kind: 'checks.suggest', projectId: project },
+    'The project got another repository'
+  );
 }

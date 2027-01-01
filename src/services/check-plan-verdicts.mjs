@@ -232,18 +232,20 @@ function settleOne(plans, { record, open }, known, found) {
   for (const item of failed) {
     noteWrong(plans, item, { folder: record.folder, at: known.now });
   }
-  if (failed.length) {
-    const unseen = record.landedAt ? failed.filter(item => !item.on) : [];
+  // A trial left nothing out: nobody is told, and nothing is run for it.
+  const real = failed.filter(item => !item.trial);
+  if (real.length) {
+    const unseen = record.landedAt ? real.filter(item => !item.on) : [];
     found.wrong.push({
       entry: record.entry,
       sha: record.sha,
       names: record.left
-        .filter(item => item.end === 'wrong')
+        .filter(item => item.end === 'wrong' && !item.trial)
         .map(item => item.name),
       unseen: unseen.map(({ name, red }) => ({ name, red: String(red) })),
     });
   }
-  const waits = open.filter(item => !item.end && !item.on);
+  const waits = open.filter(item => !item.end && !item.on && !item.trial);
   const days = known.now - Number(record.landedAt ?? known.now) > WAIT_MS;
   if (days && !record.done && !record.told && waits.length) {
     found.late.push({ ...record, left: waits });
@@ -262,7 +264,7 @@ function settleOne(plans, { record, open }, known, found) {
  * @returns {Promise<string[]>} Left-out checks that only it was to run, and that
  * have no result on the landed commit */
 export async function silentChecks({ store }, project, { sha, left }) {
-  const due = left.filter(item => !item.on && !item.end);
+  const due = left.filter(item => !item.on && !item.end && !item.trial);
   if (!due.length) {
     return [];
   }

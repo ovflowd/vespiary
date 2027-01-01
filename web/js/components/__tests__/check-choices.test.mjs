@@ -57,3 +57,25 @@ it('says that turning one check up also ends a stop', () => {
     /also one that turns a check up: the other checks can then be left out/
   );
 });
+
+it('puts a question above the choices', () => {
+  const list = CheckChoiceList({
+    choices: /** @type {CheckChoices} */ ({
+      mode: 'everything',
+      queue: true,
+      reviewer: true,
+      record: { held: 0, tried: 0 },
+      steps: [
+        { id: 'a', name: 'e2e', command: 'e2e', run: 'always', skipped: 0 },
+      ],
+      suggested: [{ id: 'a', name: 'e2e', minutes: 11, held: 14 }],
+    }),
+    onChange: () => {},
+  });
+  const [questions] = /** @type {any} */ (list).props.children;
+
+  assert.match(
+    wordsOf(questions.type(questions.props)),
+    /e2e takes about 11 min\. In 14 of 14 changes/
+  );
+});

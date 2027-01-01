@@ -155,10 +155,25 @@ alert says so. The list is a project setting and never read from a branch. Only 
 it, and a change starts the checks and the approval of waiting work over. Set it as `checkSteps` in
 the project's `providerOverrides`, and `null` removes it.
 
+### Trying a check before anybody chooses
+
+Vespiary also asks the reviewer about checks for which nobody has chosen a time, if the project uses
+the queue, has at least two checks and a person approves its landings, and the check has 10 results
+and usually takes a minute or more. Every check still runs; the queue only notes what would have
+been left out, and nothing shows on the change. Projects set to **Check everything** are not tried,
+nor is a check for which somebody chose to run it always.
+
+After 10 right trials of a check, and no wrong one, Vespiary asks once, with an alert and under
+**What is checked before landing**: **Skip it when it cannot matter** sets the check to
+`when-it-matters` and takes an owner's passkey, and **Keep running it** ends the question for good.
+Only a person answers: tokens and the CLI are refused. The alert ends
+while the question cannot be put, for example with the queue off, and comes back when it can. Records are kept for 90 days, so a project
+with few changes may never be asked.
+
 ### Leave out what a change does not need
 
 With a step on `when-it-matters` or `after-landing`, the queue plans for each candidate which checks
-it can do without, runs the others and shows what it did, such as **Left out 1 of 3 checks · 97 %**.
+it can do without, runs the others and shows what it did, such as **Left out 1 of 3 checks · right 33 of 34 times**.
 What it left out runs after the landing on the leader, or on another node that can lead if the
 leader cannot take the project's jobs. With no such node, nothing is left out. A project without a
 list, or whose steps are all `always`, behaves as before.
@@ -191,8 +206,10 @@ The queue runs no part of a check: a step for which the reviewer names some test
 Results that a satellite reported, or a node since removed, do not count for leaving a step out. The
 risks of what is left out add up to at most 10 %, and at least one check runs.
 
-The number is the reviewer's estimate. Once 10 earlier plans have a result, it is never higher than
-the share that held. There is no number while a left-out step has no estimate.
+The badge shows a count from history for the left-out check that it says the least about: on how
+many of the commits that left the check out it held, also where that was only shown or tried. Below 10
+results it says **not measured yet**, and it warns when fewer than 90 % held. The detail gives the
+count of each check, and how sure the reviewer is, which limits what is left out.
 
 A left-out check holds when it passed on the commit it ran on, the landed one or the last one of its
 batch. For a step with `selects` and `whole` only a pass of `whole` counts, here and as a result of

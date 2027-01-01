@@ -13,6 +13,7 @@ import {
   storedPolicy,
 } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
@@ -66,6 +67,24 @@ const step = z
   );
 
 /** @typedef {z.output<typeof step>} Step */
+
+/** Leaves room for a number in a name of 60 characters. */
+const NAME_MAX = 55;
+
+/** @param {string[]} command - A check
+ * @param {Set<string>} taken - Names in use
+ * @returns {string} A name for its step, from the command */
+export function nameFor(command, taken) {
+  const words = scrubText(command.join(' '), Infinity)
+    .replaceAll(/[^\w.-]+/g, ' ')
+    .replace(/^\W+/, '');
+  const base = words.slice(0, NAME_MAX).trim() || 'check';
+  let name = base;
+  for (let i = 2; taken.has(name); i++) {
+    name = `${base} ${i}`;
+  }
+  return name;
+}
 
 /**
  * @param {Step[]} steps - The listed steps

@@ -1,5 +1,6 @@
+import { checkAnswerBody, checkChoiceBody } from '#api/routes/check-steps.mjs';
 import { orchestratorBody } from '#api/routes/orchestrator-approval.mjs';
-import { checkChoiceBody, listQuery } from '#api/routes/projects.mjs';
+import { listQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
 import {
   createSchema as projectCreate,
@@ -105,7 +106,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'See what a project checks and what it can leave out',
     description:
-      'One entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.',
+      'One entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held. `suggested` holds the questions nobody answered yet: a check that in `held` changes would have been left out and passed, and takes about `minutes`.',
     roles: READ,
     projects: 'scoped',
     params: idParams,
@@ -122,6 +123,19 @@ export const PROJECTS = [
     person: 'may `manage` in the project; only an owner may change it',
     params: idParams,
     body: checkChoiceBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/check-steps/answer`,
+    id: 'answerCheckQuestion',
+    tag: 'Projects',
+    summary: 'Answer whether a check may be left out',
+    description:
+      'Answers one of the `suggested` questions of `GET /projects/:id/check-steps`, named by its `check`. `leaveOut: true` sets the check to `when-it-matters`, which asks for the passkey; `false` keeps it running and the question does not come back. Only a person answers: tokens and the socket are refused.',
+    roles: ADMIN,
+    sessionOnly: true,
+    params: idParams,
+    body: checkAnswerBody,
   },
   {
     method: 'DELETE',

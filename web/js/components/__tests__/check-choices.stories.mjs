@@ -200,3 +200,33 @@ export const Saves = {
     );
   },
 };
+
+const onAnswer = fn();
+
+/** A check that the trials never needed is asked about, above the rest.
+ * @type {StoryObj} */
+export const Asks = {
+  render: () =>
+    html`<${CheckChoiceList}
+      choices=${{ ...untouched, suggested: [{ id: 'e2e', name: 'npm run e2e', minutes: 11, held: 14 }] }}
+      onChange=${onChange}
+      onAnswer=${onAnswer}
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByText(/npm run e2e takes about 11 min\. In 14 of 14/)
+    ).toBeVisible();
+    onAnswer.mockClear();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Skip it when it cannot matter' })
+    );
+    await expect(onAnswer).toHaveBeenCalledWith('e2e', true);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Keep running it' })
+    );
+    await expect(onAnswer).toHaveBeenCalledWith('e2e', false);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
+      canvasElement.clientWidth
+    );
+  },
+};

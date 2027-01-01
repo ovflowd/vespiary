@@ -492,7 +492,7 @@ for (const driver of DRIVERS) {
   it(`leaves a check out and runs it after landing (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { repo } = await planned(t);
-    const deps = { ...t, settings: t.services.settings };
+    const deps = { ...t, ...t.services };
     const question = await planQuestion(/** @type {any} */ (deps), repo.p);
     assert.match(
       String(question),
@@ -511,7 +511,7 @@ for (const driver of DRIVERS) {
       ]),
       [['e2e', 'skip', 97]]
     );
-    assert.equal(entry.plan.sure, 97);
+    assert.deepEqual(entry.plan.left[0].proof, { held: 0, tried: 0 });
     const ran = await ranOf(repo, entry);
     assert.deepEqual(ran, [test]);
     assert.deepEqual(entry.results, ['ok']);

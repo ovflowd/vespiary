@@ -8,6 +8,7 @@ import { registerBackupRoutes } from './backup.mjs';
 import { registerBoardRoutes } from './board.mjs';
 import { registerCapacityRoutes } from './capacity.mjs';
 import { registerCatalogRoutes } from './catalog.mjs';
+import { registerCheckStepRoutes } from './check-steps.mjs';
 import { registerEnvironmentRoutes } from './environment.mjs';
 import { registerEventRoutes } from './events.mjs';
 import { registerFollowupRoutes } from './followups.mjs';
@@ -53,6 +54,7 @@ const REGISTRARS = [
   registerAccountRoutes,
   registerTermsRoutes,
   registerProjectRoutes,
+  registerCheckStepRoutes,
   registerOrchestratorApprovalRoutes,
   registerQueueRoutes,
   registerReferenceRoutes,

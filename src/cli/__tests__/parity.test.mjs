@@ -96,6 +96,9 @@ const BROWSER_ONLY = new Set([
   // The kept backups are files in `backups/` of the data directory, which
   // `vespiary restore` takes by path. No command lists them yet.
   'GET /backups',
+  // Only a person answers whether a check may be skipped, never the CLI, which
+  // an agent on the server may use. `projects checks` says what is asked.
+  'POST /projects/x/check-steps/answer',
 ]);
 
 /**

@@ -958,3 +958,17 @@ it('shows a dismissed request once it is reopened or handed to a person', async 
   const reopened = await dismiss();
   assert.notEqual(reopened, asked);
 });
+
+it('links an alert to the page it names', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  await s.eventsLog.append('alert', {
+    subject: { kind: 'project', id: 'p1' },
+    data: { level: 'warn', text: 'Answer me', page: '/projects?checks=p1' },
+  });
+  const { items } = await notifications(s, all, clock.now(), page);
+  assert.deepEqual(
+    items.map(item => item.path),
+    ['/projects?checks=p1']
+  );
+});

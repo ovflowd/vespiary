@@ -486,6 +486,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `PUT /projects/:id/orchestrator-approval` | admin                   | Allow the orchestrator to approve a project’s landings   |
 | `GET /projects/:id/check-steps`           | read                    | See what a project checks and what it can leave out      |
 | `PUT /projects/:id/check-steps`           | admin                   | Change what a project can leave out                      |
+| `POST /projects/:id/check-steps/answer`   | owner session           | Answer whether a check may be left out                   |
 | `DELETE /projects/:id`                    | admin                   | Remove a project by ID                                   |
 | `GET /projects/:id/checks`                | read                    | See how the checks of a project do                       |
 | `POST /projects/:id/ci/refresh`           | admin                   | Refresh default branch CI or a published job commit      |

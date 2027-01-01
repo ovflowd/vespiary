@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, it } from 'node:test';
 
+import { localItem } from '#services/check-results.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 
@@ -78,4 +79,36 @@ it('chooses what a project checks', async () => {
   assert.match(unknown, /a check of this project/);
   const both = await fails([...checks, '--everything', '--leave-out']);
   assert.match(both, /Choose one of/);
+});
+
+it('says which check is asked about', async () => {
+  const project = await d.services.projects.create({
+    name: 'asked',
+    sourceKind: 'git',
+    source: 'git@github.com:org/asked.git',
+  });
+  const command = ['npm', 'test'];
+  await d.services.projects.update(project.id, {
+    providerOverrides: {
+      mergeQueue: { checks: [command, ['npm', 'run', 'lint']] },
+      land: { enabled: true, approvalMode: 'per-entry' },
+    },
+  });
+  const id = localItem(command);
+  await d.services.kv.set('checks.asked', project.id, {
+    [id]: { ms: 60_000 },
+  });
+  for (let i = 0; i < 10; i++) {
+    const item = { name: 'npm test', items: [id], run: command };
+    await d.services.checkHistory.notePlan(project.id, {
+      entry: `w${i}`,
+      sha: String(i),
+      branch: 'main',
+      folder: '',
+      left: [{ ...item, estimated: true, trial: true, end: 'held' }],
+    });
+  }
+  const shown = await run(['projects', 'checks', 'asked']);
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.match(shown.stdout + shown.stderr, /npm test passed in all 10/);
 });

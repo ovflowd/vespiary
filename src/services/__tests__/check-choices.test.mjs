@@ -62,10 +62,21 @@ it('says of an upgraded project that every check runs, as before', async () => {
       [localItem(unit), 'npm test', 'always', false],
     ]
   );
-  const same = await chosenOverrides(services(), project(), {
-    mode: 'everything',
+  // Kept, though nothing was left out: no check is tried after it.
+  const all = await chosen(project(), { mode: 'everything' });
+  assert.deepEqual(all.providerOverrides.checkSteps, {
+    everything: [],
+    checkAll: true,
+    steps: [],
   });
-  assert.equal(same, undefined);
+  const again = await chosenOverrides(services(), all, { mode: 'everything' });
+  assert.equal(again, undefined);
+  // A time for one check then needs no other choice first.
+  const one = await chosen(all, {
+    runs: { [localItem(unit)]: 'after-landing' },
+  });
+  assert.equal('checkAll' in one.providerOverrides.checkSteps, false);
+  assert.deepEqual(runs(one), ['always', 'after-landing']);
 });
 
 it('lets every check go when it matters, never without a person', async () => {

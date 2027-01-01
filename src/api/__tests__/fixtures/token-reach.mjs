@@ -223,6 +223,7 @@ export const REACHABLE_ROUTES = Object.freeze([
   'POST /mcp',
   'DELETE /mcp',
   // A change of the key or of a node's limits still asks for a passkey.
+  'POST /api/v1/projects/:id/check-steps/answer',
   'PUT /api/v1/projects/:id/check-steps',
   'POST /api/v1/tasks/boards',
   'PATCH /api/v1/tasks/boards/:id',

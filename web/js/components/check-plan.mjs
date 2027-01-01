@@ -7,16 +7,36 @@ import { Badge } from './ui/badge.mjs';
 
 /** Checks of one kind named in the detail. */
 const NAMED = 6;
-/** Earlier plans with a result before they limit the number, as the queue
- * counts it. */
+/** Results below which a check counts as not measured, as the queue counts it. */
 const TRIED_MIN = 10;
-/** Below this the badge warns. */
+/** Below this share that held, in percent, the badge warns. */
 const SURE_MIN = 90;
+
+/** @param {NonNullable<CheckPlanShown['left'][number]['proof']>} proof - Of one check
+ * @returns {string} What the history says, as a count */
+const proofText = ({ held, tried }) =>
+  tried < TRIED_MIN
+    ? `not measured yet (${tried} of ${TRIED_MIN})`
+    : `right ${held} of ${tried} times`;
+
+/** @param {CheckPlanShown['left'][number]} item - A left-out check with a count
+ * @returns {number} Lower the less is known: below nothing while not measured */
+function rankOf({ proof }) {
+  const { held, tried } = /** @type {NonNullable<typeof proof>} */ (proof);
+  return tried < TRIED_MIN ? tried - TRIED_MIN : held / tried;
+}
+
+/** A check that is not measured comes before any that is.
+ * @param {CheckPlanShown['left']} left - What was left out
+ * @returns {CheckPlanShown['left'][number]|undefined} The one the history says
+ * the least for, none for a plan without counts */
+const weakestOf = left =>
+  left.filter(item => item.proof).toSorted((a, b) => rankOf(a) - rankOf(b))[0];
 
 /** @param {CheckPlanShown['left'][number]} item - A check that could be left out
  * @param {boolean} [followed] - Whether the check jobs went by the plan
  * @returns {string} How, and on whose word */
-const leftLine = ({ name, how, files, sure, text, stopped }, followed) =>
+const leftLine = ({ name, how, files, sure, text, stopped, proof }, followed) =>
   [
     `${name}: ${
       {
@@ -27,6 +47,7 @@ const leftLine = ({ name, how, files, sure, text, stopped }, followed) =>
     }${sure === null ? '' : `, reviewer ${sure} % sure`}`,
     text,
     stopped > 0 && `It stopped ${plural(stopped, 'change')} before`,
+    proof && proofText(proof),
   ]
     .filter(Boolean)
     .join('. ');
@@ -37,14 +58,6 @@ const first = lines =>
   lines.length > NAMED
     ? [...lines.slice(0, NAMED), `and ${lines.length - NAMED} more`]
     : lines;
-
-/** @param {CheckPlanShown} plan - With something left out
- * @returns {string|false} How far the number can be trusted */
-const basis = ({ sure, held, tried }) =>
-  sure !== null &&
-  (tried < TRIED_MIN
-    ? `An estimate: too few earlier plans have a result to check it (${tried} of ${TRIED_MIN})`
-    : `${held} of ${tried} earlier plans held`);
 
 /** @param {CheckPlanShown} plan - Of one candidate
  * @returns {string} What the badge starts with */
@@ -61,15 +74,21 @@ function countOf({ left, of, followed }) {
 /** @param {CheckPlanShown} plan - Of one candidate
  * @returns {{label:string,tone:Tone}|undefined} What the badge says */
 function summaryOf(plan) {
-  const { left, kept, sure, wrong } = plan;
+  const { left, kept, wrong } = plan;
   if (wrong?.length) {
     return { label: 'Left-out check failed', tone: 'danger' };
   }
   if (left.length) {
-    const estimate = sure === null ? '' : ` · ${sure} %`;
+    const proof = weakestOf(left)?.proof;
+    const low =
+      proof &&
+      proof.tried >= TRIED_MIN &&
+      100 * proof.held < SURE_MIN * proof.tried;
     return {
-      label: `${countOf(plan)}${estimate}`,
-      tone: sure !== null && sure < SURE_MIN ? 'warn' : 'neutral',
+      label: [countOf(plan), proof && proofText(proof)]
+        .filter(Boolean)
+        .join(' · '),
+      tone: low ? 'warn' : 'neutral',
     };
   }
   return kept.length
@@ -100,12 +119,13 @@ export const CheckPlan = ({ plan, candidate }) => {
   if (!summary) {
     return null;
   }
+  const weakest = weakestOf(plan.left);
   const lines = [
     plan.wrong?.length &&
       `Failed although the plan left it out: ${plan.wrong.join(', ')}`,
     ...first(plan.left.map(item => leftLine(item, plan.followed))),
     ...first(plan.kept.map(({ name, why }) => `${name} runs: ${why}`)),
-    plan.left.length > 0 && basis(plan),
+    plan.left.length > 1 && weakest && `Least proven: ${weakest.name}`,
     doneWith(plan),
   ].filter(Boolean);
   return html`<div class="check-plan small">
