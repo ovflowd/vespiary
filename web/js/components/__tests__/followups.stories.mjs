@@ -1011,6 +1011,39 @@ export const ForAgents = {
 };
 
 /** @type {StoryObj} */
+export const SelectedPage = {
+  beforeEach: () =>
+    serve(
+      [security, asked, { ...item, needsPerson: 'Choose a retry policy.' }],
+      { open: { person: 3, agents: 17 } }
+    ),
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas, userEvent }) => {
+    const select = await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(select);
+    await userEvent.click(canvas.getByLabelText('Select page'));
+    const bar = canvas.getByRole('group', { name: 'Bulk actions' });
+    const controls = within(bar);
+    await expect(controls.getByText('3 selected')).toBeVisible();
+    const menu = controls.getByRole('button', { name: 'Actions' });
+    const name = 'Fix with an agent (3)';
+    await expect(menu).toBeVisible();
+    if (window.matchMedia('(min-width: 900px)').matches) {
+      const primary = controls.getByRole('button', { name });
+      await expect(primary).toBeVisible();
+      const gap =
+        menu.getBoundingClientRect().left -
+        primary.getBoundingClientRect().right;
+      await expect(gap).toBeGreaterThanOrEqual(
+        Number.parseFloat(getComputedStyle(bar).columnGap)
+      );
+    } else if (window.matchMedia('(max-width: 600px)').matches) {
+      await expect(controls.queryByRole('button', { name })).toBeNull();
+    }
+  },
+};
+
+/** @type {StoryObj} */
 export const ForAgentsReadOnly = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
   beforeEach: () => {

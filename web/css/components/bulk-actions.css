@@ -24,6 +24,8 @@
   font-weight: 600;
 }
 .bulk-trigger {
+  display: inline-flex;
+  gap: inherit;
   position: relative;
   margin-left: auto;
 }
@@ -223,18 +225,6 @@ dialog.bulk-confirmation {
 .bulk-start {
   display: flex;
   justify-content: flex-end;
-}
-.bulk-trigger {
-  display: inline-flex;
-}
-.bulk-trigger > .bulk-primary {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-.bulk-primary + button {
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-  margin-left: -1px;
 }
 @container (max-width: 46rem) {
   .bulk-trigger > .bulk-primary {
