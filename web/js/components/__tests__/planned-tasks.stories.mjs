@@ -1,11 +1,4 @@
-import {
-  expect,
-  fireEvent,
-  spyOn,
-  userEvent,
-  waitFor,
-  within,
-} from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html, render } from '../../lib/html.mjs';
@@ -119,10 +112,15 @@ const CANDIDATES = [
 const listed = url => {
   const { tasks } = daemon;
   const open = tasks.filter(item => item.stage === 'open');
-  const counted = { open: open.length, done: tasks.length - open.length };
+  const done = tasks.filter(item => item.stage === 'done');
+  const left = tasks.filter(item => item.stage === 'dropped');
+  const counted = {
+    open: open.length,
+    done: done.length,
+    leftOut: left.length,
+  };
   const show = url.searchParams.get('state');
-  const shown =
-    show === 'done' ? tasks.filter(item => !open.includes(item)) : open;
+  const shown = { done, 'left-out': left }[show ?? ''] ?? open;
   const columns = {
     todo: open.filter(item => item.state === 'todo').length,
     active: open.filter(item => ['running', 'done'].includes(item.state))
@@ -137,7 +135,6 @@ const listed = url => {
     tasks: url.searchParams.get('view') === 'board' ? cards : shown,
     total: shown.length,
     offset: 0,
-    leftOut: 0,
     columns,
     ...counted,
   };
@@ -343,14 +340,13 @@ export default {
 export const Planned = {
   beforeEach: open('?state=nonsense'),
   play: async ({ canvas }) => {
-    const table = await canvas.findByRole('table');
-    // The done one is folded away.
-    await expect(within(table).getAllByRole('row')).toHaveLength(5);
+    await canvas.findByText('In progress');
+    await expect(canvas.getAllByRole('table')).toHaveLength(3);
     await expect(
-      canvas.getByRole('button', { name: 'Show 1 done' })
-    ).toBeVisible();
+      canvas.getByText('Done').closest('details')
+    ).not.toHaveAttribute('open');
     await expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
-      'Planned4'
+      'All tasks1'
     );
     for (const text of [
       'To do',
@@ -359,10 +355,10 @@ export const Planned = {
       'Its landing waits for a decision.',
       'You do it',
     ]) {
-      await expect(within(table).getAllByText(text)[0]).toBeVisible();
+      await expect(canvas.getAllByText(text)[0]).toBeVisible();
     }
     await expect(
-      within(table).getAllByRole('button', { name: /^Start / })
+      canvas.getAllByRole('button', { name: /^Start / })
     ).toHaveLength(1);
   },
 };
@@ -668,16 +664,23 @@ export const OnlyReading = {
   parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
   beforeEach: open(),
   play: async ({ canvas }) => {
-    const table = await canvas.findByRole('table');
+    const tables = await canvas.findAllByRole('table');
+    const table = /** @type {HTMLElement} */ (tables[0]);
     await expect(
-      within(table).queryByRole('button', { name: /^(Start|Actions) / })
+      canvas.getByRole('button', { name: 'Add task' })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByRole('button', { name: 'New board' })
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /^(Start|Actions) / })
     ).not.toBeInTheDocument();
     await userEvent.click(
       within(table).getByRole('button', { name: /^Add a dark mode/ })
     );
     await expect(
-      canvas.getByRole('dialog', { name: TASKS[0].title })
-    ).toHaveTextContent('Follow the system setting.');
+      canvas.findByRole('dialog', { name: TASKS[0].title })
+    ).resolves.toHaveTextContent('Follow the system setting.');
   },
 };
 
@@ -691,77 +694,25 @@ export const Nothing = {
   },
 };
 
-/**
- * The tasks in columns, with the done ones folded away.
- *
- * @type {StoryObj<typeof TasksPage>}
- */
-export const Board = {
-  beforeEach: open('?view=board'),
+/** @type {StoryObj<typeof TasksPage>} */
+export const OldView = {
+  beforeEach: open('?view=board&show=done&column=unknown'),
   play: async ({ canvas }) => {
-    const column = await canvas.findByRole('region', { name: 'In progress' });
+    const done = await canvas.findByText('Done');
+    await expect(canvas.getAllByRole('table')).toHaveLength(3);
+    await expect(canvas.queryByRole('group', { name: 'View' })).toBeNull();
+    await userEvent.click(done);
     await expect(
-      within(column).getByRole('button', { name: /^Show the total/ })
-    ).toBeVisible();
-    await expect(within(column).getByText('Running')).toBeVisible();
-    const done = canvas.getByRole('region', { name: 'Done' });
-    await expect(within(done).queryByRole('listitem')).not.toBeInTheDocument();
-    await userEvent.click(
-      within(done).getByRole('button', { name: 'Show 1 done' })
-    );
-    await expect(
-      within(done).findByRole('button', { name: /^Send one email/ })
+      canvas.findByRole('button', { name: /^Send one email/ })
     ).resolves.toBeVisible();
-    await userEvent.click(
-      within(done).getByRole('button', { name: 'Hide 1 done' })
-    );
-    await expect(within(done).queryByRole('listitem')).not.toBeInTheDocument();
-    await expect(canvas.queryByRole('table')).not.toBeInTheDocument();
-  },
-};
-
-/**
- * Without a board of one's own the cards drag too: To do onto In progress asks
- * to Start, and onto Done to mark it done. Nothing is sent before the answer.
- *
- * @type {StoryObj<typeof TasksPage>}
- */
-export const DragOnBoard = {
-  beforeEach: open('?view=board'),
-  play: async ({ canvas }) => {
-    const name = `Move ${TASKS[0].title}`;
-    /**
-     * @param {string} column - Where the first card is dropped
-     * @returns {Promise<void>} Once dragged there
-     */
-    const drop = async column => {
-      const grip = await canvas.findByRole('button', { name });
-      const target = canvas.getByRole('region', { name: column });
-      const dataTransfer = new DataTransfer();
-      fireEvent.dragStart(grip, { dataTransfer });
-      fireEvent.dragOver(target, { dataTransfer });
-      fireEvent.drop(target, { dataTransfer });
-      fireEvent.dragEnd(grip, { dataTransfer });
-    };
-
-    await drop('Done');
-    const closing = await canvas.findByRole('dialog', {
-      name: 'Mark this task as done?',
-    });
-    await expect(daemon.sent).toEqual([]);
-    await answerWith(closing, 'Cancel');
+    await userEvent.click(done);
     await waitFor(() =>
-      expect(canvas.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(
+        canvas.queryByRole('button', { name: /^Send one email/ })
+      ).toBeNull()
     );
-
-    await drop('In progress');
-    const dialog = await startDialog(canvas);
-    await expect(daemon.sent).toEqual([]);
-    await answerWith(dialog, 'Start');
-    await expectStarted([1]);
   },
 };
-
 /**
  * Work that just landed stays in sight until its task is moved to Done.
  *
@@ -775,64 +726,33 @@ export const JustLanded = {
     ],
   }),
   play: async ({ canvas }) => {
-    const column = await canvas.findByRole('region', { name: 'In progress' });
-    const card = within(column)
-      .getByRole('button', { name: /^Rename the export/ })
-      .closest('li');
-    await expect(
-      within(/** @type {HTMLElement} */ (card)).getByText('Done')
-    ).toBeVisible();
+    const button = await canvas.findByRole('button', {
+      name: /^Rename the export/,
+    });
+    const column = /** @type {HTMLElement} */ (button.closest('details'));
+    await expect(column).toHaveTextContent('In progress');
+    await expect(within(column).getByText('Done')).toBeVisible();
   },
 };
 
-/**
- * Cards move by their menu. A step up or down would not show in a column, so
- * the board offers the top.
- *
- * @type {StoryObj<typeof TasksPage>}
- */
-export const BoardMenu = {
-  beforeEach: open('?view=board'),
-  play: async ({ canvas }) => {
-    const target = await canvas.findByRole('button', {
-      name: /^Actions for Ask a lawyer/,
-    });
-    await userEvent.click(target);
-    const menu = canvas.getByRole('group', {
-      name: /^Actions for Ask a lawyer/,
-    });
-    await expect(
-      within(menu)
-        .getAllByRole('button')
-        .map(button => button.textContent)
-    ).toEqual([
-      'Edit',
-      'Link a job',
-      'Mark as done',
-      'Move to top',
-      'Leave out',
-    ]);
-  },
-};
-
-/**
- * The view chosen is the one the page opens on next, and a narrowed list still
- * opens as the table.
- *
- * @type {StoryObj<typeof TasksPage>}
- */
-export const RemembersView = {
+/** @type {StoryObj<typeof TasksPage>} */
+export const AddMany = {
   beforeEach: open(),
   play: async ({ canvas }) => {
-    const view = await canvas.findByRole('group', { name: 'View' });
-    await userEvent.click(within(view).getByRole('button', { name: 'Board' }));
-    await canvas.findByRole('region', { name: 'To do' });
-    navigate('/tasks');
-    await expect(
-      canvas.findByRole('region', { name: 'To do' })
-    ).resolves.toBeVisible();
-    navigate('/tasks?show=done');
-    await expect(canvas.findByRole('table')).resolves.toBeVisible();
+    const menu = await canvas.findByRole('button', {
+      name: 'More ways to add tasks',
+    });
+    await userEvent.click(menu);
+    await userEvent.click(canvas.getByRole('button', { name: 'Add many' }));
+    const titles = canvas.getByRole('textbox', { name: /Task titles/ });
+    await userEvent.type(titles, 'First{Enter}{Enter}Second');
+    await userEvent.click(canvas.getByRole('button', { name: 'Add tasks' }));
+    await waitFor(() =>
+      expect(daemon.sent.map(item => item.body.title)).toEqual([
+        'First',
+        'Second',
+      ])
+    );
   },
 };
 
@@ -871,7 +791,11 @@ export const LinkJobs = {
 export const FromIssues = {
   beforeEach: open(),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'From issues' });
+    const menu = await canvas.findByRole('button', {
+      name: 'More ways to add tasks',
+    });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'From issues' });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
     const dialog = canvas.getByRole('dialog', {
@@ -888,5 +812,27 @@ export const FromIssues = {
     await expect(daemon.sent.map(item => item.body)).toEqual([
       { project: 'web', issue: ISSUES[1].url },
     ]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const LeftOut = {
+  beforeEach: open('', {
+    tasks: [
+      ...TASKS,
+      task('Retire old page', {
+        state: 'left-out',
+        stage: 'dropped',
+        startable: false,
+      }),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const summary = await canvas.findByText('Left out');
+    await expect(summary.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(summary);
+    await expect(
+      canvas.findByRole('button', { name: 'Retire old page' })
+    ).resolves.toBeVisible();
   },
 };

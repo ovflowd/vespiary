@@ -123,6 +123,7 @@ const TASKS = [
 
 /** What the daemon has, and what it was told. */
 const daemon = {
+  full: false,
   boards: BOARDS,
   projects: PROJECTS,
   tasks: TASKS,
@@ -157,6 +158,7 @@ const pageOf = url => {
   );
   const column = url.searchParams.get('column');
   const limit = Number(url.searchParams.get('limit'));
+  const offset = Number(url.searchParams.get('offset'));
   const inColumn = all.filter(item => !column || item.columnId === column);
   const byColumn = shown.columns.flatMap((/** @type {any} */ one) =>
     inColumn.filter(item => item.columnId === one.id).slice(0, limit)
@@ -170,7 +172,7 @@ const pageOf = url => {
     tasks:
       url.searchParams.get('view') === 'board'
         ? byColumn
-        : inColumn.slice(0, limit),
+        : inColumn.slice(offset, offset + limit),
     total: inColumn.length,
     offset: 0,
     unplaced: 0,
@@ -201,7 +203,16 @@ const written = (path, method, body) => {
     return Response.json({ error }, { status: 409 });
   }
 
-  const made = board('bd_new', body.name ?? 'Release 2.0');
+  if (method === 'PATCH' && stored) {
+    const updated = { ...stored, ...body, revision: stored.revision + 1 };
+    daemon.boards = daemon.boards.map(item =>
+      item === stored ? updated : item
+    );
+    return Response.json({ board: updated });
+  }
+  const made = board('bd_new', body.name ?? 'Release 2.0', {
+    layout: body.layout,
+  });
 
   if (method === 'POST') {
     daemon.boards = [...daemon.boards, made];
@@ -359,7 +370,15 @@ const open =
     );
     Object.assign(
       daemon,
-      { boards: BOARDS, tasks: TASKS, picked: [], sent: [], read: [], events },
+      {
+        full: false,
+        boards: BOARDS,
+        tasks: TASKS,
+        picked: [],
+        sent: [],
+        read: [],
+        events,
+      },
       { projects: PROJECTS, held: Promise.resolve() },
       state
     );
@@ -374,8 +393,10 @@ const open =
 
       if (url.pathname.endsWith('/tasks/goals')) {
         return Response.json({
-          goals: [],
-          total: 0,
+          goals: daemon.full
+            ? [{ id: 'go_site', title: 'Launch', needsYou: 1 }]
+            : [],
+          total: daemon.full ? 1 : 0,
           offset: 0,
           finished: 0,
           grouped: { open: 0, done: 0, leftOut: 0 },
@@ -389,9 +410,13 @@ const open =
       if (url.pathname.endsWith('/v1/tasks')) {
         return Response.json({
           tasks: [],
-          total: 0,
+          total: daemon.full ? 2 : 0,
           offset: 0,
-          counts: { 'in-progress': 0, 'needs-attention': 0, finished: 0 },
+          counts: {
+            'in-progress': 0,
+            'needs-attention': daemon.full ? 2 : 0,
+            finished: 0,
+          },
         });
       }
 
@@ -430,7 +455,7 @@ export default {
 };
 
 /**
- * With no board made, the page has one button more and no tabs of boards.
+ * With no board made, the page has just All tasks and New board.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
@@ -440,9 +465,7 @@ export const NoBoard = {
     await expect(
       canvas.findByRole('button', { name: 'New board' })
     ).resolves.toBeVisible();
-    await expect(
-      canvas.queryByRole('tablist', { name: 'Boards' })
-    ).not.toBeInTheDocument();
+    await expect(canvas.getAllByRole('tab')).toHaveLength(1);
   },
 };
 
@@ -511,11 +534,15 @@ export const ShowMore = {
  * @type {StoryObj<typeof TasksPage>}
  */
 export const Table = {
-  beforeEach: open('?board=bd_release&view=table'),
+  beforeEach: open('?board=bd_release&view=board&column=bc_later', {
+    boards: [{ ...BOARDS[0], layout: 'table' }],
+  }),
   play: async ({ canvas }) => {
-    const table = await canvas.findByRole('table');
-    await expect(within(table).getAllByRole('row')).toHaveLength(6);
-    await expect(within(table).getByText('Blocked')).toBeInTheDocument();
+    await canvas.findByText('Blocked');
+    await expect(canvas.getAllByRole('table')).toHaveLength(3);
+    await expect(
+      canvas.getByText('Shipped').closest('details')
+    ).not.toHaveAttribute('open');
     await expect(
       canvas.getByRole('tab', { selected: true, name: 'Release 2.0' })
     ).toBeVisible();
@@ -535,7 +562,10 @@ export const Table = {
  * @returns {StoryObj<typeof TasksPage>} The story
  */
 const noSteps = (query, state) => ({
-  beforeEach: open(query, state),
+  beforeEach: open(query, {
+    boards: BOARDS.map(item => ({ ...item, layout: 'table' })),
+    ...state,
+  }),
   play: async ({ canvas }) => {
     const actions = await canvas.findByRole('button', {
       name: /^Actions for Add a dark mode/,
@@ -557,14 +587,16 @@ export const MovesByHand = noSteps('?board=bd_week', {
   picked: [TASKS[0].id],
 });
 
-export const MovesInOneColumn = noSteps(
-  '?board=bd_release&view=table&column=bc_later'
-);
+export const MovesInOneColumn = noSteps('?board=bd_week&column=bc_later', {
+  picked: [TASKS[0].id],
+});
 
 export const MovesInASearch = noSteps('?board=bd_release&view=table&q=dark');
 
 export const MovesOnAFilteredBoard = noSteps('?board=bd_release&view=table', {
-  boards: [board('bd_release', 'Release 2.0', { filter: { q: 'a' } })],
+  boards: [
+    board('bd_release', 'Release 2.0', { layout: 'table', filter: { q: 'a' } }),
+  ],
 });
 
 /**
@@ -578,6 +610,9 @@ export const ByHand = {
     await expect(
       canvas.findByText(/Nothing is on this board yet/)
     ).resolves.toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Board options' })
+    );
     await userEvent.click(canvas.getByRole('button', { name: 'Add to board' }));
     const dialog = canvas.getByRole('dialog', {
       name: 'Add tasks to This week',
@@ -621,7 +656,7 @@ export const TakeOff = {
 };
 
 /**
- * A new board starts with the four columns of the list of all tasks.
+ * A new table uses the same groups as All tasks.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
@@ -631,6 +666,10 @@ export const NewBoard = {
     const button = await canvas.findByRole('button', { name: 'New board' });
     await userEvent.click(button);
     const dialog = canvas.getByRole('dialog', { name: 'New board' });
+    await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Layout' }),
+      'table'
+    );
     await userEvent.type(
       within(dialog).getByRole('textbox', { name: /^Name/ }),
       'Quarter'
@@ -643,7 +682,7 @@ export const NewBoard = {
       name: 'Quarter',
       shared: false,
       membership: 'matching',
-      layout: 'board',
+      layout: 'table',
       projects: null,
       filter: {},
       columns: [
@@ -654,6 +693,7 @@ export const NewBoard = {
         },
         { name: 'Needs you', states: ['needs-you'] },
         { name: 'Done', states: ['done'] },
+        { name: 'Left out', states: ['left-out'] },
       ],
     });
   },
@@ -667,9 +707,15 @@ export const NewBoard = {
 export const EditBoard = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
     const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
+    await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Layout' }),
+      'table'
+    );
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Move column 2 up' })
     );
@@ -679,6 +725,7 @@ export const EditBoard = {
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(daemon.sent).toHaveLength(1));
+    await expect(daemon.sent[0]?.body.layout).toBe('table');
     const { revision, columns, projects } = daemon.sent[0]?.body ?? {};
     await expect([revision, projects]).toEqual([3, undefined]);
     await expect(
@@ -700,7 +747,9 @@ export const EditBoard = {
 export const EditProjects = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
     const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
     await userEvent.click(
@@ -725,7 +774,9 @@ export const UnlistedProject = {
     ],
   }),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
     const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
     await expect(
@@ -749,7 +800,9 @@ export const UnlistedProject = {
 export const ChangedMeanwhile = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
     const dialog = canvas.getByRole('dialog', { name: 'Edit board' });
     daemon.boards = [board('bd_release', 'Renamed', { revision: 4 })];
@@ -772,6 +825,9 @@ export const FromIssues = {
   beforeEach: open('?board=bd_week'),
   play: async ({ canvas }) => {
     await canvas.findByText(/Nothing is on this board yet/);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'More ways to add tasks' })
+    );
     await userEvent.click(canvas.getByRole('button', { name: 'From issues' }));
     const dialog = canvas.getByRole('dialog', {
       name: 'Add tasks from issues',
@@ -833,7 +889,9 @@ export const PastedProject = {
 export const BoardForm = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
     await expect(
       canvas.getByRole('dialog', { name: 'Edit board' })
@@ -845,7 +903,9 @@ export const BoardForm = {
 export const DeleteBoard = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'Edit board' });
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
     await userEvent.click(canvas.getByRole('button', { name: 'Delete board' }));
     const sure = await canvas.findByRole('alertdialog', {
@@ -1335,7 +1395,7 @@ export const NarrowColumns = {
 };
 
 /**
- * On a 402px phone the three buttons that add tasks share one line.
+ * On a 402px phone the two halves of Add task share one line.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
@@ -1344,10 +1404,81 @@ export const AddButtonsInOneLine = {
   decorators: [Story => html`<div style="max-width: 23rem"><${Story} /></div>`],
   play: async ({ canvas }) => {
     const tops = [];
-    for (const name of ['From issues', 'New goal', 'Add task']) {
+    for (const name of ['More ways to add tasks', 'Add task']) {
       const button = await canvas.findByRole('button', { name });
       tops.push(button.getBoundingClientRect().top);
     }
     await expect(new Set(tops).size).toBe(1);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const AllTabs = {
+  beforeEach: open('?board=bd_release&view=table', {
+    full: true,
+    boards: [{ ...BOARDS[0], needsYou: 1 }, BOARDS[1]],
+  }),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('region', { name: 'Doing' });
+    await expect(canvas.getAllByRole('tablist')).toHaveLength(1);
+    await expect(
+      canvas.getAllByRole('tab').map(tab => tab.textContent)
+    ).toEqual(['All tasks', 'Release 2.01', 'This week', 'Goals1', 'Issues2']);
+    await expect(
+      canvas.getByRole('button', { name: 'Board options' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const ChangeLayout = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Change layout to table' })
+    );
+    await canvas.findByRole('button', { name: /^Actions for Add a dark mode/ });
+    await waitFor(() => expect(canvas.getAllByRole('table')).toHaveLength(3));
+    await expect(daemon.sent).toEqual([
+      {
+        method: 'PATCH',
+        path: '/boards/bd_release',
+        body: { revision: 3, layout: 'table' },
+      },
+    ]);
+    await expect(route.value.query.has('view')).toBe(false);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const LongColumn = {
+  beforeEach: open('?board=bd_release', {
+    tasks: Array.from({ length: 101 }, (_, index) =>
+      task(`Task number ${index + 1}`, 'bc_later')
+    ),
+  }),
+  play: async ({ canvas }) => {
+    const column = await canvas.findByRole('region', { name: 'Later' });
+    for (const size of [50, 75, 100]) {
+      await userEvent.click(
+        within(column).getByRole('button', { name: 'Show more' })
+      );
+      await waitFor(() =>
+        expect(within(column).getAllByRole('listitem')).toHaveLength(size)
+      );
+    }
+    await userEvent.click(within(column).getByRole('button', { name: 'Next' }));
+    await expect(
+      within(column).findByText('Task number 101')
+    ).resolves.toBeVisible();
+    await userEvent.click(
+      within(column).getByRole('button', { name: 'Previous' })
+    );
+    await expect(
+      within(column).findByText('Task number 1')
+    ).resolves.toBeVisible();
+    await expect(route.value.query.has('view')).toBe(false);
   },
 };

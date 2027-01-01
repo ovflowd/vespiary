@@ -522,6 +522,13 @@ describe('boards of tasks', () => {
       assert.equal(added.status, 200);
     }
 
+    await saved(inside.id, 'needs-you');
+    const listed = await read('reader', '');
+    assert.equal(
+      listed.boards.find((/** @type {any} */ item) => item.id === board.id)
+        .needsYou,
+      1
+    );
     const page = await read('reader', `/${board.id}/tasks`);
     assert.deepEqual(
       page.tasks.map((/** @type {any} */ task) => task.title),

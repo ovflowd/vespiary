@@ -195,7 +195,7 @@ export const TASK_OPERATIONS = [
     id: 'listTaskBoards',
     tag: 'Tasks',
     summary: 'List the boards of tasks',
-    description: `Your own private boards and the shared ones whose projects you can all read, by name. A board has a \`name\`, \`membership\` (\`matching\` shows what its \`projects\` and \`filter\` find, \`added\` what somebody adds), up to 12 \`columns\` with the \`states\` each holds, and the \`layout\` it opens with, \`board\` or \`table\`. \`mine\` marks the ones you made and \`editable\` those you may change. An orchestrator gets no names and no words of a filter.`,
+    description: `Your own private boards and the shared ones whose projects you can all read, by name. A board has a \`name\`, \`membership\` (\`matching\` shows what its \`projects\` and \`filter\` find, \`added\` what somebody adds), up to 12 \`columns\` with the \`states\` each holds, and the \`layout\` it opens with, \`board\` or \`table\`. \`mine\` marks the ones you made and \`editable\` those you may change. The board list includes \`needsYou\`, the count of open tasks needing attention within the board and your readable projects. An orchestrator gets no count, names or words of a filter.`,
     roles: READ,
     projects: 'scoped',
   },

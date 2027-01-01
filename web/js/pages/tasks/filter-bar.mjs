@@ -6,7 +6,8 @@ import { FilterBar } from '../../components/list-controls.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
 import { MAX_SEARCH } from '../queue/query.mjs';
-import { boardFields, projectsOf } from './boards.mjs';
+import { projectsOf } from './boards.mjs';
+import { QueueJob } from './header.mjs';
 import { plannedFields } from './planned-filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -31,7 +32,7 @@ export const filterBy = key => value => setQuery({ [key]: value, page: null });
 export const TaskFilterBar = ({ filters, projects, board, goals }) =>
   html`<${FilterBar}
     folds=${filters.state === 'planned'}
-    active=${[filters.project, ...['goal', 'show', 'column', 'sort'].map(name => location.value.query.get(name))].filter(Boolean).length}
+    active=${[filters.project, ...['goal', 'sort'].map(name => location.value.query.get(name))].filter(Boolean).length}
   >
     <${SelectField}
       label="Project"
@@ -45,16 +46,20 @@ export const TaskFilterBar = ({ filters, projects, board, goals }) =>
         })),
       ]}
     />
-    <${SearchField}
-      label="Search tasks"
-      value=${filters.q}
-      onChange=${filterBy('q')}
-      placeholder=${
-        filters.state === 'planned'
-          ? 'Title or text'
-          : 'Issue number, address or job title'
-      }
-      maxLength=${MAX_SEARCH}
-    />
-    ${filters.state === 'planned' && (board ? boardFields(board) : plannedFields(goals))}
+    ${
+      filters.state !== 'goals' &&
+      html`<${SearchField}
+        label="Search tasks"
+        value=${filters.q}
+        onChange=${filterBy('q')}
+        placeholder=${
+          filters.state === 'planned'
+            ? 'Title or text'
+            : 'Issue number, address or job title'
+        }
+        maxLength=${MAX_SEARCH}
+      />`
+    }
+    ${filters.state === 'planned' && plannedFields(goals, Boolean(board))}
+    ${filters.state === 'issues' && html`<${QueueJob} projects=${projects} />`}
   <//>`;
