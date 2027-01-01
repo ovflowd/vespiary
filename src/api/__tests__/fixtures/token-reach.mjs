@@ -77,6 +77,7 @@ export const REACHABLE_ROUTES = Object.freeze([
   'POST /api/v1/nodes/:id/drain',
   'POST /api/v1/nodes/:id/undrain',
   'PATCH /api/v1/nodes/:id/capabilities',
+  'PATCH /api/v1/nodes/:id/labels',
   'DELETE /api/v1/nodes/:id',
   'POST /api/v1/nodes/join-tokens',
   'POST /api/v1/tokens',

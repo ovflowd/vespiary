@@ -401,6 +401,56 @@ for (const driver of DRIVERS) {
       assert.deepEqual(rows, []);
     });
 
+    it('keeps the labels of a satellite that joins again until an admin changes them', async () => {
+      const { nodes, tokens } = t.services;
+      const { id: tokenId } = await tokens.create({
+        label: 'n1',
+        role: 'node',
+      });
+      const node = {
+        id: 'n1',
+        name: 'box',
+        role: /** @type {const} */ ('satellite'),
+        version: '1',
+      };
+      await nodes.register({ ...node, labels: ['own'] }, { tokenId });
+
+      const rejoined = await nodes.register(
+        { ...node, labels: ['own', 'trusted'] },
+        { tokenId }
+      );
+      assert.deepEqual(rejoined.labels, ['own']);
+
+      const changed = await nodes.setLabels('n1', { labels: ['trusted'] });
+      assert.deepEqual(changed.labels, ['trusted']);
+      const back = await nodes.register(
+        { ...node, labels: ['own'] },
+        { tokenId }
+      );
+      assert.deepEqual(back.labels, ['trusted']);
+
+      // A member writes its own row with the store's key, so its config counts.
+      const member = { ...node, id: 'n2', name: 'two', role: 'member' };
+      await nodes.register({
+        ...member,
+        role: 'member',
+        labels: ['own'],
+      });
+      const restarted = await nodes.register({
+        ...member,
+        role: 'member',
+        labels: ['trusted'],
+      });
+      assert.deepEqual(restarted.labels, ['trusted']);
+
+      await assert.rejects(nodes.setLabels('n2', { labels: [] }), {
+        code: 'E_CONFLICT',
+        message: /cluster\.labels/,
+      });
+      const kept = await nodes.get('n2');
+      assert.deepEqual(kept.labels, ['trusted']);
+    });
+
     // A rolling upgrade drains satellites before the primary restarts
     // (docs/deployment/bare-metal.md#several-nodes).
     it('keeps a drain when the node registers again, as after either side restarts', async () => {

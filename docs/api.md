@@ -669,6 +669,7 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | `POST /nodes/:id/drain`         | admin | Drain a node                                         |
 | `POST /nodes/:id/undrain`       | admin | Undrain a node                                       |
 | `PATCH /nodes/:id/capabilities` | admin | Switch a node's capabilities on or off               |
+| `PATCH /nodes/:id/labels`       | admin | Set a satellite's labels                             |
 | `DELETE /nodes/:id`             | admin | Remove a node                                        |
 | `POST /nodes/join-tokens`       | admin | Create a token for a new node, with its join command |
 | `GET /executor`                 | read  | Read this node's executor                            |

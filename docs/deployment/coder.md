@@ -203,6 +203,9 @@ Docker:** the `docker` group would make every job root on the VM
 ([bare-metal.md](bare-metal.md#docker-for-jobs)), add `gpu` to `cluster.labels` in
 `/home/vespiary/config.yaml` and restart `vespiary.service`, so jobs queued with `--gpu` run there
 ([GPU containers](bare-metal.md#gpu-containers)).
+A workspace that joined a primary also needs `vespiary nodes labels <node-id> --set gpu` on the primary,
+with the other labels it keeps ([cluster.md](../cluster.md)). The template doesn't add the label itself: GPU
+jobs would land on a node where they can't use the GPU yet.
 
 Credentials skip cloud-init. Once the daemon answers, a startup script in the Coder agent runs
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`. On the first boot of a

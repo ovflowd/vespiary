@@ -2,6 +2,9 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 export const LEADER_LEASE = 'leader';
 
+export const LABELS_KEPT =
+  'the primary leases by the labels it holds for this node, not by cluster.labels: change them with `vespiary nodes labels` on the primary';
+
 /**
  * Spec §14: TTL 20 s, renewed every 5 s; a leader that cannot renew for more
  * than TTL/2 steps down, which leaves the other half of the TTL for its

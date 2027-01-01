@@ -975,6 +975,11 @@ Managing a project does not let anyone [leave its rule
 behind](security.md#job-pushes-and-experimental-land): moving it to another repository or adding one
 beside it takes an owner, and deleting it an owner or the project's own **Owner** group.
 
+A queue belongs to its project's source as it is written. Another source, also the same repository
+written differently, such as with or without `.git`, starts it empty, and what people answered there
+no longer holds the work. While the queue holds work that has not landed, changing the source takes
+an owner's passkey too.
+
 A number of approvals that cannot be reached is refused. It counts the people with a passkey who may
 approve landings: owners, and whoever has `land` in the project, such as its admins and developers.
 The number for all projects has to be reachable in each Git project that follows it. Raising it is

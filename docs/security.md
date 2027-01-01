@@ -517,11 +517,11 @@ A session lasts `dashboard.sessionTtlHours` from its last use, and at most 30 da
 passkey was last used. Requests that change something must come from an origin in
 `dashboard.origins`, or from loopback when that list is empty. A change whose caller lost access
 while it was on its way is refused when it first writes. `vespiary auth logout-all` ends every
-session, and
-`vespiary auth revoke <id>` removes a passkey and its sessions. Adding, changing and removing
-passkeys, invites and people is audited, with the person each passkey belongs to. The log names a
-dashboard user `passkey:<name>`, so renaming or moving a passkey records its old name and person
-too.
+session and every open link code; ending one session of the list ends the codes too, signing out
+keeps them. `vespiary auth revoke <id>` removes a passkey and its sessions. Adding, changing and
+removing passkeys, invites and people is audited, with the person each passkey belongs to. The log
+names a dashboard user `passkey:<name>`, so renaming or moving a passkey records its old name and
+person too.
 
 Browser notifications are off by default. A dashboard session can enroll up to ten browsers per
 person under [Profile → Notifications](dashboard.md#browser-notifications) on the primary.
@@ -2707,7 +2707,9 @@ Who sees what:
   The node-only grant API is a trusted-daemon exception to secret-free account APIs. It covers
   managed PATs and OAuth access tokens and should run over HTTPS or the TLS tunnel. Map such
   accounts only to projects whose jobs may run on satellites you trust with them, or use a GitHub
-  App. `signer` profiles are the exception to "the primary's keys": the signer runs on each node,
+  App. A project's node labels keep its jobs on chosen nodes: a satellite brings its labels when it
+  first joins, and only an admin changes them after that.
+  `signer` profiles are the exception to "the primary's keys": the signer runs on each node,
   so a satellite signs with its own signer's key. Install the same key in every node's signer that
   runs the project's jobs; a node whose signer holds another key logs a warning, and its commits
   will not show as verified even though `git profiles check` (which checks the profile's key)

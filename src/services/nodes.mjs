@@ -34,13 +34,18 @@ import { assertTokenLive, revokeNodeTokens } from './tokens.mjs';
  */
 /** @import { BoundOperations } from './types.d.ts' */
 
+const nodeLabels = z.array(z.string().min(1).max(64)).max(32);
+
+export const labelChangeSchema = z.strictObject({ labels: nodeLabels });
+
 const registerNodeSchema = z.strictObject({
   id: z.string().min(1).max(100),
   name: z.string().min(1).max(NODE_NAME_MAX),
   nameFromHost: z.boolean().optional(),
   address: z.string().min(1).max(500).nullable().optional(),
   role: z.enum(CLUSTER_MODES),
-  labels: z.array(z.string().min(1).max(64)).max(32).default([]),
+  // A satellite's count only the first time: they decide which jobs it gets.
+  labels: nodeLabels.default([]),
   capacity: z.number().int().min(0).nullable().optional(),
   version: z.string().min(1).max(64),
   platform: z.string().min(1).max(32).nullable().optional(),
@@ -283,6 +288,38 @@ const recordJoin = async (deps, at, node) => {
 };
 
 /**
+ * Writes what a registered node says of itself at a later start. A satellite
+ * keeps its labels: one that was taken over would otherwise label itself into
+ * other projects' jobs and their Git logins.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {z.output<typeof registerNodeSchema>} data - What the node sent
+ * @param {{ name: string, satellite: boolean }} stored - The name it gets, and
+ * whether it joins with a token
+ * @returns {Promise<void>}
+ */
+const restart = async ({ store, clock }, data, { name, satellite }) => {
+  const now = clock.now();
+  // An older node reports no platform; keep what an earlier start said.
+  await store.run(
+    `UPDATE nodes SET name = ?, address = ?, role = ?, labels = COALESCE(?, labels), capacity = ?, version = ?,
+       started_at = ?, last_seen_at = ?, platform = COALESCE(?, platform) WHERE id = ?`,
+    [
+      name,
+      data.address ?? null,
+      data.role,
+      satellite ? null : toJson(data.labels),
+      data.capacity ?? null,
+      data.version,
+      now,
+      now,
+      data.platform ?? null,
+      data.id,
+    ]
+  );
+};
+
+/**
  * Upserts a node on (re)start. Keeps the draining flag across restarts and
  * emits `node.joined` the first time. The stored name can differ from the one
  * sent, which may mean another node.
@@ -334,12 +371,7 @@ const register = async (deps, input, { tokenId } = {}) => {
     });
 
     if (existing) {
-      // An older node reports no platform; keep what an earlier start said.
-      await store.run(
-        `UPDATE nodes SET name = ?, address = ?, role = ?, labels = ?, capacity = ?, version = ?, started_at = ?,
-           last_seen_at = ?, platform = COALESCE(?, platform) WHERE id = ?`,
-        [name, ...fields, now, now, platform, data.id]
-      );
+      await restart(deps, data, { name, satellite: Boolean(tokenId) });
 
       return;
     }
@@ -487,6 +519,38 @@ const setCapabilities = async (deps, id, change, actor) => {
 };
 
 /**
+ * Sets the labels of a satellite, which it cannot do itself after its first
+ * join. Any other node leases with its own `cluster.labels` and writes them
+ * again at each start, so a change here would only look as if it had worked.
+ *
+ * @param {ServiceDeps} deps - The store and transactor
+ * @param {string} id - The node id
+ * @param {z.input<typeof labelChangeSchema>} change - Every label it has from
+ * now on
+ * @returns {Promise<NodeInfo>} The node
+ * @throws {VespiaryError} `E_CONFLICT` for a node that is no satellite
+ */
+const setLabels = async (deps, id, change) => {
+  const { labels } = parseInput(labelChangeSchema, change, 'labels');
+
+  await deps.tx.run(async () => {
+    const node = await get(deps, id, { lock: true });
+    if (node.role !== 'satellite') {
+      throw conflict(
+        `${node.name} takes its labels from its own cluster.labels: change them there and restart it`
+      );
+    }
+    await deps.store.run('UPDATE nodes SET labels = ? WHERE id = ?', [
+      toJson(labels),
+      id,
+    ]);
+    await deps.tx.changed('node');
+  });
+
+  return get(deps, id);
+};
+
+/**
  * Forgets a node and revokes its tokens, or it would join again the next
  * time it starts. Refuses while it still holds leased or running jobs: drain
  * it or let reclaim requeue them first.
@@ -529,8 +593,8 @@ const remove = (deps, id, actor) =>
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns {BoundOperations<{ get: typeof get, list: typeof list, held: typeof
  * held, register: typeof register, heartbeat: typeof heartbeat, setDraining:
- * typeof setDraining, setCapabilities: typeof setCapabilities, remove: typeof
- * remove }>} The node operations.
+ * typeof setDraining, setCapabilities: typeof setCapabilities, setLabels:
+ * typeof setLabels, remove: typeof remove }>} The node operations.
  */
 export const createNodesService = deps =>
   bindOperations(deps, {
@@ -541,5 +605,6 @@ export const createNodesService = deps =>
     heartbeat,
     setDraining,
     setCapabilities,
+    setLabels,
     remove,
   });

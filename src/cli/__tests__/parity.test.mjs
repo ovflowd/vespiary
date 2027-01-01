@@ -1213,6 +1213,16 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
         check: true,
       });
+      await d.services.nodes.register({
+        id: 'n_paritysat',
+        name: 'sat',
+        role: 'satellite',
+        version: '0.0.0',
+      });
+      await run(['nodes', 'labels', 'n_paritysat', '--set', 'gpu'], {
+        check: true,
+      });
+      await run(['nodes', 'labels', 'n_paritytwo'], { check: true });
       await run(['nodes', 'rm', 'n_paritytwo', '--yes'], { check: true });
       await run(['nodes', 'limits', d.daemon.ctx.nodeId, '--clear'], {
         check: true,

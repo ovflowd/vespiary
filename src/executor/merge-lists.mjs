@@ -62,7 +62,8 @@ async function resolveLists(run, { entries, base }, replace) {
           out += text.slice(cursor, start) + resolution;
           cursor = theirs.end;
         }
-        if (verifiedListEdits(text, edits, originals).size !== edits.length) {
+        const verified = await verifiedListEdits(text, edits, originals);
+        if (verified.size !== edits.length) {
           throw conflict('Ambiguous list edit');
         }
         return out + text.slice(cursor);

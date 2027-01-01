@@ -321,6 +321,16 @@ A job also needs its project's labels. The `gpu` label is special: `--gpu` adds 
 at most `cluster.gpuCapacity` (default 1) jobs with it at once
 ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 
+Labels decide which projects' jobs, and so which Git logins, a node gets. A satellite brings its
+`cluster.labels` when it first joins, and the primary keeps them: what the satellite sends later is
+not used. Admins change them on the primary. Any other node takes its labels from its own
+`cluster.labels` at each start:
+
+```sh
+vespiary nodes labels <node-id>                  # show them
+vespiary nodes labels <node-id> --set gpu,big    # replace a satellite's, `none` removes all
+```
+
 ```sh
 vespiary queue add -p web --gpu "Train the model"         # any node labelled gpu
 vespiary queue add -p web --node <id> "Train the model"   # this node only

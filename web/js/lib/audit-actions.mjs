@@ -184,6 +184,7 @@ export const AUDIT_ACTIONS = new Map([
   ['messaging.channel.disconnect', 'Disconnected a chat channel'],
   ['messaging.channel.logout', 'Signed out of a chat channel'],
   ['node.capabilities', 'Changed the capabilities of a node'],
+  ['node.labels', 'Changed the labels of a node'],
   ['node.drain', 'Started draining a node'],
   ['node.undrain', 'Stopped draining a node'],
   ['node.remove', 'Removed a node'],

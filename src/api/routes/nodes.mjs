@@ -1,5 +1,5 @@
 import { KV_NODE_LIMITS } from '#config/node-limits.mjs';
-import { capabilityChangeSchema } from '#services/nodes.mjs';
+import { capabilityChangeSchema, labelChangeSchema } from '#services/nodes.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf } from '../auth/caller.mjs';
@@ -114,6 +114,27 @@ const setCapabilities = async (ctx, request) => {
 };
 
 /**
+ * Sets a satellite's labels (admin only) and audits the change.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The node
+ */
+const setLabels = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const change = validate(labelChangeSchema, request.body, 'body');
+  const node = await ctx.services.nodes.setLabels(id, change);
+
+  await audit(ctx.services, request, {
+    action: 'node.labels',
+    target: id,
+    data: { labels: node.labels },
+  });
+
+  return node;
+};
+
+/**
  * Removes a node from the cluster (admin only) and audits it with how many
  * tokens ended.
  *
@@ -177,6 +198,12 @@ const ROUTES = [
     handler: setCapabilities,
   },
   {
+    method: 'PATCH',
+    url: '/nodes/:id/labels',
+    preHandler: requireAdmin(),
+    handler: setLabels,
+  },
+  {
     method: 'DELETE',
     url: '/nodes/:id',
     preHandler: requireAdmin(),
@@ -187,8 +214,8 @@ const ROUTES = [
 ];
 
 /**
- * Cluster nodes: reads, samples, draining, capabilities, limits, removal, and
- * the tokens new nodes join with.
+ * Cluster nodes: reads, samples, draining, capabilities, labels, limits,
+ * removal, and the tokens new nodes join with.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

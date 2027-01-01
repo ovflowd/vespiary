@@ -297,7 +297,7 @@ export async function resolveHunks(text, path, hunks, evidence = {}) {
   if (/^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m.test(out)) {
     throw conflict('Unsupported conflict markers');
   }
-  const verified = verifiedListEdits(text, edits, originals);
+  const verified = await verifiedListEdits(text, edits, originals);
   for (const [index, edit] of edits.entries()) {
     if (verified.has(edit.start)) {
       hunks[hunks.length - edits.length + index].verifiedList = true;

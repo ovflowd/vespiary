@@ -198,6 +198,8 @@ container.
 Then give the node the `gpu` label (`cluster.labels: [gpu]` or `VESPIARY_NODE_LABELS=gpu`) and
 restart the daemon. `vespiary doctor` on a node with the label runs a GPU container as the agent
 user and fails if it can't see the GPU.
+A satellite that has already joined also needs `vespiary nodes labels <node-id> --set gpu` on the primary,
+with the other labels it keeps ([cluster.md](../cluster.md)).
 
 A job asks for the GPU with `vespiary queue add --gpu`, the GPU box when queuing in the dashboard,
 `gpu: true` in `queue_enqueue` or `POST /api/v1/queue`, or the `gpu` label on the job or its

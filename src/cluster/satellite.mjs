@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 import { ownBuild } from '#core/build.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
@@ -14,6 +15,7 @@ import { agentStats } from '#providers/agent-report.mjs';
 
 import {
   HEARTBEAT_MS,
+  LABELS_KEPT,
   MAX_BACKOFF_STEPS,
   NODE_NAME_FEATURE,
   RETRY_MAX_MS,
@@ -79,6 +81,12 @@ const joinPrimary = async (ctx, client, log) => {
       : {}),
     ...details,
   });
+
+  const kept = result.node?.labels;
+
+  if (kept && !isDeepStrictEqual(new Set(kept), new Set(cluster.labels))) {
+    log.warn({ configured: cluster.labels, kept }, LABELS_KEPT);
+  }
 
   // The name is for people: an answer without one must not keep the node out.
   const given = result.node?.name;

@@ -47,6 +47,15 @@ describe('ChangeList', () => {
     assert.equal(skipped.at(-1).type, 'span');
   });
 
+  it('marks what hides or reorders a path', () => {
+    const [item] = elements(
+      ChangeList({ lines: [{ path: 'a\u202egnp\n.sh' }], label: 'Files' })
+    );
+    const code = children(item).find(child => child?.type === 'code');
+
+    assert.equal(code.props.children, 'a\ufffdgnp\ufffd.sh');
+  });
+
   it('shows a short list as a plain named list', () => {
     const list = /** @type {any} */ (
       ChangeList({ lines: lines.slice(0, 2), label: 'Files' })

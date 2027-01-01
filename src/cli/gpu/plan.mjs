@@ -443,7 +443,8 @@ export const planGpuInstall = (host, target) => {
   if (!target.labels.includes(GPU_LABEL)) {
     plan.notes.push(
       `add the ${GPU_LABEL} label to this node (cluster.labels in config.yaml or VESPIARY_NODE_LABELS) and ` +
-        'restart the daemon, so GPU jobs run here'
+        'restart the daemon, so GPU jobs run here. A satellite that has joined also needs ' +
+        '`vespiary nodes labels` on the primary'
     );
   }
 

@@ -318,6 +318,46 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('ends link codes when sessions are ended, but not at a sign-out', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      await webSessions.addCredential({
+        id: 'key',
+        userLabel: 'laptop',
+        personId: ana.id,
+        publicKey: new Uint8Array([1]),
+      });
+      let user = 0;
+      /**
+       * @param {(sessionId: string) => Promise<unknown>} end - Ends sessions
+       * @returns {Promise<boolean>} Whether a code made before still links
+       */
+      const stillLinks = async end => {
+        const { sessionId } = await webSessions.create({
+          credentialId: 'key',
+          ttlMs: MINUTE_MS,
+        });
+        const { code } = await people.createLinkCode(ana.id);
+        await end(sessionId);
+        user += 1;
+        const linked = await people.redeemLinkCode(
+          code,
+          'telegram',
+          String(user)
+        );
+        return linked !== null;
+      };
+
+      const signedOut = await stillLinks(id => webSessions.revoke(id));
+      assert.equal(signedOut, true);
+      const ended = await stillLinks(id =>
+        webSessions.revokeByHash(hash('sha256', id))
+      );
+      assert.equal(ended, false);
+      const all = await stillLinks(() => webSessions.revokeAll());
+      assert.equal(all, false);
+    });
+
     it('keeps what a page sends beside its cookie across confirmations and members', async () => {
       const { people, webSessions } = t.services;
       const ana = await people.create({ name: 'Ana', roles: ['owner'] });

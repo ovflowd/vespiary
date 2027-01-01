@@ -34,6 +34,7 @@ import {
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryList } from '../query-schemas.mjs';
+import { replayPage } from '../replay-turns.mjs';
 import { closeWhenAccessEnds, liveCall, openSse } from '../sse.mjs';
 import { validate } from '../validation.mjs';
 
@@ -277,36 +278,31 @@ const room = async stream => {
  *
  * @param {RouteContext} ctx - The route context
  * @param
- * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventView['filter'] }}
- * replay - The stream, the last event id the client has, the type filter and
- * the caller's scope
+ * {{ auth: Auth, stream: SseStream, since: number, types: string[] | undefined, filter: EventView['filter'] }}
+ * replay - Who asks, the stream, the last event id the client has, the type
+ * filter and the caller's scope
  * @returns {Promise<Set<number>>} The ids read
  */
-const replayStored = async (ctx, { stream, since, types, filter }) => {
+const replayStored = async (ctx, { since, ...replay }) => {
+  const { stream } = replay;
   /** @type {Set<number>} */
   const replayed = new Set();
   let after = since;
 
   for (;;) {
-    const page = await ctx.services.eventsLog.list({
-      after,
-      limit: REPLAY_PAGE,
-      types,
-    });
+    const { page, shown } = await replayPage(ctx, { ...replay, after });
 
-    for (const event of page) {
+    for (const { id } of page) {
+      replayed.add(id);
+    }
+
+    for (const event of shown) {
       if (stream.closed()) {
         return replayed;
       }
 
-      replayed.add(event.id);
-
-      const shown = await filter(event);
-
-      if (shown) {
-        await room(stream);
-        stream.send(frame(shown));
-      }
+      await room(stream);
+      stream.send(frame(event));
     }
 
     if (page.length < REPLAY_PAGE) {
@@ -434,6 +430,7 @@ const streamEvents = async (ctx, request, reply) => {
   try {
     if (since !== undefined) {
       replayed = await replayStored(ctx, {
+        auth,
         stream,
         since,
         types: query.types,

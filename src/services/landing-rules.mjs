@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { landingSchema } from '#config/sections/landing.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
+import { QUEUE_NAMESPACE } from '#git/queue/constants.mjs';
 import { repositoryOf } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { compareVersions, lineOf } from '#updates/versions.mjs';
@@ -239,6 +240,30 @@ const assertBeside = async (deps, project, { defaults, confirm }) => {
   }
 };
 
+/** A queue is found by the source as it is written, so under another one it
+ * starts empty and what somebody answered in it no longer holds the work. That
+ * counts for a move too, as a second one brings the repository back under
+ * another spelling.
+ *
+ * @param {ServiceDeps} deps - The store, inside the write
+ * @param {string} projectId - The project
+ * @returns {Promise<boolean>} Whether a queue of it holds work not yet landed */
+const holdsQueuedWork = async ({ store }, projectId) => {
+  const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
+    QUEUE_NAMESPACE,
+  ]);
+  return rows.some(row => {
+    const lane = /** @type {any} */ (fromJson(row.value, null));
+    return (
+      lane?.project === projectId &&
+      lane.entries.some(
+        (/** @type {{state: string}} */ { state }) =>
+          !state.startsWith('landed')
+      )
+    );
+  });
+};
+
 /** A source that changes leaves one repository and joins another.
  *
  * @param {ServiceDeps} deps - The store, inside the write
@@ -250,6 +275,17 @@ const assertRepository = async (deps, current, next, write) => {
   if (current && repositoryOf(current.source) !== repositoryOf(next.source)) {
     const what = `Move the project ${current.name} to another repository`;
     await assertTakenAway(defaults, current, { deps, what, confirm });
+  }
+  if (current) {
+    const held = await holdsQueuedWork(deps, current.id);
+    if (held) {
+      await askOwner(confirm, {
+        before: next.rules,
+        after: next.rules,
+        project: { id: null, name: current.name },
+        sentence: `Change the source of ${current.name}, which starts its merge queue empty and drops what people answered there`,
+      });
+    }
   }
   await assertBeside(deps, { ...next, id: current?.id ?? null }, write);
 };

@@ -57,6 +57,7 @@ export const ADMIN_ROUTES = {
   'DELETE /api/v1/nodes/:id': 'owner',
   'GET /api/v1/nodes/:id': 'read',
   'PATCH /api/v1/nodes/:id/capabilities': 'owner',
+  'PATCH /api/v1/nodes/:id/labels': 'owner',
   'POST /api/v1/nodes/:id/drain': 'operate@S',
   'GET /api/v1/nodes/:id/files': 'owner',
   'GET /api/v1/nodes/:id/files/content': 'owner',

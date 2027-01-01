@@ -431,6 +431,9 @@ const NOT_SENSITIVE = {
   ...reasons('deletes landed branches from a confirmed plan, or restores one', [
     'POST /api/v1/git/cleanup',
   ]),
+  ...reasons("says which of an owner's own machines a job may run on", [
+    'PATCH /api/v1/nodes/:id/labels',
+  ]),
   ...reasons('starts or stops what an owner set up before', [
     'POST /api/v1/nodes/:id/drain',
     'POST /api/v1/nodes/:id/undrain',

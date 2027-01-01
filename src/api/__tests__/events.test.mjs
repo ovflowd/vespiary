@@ -393,6 +393,70 @@ describe('SSE events', () => {
     assert.equal(events.length, 300);
   });
 
+  it("reads the replays of a caller one at a time, beside other callers'", async t => {
+    const since = await d.services.eventsLog.maxId();
+    await d.services.eventsLog.append('alert', { data: { text: 'missed' } });
+    const { signed } = await signIn('replayer', { roles: ['owner'] });
+    const { eventsLog } = d.daemon.ctx.services;
+    const { list } = eventsLog;
+    const release = Promise.withResolvers();
+    let reading = 0;
+    t.mock.method(
+      eventsLog,
+      'list',
+      async (/** @type {Parameters<typeof list>[0]} */ options) => {
+        if (options?.after === since) {
+          reading += 1;
+          await release.promise;
+        }
+        return list(options);
+      }
+    );
+    const url = `/api/v1/events?types=alert&since=${since}`;
+
+    const responses = await Promise.all([
+      d.adminFetch(url),
+      d.adminFetch(url),
+      d.httpFetch(url, { headers: signed }),
+    ]);
+    const replayed = Promise.all(
+      responses.map(response => readEvents(response, 1))
+    );
+    await waitUntil(() => reading >= 2);
+    await sleep(300);
+    assert.equal(reading, 2);
+    release.resolve(undefined);
+    const events = await replayed;
+
+    assert.deepEqual(
+      events.map(([event]) => event?.data.data.text),
+      ['missed', 'missed', 'missed']
+    );
+    assert.equal(reading, 3);
+  });
+
+  it('lets a caller replay beside its own stream that nobody reads', async () => {
+    const since = await d.services.eventsLog.maxId();
+    const text = 'x'.repeat(100_000);
+    for (let i = 0; i < 100; i++) {
+      await d.services.eventsLog.append('alert', { data: { text } });
+    }
+    const { signed } = await signIn('idler', { roles: ['owner'] });
+    const url = `/api/v1/events?types=alert&since=${since}`;
+    const unread = await d.httpFetch(url, { headers: signed });
+    // Long enough to fill the socket, far short of the 30 s that end it.
+    await sleep(1000);
+
+    const other = await d.httpFetch(url, {
+      headers: signed,
+      signal: AbortSignal.timeout(25_000),
+    });
+    const events = await readEvents(other, 100);
+    await unread.body?.cancel();
+
+    assert.equal(events.length, 100);
+  });
+
   it('accepts Last-Event-ID and type prefixes, and needs read access', async () => {
     await d.services.projects.create({
       name: 'sse',

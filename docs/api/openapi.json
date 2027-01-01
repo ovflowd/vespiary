@@ -24342,6 +24342,69 @@
         ]
       }
     },
+    "/api/v1/nodes/{id}/labels": {
+      "patch": {
+        "operationId": "setNodeLabels",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Set a satellite's labels",
+        "description": "Roles: `admin`.\n\nReplaces every label, as `{ \"labels\": [\"gpu\"] }`. A satellite brings its labels when it first joins; what it sends later is not used. Other nodes are refused: they take theirs from their own `cluster.labels`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "labels": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "required": [
+                  "labels"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/nodes/join-tokens": {
       "post": {
         "operationId": "createNodeJoinToken",

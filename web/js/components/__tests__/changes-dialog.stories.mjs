@@ -297,6 +297,55 @@ export const FilterHidesShown = {
   },
 };
 
+const HIDDEN_PATH = 'docs/run\u202egnp.md';
+
+/**
+ * Characters that hide or reorder text show as marks in the tree, the path
+ * above the diff and its lines.
+ *
+ * @type {StoryObj<typeof ChangesDialog>}
+ */
+export const HiddenCharacters = {
+  args: {
+    write: {
+      ...WRITE,
+      changes: [{ path: HIDDEN_PATH, action: 'modify' }],
+      skipped: [],
+    },
+    loader: {
+      files: async () => ({
+        files: [
+          {
+            path: HIDDEN_PATH,
+            status: 'rename',
+            oldPath: 'docs/old\u200b.md',
+            additions: 1,
+            deletions: 0,
+          },
+        ],
+        skipped: [],
+      }),
+      diff: async (_write, path) => ({
+        path,
+        status: 'rename',
+        binary: false,
+        truncated: false,
+        patch: '@@ -0,0 +1 @@\n+Keep\u202e this\u200b\n',
+      }),
+    },
+  },
+  play: async context => {
+    await loaded(context);
+    await waitFor(() =>
+      expect(context.canvasElement.querySelectorAll('tr.add').length).toBe(1)
+    );
+    const text = context.canvasElement.querySelector('dialog')?.textContent;
+    await expect(text).not.toMatch(/[\u200b\u202e]/);
+    await expect(text).toContain('Keep\ufffd this\ufffd');
+    await expect(text).toContain('run\ufffdgnp.md');
+  },
+};
+
 /**
  * A file moved with no edit, and an empty file added: no hunk, and a
  * sentence that says why.

@@ -10,3 +10,25 @@ it('says that a file read as text was cut short', () => {
 
   assert.match(view, /Cut short/);
 });
+
+it('marks what hides or reorders text in a Markdown preview', () => {
+  const diff = {
+    patch: '@@ -0,0 +1 @@\n+a',
+    markdown: { source: '# Run\u202e this\u200b', truncated: false },
+  };
+
+  const view = /** @type {any} */ (DiffContent({ diff, path: 'a.md' }));
+
+  assert.equal(view.props.markdown.source, '# Run\ufffd this\ufffd');
+});
+
+it('keeps the first heading of a Markdown file with a byte order mark', () => {
+  const diff = {
+    patch: '@@ -0,0 +1 @@\n+a',
+    markdown: { source: '\ufeff# Title\ufeff', truncated: false },
+  };
+
+  const view = /** @type {any} */ (DiffContent({ diff, path: 'a.md' }));
+
+  assert.equal(view.props.markdown.source, '# Title\ufffd');
+});

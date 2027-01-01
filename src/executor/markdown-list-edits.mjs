@@ -1,3 +1,4 @@
+import { setImmediate as turn } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import MarkdownIt from '../../web/vendor/markdown-it/markdown-it.esm.min.mjs';
@@ -121,8 +122,23 @@ export async function verifiedListReferences(run, path, commits) {
     documents.push(document);
   }
   const env = {};
+  await turn();
   markdown.parse(documents.pop(), env);
-  return documents.every(original => preservesReferences(original, env));
+  const preserved = await allPreserveReferences(documents, env);
+  return preserved;
+}
+
+/** @param {string[]} originals - Original sides of the merge
+ * @param {Environment} merged - Effective definitions in the resolution
+ * @returns {Promise<boolean>} Whether all their references still render the same */
+async function allPreserveReferences(originals, merged) {
+  for (const original of originals) {
+    await turn();
+    if (!preservesReferences(original, merged)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Read a bounded UTF-8 blob before using it as Markdown evidence.
@@ -204,11 +220,13 @@ function wholeItems(body, start, { items, references }) {
 /** Prove that each side and the combination occupy whole items of one list.
  * Keep merged context for the item boundaries and original context for reference
  * resolution. Git may have merged a definition cleanly outside a list conflict.
+ * Parsing a large document takes long in the daemon's one thread, so everything
+ * else gets a turn before each parse.
  * @param {string} text - Original file with conflict markers
  * @param {ListEdit[]} edits - All edits in file order
  * @param {string[]|undefined} originals - Original documents from both stages
- * @returns {Set<number>} Start offsets of verified list edits */
-export function verifiedListEdits(text, edits, originals) {
+ * @returns {Promise<Set<number>>} Start offsets of verified list edits */
+export async function verifiedListEdits(text, edits, originals) {
   if (!originals || !edits.length) {
     return new Set();
   }
@@ -235,13 +253,13 @@ export function verifiedListEdits(text, edits, originals) {
     });
     document += text.slice(cursor);
     const env = {};
+    await turn();
     const parsed = blocks(document, env);
-    if (
-      side === 'resolution' &&
-      verified.size &&
-      !originals.every(original => preservesReferences(original, env))
-    ) {
-      return new Set();
+    if (side === 'resolution' && verified.size) {
+      const preserved = await allPreserveReferences(originals, env);
+      if (!preserved) {
+        return new Set();
+      }
     }
     for (const { edit, start, body } of spans) {
       if (
