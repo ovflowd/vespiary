@@ -533,7 +533,7 @@ describe('vespiary init (non-interactive)', () => {
       });
       try {
         const rows = await store.all(
-          "SELECT key FROM kv WHERE namespace = 'private-text'"
+          "SELECT key FROM kv WHERE namespace = 'private-text' ORDER BY key"
         );
         return rows.map(row => row.key);
       } finally {
@@ -543,7 +543,8 @@ describe('vespiary init (non-interactive)', () => {
     const first = await run();
     assert.equal(first.code, 0, first.stderr);
     const none = await marks();
-    assert.deepEqual(none, []);
+    // A database just made needs no rewrite to erase old text.
+    assert.deepEqual(none, ['wiped']);
     const { masterKey } = first.json();
     const store = openStore({
       driver: 'sqlite',
@@ -563,7 +564,7 @@ describe('vespiary init (non-interactive)', () => {
     const key = await readFile(masterKey.file);
     const made = createSecrets(parseMasterKey(key));
     const recorded = await marks();
-    assert.deepEqual(recorded, [`made:${made.keyId}`]);
+    assert.deepEqual(recorded, [`made:${made.keyId}`, 'wiped']);
   });
 
   it('leaves a home the daemon starts from, with the seeded data', async () => {

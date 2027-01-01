@@ -71,8 +71,11 @@ What happens by itself:
   the start, in a cluster once every running member has the new version and the same
   [master key](configuration.md#the-master-key). **Backups made until then hold them in plain
   text:** delete them when you no longer need them.
-- SQLite then rewrites its file once (`VACUUM`). It answers nothing meanwhile and needs free space
-  of about twice the database's size. If that fails, the log says so and the next start tries again.
+- SQLite then rewrites its file once (`VACUUM`), at a moment when no job runs or, where jobs never
+  stop, a day later. Meanwhile nothing is written and most requests (CLI, agents, API actions) wait
+  until it is done; only some dashboard pages may still load. It needs free space of about twice the
+  database's size. The log says when it starts and ends. If it fails, the log says so and the next start tries
+  again.
 - Follow-up clean-up is on where no agent (`swarm`) setting was ever saved, and uses your
   provider's usage. Turn `swarm.review.autoCleanUp` off to stop it. Where such a setting was saved,
   it stays off.

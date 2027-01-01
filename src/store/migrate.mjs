@@ -2,6 +2,7 @@ import { PG_MIGRATION_LOCK, UNLIMITED } from './constants.mjs';
 import { MIGRATIONS } from './migrations/index.mjs';
 
 /**
+ * @import { Logger } from 'pino'
  * @import {
  *   MigrateOptions,
  *   Migration,
@@ -30,9 +31,12 @@ const lockMigrations = async (store, db) => {
  *
  * @param {Store} store - The store being migrated
  * @param {Migration} migration - The migration
+ * @param {Logger} [log] - Told when one starts and how long it took
  * @returns {Promise<boolean>} Whether this call applied it
  */
-const applyMigration = (store, migration) => {
+const applyMigration = async (store, migration, log) => {
+  const started = performance.now();
+
   /**
    * Checks and records the migration under the transaction lock.
    * @param {Queryable} db - The open transaction
@@ -53,6 +57,9 @@ const applyMigration = (store, migration) => {
     if (existing) {
       return false;
     }
+
+    // Before the work: nothing else says why the daemon does not answer yet.
+    log?.info({ migration: migration.id }, 'applying migration');
 
     let appliedAt;
     if (migration.replaces) {
@@ -80,7 +87,16 @@ const applyMigration = (store, migration) => {
     return true;
   };
 
-  return store.tx(applyPending, UNLIMITED);
+  const applied = await store.tx(applyPending, UNLIMITED);
+
+  if (applied) {
+    log?.info(
+      { migration: migration.id, ms: Math.round(performance.now() - started) },
+      'applied migration'
+    );
+  }
+
+  return applied;
 };
 
 /**
@@ -103,24 +119,31 @@ const repeatBackfill = (store, migration) =>
  * backfill again when it asks to.
  *
  * @param {Store} store - The store to migrate
- * @param {MigrateOptions} [options] - The migrations to apply (default: all)
+ * @param {MigrateOptions} [options] - The migrations to apply (default: all),
+ * and a log that names each one applied to a database that had some before
  * @returns {Promise<string[]>} The ids applied by this call
  */
 export const migrate = async (store, options = {}) => {
   const migrations = options.migrations ?? MIGRATIONS;
 
-  await store.tx(async db => {
+  const upgrade = await store.tx(async db => {
     await lockMigrations(store, db);
     await db.exec(
       'CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)'
     );
+
+    const before = await db.get('SELECT 1 FROM schema_migrations LIMIT 1');
+
+    return Boolean(before);
   }, UNLIMITED);
+  // A new database runs every migration in an instant: one line says so.
+  const log = upgrade ? options.log : undefined;
 
   /** @type {string[]} */
   const applied = [];
 
   for (const migration of migrations) {
-    const done = await applyMigration(store, migration);
+    const done = await applyMigration(store, migration, log);
 
     if (done) {
       applied.push(migration.id);
