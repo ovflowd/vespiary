@@ -203,6 +203,10 @@ const revokeGrant = async ({ services, store }, grantId) => {
 
   for (const record of dropped) {
     await revokeQuietly(services, record.accessTokenId);
+    await services.tokenGuard.signedOut(
+      tokenScope(record.clientId),
+      record.approvedById
+    );
   }
 };
 
@@ -326,6 +330,11 @@ export const exchangeCode = async (deps, client, form) => {
       `tokens are issued for ${record.resource} only`
     );
   }
+
+  await deps.services.tokenGuard.signedIn(
+    tokenScope(client.id),
+    record.approvedById
+  );
 
   return issue(deps, client, { ...record, grantId: record.grantId });
 };

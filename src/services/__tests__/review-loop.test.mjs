@@ -10,6 +10,7 @@ import { control } from '#git/queue/control.mjs';
 import { digest, laneFor } from '#git/queue/policy.mjs';
 import { tick } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { git } from '#test/executor.mjs';
 import { buildApi } from '#test/in-process-api.mjs';
 import { readText } from '#test/repo.mjs';
@@ -616,10 +617,11 @@ it('accepts findings over HTTP from a person token that names the request, not a
   await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
   const t = /** @type {any} */ ({ ...api, paths: { home: home.path } });
   const { request } = await prepareLanding(t, true);
-  const { token } = await tokenOf(t, ['approve', 'manage'], {
+  const { token, decision } = await tokenOf(t, ['approve', 'manage'], {
     name: 'Ada',
     roles: ['owner'],
   });
+  await allowToken(api.store, String(decision.principal));
   /**
    * @param {object} body - What is sent
    * @param {string} [bearer] - Whose token sends it

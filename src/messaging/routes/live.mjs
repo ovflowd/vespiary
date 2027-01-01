@@ -1,9 +1,11 @@
 import { quoted } from '#access/sensitive.mjs';
 import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { validate } from '#api/validation.mjs';
 import { drawQr } from '#core/qr.mjs';
 
+import { keepFromTokens } from './channel-store.mjs';
 import { channelParams, pairBody, qrQuery, testBody } from './schemas.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
@@ -164,6 +166,11 @@ const CONNECTION_ACTIONS = /** @type {const} */ ([
  */
 const connectionAction = action => async (ctx, request) => {
   const { id } = validate(channelParams, request.params, 'params');
+
+  if (action !== 'connect') {
+    await keepFromTokens(ctx, authOf(request), id);
+  }
+
   const result = await ctx.hub()[action](id);
 
   await audit(ctx.services, request, {

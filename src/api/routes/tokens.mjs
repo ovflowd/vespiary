@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-import { listed, quoted } from '#access/sensitive.mjs';
+import { listed, quoted, shown } from '#access/sensitive.mjs';
 import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { HAND_TOKEN_ROLES, TOKEN_PERMISSIONS } from '#services/constants.mjs';
 import { tokenLabelSchema } from '#services/person-tokens.mjs';
+import { TOKEN_ADDRESS_MAX } from '#services/token-guard-constants.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf, tokenOwnerOf } from '../auth/caller.mjs';
@@ -75,13 +76,22 @@ export const createBody = z
 
 export const listQuery = z.object({ all: queryFlag });
 
+export const allowBody = z.strictObject({
+  address: z
+    .string()
+    .min(1)
+    .max(TOKEN_ADDRESS_MAX)
+    .describe('The address, as the list of tokens shows it.'),
+});
+
 /**
  * Lists API tokens, never their plaintext: all for owners, their own for
  * anybody else. Each with where it was used from, once it was seen.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ tokens: unknown[] }>} The tokens
+ * @returns {Promise<{ tokens: unknown[], reportsUntil?: number }>} The tokens,
+ * and until when the guard only reports an unknown address
  */
 const listTokens = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
@@ -91,9 +101,11 @@ const listTokens = async (ctx, request) => {
     ...(auth.role !== 'admin' && { personId: String(auth.personId) }),
   });
   const used = await ctx.services.tokenGuard.usedFrom();
+  const until = await ctx.services.tokenGuard.reportsUntil();
 
   return {
     tokens: tokens.map(token => ({ ...token, used: used.get(token.id) })),
+    ...(until && until > ctx.clock.now() && { reportsUntil: until }),
   };
 };
 
@@ -254,6 +266,77 @@ const createToken = async (ctx, request, reply) => {
 };
 
 /**
+ * A token the caller may act on: an owner any, anybody else their own.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {string} id - The token
+ * @returns {Promise<{ id: string, label: string }>} The token
+ */
+const ownToken = async (ctx, request, id) => {
+  const auth = authOf(request);
+  const tokens = await ctx.services.tokens.list({
+    includeRevoked: true,
+    ...(auth.role !== 'admin' && { personId: String(auth.personId) }),
+  });
+  const token = tokens.find(item => item.id === id);
+
+  if (!token) {
+    throw notFound(`token ${id} not found`);
+  }
+
+  return token;
+};
+
+/**
+ * Letting a token act from an address: what the guard held there then goes
+ * through.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction>} The action
+ */
+const lets = async (ctx, request) => {
+  const id = validate(idParams, request.params, 'params').id;
+  const address = validate(allowBody, request.body, 'body').address;
+  const token = await ownToken(ctx, request, id);
+
+  return {
+    line: 'tokens',
+    sentence: `Let the token ${quoted(token.label)} act from ${shown(address)}`,
+  };
+};
+
+/**
+ * Allows a token from an address and audits it. No token can: a person ends
+ * what the guard holds.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<void>}
+ */
+const allowToken = async (ctx, request, reply) => {
+  const id = validate(idParams, request.params, 'params').id;
+  const address = validate(allowBody, request.body, 'body').address;
+  const auth = authOf(request);
+
+  await ownToken(ctx, request, id);
+  await ctx.services.tokenGuard.allow({
+    tokenId: id,
+    address,
+    by: auth.personId ?? auth.actor,
+  });
+  await audit(ctx.services, request, {
+    action: 'token.allow',
+    target: id,
+    data: { address },
+  });
+
+  reply.status(204);
+};
+
+/**
  * Revokes a token and audits it: an owner any, anybody else their own.
  *
  * @param {RouteContext} ctx - The route context
@@ -262,18 +345,10 @@ const createToken = async (ctx, request, reply) => {
  * @returns {Promise<void>}
  */
 const revokeToken = async (ctx, request, reply) => {
-  const { id } = validate(idParams, request.params, 'params');
-  const auth = authOf(request);
+  const id = validate(idParams, request.params, 'params').id;
 
-  if (auth.role !== 'admin') {
-    const own = await ctx.services.tokens.list({
-      includeRevoked: true,
-      personId: String(auth.personId),
-    });
-
-    if (!own.some(token => token.id === id)) {
-      throw notFound(`token ${id} not found`);
-    }
+  if (authOf(request).role !== 'admin') {
+    await ownToken(ctx, request, id);
   }
 
   await ctx.services.tokens.revoke(id);
@@ -293,6 +368,14 @@ const ROUTES = [
     preHandler: inPerson,
     sensitive: { lines: ['tokens'], action: makes },
     handler: createToken,
+  },
+  {
+    method: 'POST',
+    url: '/tokens/:id/allow',
+    preHandler: inPerson,
+    noToken: true,
+    sensitive: { lines: ['tokens'], action: lets },
+    handler: allowToken,
   },
   {
     method: 'DELETE',

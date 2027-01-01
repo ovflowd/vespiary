@@ -6,8 +6,10 @@ import { policyFor } from '#git/queue/policy.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 import { approver } from '#git/queue/tally.mjs';
 import { openStore } from '#store/index.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
+import { withStore } from '#test/sessions.mjs';
 import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
@@ -54,6 +56,7 @@ const token = async (permissions, personId = dana) => {
     label: 'phone',
     permissions: [...permissions],
   });
+  await withStore(d, store => allowToken(store, made.id));
   const api = callerOf({ authorization: `Bearer ${made.token}` });
   return { id: made.id, api };
 };
@@ -455,6 +458,7 @@ const gains = () => {
       label: 'old',
       role: 'admin',
     });
+    await withStore(d, store => allowToken(store, role.id));
     const client = callerOf({ authorization: `Bearer ${signedIn.token}` });
     const clientJob = await job();
     const waits = await waiting(clientJob);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { allowToken } from '#test/allow-token.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -355,6 +356,43 @@ for (const driver of DRIVERS) {
         signedIn.refresh_token,
         changingAt('before the access token is stored', revoke)
       );
+    });
+
+    it('takes back what the token guard trusted a revoked sign-in with', async () => {
+      const subject = `${tokenScope(client.id)} ${ana}`;
+      const marks = () =>
+        t.store.all(
+          "SELECT token_id FROM token_marks WHERE reason = 'signed-in'"
+        );
+      const trusted = () =>
+        t.store.get(
+          'SELECT allowed_by, allowed_at, first_seen FROM token_sources WHERE token_id = ?',
+          [subject]
+        );
+      const signedIn = await signIn();
+
+      const noted = await marks();
+      assert.deepEqual(
+        noted.map(row => row.token_id),
+        [subject]
+      );
+
+      await allowToken(t.store, subject, '203.0.113.9');
+      const refreshed = await refresh(signedIn.refresh_token);
+      const kept = await trusted();
+      assert.equal(kept?.allowed_by, 'cli', 'a refresh keeps it');
+
+      await t.clock.advance(1000);
+      await revokeToken(
+        deps,
+        client,
+        parseParams(revokeForm, { token: refreshed.refresh_token })
+      );
+
+      const after = await trusted();
+      assert.equal(after?.allowed_by, null);
+      assert.equal(after?.allowed_at, null);
+      assert.equal(Number(after?.first_seen), t.clock.now());
     });
 
     it('keeps the role when they change but stay an owner', async () => {

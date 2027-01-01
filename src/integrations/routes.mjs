@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { assertTokenKeepsChat } from '#access/no-token.mjs';
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
 import {
@@ -117,6 +118,11 @@ const test = async (ctx, request) => {
 const remove = async (ctx, request) => {
   const { id } = validate(integrationIdParams, request.params, 'params');
   const { force } = validate(removeQuery, request.query, 'query');
+
+  if (id.startsWith('chat:')) {
+    assertTokenKeepsChat(authOf(request));
+  }
+
   return ctx.services.kv.transaction(async () => {
     const { removed, action, detached } = await removeIntegration(
       ctx.services,

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { text as readText } from 'node:stream/consumers';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -13,6 +15,7 @@ import { proposeChecks } from '#git/check-proposal.mjs';
 import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 import { localItem } from '#services/check-results.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { ageSessions, withStore } from '#test/sessions.mjs';
@@ -20,6 +23,7 @@ import { ageSessions, withStore } from '#test/sessions.mjs';
 import { createAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs';
 import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
 
+/** @import { IncomingMessage } from 'node:http' */
 /** @import { Entry } from '#git/queue/merge.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { SoftAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs' */
@@ -40,6 +44,23 @@ let browser;
 let adminToken = '';
 /** One of Olive's, with everything an owner can do. */
 let ownToken = '';
+/** The ids of the two. */
+const tokenIds = { admin: '', own: '' };
+
+/**
+ * Lets one of them act again where these tests call from, as its person does
+ * on the dashboard: the guard holds a token that was refused many times in a
+ * minute, which these tests do.
+ *
+ * @param {string} tokenId - The token
+ * @returns {Promise<void>}
+ */
+const allowAgain = tokenId =>
+  d.services.tokenGuard.allow({
+    tokenId,
+    address: '127.0.0.1',
+    by: olive.id,
+  });
 
 /**
  * Registers a passkey, which signs the browser in.
@@ -135,6 +156,9 @@ const VOLATILE = new Set([
   // What the token guard saw, refused requests included, saved on a timer.
   'token_activity',
   'token_sources',
+  // What it refused and told, each from a refusal that changed nothing else.
+  'token_holds',
+  'token_marks',
 ]);
 
 /**
@@ -153,8 +177,12 @@ const snapshot = () =>
     for (const { name } of tables) {
       if (!VOLATILE.has(name)) {
         const all = await store.all(`SELECT * FROM "${name}"`);
-        // The guard reports a refused request too.
-        rows[name] = all.filter(row => row.action !== 'token.guard');
+        // The guard reports a refused request, and tells the owners of it.
+        rows[name] = all.filter(
+          row =>
+            row.action !== 'token.guard' &&
+            !String(row.data).includes('"kind":"token.')
+        );
       }
     }
 
@@ -196,6 +224,44 @@ const withToken = async (token, method, path, body) => {
   return {
     status: response.status,
     body: json && text ? JSON.parse(text) : text,
+  };
+};
+
+/**
+ * Calls the API with a token from another address of this machine, where
+ * nobody allowed one, and whose requests count apart from the other tests'.
+ *
+ * @param {string} token - The token
+ * @param {string} method - HTTP method
+ * @param {string} path - Path below /api/v1
+ * @param {unknown} [body] - The JSON body
+ * @returns {Promise<Answer>} The answer
+ */
+const fromElsewhere = async (token, method, path, body) => {
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const sent = httpRequest(
+    `${d.url}/api/v1${path}`,
+    {
+      method,
+      localAddress: '127.0.0.2',
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body !== undefined && { 'content-type': 'application/json' }),
+      },
+    },
+    resolve
+  );
+
+  sent.on('error', reject);
+  sent.end(body === undefined ? undefined : JSON.stringify(body));
+
+  const response = /** @type {IncomingMessage} */ (await promise);
+  const answer = await readText(response);
+  const json = response.headers['content-type']?.includes('json');
+
+  return {
+    status: Number(response.statusCode),
+    body: json && answer ? JSON.parse(answer) : answer,
   };
 };
 
@@ -315,6 +381,13 @@ before(async () => {
     permissions: ['owner'],
   });
   ownToken = own.token;
+  Object.assign(tokenIds, { admin: token.id, own: own.id });
+  // As once their person allowed them here: what these tests ask of a token is
+  // what it may do, not whether the token guard knows it yet.
+  await withStore(d, async store => {
+    await allowToken(store, token.id);
+    await allowToken(store, own.id);
+  });
   await seed();
 });
 
@@ -384,6 +457,10 @@ const testedCandidate = async title => {
 const seed = async () => {
   const { people, projects, git, secrets, approvals, tokens } = d.services;
   ({ id: ids.old } = await tokens.create({ label: 'ci', role: 'admin' }));
+  ({ id: ids.seen } = await tokens.create({ label: 'seen', role: 'node' }));
+  await withStore(d, store =>
+    allowToken(store, String(ids.seen), '192.0.2.77')
+  );
   await withStore(d, store =>
     store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [ids.old])
   );
@@ -886,6 +963,13 @@ const cases = () => [
     body: {},
     sentence:
       'Turn the old token “ci” into one that acts as you and has full access and may approve landings, but cannot give rights or make tokens',
+  },
+  {
+    route: 'POST /api/v1/tokens/:id/allow',
+    path: `/tokens/${ids.seen}/allow`,
+    body: { address: '192.0.2.77' },
+    sentence: 'Let the token “seen” act from 192.0.2.77',
+    inPerson: true,
   },
   // Landing, which the CLI on the server is refused too.
   {
@@ -1664,12 +1748,76 @@ describe('sudo mode: actions on the list', () => {
     await d.services.settings.update('instance', { publicUrl: null });
   });
 
+  it('are held for a token from where nobody allowed it, with nothing changed', async () => {
+    const stranger = await d.services.tokens.create({
+      label: 'stranger',
+      role: 'admin',
+    });
+    const own = await d.services.tokens.createFor({
+      personId: olive.id,
+      label: 'stranger of Olive',
+      permissions: ['owner'],
+    });
+    let swept = 0;
+
+    for (const item of cases()) {
+      if (!item.token && !item.person && !item.tokenLands) {
+        continue;
+      }
+
+      const tokens =
+        item.person || item.tokenLands
+          ? [own.token]
+          : [stranger.token, own.token];
+
+      for (const token of tokens) {
+        const earlier = await snapshot();
+        const answer = await send(item, (method, path, body) =>
+          fromElsewhere(token, method, path, body)
+        );
+        const said = `${item.route} ${JSON.stringify(answer.body)}`;
+
+        // What a person's own token may not answer at all never reaches the
+        // guard.
+        assert.match(
+          said,
+          item.person
+            ? /Held by the guard|needs your passkey/
+            : /Held by the guard/
+        );
+
+        if (!answer.body.skipped) {
+          assert.equal(answer.status, 403, said);
+        }
+
+        const later = await snapshot();
+        // The token's own last use is noted.
+        delete earlier.api_tokens;
+        delete later.api_tokens;
+        // It counts the events, among them the guard's own alerts.
+        delete earlier.sqlite_sequence;
+        delete later.sqlite_sequence;
+        assert.deepEqual(later, earlier, `${item.route} changed something`);
+        swept += 1;
+      }
+    }
+
+    assert.ok(swept > 20, `only ${swept} requests were swept`);
+  });
+
   it('leave behind no machine token that outlives the API token that made it', async () => {
-    const { token, expiresAt } = await d.services.tokens.create({
+    await allowAgain(tokenIds.admin);
+
+    const {
+      id: shortId,
+      token,
+      expiresAt,
+    } = await d.services.tokens.create({
       label: 'short',
       role: 'admin',
       ttl: 60 * MINUTE_MS,
     });
+    await withStore(d, store => allowToken(store, shortId));
     /**
      * @param {Record<string, unknown>} body - What is asked for
      * @returns {Promise<any>} The answer of the primary.
@@ -2692,7 +2840,44 @@ describe('sudo mode over MCP', () => {
     await client.close();
   });
 
+  it('is held for a full-power token from where nobody allowed it', async () => {
+    const stranger = await d.services.tokens.create({
+      label: 'stranger over MCP',
+      role: 'admin',
+    });
+    const client = await mcpClient({
+      authorization: `Bearer ${stranger.token}`,
+    });
+    const read = async () => {
+      const settings = d.services.settings;
+
+      const gitPolicy = await settings.get('gitPolicy');
+      const mergeQueue = await settings.get('mergeQueue');
+      const security = await settings.get('security');
+
+      return { gitPolicy, mergeQueue, security };
+    };
+    const earlier = await read();
+    const tools = /** @type {const} */ ([
+      ['git_policy', { set: { retentionDays: 29 } }],
+      ['merge_queue_settings', { patch: { checks: [['true']] } }],
+    ]);
+
+    for (const [name, args] of tools) {
+      const answer = await callTool(client, name, { ...args });
+
+      assert.equal(answer.isError, true, answer.text);
+      assert.match(answer.text, /Held by the guard/, name);
+    }
+
+    const later = await read();
+    assert.deepEqual(later, earlier);
+    await client.close();
+  });
+
   it('lets a full-power token change commands and protections, and land nothing', async () => {
+    await allowAgain(tokenIds.admin);
+
     const client = await mcpClient({ authorization: `Bearer ${adminToken}` });
     const changed = await callTool(client, 'git_policy', {
       set: { retentionDays: 28 },

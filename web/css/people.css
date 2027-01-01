@@ -92,6 +92,24 @@
   padding: 0;
   list-style: none;
 }
+.token-held {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A token's name goes on with the sentence, unlike the notice's title. */
+.token-held strong {
+  display: inline;
+}
+.token-held li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  margin-block-start: 0.5rem;
+}
 .audit-list thead th:first-child {
   width: 7.5rem;
 }

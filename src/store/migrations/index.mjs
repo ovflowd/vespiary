@@ -113,6 +113,7 @@ import * as gitLinks from './117_git_links.mjs';
 import * as taskBoards from './119_task_boards.mjs';
 import * as projectGitAccounts from './121_project_git_accounts.mjs';
 import * as boardCardAdded from './122_board_card_added.mjs';
+import * as tokenHolds from './124_token_holds.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -233,4 +234,5 @@ export const MIGRATIONS = [
   taskBoards,
   projectGitAccounts,
   boardCardAdded,
+  tokenHolds,
 ];

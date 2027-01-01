@@ -76,6 +76,7 @@ mock.module('#api/auth/oauth/forms.mjs', {
 const { jsonSchemaOf, pathParamsOf } = await import('../document.mjs');
 const { OPERATIONS } = await import('../operations/index.mjs');
 const { buildApi } = await import('#test/in-process-api.mjs');
+const { allowToken } = await import('#test/allow-token.mjs');
 
 /**
  * @typedef {object} Probe
@@ -85,6 +86,9 @@ const { buildApi } = await import('#test/in-process-api.mjs');
 
 /** The id every path parameter gets; the agent token is scoped to it. */
 const ID = 'x';
+
+/** Where the full-power token calls from: the token guard asks where. */
+const ADMIN_ADDRESS = '192.0.2.1';
 
 /** A query key no schema knows. */
 const UNKNOWN_KEY = 'probe';
@@ -122,6 +126,17 @@ before(async () => {
     });
 
     tokens.set(role, created.token);
+
+    if (role === 'admin') {
+      // Allowed where its requests come from, whatever a burst says: the
+      // clock does not move, so every request is of one minute.
+      await allowToken(
+        api.store,
+        created.id,
+        ADMIN_ADDRESS,
+        Number.MAX_SAFE_INTEGER
+      );
+    }
   }
 });
 
@@ -182,7 +197,8 @@ const probeOf = op => {
 
 /**
  * Sends one request, each from its own address so the per-address rate limit
- * never answers in the guards' place.
+ * never answers in the guards' place. The full-power token sends all of its
+ * from one, fewer than the limit.
  *
  * @param {Operation} op - The operation
  * @param {string | undefined} token - A bearer token, or none
@@ -197,7 +213,10 @@ const call = async (op, token, { address, ...request } = {}) => {
     method: op.method,
     url: op.path.replaceAll(/:\w+/g, ID),
     remoteAddress:
-      address ?? `10.${sent >> 16}.${(sent >> 8) & 255}.${sent & 255}`,
+      address ??
+      (token === tokens.get('admin')
+        ? ADMIN_ADDRESS
+        : `10.${sent >> 16}.${(sent >> 8) & 255}.${sent & 255}`),
     headers: token ? { authorization: `Bearer ${token}` } : {},
     ...request,
   });

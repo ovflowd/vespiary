@@ -47,9 +47,11 @@ export const TABLES = [
   ),
   table(
     'token_sources',
-    'token_id address client relayed first_seen last_seen requests allowed_by'
+    'token_id address client relayed first_seen last_seen requests allowed_by allowed_at'
   ),
   table('token_activity', 'token_id hour kind requests'),
+  table('token_holds', 'token_id address line rule client tried at'),
+  table('token_marks', 'token_id reason at'),
   table(
     'approvals',
     'id ref kind summary detail requested_by session_id job_id state decided_by decided_via created_at expires_at decided_at requester_id decider_person_id escalated_by decision_key reminded_at decision_woken_at review_series_id decision_recipient project_id answered server_filed',

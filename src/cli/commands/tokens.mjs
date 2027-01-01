@@ -209,6 +209,31 @@ const registerConvert = (io, tokens) => {
 };
 
 /**
+ * Registers `vespiary tokens allow`, which ends what the token guard held at
+ * an address.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} tokens - `vespiary tokens`
+ * @returns {void}
+ */
+const registerAllow = (io, tokens) => {
+  const allow = tokens
+    .command('allow')
+    .argument('<id>', 'token id (see vespiary tokens ls)')
+    .argument('<address>', 'where the guard held it')
+    .description('let a token act from an address the token guard held');
+
+  bind(io, clientOptions(allow), async (ctx, id, address) => {
+    const client = await ctx.client();
+
+    await client.post(`/tokens/${enc(id)}/allow`, { address });
+    ctx.out.result({ id, address, allowed: true }, () =>
+      ctx.out.success(`${id} may act from ${address}`)
+    );
+  });
+};
+
+/**
  * Registers `vespiary tokens`: API tokens for remote CLIs, MCP clients and
  * satellites.
  *
@@ -260,6 +285,7 @@ export const registerTokenCommands = (io, program) => {
   bind(io, clientOptions(create), createToken);
 
   registerConvert(io, tokens);
+  registerAllow(io, tokens);
 
   const revoke = tokens
     .command('revoke')

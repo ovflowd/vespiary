@@ -231,28 +231,9 @@ Tokens of MCP clients that signed in through OAuth follow the person by
 Vespiary notes the source address and the client's name of every request made with a token, and
 counts what the token did each hour: reads, changes, [sensitive actions](#sensitive-actions) and
 refused requests. **System → API tokens** and **Profile → API tokens** show it, as `used` does in
-[`GET /api/v1/tokens`](api.md). It keeps the 20 most recently seen addresses of a token and 30 days
-of counts, saved every few seconds, so a daemon that is killed loses the last ones.
-
-The **token guard** runs its rules on each sensitive action a token takes. **So far it only reports:
-it holds and refuses nothing.** It notes what it would hold:
-
-- an action from an address that has not carried the token for a day;
-- reading backups or changing commands with a token made less than an hour ago;
-- any sensitive action for ten minutes after a token made 20 sensitive or refused requests in a
-  minute;
-- turning the [confirmation gate](#the-confirmation-gate) off.
-
-The audit log gets an entry (`token.guard`) for each rule, action and address once an hour, at most
-20 per token an hour, and the token's row shows how many requests were noted. A client that signs in
-counts apart for each person who approves it.
-
-For a token with full access the guard goes by the route, so a harmless request to a route for
-commands, updates or backups, such as removing a catalog source, is noted too.
-
-**This is not a boundary.** Whoever holds a token can still do all it allows, the records say only
-what was seen, and a token with full access runs programs on the server. Treat an unknown address as
-a reason to revoke the token. No unknown address proves nothing.
+[`GET /api/v1/tokens`](api.md). It keeps 20 addresses of a token, besides those a person allowed,
+and drops one not yet a day old before a known one. Counts are kept 30 days. Both are saved every few
+seconds, so a daemon that is killed loses the last ones.
 
 The address is the one the connection comes from. Forwarding headers count only across the proxies
 `VESPIARY_TRUST_PROXY` names, so name the proxy's address: with `true`, whoever reaches the daemon
@@ -260,6 +241,68 @@ directly can name any address. Behind a proxy that is not trusted every caller s
 address. The token list names every untrusted address a request with `X-Forwarded-For` came from.
 Anybody can send that header, so such an address need not be a proxy: trust it only if it is your own
 reverse proxy. An SSH tunnel shows the address of the machine itself, which the list cannot tell.
+
+### The token guard
+
+The guard judges each [sensitive action](#sensitive-actions) a token is about to take, over the API,
+MCP and `vespiary --token` alike. It never judges the dashboard or the CLI on the server. It refuses
+the action with `Held by the guard` and the reason, and nothing changes:
+
+| When                                                                                            | What ends it                                  |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| The action comes from an address that is not known for the token                                | Allowing the address, or a day of use from it |
+| A token made less than an hour ago downloads a backup, reads the backup key or changes commands | Allowing the address, or the hour passing     |
+| The token made 20 sensitive or refused requests in a minute                                     | Allowing the address, or ten minutes passing  |
+| The action turns the [confirmation gate](#the-confirmation-gate) off                            | Nothing: no token can. A person does it       |
+
+An address is **known** for a token once a person allowed it, or it carried the token's requests at
+least a day ago. So the first sensitive action of a new token is held once, unless its address was
+allowed before.
+
+An IPv6 address counts by its `/64` network, since a machine takes a new address in it about every
+day. **A program whose network changes, such as a hosted CI runner or a cloud MCP client, is held
+each time** and cannot take sensitive actions without a person. Run it from a fixed address, or do
+those actions yourself.
+
+An MCP client's sign-in is as old as its approval, not as its access token, which is new every hour.
+
+**To allow it,** an owner, or the person the token belongs to, opens **System → API tokens** or
+**Profile → API tokens**, checks the address, the client's name and what was tried, and confirms with
+their passkey. On the server, `vespiary tokens allow <id> <address>` does the same. No token can
+allow anything, whatever it may do. Nothing that was held runs later: the program has to ask again.
+An allowed address stays allowed until the token is revoked. Revoking an MCP client's sign-in also
+takes back what it was allowed, and its addresses have to become known again.
+
+**Who is told.** Each refusal is an alert for the owners, on the dashboard and in chat, and so is
+each allowance. A token used from an address it was not seen at before, reading included, is told to
+the owners and, in a private message, to its person, within seconds. Refusals are told once an hour
+for one token and reason, and new addresses once an hour each, up to 5 of a token and then one
+message that says there were more. The message only points to the dashboard: nothing can be allowed
+by answering it. The audit log has a `token.guard` entry for each rule, action and address once an
+hour, at most 20 per token an hour.
+
+**A token cannot silence it over the API.** These messages go to each owner privately and at once, whatever the
+[notification rules](messaging.md#notification-settings), quiet hours and hourly limit say. No token,
+whatever it may do, can remove, turn off or disconnect a chat channel, change a channel's secrets,
+turn web chat off or dismiss an alert of the guard. A person does that on the dashboard, or with
+`vespiary` on the server.
+
+**Nodes and jobs go on as before.** The tokens of nodes, jobs, the orchestrator and runners can take
+no sensitive action, so the guard never holds them. A new address of a node's token is told; those of
+the tokens Vespiary makes for itself are not.
+
+**For seven days after an upgrade,** an instance that had tokens only reports an unknown address, and
+refuses nothing for that rule, so that programs already in use become known. A token somebody else
+holds works from anywhere in that week, as far as the other rules let it: read the alerts and revoke
+what you don't recognize. The token list says until when. The other rules hold from the start, and a
+new instance has no such week.
+
+In a cluster, upgrade every node: one on an older version holds nothing.
+
+**This is not a boundary.** A token still does whatever the rules let through, the records say only
+what was seen, and a token with full access runs programs on the server, so it can change the
+database the guard reads. Treat an unknown address as a reason to revoke the token. No alert proves
+nothing.
 
 ### Converting an old token
 
@@ -674,6 +717,7 @@ show it.
   what is in the two rows about approvals. Denying still works in chat.
 - **A full-power token,** one that can do everything an owner can or an older `admin` sign-in of an
   MCP client, was confirmed when it was made. It may do those marked yes; over MCP, only an `admin` token does.
+  The [token guard](#the-token-guard) may still hold it.
 - **A person's own token answers a little more.** With "Everything an owner can do", an owner's may
   approve a new MCP server and an unsigned skill. With `approve`
   for the whole server, anybody's may approve a system upgrade, and one that decides approvals may
@@ -1586,7 +1630,8 @@ can't do that, so its entry is lost.
 change. Running jobs keep the gate they started with. The orchestrator starts a new session on its
 next tick. On a satellite the gate stays on as long as either the satellite or its primary has it on.
 
-Agents and repositories can't turn it off. The hook never reads `enabled` from `gate.json`, which an
+No API token can turn it off: the [token guard](#the-token-guard) refuses that. Agents and
+repositories can't either. The hook never reads `enabled` from `gate.json`, which an
 agent can write, and `gate.json` can only tighten the built-in rules. Claude Code jobs never load
 the checkout's `.claude/settings*.json` or `.mcp.json` ([providers.md](providers.md#claude-code)).
 

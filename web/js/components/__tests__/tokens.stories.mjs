@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
 import { TokensPanel } from '../../pages/system/tokens-panel.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -238,6 +239,87 @@ export const UsedFrom = {
     // A client writes its own name: it is shown as text.
     await expect(root).toHaveTextContent('<img src=x onerror=alert(1)>');
     await expect(root.querySelector('img[src="x"]')).toBeNull();
+  },
+};
+
+/**
+ * One thing the guard refused.
+ *
+ * @param {string} address - The address
+ * @param {string} client - What the caller calls itself
+ * @param {string} tried - What was tried
+ * @returns {Record<string, unknown>} The hold
+ */
+const held = (address, client, tried) => ({
+  address,
+  client,
+  line: 'commands',
+  rules: ['new-address'],
+  tried,
+  at: now - HOUR,
+});
+
+const HELD = [
+  token('deploys', {
+    person: frank,
+    permissions: ['owner'],
+    used: {
+      sources: [source('203.0.113.9', 'curl/8.12')],
+      held: [
+        held(
+          '203.0.113.9',
+          '<img src=x onerror=alert(1)>',
+          'Change the command that starts Claude'
+        ),
+      ],
+      activity: { wouldHold: 0 },
+    },
+  }),
+  // A signed-in client, which a profile does not list among one's tokens.
+  token('oauth:App (cli_1)', {
+    person: frank,
+    scope: 'oauth:cli_1',
+    role: 'observer',
+    used: {
+      sources: [],
+      held: [held('198.51.100.7', '', 'Update the system packages')],
+      activity: { wouldHold: 0 },
+    },
+  }),
+];
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const Held = {
+  render: () =>
+    html`<main class="main">
+      <${TokensPanel} personId=${frank.id} /><${ConfirmHost} />
+    </main>`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: HELD }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() =>
+      expect(root).toHaveTextContent('Held by the token guard')
+    );
+    await expect(root).toHaveTextContent('Update the system packages');
+    await userEvent.click(
+      within(root).getByRole('button', {
+        name: 'Allow deploys from 203.0.113.9',
+      })
+    );
+    const dialog = await within(root).findByRole('alertdialog');
+    // A client writes its own name: it is shown as text.
+    await expect(dialog).toHaveTextContent('<img src=x onerror=alert(1)>');
+    await expect(dialog).toHaveTextContent(
+      'Change the command that starts Claude'
+    );
+    await expect(dialog.querySelector('img[src="x"]')).toBeNull();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Allow' })
+    );
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/tokens/t_deploys/allow', {
+        address: '203.0.113.9',
+      })
+    );
   },
 };
 

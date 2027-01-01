@@ -1182,6 +1182,7 @@ describe('CLI parity with the dashboard', () => {
         'parity',
       ]);
       await run(['tokens', 'ls'], { check: true });
+      await run(['tokens', 'allow', token.id, '192.0.2.1']);
       await run(['tokens', 'revoke', token.id], { check: true });
       const old = await d.services.tokens.create({
         label: 'old-script',

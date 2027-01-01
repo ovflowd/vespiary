@@ -13,13 +13,23 @@ import {
 import { createServer } from 'node:http';
 import { createServer as createSocketServer } from 'node:net';
 import { join } from 'node:path';
-import { after, afterEach, before, describe, it, mock } from 'node:test';
+import {
+  after,
+  afterEach,
+  before,
+  beforeEach,
+  describe,
+  it,
+  mock,
+} from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { computeBuild, ownBuild } from '#core/build.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { withStore } from '#test/sessions.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -106,8 +116,19 @@ describe('vespiary nodes add --ssh', () => {
   /** @type {Record<string, string>} */
   let way;
   /** @type {string} */
+  let mine;
+  /** @type {string} */
   let tarball;
   const resources = new AsyncDisposableStack();
+
+  // As once its person allowed it from this machine. Again before each: these
+  // set up more machines in a minute than a person does, and many refused
+  // requests hold a token.
+  beforeEach(() =>
+    withStore(primary, store =>
+      allowToken(store, mine, '127.0.0.1', Date.now())
+    )
+  );
 
   before(async () => {
     const temp = await tempDirectory('vsp-tarball-');
@@ -124,10 +145,11 @@ describe('vespiary nodes add --ssh', () => {
     );
     tarball = join(dir, Object.values(JSON.parse(packed))[0].filename);
     primary = await startTestDaemon({ modules: [createClusterModule()] });
-    const { token } = await primary.services.tokens.create({
+    const { id, token } = await primary.services.tokens.create({
       label: 'me',
       role: 'admin',
     });
+    mine = id;
     way = { VESPIARY_URL: primary.url, VESPIARY_TOKEN: token };
   });
 

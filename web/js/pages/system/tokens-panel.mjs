@@ -13,6 +13,7 @@ import { FormActions } from '../../components/fields/form-actions.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { Notice } from '../../components/notice.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import { TokenLabel } from '../../components/token-label.mjs';
@@ -45,7 +46,7 @@ import {
 } from './allows-field.mjs';
 import { ConvertDialog } from './convert-dialog.mjs';
 import { scopeId, useNames } from './names.mjs';
-import { HiddenOrigins, UsedFrom } from './token-origins.mjs';
+import { HeldRequests, HiddenOrigins, UsedFrom } from './token-origins.mjs';
 
 /** @import { Resource, Markup } from '../../types.d.ts' */
 /** @import { TokenUse } from './token-origins.mjs' */
@@ -368,10 +369,12 @@ const revokeToken = async token => {
 /** @param {boolean} all - Whether to list those that no longer work too
  * @param {string} [personId] - Whose own tokens, for a profile
  * @returns {{
- * tokens: Resource<{tokens: ApiToken[]}> & {replace: (value: {tokens:
- * ApiToken[]}) => void};
- * list: (ApiToken & {scope: string})[]
- * }} The token resource and entries visible under the current filter
+ * tokens: Resource<{tokens: ApiToken[], reportsUntil?: number}> &
+ * {replace: (value: {tokens: ApiToken[]}) => void};
+ * list: (ApiToken & {scope: string})[],
+ * mine: ApiToken[]
+ * }} The token resource, the entries visible under the current filter, and all
+ * of the person's, their signed-in clients too
  */
 const useTokens = (all, personId) => {
   const tokens = useResource(
@@ -382,10 +385,14 @@ const useTokens = (all, personId) => {
     [all],
     { events: ['changed.token', 'changed.person'], intervalMs: 60_000 }
   );
-  const list = /** @type {any[]} */ (tokens.data?.tokens ?? []).filter(
+  const listed = /** @type {any[]} */ (tokens.data?.tokens ?? []);
+  const list = listed.filter(
     token => (all || !expired(token)) && (!personId || isOwn(token, personId))
   );
-  return { tokens, list };
+  const mine = listed.filter(
+    token => !personId || token.person?.id === personId
+  );
+  return { tokens, list, mine };
 };
 
 /**
@@ -416,6 +423,19 @@ const Toolbar = ({ own, showRevoked, onShowRevoked, onCreate }) =>
     </div>
   </div>`;
 
+/** @param {{ until?: number }} props - Until when the guard only reports
+ * @returns {Markup | null} What an upgrade leaves open, nothing after it */
+const Learning = ({ until }) =>
+  until
+    ? html`<${Notice} title="The token guard is learning addresses">
+        <p>
+          Until <${Time} at=${until} /> it only reports a sensitive action from
+          an address it does not know yet, so a stolen token works until then.
+          Revoke what you do not recognize.
+        </p>
+      <//>`
+    : null;
+
 /**
  * API tokens: everybody's, or one person's own.
  *
@@ -424,7 +444,7 @@ const Toolbar = ({ own, showRevoked, onShowRevoked, onCreate }) =>
  */
 export const TokensPanel = ({ personId } = {}) => {
   const [showRevoked, setShowRevoked] = useState(false);
-  const { tokens, list } = useTokens(showRevoked, personId);
+  const { tokens, list, mine } = useTokens(showRevoked, personId);
   const [open, setOpen] = useState(false);
   const [converting, setConverting] = useState(/** @type {any} */ (null));
   const { items, anchor, footer } = useRecords(list, '', tokens.loading);
@@ -448,6 +468,8 @@ export const TokensPanel = ({ personId } = {}) => {
       onCreate=${() => setOpen(true)}
     />
     <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
+    <${HeldRequests} list=${mine} onAllowed=${tokens.reload} />
+    <${Learning} until=${tokens.data?.reportsUntil} />
     <${HiddenOrigins} list=${list} />
     <${Loaded}
       empty=${!tokens.loading && list.length === 0}

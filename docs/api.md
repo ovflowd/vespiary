@@ -541,6 +541,7 @@ API tokens. One acts as its person, with what its list allows; older ones and th
 | `GET /tokens`              | admin, any session for its own | List API tokens                        |
 | `POST /tokens`             | admin, any session for its own | Create an API token                    |
 | `POST /tokens/:id/convert` | admin                          | Turn an old role token into a person’s |
+| `POST /tokens/:id/allow`   | admin, any session for its own | Let a token act from an address        |
 | `DELETE /tokens/:id`       | admin, any session for its own | Revoke an API token                    |
 
 ### Orchestrators

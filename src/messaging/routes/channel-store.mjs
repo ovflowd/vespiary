@@ -1,3 +1,4 @@
+import { assertTokenKeepsChat } from '#access/no-token.mjs';
 import { hasErrorCode, notFound } from '#core/errors.mjs';
 import { assertReadable } from '#services/settings-guard.mjs';
 
@@ -9,6 +10,7 @@ import {
 } from '../constants.mjs';
 import { channelsWithWeb } from '../web-chat.mjs';
 
+/** @import { Auth } from '#api/types.d.ts' */
 /** @import { SettingsWriteOptions } from '#services/types.d.ts' */
 /**
  * @import {
@@ -37,6 +39,24 @@ export const findChannel = async ({ services }, id) => {
   }
 
   return config;
+};
+
+/**
+ * Refuses a token that would take a channel away (`assertTokenKeepsChat`).
+ * One that is not there answers as it does anybody.
+ *
+ * @param {Pick<MessagingRouteContext, 'services'>} ctx - The services
+ * @param {Auth | null | undefined} auth - The caller
+ * @param {string} id - Channel id
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_FORBIDDEN` for a token
+ */
+export const keepFromTokens = async ({ services }, auth, id) => {
+  const messaging = await services.settings.get('messaging');
+
+  if (channelsWithWeb(messaging).some(channel => channel.id === id)) {
+    assertTokenKeepsChat(auth);
+  }
 };
 
 /**

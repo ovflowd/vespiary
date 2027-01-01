@@ -360,6 +360,7 @@ The rest are groups of subcommands:
   catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
 - `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`,
+  `allow <id> <address>` for what the [token guard](security.md#the-token-guard) held,
   [`convert`](security.md#converting-an-old-token), and
   `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
   given). `--for` can be left out while there is one owner. `--role node` instead makes one for a

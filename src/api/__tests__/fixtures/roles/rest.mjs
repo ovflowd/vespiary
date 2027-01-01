@@ -258,6 +258,7 @@ export const REST_ROUTES = {
   'GET /api/v1/tokens': 'read',
   'POST /api/v1/tokens': 'read',
   'DELETE /api/v1/tokens/:id': 'read',
+  'POST /api/v1/tokens/:id/allow': 'read',
   'POST /api/v1/tokens/:id/convert': 'owner',
   'GET /api/v1/updates': 'read',
   'POST /api/v1/updates/apply': 'owner',

@@ -14,6 +14,8 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import * as constants from '#cluster/constants.mjs';
 import { shellQuote } from '#core/shell.mjs';
+import { allowToken } from '#test/allow-token.mjs';
+import { withStore } from '#test/sessions.mjs';
 import {
   freePort,
   requiresSshd,
@@ -195,10 +197,12 @@ describe(
       primary = await startTestDaemon({
         modules: [createClusterModule(), createForwardsModule()],
       });
-      const { token } = await primary.services.tokens.create({
+      const { id, token } = await primary.services.tokens.create({
         label: 'me',
         role: 'admin',
       });
+      // As once its person allowed it from this machine.
+      await withStore(primary, store => allowToken(store, id));
       way = { VESPIARY_URL: primary.url, VESPIARY_TOKEN: token };
     });
 

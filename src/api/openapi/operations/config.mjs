@@ -8,6 +8,7 @@ import {
 } from '#api/routes/settings.mjs';
 import { convertBody } from '#api/routes/token-conversion.mjs';
 import {
+  allowBody,
   createBody as tokenBody,
   listQuery as tokensQuery,
 } from '#api/routes/tokens.mjs';
@@ -193,7 +194,7 @@ const TOKENS = [
     tag: 'Tokens',
     summary: 'List API tokens',
     description:
-      "Never their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays. `used` is there for a token that was seen: `sources`, the addresses it was used from, latest first, each with the client's name as the caller sent it (`relayed` when the request carried forwarding headers from an address that is not trusted), and `activity`, its requests of the last 30 days by kind, `wouldHold` counting those the guard would have held. It is saved every few seconds and is no boundary ([security](security.md#where-a-token-is-used-from)).",
+      "Never their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays. `used` is there for a token that was seen: `sources`, the addresses it was used from, latest first, each with the client's name as the caller sent it (`relayed` when the request carried forwarding headers from an address that is not trusted), `activity`, its requests of the last 30 days by kind (`wouldHold` counting those the guard only reported), and `held`, what it refused in the last 7 days and nobody allowed. `reportsUntil` is there while, after an upgrade, an unknown address is only reported. It is saved every few seconds and is no boundary ([security](security.md#the-token-guard)).",
     roles: ADMIN,
     own: true,
     query: tokensQuery,
@@ -223,6 +224,21 @@ const TOKENS = [
     noToken: true,
     params: idParams,
     body: convertBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/tokens/:id/allow`,
+    id: 'allowToken',
+    tag: 'Tokens',
+    summary: 'Let a token act from an address',
+    description:
+      'What the [token guard](security.md#the-token-guard) held there then goes through. The token was used or held at the address before. No token can do this, whatever it may do: an owner, or the person the token belongs to, does, with a passkey.',
+    roles: ADMIN,
+    own: true,
+    noToken: true,
+    params: idParams,
+    body: allowBody,
+    status: 204,
   },
   {
     method: 'DELETE',

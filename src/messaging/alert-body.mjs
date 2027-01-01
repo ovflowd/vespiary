@@ -8,6 +8,13 @@ import { answerRequest, oneLine, openPage, safeLabel, todo } from './style.mjs';
 /** @import { Project, Services } from '#services/types.d.ts' */
 
 /**
+ * @param {unknown} data - The alert's data
+ * @returns {boolean} Whether the token guard raised it
+ */
+export const isOfToken = data =>
+  String(/** @type {any} */ (data)?.kind).startsWith('token.');
+
+/**
  * The chat text of an alert: its title with the subject, unless the producer
  * wrote a broadcast text of its own, which keeps its lines. Titles and security
  * texts can name what a job or a repository chose, so each stays on one line.
@@ -16,6 +23,12 @@ import { answerRequest, oneLine, openPage, safeLabel, todo } from './style.mjs';
  * @returns {string} The text, clipped for chat
  */
 const alertText = data => {
+  // Who called and what was tried stand under the title.
+  if (isOfToken(data)) {
+    const lines = [data.alertTitle, data.text].filter(Boolean).map(oneLine);
+
+    return cutText(lines.join('\n'), ALERT_CHARS);
+  }
   const security = data.kind === 'security';
   const broadcast = Boolean(data.broadcast && data.text);
 
@@ -132,6 +145,9 @@ export const alertBody = async (
   const line = whatLine(data, { jobId, title, project: about?.name });
 
   const { publicUrl } = await services.settings.get('instance');
-  const next = nextLine(line, { category, jobId, requestId, publicUrl });
+  // A token is allowed and revoked where the tokens are, not under Alerts.
+  const next = isOfToken(data)
+    ? todo(openPage(publicUrl, '/system', 'API tokens under System'))
+    : nextLine(line, { category, jobId, requestId, publicUrl });
   return { title, text: next ? `${line}\n${next}` : line };
 };
