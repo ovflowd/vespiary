@@ -14,7 +14,7 @@ import { createClient } from '../client.mjs';
 import { buildProgram } from '../index.mjs';
 import { guardRoot, rootPath } from '../root.mjs';
 import { assertReachable, serviceAccount } from '../service-account.mjs';
-import { renderAgentUnits } from '../systemd.mjs';
+import { renderAgentUnits, renderReviewUnits } from '../systemd.mjs';
 import { tempDir } from './fixtures/cli.mjs';
 
 /** @import { Command } from 'commander' */
@@ -211,13 +211,17 @@ describe('the guard of commands run as root', { skip: !linux }, () => {
   });
 
   it('writes only units the update helper puts back on a rollback', () => {
-    const units = renderAgentUnits({
+    const options = {
       home,
       user: 'vespiary',
       group: 'vespiary',
       userHome: home,
       port: 7700,
-    });
+    };
+    const units = {
+      ...renderAgentUnits(options),
+      ...renderReviewUnits(options),
+    };
     assert.deepEqual(
       ['vespiary.service', 'vespiary.socket', ...Object.keys(units)].toSorted(),
       SERVICE_UNITS.toSorted()

@@ -106,6 +106,19 @@ async function runsAt(client, commit) {
   };
 }
 
+/** @param {CiHost['client']} client - GitHub
+ * @returns {Parameters<typeof pages>[0]} It, for answers that nobody asks for
+ * again */
+const keepingNothing = client => ({
+  ...client,
+  /** As the client reads, but the answer is not kept.
+   * @template T
+   * @param {string} url - Endpoint
+   * @param {z.ZodType<T>} schema - Allowed fields
+   * @returns {Promise<T>} Its answer */
+  get: (url, schema) => client.get(url, schema, true),
+});
+
 /** @param {CiHost} host - Read-only adapter
  * @returns {StepHost} What the records of red steps are made from */
 export const stepReaders = ({ client, recent }) => ({
@@ -127,7 +140,8 @@ export const stepReaders = ({ client, recent }) => ({
   async jobs({ id }) {
     const rows = await part(`Jobs of run ${id}`, () =>
       pages(
-        client,
+        // Read once for each finished run.
+        keepingNothing(client),
         `/actions/runs/${id}/jobs?per_page=100`,
         jobs,
         page => page.jobs
@@ -159,7 +173,11 @@ export const stepReaders = ({ client, recent }) => ({
    * @returns {Promise<Cause>} What GitHub itself says about it */
   async cause({ id, ran }) {
     const rows = await part('Annotations', () =>
-      client.get(`/check-runs/${id}/annotations?per_page=100`, annotations)
+      client.get(
+        `/check-runs/${id}/annotations?per_page=100`,
+        annotations,
+        true
+      )
     );
     const said = new Set(rows.map(row => row.message));
     if (said.has('billing') && !ran) {
@@ -174,7 +192,7 @@ export const stepReaders = ({ client, recent }) => ({
   async contains(name, commit) {
     const path = `/compare/${encodeURIComponent(name)}...${commit}?per_page=1`;
     const { status } = await part(`Commit ${commit.slice(0, 7)}`, () =>
-      client.get(path, comparison)
+      client.get(path, comparison, true)
     );
     return status === 'behind' || status === 'identical';
   },

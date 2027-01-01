@@ -70,9 +70,15 @@ const BROWSER_ONLY = new Set([
   'POST /auth/profile/git/profiles',
   'PATCH /auth/profile/git/profiles/x',
   'DELETE /auth/profile/git/profiles/x',
+  // Linking a Git account is a sign-in of one's own in the browser.
+  'GET /auth/profile/git/links',
+  'POST /auth/profile/git/links',
+  'POST /auth/profile/git/links/finish',
+  'DELETE /auth/profile/git/links/x',
   // An owner removes somebody's account on the People page. The API takes the
   // socket too, but the command for it comes later.
   'DELETE /people/x/git/x',
+  'DELETE /people/x/git-links/x',
   // The dashboard chat is a session's own thread: tokens and the socket are
   // refused, and the CLI has chat apps and `requests post` instead.
   'GET /messaging/web/commands',
@@ -91,6 +97,9 @@ const BROWSER_ONLY = new Set([
   // The kept backups are files in `backups/` of the data directory, which
   // `vespiary restore` takes by path. No command lists them yet.
   'GET /backups',
+  // Only a person answers whether a check may be skipped, never the CLI, which
+  // an agent on the server may use. `projects checks` says what is asked.
+  'POST /projects/x/check-steps/answer',
 ]);
 
 /**
@@ -513,6 +522,33 @@ async function gitRoutes() {
       check: true,
     }
   );
+  for (const use of [[], ['--github-projects']]) {
+    await run(
+      [
+        'git',
+        'map',
+        'token',
+        'imported',
+        '--secret',
+        'env:PROJECT_TOKEN',
+        '--accept-terms',
+        ...use,
+      ],
+      { check: true, env: { PROJECT_TOKEN: 'project-token-value' } }
+    );
+  }
+  await run(['git', 'map', 'projects-account', 'imported', 'pat'], {
+    check: true,
+  });
+  await run(['git', 'map', 'projects-account', 'imported'], { check: true });
+  for (const use of [[], ['--github-projects']]) {
+    await run(['git', 'map', 'token', 'imported', '--test', ...use], {
+      check: true,
+    });
+    await run(['git', 'map', 'token', 'imported', '--remove', ...use], {
+      check: true,
+    });
+  }
   await run(['projects', 'ci', 'imported', '--refresh'], { check: true });
   await run(['projects', 'checks', 'imported'], { check: true });
   await run(['projects', 'checks', 'imported', '--everything']);
@@ -805,6 +841,8 @@ async function plannedTaskRoutes() {
   await run(['tasks', 'planned'], { check: true });
   await run(['tasks', 'set', id, '--title', 'Parity again'], { check: true });
   await run(['tasks', 'move', id, 'top'], { check: true });
+  const other = await json(['tasks', 'add', 'Beside', '--project', 'demo']);
+  await run(['tasks', 'move', id, '--after', other.task.id], { check: true });
   await run(['tasks', 'show', id], { check: true });
   await run(['tasks', 'start', id], { interactive: true, stdin: 'n' });
   const refused = await run(['tasks', 'start', id, '--revision', '3']);
@@ -821,6 +859,80 @@ async function plannedTaskRoutes() {
   for (const args of unknown) {
     const answer = await run(args);
     assert.notEqual(answer.code, 0, args.join(' '));
+  }
+
+  await taskBoardRoutes(id);
+  await taskGoalRoutes(id);
+}
+
+/**
+ * Makes a goal, looks at it and deletes it, as the Tasks page does. A folder
+ * project lands nothing, so its Start is refused.
+ *
+ * @param {string} id - A task of the project `demo`
+ */
+async function taskGoalRoutes(id) {
+  const made = await json([
+    'tasks',
+    'goals',
+    'add',
+    'Site',
+    '--project',
+    'demo',
+  ]);
+  const goal = made.goal.id;
+  await run(['tasks', 'set', id, '--goal', goal], { check: true });
+  await run(['tasks', 'planned', '--goal', goal], { check: true });
+
+  for (const args of [
+    ['ls'],
+    ['show', goal],
+    ['set', goal, '--title', 'A site'],
+    ['plan', goal],
+  ]) {
+    await run(['tasks', 'goals', ...args], { check: true });
+  }
+
+  for (const args of [
+    ['start', goal, '--plan', 'stale'],
+    ['pause', goal],
+  ]) {
+    const answer = await run(['tasks', 'goals', ...args]);
+    assert.notEqual(answer.code, 0, args.join(' '));
+  }
+
+  await run(['tasks', 'goals', 'start', goal], { interactive: true });
+  await run(['tasks', 'goals', 'rm', goal, '--yes'], { check: true });
+}
+
+/**
+ * Makes a board, fills it and deletes it, as the Tasks page does.
+ *
+ * @param {string} id - A task of the project `demo`
+ */
+async function taskBoardRoutes(id) {
+  const made = await json([
+    'tasks',
+    'boards',
+    'add',
+    'Picked',
+    '--tasks',
+    'added',
+    '--project',
+    'demo',
+  ]);
+
+  for (const args of [
+    ['ls'],
+    ['set', 'Picked', '--name', 'Chosen', '--column', 'Later'],
+    ['candidates', made.board.id],
+    ['put', made.board.id, id],
+    ['show', made.board.id, '--by-column'],
+    ['move', made.board.id, id, 'Later'],
+    ['take', made.board.id, id],
+    ['rm', made.board.id],
+  ]) {
+    await run(['tasks', 'boards', ...args], { check: true });
   }
 }
 
@@ -1166,6 +1278,7 @@ describe('CLI parity with the dashboard', () => {
         'parity',
       ]);
       await run(['tokens', 'ls'], { check: true });
+      await run(['tokens', 'allow', token.id, '192.0.2.1']);
       await run(['tokens', 'revoke', token.id], { check: true });
       const old = await d.services.tokens.create({
         label: 'old-script',
@@ -1175,6 +1288,10 @@ describe('CLI parity with the dashboard', () => {
         store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [old.id])
       );
       await run(['tokens', 'convert', old.id, '--for', 'alice'], {
+        check: true,
+      });
+      await run(['tokens', 'switches'], { check: true });
+      await run(['tokens', 'edit', old.id, '--access', 'jobs:read'], {
         check: true,
       });
 
@@ -1233,6 +1350,16 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
         check: true,
       });
+      await d.services.nodes.register({
+        id: 'n_paritysat',
+        name: 'sat',
+        role: 'satellite',
+        version: '0.0.0',
+      });
+      await run(['nodes', 'labels', 'n_paritysat', '--set', 'gpu'], {
+        check: true,
+      });
+      await run(['nodes', 'labels', 'n_paritytwo'], { check: true });
       await run(['nodes', 'rm', 'n_paritytwo', '--yes'], { check: true });
       await run(['nodes', 'limits', d.daemon.ctx.nodeId, '--clear'], {
         check: true,

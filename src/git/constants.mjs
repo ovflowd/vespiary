@@ -146,6 +146,8 @@ export const DEVICE_DEFAULT_INTERVAL_SEC = 5;
 export const CLI_LOGINS_DIR = 'cli-logins';
 export const CLI_LOGIN_CODE_WAIT_MS = 30_000;
 export const CLI_LOGIN_TIMEOUT_MS = 15 * MINUTE_MS;
+// Short, so a code sent to somebody else is soon of no use.
+export const LINK_SIGN_IN_TIMEOUT_MS = 5 * MINUTE_MS;
 export const CLI_LOGIN_POLL_MS = 2000;
 
 /** Remaining lifetime reserved for satellite delivery and residual clock skew. */

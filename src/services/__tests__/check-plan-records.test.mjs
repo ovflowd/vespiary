@@ -144,7 +144,9 @@ for (const driver of DRIVERS) {
     assert.deepEqual(now, [undefined]);
     await result(t, p, { commit: 1, result: 'failed' });
     const out = await settle(t, p);
-    assert.deepEqual(out.wrong[0].unseen, [{ name: 'e2e', red: sha(1) }]);
+    assert.deepEqual(out.wrong[0].unseen, [
+      { name: 'e2e', red: sha(1), fix: true },
+    ]);
     now = await ends(t, p);
     assert.deepEqual(now, ['wrong']);
   });
@@ -210,7 +212,9 @@ for (const driver of DRIVERS) {
     await ran(t, p, 5, true);
     await result(t, p, { commit: 6, result: 'failed' });
     const out = await settle(t, p);
-    assert.deepEqual(out.wrong[0].unseen, [{ name: 'e2e', red: sha(6) }]);
+    assert.deepEqual(out.wrong[0].unseen, [
+      { name: 'e2e', red: sha(6), fix: true },
+    ]);
     assert.equal(out.wrong[0].sha, sha(5));
   });
 

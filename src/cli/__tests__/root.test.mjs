@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { runAs } from '#test/account.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -58,7 +59,7 @@ describe('commands run as root', { skip: !linux }, () => {
     temp = await socketHome();
     home = temp.dir;
     await mkdir(join(home, 'run'), { recursive: true });
-    env = { PATH: '/usr/bin:/bin', HOME: '/nonexistent' };
+    env = { PATH: SYSTEM_PATH, HOME: '/nonexistent' };
   });
 
   /** @returns {any} What the installer gets for the data directory */
@@ -197,7 +198,7 @@ describe('commands run as root', { skip: !linux }, () => {
       '/api/v1/accounts': { accounts: [] },
       '/api/v1/environment': {
         user: me.username,
-        path: `${bin}:/usr/bin:/bin`,
+        path: `${bin}:${SYSTEM_PATH}`,
         home,
         configFile: join(home, 'config.yaml'),
         executor: { agentUser: null },
@@ -508,7 +509,7 @@ describe('commands run as root', { skip: !linux }, () => {
           user: 'other',
           docker: 'rootless',
           labels: [],
-          env: { PATH: `${bin}:/usr/bin:/bin` },
+          env: { PATH: `${bin}:${SYSTEM_PATH}` },
         }
       );
       assert.equal(target.runtimeConfigured, false);

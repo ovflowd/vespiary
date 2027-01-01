@@ -78,6 +78,25 @@ export const TASKS_SHOWN = /** @type {const} */ ([
   'left-out',
 ]);
 export const TASK_SORTS = /** @type {const} */ (['order', 'updated', 'title']);
+/**
+ * The states a column of a board can hold. `todo` is none of them: what nobody
+ * started is not moved by work.
+ */
+export const BOARD_STATES = /** @type {const} */ ([
+  'queued',
+  'running',
+  'review',
+  'landing',
+  'needs-you',
+  'done',
+  'left-out',
+]);
+export const BOARD_MEMBERSHIPS = /** @type {const} */ (['matching', 'added']);
+export const BOARD_LAYOUTS = /** @type {const} */ (['board', 'table']);
+export const BOARD_COLUMNS_MAX = 12;
+export const BOARD_PROJECTS_MAX = 100;
+/** The boards one person, or the command on the server, can have. */
+export const BOARDS_MAX = 50;
 /** The longest text a job search looks for. */
 export const MAX_JOB_SEARCH = 200;
 export const COMMIT_SUBJECT_MAX = 100;
@@ -175,6 +194,13 @@ export const AUTH_KINDS = /** @type {const} */ ([
   'oauth_token',
   'cli_login',
 ]);
+
+/** No run comes near these: a record that says more is broken or made up. */
+export const USAGE_TOKENS_MAX = 1e12;
+export const USAGE_COST_MAX_USD = 1e6;
+
+/** The last moment a `Date` holds. */
+export const USAGE_AT_MAX = 8.64e15;
 
 export const USAGE_GROUPS = /** @type {const} */ ([
   'provider',
@@ -322,6 +348,19 @@ export const DELETED_UPLOADS_NAMESPACE = 'web-chat.deleted-uploads';
 
 /** Internal request attribution keyed by job id. */
 export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
+
+/**
+ * Requests under which the orchestrator read issue text that may be by somebody
+ * who is not on Vespiary, keyed by request id.
+ */
+export const OUTSIDE_REQUESTS_NAMESPACE = 'issue.outside-requests';
+
+/** When each orchestrator last read such text, keyed by orchestrator id. */
+export const OUTSIDE_READS_NAMESPACE = 'issue.outside-reads';
+
+/** When the conversation each orchestrator has now began, keyed by its id. */
+export const ORCHESTRATOR_CONVERSATIONS_NAMESPACE =
+  'orchestrator.conversations';
 
 /** What each source of a job was for when the job was queued. */
 export const JOB_SOURCE_BASES_NAMESPACE = 'job.source-bases';
@@ -482,6 +521,8 @@ export const UNREADABLE =
   '[Cannot be read: encrypted with another master key.]';
 /** A private chat's request title: never the first line of its text. */
 export const PRIVATE_TITLE = 'Private chat';
+/** How long the rewrite of the database file waits for running jobs to end. */
+export const WIPE_WAIT_MS = 24 * 60 * 60_000;
 /** The old rows of private chats sealed in one transaction. */
 export const SEAL_BATCH = 200;
 /** The kv namespace and key that hold the id of the key chats are sealed with. */

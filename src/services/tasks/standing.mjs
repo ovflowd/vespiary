@@ -1,5 +1,7 @@
 /** How far a task is. Nobody sets that: its jobs say it. */
 
+import { scrubText } from '#core/scrub.mjs';
+import { onOneLine } from '#core/text.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
@@ -12,14 +14,20 @@ import { manualReviewStatuses } from '../review/state.mjs';
 /** @import { Work } from '../review/followup-work.mjs' */
 /** @import { PlannedTask, TaskDeps, TaskProgress } from './types.d.ts' */
 /** @typedef {{ state: TaskProgress, reason: string | null, workId: string | null, startable: boolean }} Standing */
+/** @typedef {Pick<PlannedTask, 'id' | 'projectId' | 'stage' | 'personId' | 'jobId'>} Placed What of a task says how far it is */
+
+/** The start of why a task with a failed job waits. */
+export const FAILED = 'Its job failed';
 
 const BUSY = new Set(['queued', ...ACTIVE_STATES]);
 /** A job in one of these can still go on by itself or be resumed. */
 const UNOVER = new Set([...BUSY, 'parked', 'succeeded']);
 
+/** How much of a failed job's error a task says. */
+const ERROR_MAX = 200;
+
 /** Why a job that is over did not get its work done. */
 const ENDED = /** @type {Record<string, string>} */ ({
-  failed: 'Its job failed.',
   cancelled: 'Its job was cancelled.',
   parked: 'Its job is parked.',
 });
@@ -37,7 +45,7 @@ const HELD = /** @type {Record<string, string>} */ ({
  * somebody linked.
  *
  * @param {TaskDeps} deps - The store
- * @param {PlannedTask[]} tasks - The tasks
+ * @param {Placed[]} tasks - The tasks
  * @returns {Promise<Map<string, Row[]>>} The jobs by task
  */
 export const runsOf = async ({ store }, tasks) => {
@@ -48,7 +56,7 @@ export const runsOf = async ({ store }, tasks) => {
   const byId = new Map(tasks.map(task => [task.id, task]));
   const rows = await store.all(
     `SELECT id, project_id, task_id, task_linked, title, kind, mode, state,
-       parent_id, created_by, review_root, review_status, metadata,
+       parent_id, created_by, review_root, review_status, metadata, error,
        EXISTS (SELECT 1 FROM job_relations r
          WHERE r.job_id = jobs.id AND r.relation = 'parent') AS child
      FROM jobs WHERE task_id IN ${sqlList([...byId.keys()])} ORDER BY id`,
@@ -110,7 +118,7 @@ const wroteCommits = job =>
  * Whether a task can be started: it never was, or all that came of that failed,
  * was cancelled or was deleted.
  *
- * @param {PlannedTask} task - The task
+ * @param {Placed} task - The task
  * @param {Row[]} runs - Its jobs
  * @returns {boolean} True when a new job would not do the same work twice
  */
@@ -136,6 +144,16 @@ const atWork = live => {
 };
 
 /**
+ * @param {Row} job - A failed job
+ * @returns {string} That it failed, and what it said went wrong
+ */
+const failureOf = ({ error }) => {
+  const words = error ? onOneLine(scrubText(String(error), ERROR_MAX)) : '';
+
+  return words ? `${FAILED}: ${words}` : `${FAILED}.`;
+};
+
+/**
  * Why finished work, or work that stopped, waits for somebody.
  *
  * @param {Row} job - The job whose outcome is the task's
@@ -144,6 +162,10 @@ const atWork = live => {
  * @returns {string} One sentence
  */
 const waitsBecause = (job, at, work) => {
+  if (job.state === 'failed') {
+    return failureOf(job);
+  }
+
   const ended = ENDED[String(job.state)] ?? HELD[at.landing ?? ''];
 
   if (ended) {
@@ -217,12 +239,12 @@ const progressOf = (runs, works, places) => {
 };
 
 /**
- * @param {PlannedTask} task - The task
+ * @param {Placed} task - The task
  * @param {Row[]} runs - Its jobs
  * @returns {Pick<Standing, 'state' | 'reason' | 'workId'> | null} How far a
- * task is whose jobs say nothing: null when they do
+ * task is whose jobs say nothing: null when they do, never for a closed one
  */
-const settled = (task, runs) => {
+export const settled = (task, runs) => {
   const workId = mainOf(runs)?.id;
   const id = workId ? String(workId) : task.jobId;
 
@@ -240,10 +262,10 @@ const settled = (task, runs) => {
 };
 
 /**
- * How far each task is.
+ * How far each task is, worked out from its jobs.
  *
  * @param {TaskDeps} deps - The store, projects and settings
- * @param {PlannedTask[]} tasks - The tasks
+ * @param {Placed[]} tasks - The tasks
  * @returns {Promise<Map<string, Standing>>} The standing by task
  */
 export const standings = async (deps, tasks) => {

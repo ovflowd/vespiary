@@ -156,6 +156,12 @@ export const SYSTEM_PACKAGES_TARGET = 'system:packages';
 export const SYSTEM_NODE_TARGET = 'system:node';
 
 /**
+ * What `VESPIARY_SUPERVISED` holds under a container's supervisor that checks a
+ * release's build provenance. The one of an older image says 1.
+ */
+export const SUPERVISOR = '2';
+
+/**
  * What `vespiary install system-updates` installs, at fixed paths: the unit
  * the daemon may start, the helper it runs (a root-owned copy of
  * `system-helper.mjs`, with the modules it imports and Node.js's release
@@ -170,6 +176,7 @@ export const SYSTEM_UPDATE_FILES = Object.freeze({
   helperRequest: '/usr/local/libexec/vespiary/system-helper-request.mjs',
   packageRelease: '/usr/local/libexec/vespiary/package-release.mjs',
   helperRelease: '/usr/local/libexec/vespiary/system-helper-release.mjs',
+  provenance: '/usr/local/libexec/vespiary/release-provenance.mjs',
   keyring: '/usr/local/libexec/vespiary/node-release-keys.asc',
   config: '/etc/vespiary/system-update.json',
   polkit: '/etc/polkit-1/rules.d/50-vespiary-system-update.rules',

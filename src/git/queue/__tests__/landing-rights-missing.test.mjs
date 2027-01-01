@@ -460,12 +460,25 @@ for (const change of [
       'keep active target': {},
     }[change];
     assert.ok(override);
-    await t.services.projects.update(repo.p.id, {
+    const patch = {
       pushBranches: change !== 'disable branch pushes',
       source:
         change === 'replace repository' ? `${repo.p.source}-new` : undefined,
       providerOverrides: { ...repo.p.providerOverrides, mergeQueue: override },
-    });
+    };
+    if (patch.source !== undefined) {
+      await assert.rejects(t.services.projects.update(repo.p.id, patch), {
+        code: 'E_FORBIDDEN',
+      });
+    }
+    /** @type {NonNullable<Parameters<typeof t.services.projects.update>[2]>} */
+    const owner = {
+      confirmLoosening: async ({ sentence }) => {
+        assert.equal(change, 'replace repository');
+        assert.match(sentence, /starts its merge queue empty/);
+      },
+    };
+    await t.services.projects.update(repo.p.id, patch, owner);
     await tick(repo.ctx);
     await t.services.eventsLog.sweepAlerts();
     const after = await t.services.eventsLog.recent({ alerts: 'open' });
@@ -494,11 +507,15 @@ for (const change of [
     assert.deepEqual(visited, expected);
 
     if (change !== 'keep active target') {
-      await t.services.projects.update(repo.p.id, {
-        pushBranches: true,
-        source: repo.p.source,
-        providerOverrides: { ...repo.p.providerOverrides, mergeQueue: {} },
-      });
+      await t.services.projects.update(
+        repo.p.id,
+        {
+          pushBranches: true,
+          source: repo.p.source,
+          providerOverrides: { ...repo.p.providerOverrides, mergeQueue: {} },
+        },
+        owner
+      );
       t.clock.advance(MINUTE_MS);
       await tick(repo.ctx);
       const restored = await t.services.eventsLog.recent({ alerts: 'open' });

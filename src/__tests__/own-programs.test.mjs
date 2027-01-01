@@ -14,6 +14,7 @@ import { runAgentInstall } from '#providers/installers.mjs';
 import { canSupervise, runInstaller } from '#providers/login-install.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { runToFile } from '#sources/stream.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -51,6 +52,7 @@ const STARTS = Object.freeze({
   'metrics/host.mjs': 'the GPU probe with runCommand, the others only read',
   'orchestrator/headless.mjs': 'own',
   'orchestrator/launch.mjs': 'has a umask of its own',
+  'providers/acp/bridge.mjs': 'in a job, or in the turn of a live check',
   'providers/login-install.mjs': 'own',
   'providers/login-terminal.mjs': 'own',
   'security/signer.mjs': 'in a job, or the signer',
@@ -91,7 +93,7 @@ describe('a daemon with an agent user', { skip }, () => {
       });
     }
     env.HOME = daemon.home;
-    env.PATH = `${bin}:/usr/bin:/bin`;
+    env.PATH = `${bin}:${SYSTEM_PATH}`;
   });
 
   after(async () => {

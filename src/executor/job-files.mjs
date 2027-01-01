@@ -9,6 +9,7 @@ import { lstatOrNull, readJsonFile, readTextFile } from '#core/fs.mjs';
 import { withoutReports, withoutSeen } from './check-report.mjs';
 import {
   ACCOUNT_DIR,
+  CHECK_WAIT_FILE,
   FIX_ACCOUNT_DIR,
   LAUNCH_FILE,
   LIVE_USAGE_FILE,
@@ -154,6 +155,22 @@ export const readPid = async (paths, item) => {
 };
 
 /**
+ * @param {Paths} paths - The daemon's paths
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<boolean>} Whether its wrapper says that it waits for its
+ * turn to run checks
+ */
+export const waitsForChecks = async (paths, item) => {
+  /** @type {{ attempt?: string } | null | undefined} */
+  const mark = await readJobFile(
+    join(paths.job(item.id).dir, CHECK_WAIT_FILE),
+    null,
+    PID_MAX_BYTES
+  );
+  return Boolean(mark) && ofThisAttempt(mark ?? {}, item);
+};
+
+/**
  * What proves that the wrapper wrote a status.
  *
  * @param {object} status - The status
@@ -296,6 +313,7 @@ export const resetAttempt = async (paths, job) => {
     files.pidfile,
     files.result,
     join(files.dir, STOP_FILE),
+    join(files.dir, CHECK_WAIT_FILE),
   ];
   const logs = [files.output, files.stderr, files.setup];
   const written = [files.prompt, LAUNCH_FILE, WRAPPER_LOG_FILE].map(name =>

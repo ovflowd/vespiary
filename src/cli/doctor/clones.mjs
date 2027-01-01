@@ -51,7 +51,7 @@ export const clonesCheck = async ({ home }) => {
   return {
     ...base,
     status: 'fail',
-    detail: `${damaged.length} empty or broken files, such as ${damaged.slice(0, NAMED_MAX).join(', ')}. The next job of the project moves them aside and downloads the objects again`,
+    detail: `${damaged.length} empty or broken files, such as ${damaged.slice(0, NAMED_MAX).join(', ')}. For a git project, the first job after the daemon starts that is not a review moves them aside and downloads the objects again`,
     data: { files: damaged },
   };
 };

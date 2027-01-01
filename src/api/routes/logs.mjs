@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { hearsEvent, reads } from '#access/feeds.mjs';
 import { matchNode } from '#core/node-name.mjs';
 import {
   ADMIN_EVENT_TYPES,
@@ -158,10 +159,11 @@ const matches = (entry, query) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {LogQuery} query - The filters, the page size and its cursor
- * @param {EventScope} scope - What the caller may hear of an event
+ * @param {{ scope: EventScope, auth: Auth }} caller - What the caller may
+ * hear of an event, and who asks
  * @returns {Promise<{ entries: LogEntry[], next: string | null, exhausted?:false, scanned?:number }>} The page
  */
-const listInScope = async (ctx, query, scope) => {
+const listInScope = async (ctx, query, { scope, auth }) => {
   /** @type {LogEntry[]} */
   const kept = [];
   const limit = query.limit ?? LOG_PAGE;
@@ -181,7 +183,15 @@ const listInScope = async (ctx, query, scope) => {
     await scope.load(events);
 
     for (const [index, entry] of result.entries.entries()) {
-      const shown = await scope.filter(events[index]);
+      // The audit log is let in as a whole (`includeAudit`); each event needs
+      // the read of what it is about.
+      const heard =
+        entry.source === 'audit' || hearsEvent(auth, String(entry.type));
+      let shown = null;
+
+      if (heard) {
+        shown = await scope.filter(events[index]);
+      }
 
       if (shown) {
         const visible = { ...entry, data: shown.data };
@@ -305,7 +315,9 @@ const listLogs = async (ctx, request) => {
     q: query.q,
     since: query.since,
     until: query.until,
-    includeAudit: auth.role === 'admin' || holdsEverywhere(auth, 'manage'),
+    includeAudit:
+      auth.role === 'admin' ||
+      (holdsEverywhere(auth, 'manage') && reads(auth, 'audit:read')),
     hideChats: auth.role !== 'admin',
     excludeTypes: [
       'notification.read',
@@ -313,11 +325,14 @@ const listLogs = async (ctx, request) => {
       ...(auth.role === 'admin' ? [] : ADMIN_EVENT_TYPES),
     ],
   };
-  const scope = await logScope(ctx, auth);
+  const narrowed = await logScope(ctx, auth);
+  // A narrowed token reads through a scope too, which leaves entries out.
+  const scope =
+    narrowed ?? (auth.boxes ? { projects: undefined, ...EVERY_EVENT } : null);
 
   // Relative durations resolve against a different clock on each request.
   const raw = /** @type {{since?:string, until?:string}} */ (request.query);
-  const cursor = continuation(ctx.clock, auth, scope?.projects, {
+  const cursor = continuation(ctx.clock, auth, narrowed?.projects, {
     logs: {
       ...filters,
       limit: undefined,
@@ -327,7 +342,7 @@ const listLogs = async (ctx, request) => {
   });
   filters.before = query.before ? cursor.decode(query.before) : undefined;
   const page = await (scope
-    ? listInScope(ctx, filters, scope)
+    ? listInScope(ctx, filters, { scope, auth })
     : ctx.services.logs.list(filters));
   return { ...page, next: cursor.encode(page.next) };
 };

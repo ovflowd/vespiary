@@ -4,6 +4,8 @@ import { choice, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { fetchProjectNames } from '../jobs.mjs';
 import { registerPlannedTaskCommands } from './planned-tasks.mjs';
+import { registerTaskBoardCommands } from './task-boards.mjs';
+import { registerTaskGoalCommands } from './task-goals.mjs';
 import { registerTaskLinkCommands } from './task-links.mjs';
 import { registerTaskStartCommand } from './task-start.mjs';
 
@@ -146,4 +148,6 @@ export const registerTaskCommands = (io, program) => {
   registerPlannedTaskCommands(io, tasks);
   registerTaskStartCommand(io, tasks);
   registerTaskLinkCommands(io, tasks);
+  registerTaskBoardCommands(io, tasks);
+  registerTaskGoalCommands(io, tasks);
 };

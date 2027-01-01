@@ -1,5 +1,6 @@
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { visibleName } from '../lib/visible-text.mjs';
 import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -73,7 +74,7 @@ export const ChangeList = ({ lines, label }) => {
     ${lines.map(
       line =>
         html`<li>
-          ${line.verb && html`<${Badge} tone=${VERB_TONES[line.verb] ?? 'neutral'} plain=${true}>${line.verb}<//>${' '}`}<code>${line.path}</code>${line.note ? html`${' '}<span class="muted small">${line.note}</span>` : null}
+          ${line.verb && html`<${Badge} tone=${VERB_TONES[line.verb] ?? 'neutral'} plain=${true}>${line.verb}<//>${' '}`}<code>${visibleName(line.path)}</code>${line.note ? html`${' '}<span class="muted small">${line.note}</span>` : null}
         </li>`
     )}
   </ul>`;

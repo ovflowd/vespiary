@@ -23,8 +23,10 @@ import { gitChecks } from './git.mjs';
 import { gpuCheck } from './gpu.mjs';
 import { homeEntriesCheck } from './home-entries.mjs';
 import { limitsCheck } from './limits.mjs';
+import { reviewUserCheck } from './review-user.mjs';
 import { runtimeChecks } from './runtime.mjs';
 import { sandboxCheck } from './sandbox.mjs';
+import { schedulerCheck } from './scheduler.mjs';
 import { systemUpdatesCheck } from './system-updates.mjs';
 import { webauthnCheck } from './webauthn.mjs';
 
@@ -91,7 +93,8 @@ const agentsFor = async (daemon, environment, capacity) => {
 
 /**
  * The checks of what jobs need on this machine: the agent CLIs, Codex's
- * sandbox, the GPU, and names without a cloud's metadata service.
+ * sandbox, the GPU, names without a cloud's metadata service, and the CPU
+ * scheduler.
  *
  * @param {DaemonState} daemon - What the daemon answered
  * @param {DoctorEnvironment} environment - What the local checks use
@@ -110,6 +113,8 @@ const jobChecks = async (daemon, environment) => {
   const gpu = await gpuCheck({ config, env });
   const metadata = await cloudMetadataCheck({ env });
   const port = await agentPortCheck(config);
+  const scheduler = await schedulerCheck({ env });
+  const review = await reviewUserCheck({ config, env });
 
   const checks = [
     ...agents,
@@ -117,6 +122,8 @@ const jobChecks = async (daemon, environment) => {
     gpu,
     metadata,
     port,
+    ...(scheduler ? [scheduler] : []),
+    ...(review ? [review] : []),
     homeEntriesCheck(daemon.environment),
   ];
   if (daemon.settings?.executor?.limits) {

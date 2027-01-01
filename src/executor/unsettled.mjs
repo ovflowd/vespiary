@@ -11,22 +11,37 @@ import { UnresolvedMerge } from './merge-work.mjs';
  * uses `rebase-apply` too, without a branch to return to. */
 const REBASE_STATE = ['rebase-merge', 'rebase-apply/head-name'];
 
+/** Looks for what Git keeps until a rebase ends.
+ * @param {string|null} gitDir - Private Git directory
+ * @returns {Promise<boolean>} Whether a rebase is under way */
+export async function isRebasing(gitDir) {
+  if (!gitDir) {
+    return false;
+  }
+  for (const state of REBASE_STATE) {
+    const found = await pathExists(join(gitDir, state));
+    if (found) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A commit now would miss what the rebase has yet to replay, and would leave
  * the branch where it was.
  * @param {string|null} gitDir - Private Git directory
+ * @param {boolean} [updatingTarget] - Whether a newer target needs integration
  * @returns {Promise<void>}
  * @throws {UnresolvedMerge} While a rebase is under way */
-export async function assertRebased(gitDir) {
-  if (!gitDir) {
-    return;
-  }
-  for (const state of REBASE_STATE) {
-    const underWay = await pathExists(join(gitDir, state));
-    if (underWay) {
-      throw new UnresolvedMerge(
-        'A rebase is unfinished, so nothing is committed. Finish it with git rebase --continue, or undo it with git rebase --abort'
-      );
-    }
+export async function assertRebased(gitDir, updatingTarget = false) {
+  const underWay = await isRebasing(gitDir);
+  if (underWay) {
+    // Neither may ask for Git in the checkout: a job wrote what it reads there.
+    throw new UnresolvedMerge(
+      updatingTarget
+        ? 'The target moved and a rebase is unfinished, so this job cannot go on. Copy any files you need and start a new job. Uncommitted work stays in this checkout. Never run Git there yourself'
+        : 'A rebase is unfinished, so nothing is committed. Retry the job so that its agent can finish or abort the rebase. Never run Git in its checkout yourself'
+    );
   }
 }
 

@@ -9,11 +9,16 @@ import { turnedDownBy } from './approvals.mjs';
 import { commitKey, reviewKey } from './declined.mjs';
 import { candidateGrantReason, carried } from './grant-cover.mjs';
 import { digest } from './policy.mjs';
-import { standsOn, unapprovedBelow } from './range-approval.mjs';
+import {
+  standsOn,
+  unapprovedBelow,
+  unreachedStart,
+} from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './types.d.ts' */
 /** @import { Policy } from './grant-cover.mjs' */
 
@@ -68,6 +73,16 @@ const jobBelow = async (ctx, lane, entry) => {
   }
 };
 
+/** A check repair starts on the target, so the start of the work it repairs
+ * counts too.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {string|undefined} A start that the target lacks */
+const lackingStart = (lane, entry) =>
+  [entry, ...origins(lane, entry)].flatMap(
+    part => part.startCheck?.lacking ?? []
+  )[0];
+
 /** The displayed warning can be redacted. Compare its version, branch identities
  * and the job below independently of the text stored for a person. A request a
  * job filed itself names none of them, so the queue replaces it.
@@ -82,14 +97,19 @@ export async function landingWarning(ctx, lane, entry) {
   const source = bases.get(entry.id);
   const branch = branchWarning(source, lane.base);
   const below = await jobBelow(ctx, lane, entry);
-  // Without a job below, the identity stays that of earlier releases.
-  const facts = [source, lane.base, ...(below ? [below] : [])];
+  // Whoever approves has to know that the rest does not land.
+  const start = below ? undefined : lackingStart(lane, entry);
+  // Without either, the identity stays that of earlier releases.
+  const facts = [source, lane.base, ...[below, start].filter(Boolean)];
   const marker =
-    branch || below
+    branch || below || start
       ? { version: 1, branches: digest(JSON.stringify(facts)) }
       : undefined;
   const note = below && standsOnNote(below);
-  const warning = [branch, note].filter(Boolean).join(' ');
+  const partial =
+    start &&
+    `Only what follows commit \`${start.slice(0, 12)}\` lands, and ${lane.base} lacks changes of that commit.`;
+  const warning = [branch, note, partial].filter(Boolean).join(' ');
   return { warning, marker };
 }
 
@@ -109,6 +129,36 @@ function heldReason(latest, part) {
   return latest?.metadata.byHand
     ? 'Somebody queued or changed its review by hand.'
     : 'Review history requires individual approval.';
+}
+
+/** Work that a combined range takes in starts inside it. The work that a check
+ * repair repairs is looked at too.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Repository
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<string|undefined>} Why less than its review read could
+ * land */
+async function startReason(ctx, project, lane, entry) {
+  for (const part of [entry, ...origins(lane, entry)]) {
+    const { id, candidate, reviewedBase, startCheck } = part;
+    // Nothing lands without a range.
+    if (!candidate || !reviewedBase) {
+      continue;
+    }
+    // Also what a release before this one built.
+    if (!startCheck || startCheck.from !== reviewedBase) {
+      return `Where the review of ${id} started was not compared with ${lane.base}.`;
+    }
+    const { lacking } = startCheck;
+    const open = await unreachedStart(ctx, project, lane, lacking);
+    if (open) {
+      const why = open.queued
+        ? `is in the queue and still missing from ${lane.base}`
+        : `${lane.base} lacks and no approved work reaches`;
+      return `A review started at commit \`${open.commit.slice(0, 12)}\`, which ${why}, so less than the review read could land.`;
+    }
+  }
 }
 
 /** @param {ModuleContext} ctx - Leader
@@ -157,6 +207,8 @@ export async function reviewDecisionReason(ctx, lane, entry, orchestrator) {
       parts.add(origin);
     }
   }
+  const reason = await startReason(ctx, project, lane, entry);
+  return reason ? { reason } : undefined;
 }
 
 /** @param {ModuleContext} ctx - Leader

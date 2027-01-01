@@ -43,6 +43,37 @@ export const jobLine = (job, names) => {
 };
 
 /**
+ * What `queue_list` says of one page: its lines and, with more to come, how to
+ * get them. That the queue is empty it says only when nothing narrowed it.
+ *
+ * @param {string[]} lines - One per job listed
+ * @param {{ total: number, next: string | null }} page - How many jobs match,
+ * and where the next page starts
+ * @param {{ state?: string[], project?: string, search?: string }} args - The
+ * filters asked for
+ * @returns {string} The text
+ */
+export const queueText = (lines, { total, next }, args) => {
+  if (next) {
+    const more = `${total} jobs match. For those after these, pass after: ${next}`;
+
+    return [...lines, more].join('\n');
+  }
+
+  if (lines.length) {
+    return lines.join('\n');
+  }
+
+  if (args.search) {
+    return `No jobs match the search "${args.search}".`;
+  }
+
+  return args.state || args.project
+    ? 'No jobs match these filters.'
+    : 'The queue is empty.';
+};
+
+/**
  * Omit the full prompt and links from job listings to keep results compact.
  *
  * @param {Job} job - The job

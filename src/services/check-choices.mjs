@@ -11,11 +11,18 @@ import { onOneLine, truncate } from '#core/text.mjs';
 
 import { tallyOf } from './check-plan-records.mjs';
 import { localItem } from './check-results.mjs';
-import { checkStepsSchema, listMark, stepsOf } from './check-steps.mjs';
+import {
+  checkStepsSchema,
+  listMark,
+  nameFor,
+  stepsOf,
+} from './check-steps.mjs';
+import { suggestedFor } from './check-trials.mjs';
 import { policyFor as reviewPolicyFor } from './review/policy.mjs';
 
-/** @import { Plans } from './check-plan-records.mjs' */
+/** @import { Plans, Recorded } from './check-plan-records.mjs' */
 /** @import { Step } from './check-steps.mjs' */
+/** @import { Suggested } from './check-trials.mjs' */
 /** @import { Project, Services } from './types.d.ts' */
 /** @import { z } from 'zod' */
 
@@ -27,23 +34,70 @@ import { policyFor as reviewPolicyFor } from './review/policy.mjs';
 /** `skipped` counts landings that did not run it before, `wrong` the times it
  * failed although it was left out.
  * @typedef {{id:string,name:string,command:string,run:Run,alone:boolean,skipped:number,wrong:number}} CheckChoice */
-/** @typedef {{mode:Level,chosen:boolean,unreadable:boolean,queue:boolean,reviewer:boolean,stopped:boolean,record:{held:number,tried:number},steps:CheckChoice[]}} CheckChoices */
+/** A failure of a left-out check. `landed` is false if it was seen before the
+ * change landed, `entry` is missing once its work was deleted.
+ * @typedef {{check:string,at:number,entry?:string,commit:string,red?:string,landed:boolean,repair?:'running'|'landed'|'person'}} WrongChoice */
+/** `suggested` are the questions that a person has not answered yet.
+ * @typedef {{mode:Level,chosen:boolean,unreadable:boolean,queue:boolean,reviewer:boolean,stopped:boolean,record:{held:number,tried:number},steps:CheckChoice[],suggested:Suggested[],wrongs:WrongChoice[]}} CheckChoices */
 
 const COMMAND_MAX = 300;
-/** Leaves room for a number in a name of 60 characters. */
-const NAME_MAX = 55;
+const WRONGS_SHOWN = 20;
 
 /** @param {string} text - A name or a command of the project
  * @returns {string} It without secrets, on one line */
 const shown = text =>
   truncate(onOneLine(scrubText(text, Infinity)), COMMAND_MAX);
 
+/** @param {Recorded} item - Wrongly left out
+ * @returns {WrongChoice['repair']} What Vespiary does or did about it */
+function repairOf({ fix }) {
+  if (fix?.end === 'told') {
+    return 'person';
+  }
+  if (fix?.end === 'landed') {
+    return 'landed';
+  }
+  return fix?.job && !fix.end ? 'running' : undefined;
+}
+
+/** @param {Pick<Services,'jobs'>} services - The work
+ * @param {Plans['list']} plans - Of the project
+ * @returns {Promise<WrongChoice[]>} The newest wrong choices */
+function wrongsOf({ jobs }, plans) {
+  const newest = plans
+    .flatMap(record =>
+      record.left
+        // A trial left nothing out.
+        .filter(item => item.end === 'wrong' && !item.trial)
+        .map(item => ({ record, item, at: record.landedAt ?? record.at }))
+    )
+    .toSorted((a, b) => b.at - a.at)
+    .slice(0, WRONGS_SHOWN);
+  return Promise.all(
+    newest.map(async ({ record: { entry, sha }, item, at }) => {
+      const work = await jobs.get(entry).catch(() => undefined);
+      const repair = repairOf(item);
+      return {
+        check: shown(item.name),
+        at,
+        ...(work && { entry }),
+        commit: sha,
+        ...(item.red && { red: item.red }),
+        landed: Boolean(item.red),
+        ...(repair && { repair }),
+      };
+    })
+  );
+}
+
 /** What the settings of a project say about each check, and what came of
  * leaving checks out. One value of the `kv` table, however many checks.
- * @param {Pick<Services,'settings'|'kv'>} services - Settings and plans
+ * @param {Pick<Services,'settings'|'kv'|'projects'|'jobs'>} services - Settings,
+ * plans and work
  * @param {Project} project - Its stored settings
  * @returns {Promise<CheckChoices>} For the page and the CLI */
-export async function checkChoices({ settings, kv }, project) {
+export async function checkChoices(services, project) {
+  const { settings, kv } = services;
   const defaults = await settings.get('mergeQueue');
   const policy = resolveQueue(defaults, project.providerOverrides);
   const list = stepsOf(policy, project);
@@ -52,12 +106,14 @@ export async function checkChoices({ settings, kv }, project) {
     await kv.get('checks.plans', project.id)
   );
   const plans = stored?.list ?? [];
+  const wrongs = await wrongsOf(services, plans);
   const items = plans.flatMap(record =>
     record.left.map(item => ({ ...item, landed: Boolean(record.landedAt) }))
   );
+  const real = items.filter(item => !item.trial);
   const steps = list.steps.map(step => {
     const id = localItem(step.command);
-    const own = items.filter(item => item.items.includes(id));
+    const own = real.filter(item => item.items.includes(id));
     return {
       id,
       name: shown(step.name),
@@ -68,6 +124,11 @@ export async function checkChoices({ settings, kv }, project) {
       skipped: own.filter(item => item.landed && !item.on).length,
       wrong: own.filter(item => item.end === 'wrong').length,
     };
+  });
+  const suggested = await suggestedFor(services, project, {
+    policy,
+    steps: list.steps,
+    records: plans,
   });
   return {
     mode: steps.some(step => step.run !== 'always') ? 'needed' : 'everything',
@@ -81,22 +142,9 @@ export async function checkChoices({ settings, kv }, project) {
     stopped: stored?.off?.mark === listMark(project),
     record: tallyOf(plans),
     steps,
+    suggested,
+    wrongs,
   };
-}
-
-/** @param {string[]} command - A check
- * @param {Set<string>} taken - Names in use
- * @returns {string} A name for its step, from the command */
-function nameFor(command, taken) {
-  const words = scrubText(command.join(' '), Infinity)
-    .replaceAll(/[^\w.-]+/g, ' ')
-    .replace(/^\W+/, '');
-  const base = words.slice(0, NAME_MAX).trim() || 'check';
-  let name = base;
-  for (let i = 2; taken.has(name); i++) {
-    name = `${base} ${i}`;
-  }
-  return name;
 }
 
 /** @param {Project} project - Its stored settings
@@ -135,6 +183,10 @@ function assertChoosable({ mode, runs = {}, alone = {} }, known, list) {
   }
 }
 
+/** @param {Step} step - Of the list
+ * @returns {boolean} Whether it may be left out before a landing */
+const leaves = step => step.run !== 'always';
+
 /** @param {Map<string,Step>} listed - The steps, by the id of their check
  * @param {Record<string,boolean>} alone - What somebody chose
  * @param {boolean} all - Whether every check runs */
@@ -166,7 +218,9 @@ export async function chosenOverrides({ settings }, project, choice) {
   const defaults = await settings.get('mergeQueue');
   const { checks } = resolveQueue(defaults, project.providerOverrides);
   const known = new Map(checks.map(command => [localItem(command), command]));
-  assertChoosable(choice, known, before);
+  // With no check left out, `checkAll` only says that a person chose it.
+  const off = before.checkAll && before.steps.some(leaves);
+  assertChoosable(choice, known, { ...before, checkAll: off });
   // A step whose check is gone would make the list unwritable.
   const listed = new Map(
     before.steps.flatMap(step => {
@@ -197,7 +251,7 @@ export async function chosenOverrides({ settings }, project, choice) {
       );
     }
   };
-  const some = [...listed.values()].some(step => step.run !== 'always');
+  const some = [...listed.values()].some(leaves);
   const every =
     mode === 'needed' && !some
       ? [...known.keys()].map(
@@ -208,10 +262,10 @@ export async function chosenOverrides({ settings }, project, choice) {
     set(id, run);
   }
   const { checkAll: was, ...list } = before;
+  // Stored also where nothing is left out: no check is tried then.
   const all =
-    mode === 'everything'
-      ? [...listed.values()].some(step => step.run !== 'always')
-      : mode !== 'needed' && was;
+    mode === 'everything' ||
+    (mode !== 'needed' && was && (off || ![...listed.values()].some(leaves)));
   setAlone(listed, alone, Boolean(all));
   const steps = [...listed.values()];
   const next = { ...list, steps, ...(all && { checkAll: true }) };

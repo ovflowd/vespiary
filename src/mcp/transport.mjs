@@ -7,6 +7,7 @@ import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { bearerChallenge, issuerOf } from '#api/auth/oauth/site.mjs';
 import { isPerson, rightsOf } from '#api/auth/rights.mjs';
 import { MCP_ROLES } from '#api/constants.mjs';
+import { callerOf } from '#api/in-progress.mjs';
 import {
   forbidden,
   invalid,
@@ -16,12 +17,14 @@ import {
 
 import {
   JSONRPC_INTERNAL_ERROR,
+  JSONRPC_INVALID_REQUEST,
   JSONRPC_SERVER_ERROR,
+  NO_BATCH_SINCE,
   ROLE_HEADER,
   SESSION_ROLES,
   STDIO_ROLES,
 } from './constants.mjs';
-import { buildMcpServer, clientOf } from './server.mjs';
+import { buildMcpServer, clientOf, isWithheld } from './server.mjs';
 import { callerData } from './tools/audit.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -31,7 +34,10 @@ import { callerData } from './tools/audit.mjs';
 /** @import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js' */
 /** @import { McpClient, McpSession, McpSessions } from './types.d.ts' */
 
-/** @typedef {{ ctx: ModuleContext, sessions: McpSessions, log: ModuleContext['log'] }} TransportDeps */
+/**
+ * @typedef {{ ctx: ModuleContext, sessions: McpSessions,
+ * log: ModuleContext['log'], inProgress: FastifyInstance['inProgress'] }} TransportDeps
+ */
 /** @typedef {{ auth: Auth, request: FastifyRequest, reply: FastifyReply }} Exchange */
 
 const SESSION_HEADER = 'mcp-session-id';
@@ -120,6 +126,7 @@ const ownerOf = auth => {
       auth.tokenId ?? auth.sessionKey,
       auth.personId,
       rightsOf(auth),
+      auth.boxes ?? null,
     ]);
   }
   if (auth.scope?.startsWith(OAUTH_SCOPE_PREFIX)) {
@@ -220,6 +227,46 @@ const handOver = async ({ log }, reply, handle) => {
 };
 
 /**
+ * How a caller's tool calls and reads are counted while they run.
+ *
+ * @param {TransportDeps} deps - The counts
+ * @param {Auth} auth - The caller
+ * @returns {() => () => void} Starts a count, and returns what ends it
+ */
+const workOf =
+  ({ inProgress }, auth) =>
+  () =>
+    inProgress.work(callerOf(auth));
+
+/**
+ * The requests a POST holds: its messages that want an answer.
+ *
+ * @param {unknown} body - A JSON-RPC message, or a batch of them
+ * @returns {number} How many
+ */
+const requestsIn = body =>
+  /** @type {any[]} */ ([body].flat()).filter(
+    message => typeof message?.method === 'string' && message.id !== undefined
+  ).length;
+
+/**
+ * Whether a POST is a batch from a client whose protocol revision has none.
+ * One that names no revision is older, and has to be answered.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {boolean} True when it is refused
+ */
+const refusedBatch = request => {
+  const version = request.headers['mcp-protocol-version'];
+
+  return (
+    Array.isArray(request.body) &&
+    typeof version === 'string' &&
+    version >= NO_BATCH_SINCE
+  );
+};
+
+/**
  * Answers one POST with its own server and transport, statelessly, with a
  * JSON response: any node of a cluster can answer any call.
  *
@@ -228,11 +275,10 @@ const handOver = async ({ log }, reply, handle) => {
  * @returns {Promise<void>}
  */
 const stateless = async (deps, { auth, request, reply }) => {
-  const server = buildMcpServer(
-    deps.ctx,
-    auth,
-    clientOf({ name: request.headers['user-agent'] })
-  );
+  const server = buildMcpServer(deps.ctx, auth, {
+    client: clientOf({ name: request.headers['user-agent'] }),
+    work: workOf(deps, auth),
+  });
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -299,7 +345,10 @@ const openSession = async (deps, { auth, request, reply }) => {
   const client = clientOf(
     /** @type {any} */ (request.body)?.params?.clientInfo
   );
-  const server = buildMcpServer(ctx, auth, client);
+  const server = buildMcpServer(ctx, auth, {
+    client,
+    work: workOf(deps, auth),
+  });
   /** @type {StreamableHTTPServerTransport} */
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: randomUUID,
@@ -343,6 +392,29 @@ const openSession = async (deps, { auth, request, reply }) => {
 };
 
 /**
+ * Tells the token guard of a call of a tool the caller may not use, which the
+ * server only answers as not found.
+ *
+ * @param {TransportDeps} deps - The services
+ * @param {Auth} auth - The caller
+ * @param {unknown} body - The JSON-RPC message, or a batch of them
+ * @returns {void}
+ */
+const markWithheld = ({ ctx }, auth, body) => {
+  const withheld = [body]
+    .flat()
+    .some(
+      (/** @type {any} */ message) =>
+        message?.method === 'tools/call' &&
+        isWithheld(message.params?.name, auth)
+    );
+
+  if (withheld) {
+    ctx.services.tokenGuard.mark('refused');
+  }
+};
+
+/**
  * Routes a POST: to the session it names, to a new session, or to a
  * stateless server.
  *
@@ -354,6 +426,20 @@ const openSession = async (deps, { auth, request, reply }) => {
 const post = async (deps, request, reply) => {
   const auth = mcpCaller(request);
   const id = request.headers[SESSION_HEADER];
+
+  markWithheld(deps, auth, request.body);
+  if (refusedBatch(request)) {
+    await reply.status(400).send({
+      jsonrpc: '2.0',
+      error: {
+        code: JSONRPC_INVALID_REQUEST,
+        message: 'no batches in this protocol version: send one message',
+      },
+      id: null,
+    });
+
+    return;
+  }
 
   if (typeof id === 'string') {
     const session = sessionOf(deps, id, auth);
@@ -429,7 +515,12 @@ const challenge = async (ctx, request, reply, payload) => {
  */
 export const registerMcpRoutes = async (app, ctx, sessions) => {
   /** @type {TransportDeps} */
-  const deps = { ctx, sessions, log: ctx.log.child({ component: 'mcp' }) };
+  const deps = {
+    ctx,
+    sessions,
+    log: ctx.log.child({ component: 'mcp' }),
+    inProgress: app.inProgress,
+  };
 
   await app.register(async scope => {
     scope.addHook('onSend', (request, reply, payload) =>
@@ -447,9 +538,17 @@ export const registerMcpRoutes = async (app, ctx, sessions) => {
       },
     };
 
-    scope.post('/mcp', guarded, (request, reply) => post(deps, request, reply));
+    // Each tool call and read counts itself: the SDK goes on with one whose
+    // caller hung up, and never says when it ends.
+    const posted = {
+      ...guarded,
+      config: { inProgress: { weigh: requestsIn, ownWork: true } },
+    };
+    const ended = { ...guarded, config: { inProgress: { ownWork: true } } };
+
+    scope.post('/mcp', posted, (request, reply) => post(deps, request, reply));
     scope.get('/mcp', notAllowed);
-    scope.delete('/mcp', guarded, (request, reply) =>
+    scope.delete('/mcp', ended, (request, reply) =>
       remove(deps, request, reply)
     );
   });

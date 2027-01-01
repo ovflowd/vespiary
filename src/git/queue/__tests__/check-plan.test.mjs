@@ -12,6 +12,7 @@ import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { control } from '../control.mjs';
+import { digest, laneKey } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { targetOf } from './merge-repo.mjs';
 import {
@@ -204,6 +205,34 @@ async function after(repo) {
     await repo.serve();
     await processProject(repo.ctx, repo.p);
   }
+}
+
+/** @param {TestServices} t - Scratch home
+ * @param {Lab} repo - Queue */
+async function repairsOn(t, repo) {
+  const { projects } = t.services;
+  const { providerOverrides } = await projects.get(repo.p.id);
+  repo.p = await projects.update(repo.p.id, {
+    providerOverrides: { ...providerOverrides, ciRepair: { enabled: true } },
+  });
+}
+
+/** @param {Lab} repo - Queue
+ * @returns {Promise<any>} As `after`, but with the repair left to the test,
+ * which gets it as it was leased */
+async function afterButRepair(repo) {
+  let repair;
+  for (let pass = 0; pass < 3; pass++) {
+    await repo.serve(undefined, job => {
+      if (job.createdBy !== 'ci-repair') {
+        return false;
+      }
+      repair = job;
+      return true;
+    });
+    await processProject(repo.ctx, repo.p);
+  }
+  return repair;
 }
 
 /** @param {any} job - Leased
@@ -492,7 +521,7 @@ for (const driver of DRIVERS) {
   it(`leaves a check out and runs it after landing (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { repo } = await planned(t);
-    const deps = { ...t, settings: t.services.settings };
+    const deps = { ...t, ...t.services };
     const question = await planQuestion(/** @type {any} */ (deps), repo.p);
     assert.match(
       String(question),
@@ -511,7 +540,7 @@ for (const driver of DRIVERS) {
       ]),
       [['e2e', 'skip', 97]]
     );
-    assert.equal(entry.plan.sure, 97);
+    assert.deepEqual(entry.plan.left[0].proof, { held: 0, tried: 0 });
     const ran = await ranOf(repo, entry);
     assert.deepEqual(ran, [test]);
     assert.deepEqual(entry.results, ['ok']);
@@ -561,6 +590,91 @@ for (const driver of DRIVERS) {
     const ran = await ranOf(repo, second);
     assert.deepEqual(ran, [test, e2e]);
   });
+
+  it(`repairs a check that fails after landing, and lands that unasked (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo, broken } = await planned(t);
+    await repairsOn(t, repo);
+    broken.add('npm run e2e');
+    const id = await submit(repo, 'a');
+    await settled(repo, id);
+    const job = await afterButRepair(repo);
+    const told = await alerts(repo, 'checks.left-out');
+    assert.match(told[0], /was thought not to need it\. Vespiary will try/);
+    assert.ok(job);
+
+    // A pass of the same moment as the failure would not end the red.
+    t.clock.advance(60_000);
+    broken.clear();
+    const start = await repo.run('rev-parse', 'main');
+    await repo.work('fetch', '-q', 'origin');
+    await repo.work('switch', '-qC', 'fix', start);
+    await repo.commit('fix', { fix: 'fix\n' });
+    const head = await repo.work('rev-parse', 'HEAD');
+    const mergeBranch = `vespiary/${job.id}`;
+    await repo.work(
+      'push',
+      '-q',
+      'origin',
+      `${head}:refs/heads/${mergeBranch}`
+    );
+    await repo.queue.complete(job.id, String(job.leaseToken), {
+      resultSummary: 'Done',
+      metadata: {
+        mergeSource: digest(repo.source),
+        committed: true,
+        commit: head,
+        baseCommit: start,
+        pushed: true,
+        mergeBranch,
+      },
+    });
+    await repo.review({ id: job.id, head });
+    const fix = await settled(repo, job.id);
+    assert.equal(fix.state, 'landed', fix.reason);
+    await after(repo);
+
+    const stored = await plans(repo);
+    assert.equal(stored.list[0].left[0].fix.end, 'landed');
+    const byHand = await alerts(repo, 'Fix a failed check by hand');
+    assert.deepEqual(byHand, []);
+  });
+
+  for (const [who, starts] of /** @type {const} */ ([
+    ['the queue stopped itself', 1],
+    ['a person paused it', 0],
+  ])) {
+    it(`repairs a left-out check where ${who} (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { repo, broken } = await planned(t, undefined, {
+        pauseOnRedBase: true,
+      });
+      await repairsOn(t, repo);
+      broken.add('npm run e2e');
+      const id = await submit(repo, 'a');
+      // Landed, with what was left out still to run.
+      await landedWhileRunning(repo, 'b');
+      await settled(repo, id);
+      const key = laneKey(repo.p, 'main');
+      const lane = /** @type {any} */ (
+        await t.services.kv.get('merge.queue', key)
+      );
+      await t.services.kv.set('merge.queue', key, {
+        ...lane,
+        paused: true,
+        ...(starts && { stoppedItself: true }),
+      });
+      await repo.release();
+      await afterButRepair(repo);
+
+      const found = await t.store.all(
+        "SELECT id FROM jobs WHERE created_by='ci-repair'"
+      );
+      assert.equal(found.length, starts);
+      const [told] = await alerts(repo, 'checks.left-out');
+      assert.match(told, /a person approves each landing, also of the repair/);
+    });
+  }
 
   it(`keeps what the list does not let go without a person, and fails it (${driver})`, async () => {
     await using t = await createTestServices({ driver });
@@ -768,12 +882,17 @@ for (const driver of DRIVERS) {
     assert.equal(told.length, 1);
     const current = await projects.get(repo.p.id);
     const list = /** @type {any} */ (current.providerOverrides.checkSteps);
-    repo.p = await projects.update(repo.p.id, {
-      providerOverrides: {
-        ...current.providerOverrides,
-        checkSteps: { ...list, everything: ['nothing'] },
+    // As an owner on the dashboard writes it.
+    repo.p = await projects.update(
+      repo.p.id,
+      {
+        providerOverrides: {
+          ...current.providerOverrides,
+          checkSteps: { ...list, everything: ['nothing'] },
+        },
       },
-    });
+      { restartsPlans: true }
+    );
     await activateGrant(repo);
     const second = await submit(repo, 'b');
     const next = await settled(repo, second);

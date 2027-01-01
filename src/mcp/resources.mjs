@@ -3,6 +3,7 @@ import {
   readScope,
   withVisibleParents,
 } from '#api/auth/scope/visibility.mjs';
+import { callerOfTool } from '#api/auth/token-boxes.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
 import { clusterView } from '#cluster/health.mjs';
 
@@ -13,6 +14,11 @@ import { liveSnapshot, renderSnapshot } from './tools/snapshot.mjs';
 /** @import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js' */
 /** @import { Auth, Role } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+
+/**
+ * @typedef {(handler: (uri: URL) => Promise<ReturnType<typeof resourceText>>) =>
+ * (uri: URL) => Promise<ReturnType<typeof resourceText>>} Counted
+ */
 
 /**
  * The roles people's own clients hold. They get the status and node
@@ -43,39 +49,20 @@ const resourceText = (uri, mimeType, text) => ({
  * @param {McpServer} server - The MCP server
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
+ * @param {Counted} counted - Counts the calls of a read that takes much
  * @returns {void}
  */
-const registerPeopleResources = (server, ctx, auth) => {
-  server.registerResource(
-    'status',
-    RESOURCES.status,
-    {
-      title: 'Live status',
-      description:
-        'Orchestrator state, running jobs and their progress, the head of the queue, unacknowledged jobs, pending ' +
-        'approvals, open requests, usage today and node health (what get_live_status returns)',
-      mimeType: 'text/markdown',
-    },
-    async uri => {
-      const call = {
-        ctx,
-        services: ctx.services,
-        auth,
-        actor: { by: auth.actor },
-        log: ctx.log,
-        client: null,
-        elicit: null,
-      };
-      const snapshot = await liveSnapshot(call);
-      const names = await projectNames(ctx.services);
+const registerPeopleResources = (server, ctx, auth, counted) => {
+  // A narrowed token reads each resource under the switches of its tool.
+  const reader = callerOfTool(auth, 'get_live_status');
 
-      return resourceText(
-        uri,
-        'text/markdown',
-        renderSnapshot(snapshot, names)
-      );
-    }
-  );
+  if (reader) {
+    registerStatusResource(server, ctx, reader, counted);
+  }
+
+  if (!callerOfTool(auth, 'nodes_list')) {
+    return;
+  }
 
   server.registerResource(
     'nodes',
@@ -95,6 +82,48 @@ const registerPeopleResources = (server, ctx, auth) => {
 };
 
 /**
+ * Registers the live status.
+ *
+ * @param {McpServer} server - The MCP server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Auth} auth - Who reads it
+ * @param {Counted} counted - Counts the calls of a read that takes much
+ * @returns {void}
+ */
+const registerStatusResource = (server, ctx, auth, counted) => {
+  server.registerResource(
+    'status',
+    RESOURCES.status,
+    {
+      title: 'Live status',
+      description:
+        'Orchestrator state, running jobs and their progress, the head of the queue, unacknowledged jobs, pending ' +
+        'approvals, open requests, usage today and node health (what get_live_status returns)',
+      mimeType: 'text/markdown',
+    },
+    counted(async uri => {
+      const call = {
+        ctx,
+        services: ctx.services,
+        auth,
+        actor: { by: auth.actor },
+        log: ctx.log,
+        client: null,
+        elicit: null,
+      };
+      const snapshot = await liveSnapshot(call);
+      const names = await projectNames(ctx.services);
+
+      return resourceText(
+        uri,
+        'text/markdown',
+        renderSnapshot(snapshot, names)
+      );
+    })
+  );
+};
+
+/**
  * Registers the board, the queue for read roles, and the live status and
  * nodes for people's clients. Runner sessions get none: anyone in the
  * claude.ai organization can start one, so they see only the clipped board
@@ -103,14 +132,15 @@ const registerPeopleResources = (server, ctx, auth) => {
  * @param {McpServer} server - The MCP server
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
+ * @param {Counted} counted - Counts the calls of a read that takes much
  * @returns {void}
  */
-export const registerResources = (server, ctx, auth) => {
+export const registerResources = (server, ctx, auth, counted) => {
   if (auth.role === 'runner') {
     return;
   }
 
-  if (!isProjectLimited(auth)) {
+  if (!isProjectLimited(auth) && callerOfTool(auth, 'get_status')) {
     server.registerResource(
       'board',
       RESOURCES.board,
@@ -135,6 +165,27 @@ export const registerResources = (server, ctx, auth) => {
     return;
   }
 
+  const queueReader = callerOfTool(auth, 'queue_list');
+
+  if (queueReader) {
+    registerQueueResource(server, ctx, queueReader, counted);
+  }
+
+  if (PEOPLE_ROLES.includes(auth.role)) {
+    registerPeopleResources(server, ctx, auth, counted);
+  }
+};
+
+/**
+ * Registers the queue.
+ *
+ * @param {McpServer} server - The MCP server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Auth} auth - Who reads it
+ * @param {Counted} counted - Counts the calls of a read that takes much
+ * @returns {void}
+ */
+const registerQueueResource = (server, ctx, auth, counted) => {
   server.registerResource(
     'queue',
     RESOURCES.queue,
@@ -144,7 +195,7 @@ export const registerResources = (server, ctx, auth) => {
         'Queued, leased, running and parked jobs in scheduling order (JSON, without prompts)',
       mimeType: 'application/json',
     },
-    async uri => {
+    counted(async uri => {
       const projectIds = await readScope(ctx.services, auth);
       const listed = await ctx.services.queue.list({ projectIds });
       const jobs = await withVisibleParents(ctx.services, auth, listed);
@@ -154,10 +205,6 @@ export const registerResources = (server, ctx, auth) => {
         'application/json',
         JSON.stringify({ jobs: jobs.map(jobSummary) })
       );
-    }
+    })
   );
-
-  if (PEOPLE_ROLES.includes(auth.role)) {
-    registerPeopleResources(server, ctx, auth);
-  }
 };

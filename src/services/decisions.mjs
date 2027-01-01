@@ -1,5 +1,5 @@
 import { conflict, notFound } from '#core/errors.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { countPending, toApproval } from './approval-read.mjs';
 import { DECISION_KIND } from './constants.mjs';
@@ -85,6 +85,32 @@ const tryReviewSeries = async ({ store }, root) => {
   return Boolean(result?.locked);
 };
 
+/** @param {string} series - SQL of a series id
+ * @returns {string} SQL of when its owner stopped it, over its `own` grant */
+const stoppedAt = series => `COALESCE(own.cancelled_at,
+  (SELECT MAX(g.cancelled_at) FROM legacy_review_series gap
+    JOIN legacy_review_series earlier ON earlier.project_id = gap.project_id
+      AND COALESCE(earlier.missing_id, earlier.series_id) < gap.missing_id
+    JOIN review_extensions g ON g.job_id = earlier.series_id
+    WHERE gap.series_id = ${series}))`;
+
+/** @param {Pick<ServiceDeps, 'store'>} deps - Store and per-series decisions
+ * @param {string[]} ids - Other jobs that are shown
+ * @returns {Promise<Set<string>>} Those of them and of the queued jobs that are
+ * reviews of a series the owner stopped, asked at once */
+export const stoppedReviews = async ({ store }, ids) => {
+  const shown = ids.length ? ` OR j.id IN ${sqlList(ids)}` : '';
+  const rows = await store.all(
+    `SELECT j.id FROM jobs j
+      LEFT JOIN review_extensions own
+        ON own.job_id = COALESCE(j.review_series_id, j.id)
+      WHERE j.kind = 'review' AND (j.state = 'queued'${shown})
+        AND ${stoppedAt('COALESCE(j.review_series_id, j.id)')} IS NOT NULL`,
+    ids
+  );
+  return new Set(rows.map(row => String(row.id)));
+};
+
 /** @param {Pick<ServiceDeps, 'store'>} deps - Store and per-series decisions
  * @param {string} id - Job within the work item
  * @param {boolean|'try'} [lock] - Serialize with decisions within an open transaction
@@ -101,12 +127,7 @@ export const reviewGrants = async (deps, id, lock = false) => {
     await lockReviewSeries(deps, root);
   }
   const grants = await deps.store.get(
-    `SELECT own.rounds, COALESCE(own.cancelled_at,
-      (SELECT MAX(g.cancelled_at) FROM legacy_review_series gap
-        JOIN legacy_review_series earlier ON earlier.project_id = gap.project_id
-          AND COALESCE(earlier.missing_id, earlier.series_id) < gap.missing_id
-        JOIN review_extensions g ON g.job_id = earlier.series_id
-        WHERE gap.series_id = roots.id)) AS cancelled_at
+    `SELECT own.rounds, ${stoppedAt('roots.id')} AS cancelled_at
       FROM (SELECT CAST(? AS TEXT) AS id) roots
       LEFT JOIN review_extensions own ON own.job_id = roots.id`,
     [root]

@@ -11,6 +11,7 @@ import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { keepQuotedIssueWork } from '../tasks/words.mjs';
 import { baseFor, workBases } from '../work-base.mjs';
+import { assertClaimable } from './followup-claim.mjs';
 import {
   allowedTests,
   countTestJob,
@@ -73,23 +74,6 @@ async function lockChoice({ store }, project) {
       "SELECT pg_advisory_xact_lock(hashtext('vespiary.followups:' || ?))",
       [project]
     );
-  }
-}
-
-/** Without its marker a job would show a person's notes to the whole project.
- * @param {Deps} deps - Services
- * @param {Followup[]} items - Follow-ups for one job */
-async function assertQuotable({ store }, items) {
-  for (const item of items) {
-    const row = await store.get(
-      `SELECT 1 FROM review_followups f WHERE f.id=? AND ${quotable}`,
-      [item.id]
-    );
-    if (!row) {
-      throw conflict(
-        'This private follow-up quotes work that was deleted, so Vespiary cannot tell whose notes it holds. Fix it yourself or dismiss it.'
-      );
-    }
   }
 }
 
@@ -161,7 +145,7 @@ async function claim(
 ) {
   const targets = await targetsOf(deps, items);
   const baseRef = sharedBase(targets, items);
-  await assertQuotable(deps, items);
+  await assertClaimable(deps, items);
   const prompt = jobPrompt(items, note);
   const repair = repairJob(items, actor);
   const request = {

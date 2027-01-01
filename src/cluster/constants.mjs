@@ -2,6 +2,9 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 export const LEADER_LEASE = 'leader';
 
+export const LABELS_KEPT =
+  'the primary leases by the labels it holds for this node, not by cluster.labels: change them with `vespiary nodes labels` on the primary';
+
 /**
  * Spec §14: TTL 20 s, renewed every 5 s; a leader that cannot renew for more
  * than TTL/2 steps down, which leaves the other half of the TTL for its
@@ -223,6 +226,12 @@ export const COPY_MAX_AGE_MS = DAY_MS;
 /** How often a node saves that its unchanged copy was confirmed. */
 export const COPY_CONFIRM_MS = HOUR_MS;
 
+/**
+ * The primary takes `agentTrailer` in a lease: the node fills in `{agent}` in a
+ * commit trailer. One that does not say gets no writing job that needs it.
+ */
+export const AGENT_TRAILER_FEATURE = 'agent-trailer';
+
 export const PRIMARY_FEATURES = Object.freeze([
   ROLLOUT_FEATURE,
   GIT_GRANTS_FEATURE,
@@ -244,4 +253,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   RECORD_BATCHES_FEATURE,
   NODE_COPY_FEATURE,
   HELD_PROJECTS_FEATURE,
+  AGENT_TRAILER_FEATURE,
 ]);

@@ -5,6 +5,11 @@ import { it } from 'node:test';
 
 import { git } from '#test/executor.mjs';
 
+import {
+  assistedRewrite,
+  commitMessage,
+  namesAgent,
+} from '../commit-message.mjs';
 import { commitAll, isolated, job } from './fixtures/checkout.mjs';
 
 /** @import {TestContext} from 'node:test' */
@@ -77,4 +82,91 @@ it('keeps a plain title where the target has plain subjects', async t => {
   const { error } = await finalize(workspace, task);
   assert.equal(error, null);
   assert.equal(subject(workspace.cwd), 'Fix the login form');
+});
+
+it('says which agent assisted, also for a squash the queue composes', async () => {
+  const trailers = { 'Assisted-by': '{agent}', Tool: '{model}' };
+  const task = job('j_agent', { provider: 'claude' });
+  const own = await commitMessage({
+    job: task,
+    model: 'claude-opus-5-6',
+    trailers,
+  });
+  assert.match(
+    own,
+    /\nAssisted-by: Claude Opus 5\.6 <noreply@anthropic\.com>\nTool: claude-opus-5-6$/
+  );
+  const squashed = await commitMessage({
+    job: task,
+    model: null,
+    agent: { provider: 'codex', model: 'gpt-6.2-sol' },
+    trailers,
+  });
+  assert.match(
+    squashed,
+    /\nAssisted-by: OpenAI Codex with GPT 6\.2 Sol <noreply@openai\.com>\n/
+  );
+});
+
+it('takes every agent placeholder from who did the work', async () => {
+  const message = await commitMessage({
+    job: job('j_agent', { provider: 'claude' }),
+    model: 'claude-opus-5-6',
+    agent: { provider: 'codex', model: 'gpt-6.2-sol' },
+    trailers: { 'Assisted-by': '{provider}/{model}' },
+  });
+  assert.match(message, /\nAssisted-by: codex\/gpt-6\.2-sol$/);
+});
+
+it('says of a squash what the leader resolved, whatever this node lists', async () => {
+  const identity = 'Claude Opus 9 <noreply@anthropic.com>';
+  const message = await commitMessage({
+    job: job('j_agent', { provider: 'claude' }),
+    model: null,
+    agent: { provider: 'claude', model: 'claude-opus-9', identity },
+    trailers: { 'Assisted-by': '{agent}' },
+  });
+  assert.ok(message.endsWith(`\nAssisted-by: ${identity}`), message);
+});
+
+it('counts any Assisted-by trailer as naming the agent', () => {
+  assert.equal(namesAgent({ providerOverrides: {} }), false);
+  assert.equal(
+    namesAgent({ providerOverrides: { commitTrailers: { Tool: 'x' } } }),
+    false
+  );
+  assert.equal(
+    namesAgent({
+      providerOverrides: { commitTrailers: { 'assisted-by': '{provider}' } },
+    }),
+    true
+  );
+});
+
+it('corrects no commit of the merge queue, nor one of a project without the line', () => {
+  const task = { ...job('j_own', { provider: 'claude' }), createdBy: 'test' };
+  const trailers = { 'Assisted-by': '{agent}' };
+  assert.equal(
+    assistedRewrite({ job: task, model: null, trailers: { Tool: 'x' } }),
+    undefined
+  );
+  const queued = { ...task, createdBy: 'merge-queue' };
+  assert.equal(
+    assistedRewrite({ job: queued, model: null, trailers }),
+    undefined
+  );
+  const reword = assistedRewrite({ job: task, model: null, trailers });
+  const line = 'Assisted-by: Claude Code <noreply@anthropic.com>';
+  assert.equal(
+    reword?.(
+      '\n\nfix: a\n\nCo-authored-by: Codex <noreply@openai.com>\nco-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\n'
+    ),
+    `\n\nfix: a\n\n${line}\n`
+  );
+  const named = `\n\nfix: a\n\n${line}\n`;
+  assert.equal(reword?.(named), named);
+  assert.equal(
+    reword?.('\n\nfix: a\n\nAssisted-by: Somebody Else\nassisted-by: Me\n'),
+    named
+  );
 });

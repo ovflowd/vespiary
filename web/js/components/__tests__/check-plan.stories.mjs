@@ -22,6 +22,7 @@ const plan = {
       sure: 97,
       text: 'Only the price model changed.',
       stopped: 2,
+      proof: { held: 33, tried: 34 },
     },
     {
       name: 'unit',
@@ -30,13 +31,11 @@ const plan = {
       text: '',
       files: ['test/price.test.js', 'test/cart.test.js'],
       stopped: 0,
+      proof: { held: 3, tried: 3 },
     },
   ],
   kept: [{ name: 'upgrade', why: 'it failed in this work before' }],
   of: 4,
-  sure: 96,
-  held: 2,
-  tried: 3,
 };
 
 /** @param {CheckPlanShown} shown - What the queue noted
@@ -59,20 +58,28 @@ const story = (shown, label, says) => ({
 
 export const WouldLeaveOut = story(
   plan,
-  'Would leave out 2 of 4 checks · 96 %',
+  'Would leave out 2 of 4 checks · not measured yet (3 of 10)',
   [
     /e2e: left out, reviewer 97 % sure/,
     /stopped 2 changes/,
+    /right 33 of 34 times/,
     /unit: only 2 test files/,
     /upgrade runs: it failed/,
-    /too few earlier plans/,
+    /Least proven: unit/,
   ]
 );
 
 export const CheckedAgainstResults = story(
-  { ...plan, sure: 83, held: 10, tried: 12 },
-  'Would leave out 2 of 4 checks · 83 %',
-  [/10 of 12 earlier plans held/]
+  { ...plan, left: [{ ...plan.left[0], proof: { held: 10, tried: 12 } }] },
+  'Would leave out 1 of 4 checks · right 10 of 12 times',
+  [/right 10 of 12 times/]
+);
+
+/** A plan that an older release stored has no counts. */
+export const WithoutCounts = story(
+  { ...plan, left: plan.left.map(({ proof: _proof, ...item }) => item) },
+  'Would leave out 2 of 4 checks',
+  [/e2e: left out/]
 );
 
 export const LeftOutCheckFailed = story(
@@ -82,14 +89,14 @@ export const LeftOutCheckFailed = story(
 );
 
 export const RunsEveryCheck = story(
-  { ...plan, left: [], sure: null },
+  { ...plan, left: [] },
   'Would run every check',
   [/the queue runs every check/]
 );
 
 export const LeftOut = story(
   { ...plan, followed: true },
-  'Left out 1 of 4 checks · 96 %',
+  'Left out 1 of 4 checks · not measured yet (3 of 10)',
   [
     /e2e: left out/,
     /unit: runs whole, though it needs only 2 test files/,
@@ -99,7 +106,7 @@ export const LeftOut = story(
 
 export const StoppedFollowing = story(
   { ...plan, off: true },
-  'Would leave out 2 of 4 checks · 96 %',
+  'Would leave out 2 of 4 checks · not measured yet (3 of 10)',
   [/until the list of steps changes/]
 );
 

@@ -402,3 +402,16 @@ export const invalidSettings = async ({ store }) => {
   );
   return rows.filter(row => !validSettings(row)).map(row => String(row.name));
 };
+
+/** @param {ServiceDeps} deps - Job store
+ * @param {string} projectId - Repository
+ * @param {string} commit - What a job ended on
+ * @returns {Promise<Job[]>} Succeeded writing jobs that ended on it */
+export async function writersOf({ store }, projectId, commit) {
+  const rows = await store.all(
+    `SELECT * FROM jobs WHERE project_id = ? AND mode = 'rw' AND state = 'succeeded'
+       AND metadata ->> 'commit' = ?`,
+    [projectId, commit]
+  );
+  return rows.map(toJob);
+}

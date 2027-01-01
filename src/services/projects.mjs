@@ -15,6 +15,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { forgetResults } from './check-history.mjs';
+import { keepStopped } from './check-step-leave.mjs';
 import { assertCheckSteps, dropGoneLeavesOf } from './check-steps.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import {
@@ -281,15 +282,16 @@ const create = async (deps, input, { check, confirmLoosening } = {}) => {
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {{ revision?: number, check?: ProjectCheck, confirmLoosening?: ConfirmLoosening }} [options] - The
+ * @param {{ revision?: number, check?: ProjectCheck, confirmLoosening?: ConfirmLoosening, restartsPlans?: boolean }} [options] - The
  * revision it was made from, for a conditional update, what must hold of the
  * change, checked inside the write before anything is stored, and how to ask an
- * owner before the landing approval rule gets looser
+ * owner before the landing approval rule gets looser, and whether a new list of
+ * check steps has stopped plans tried again
  * @returns {Promise<Project>} The updated project
  */
 const update = (deps, idOrName, patch, options = {}) =>
   deps.tx.run(async () => {
-    const { revision, check, confirmLoosening } = options;
+    const { revision, check, confirmLoosening, restartsPlans } = options;
     const data = parseInput(updateSchema, patch, 'project update');
     const current = await get(deps, idOrName, {
       lock: true,
@@ -332,6 +334,7 @@ const update = (deps, idOrName, patch, options = {}) =>
       await forgetResults(deps, current.id);
     }
 
+    await keepStopped(deps, current, restartsPlans);
     return get(deps, current.id, { idOnly: true });
   }, SERIALIZABLE);
 
@@ -471,6 +474,7 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
     await deps.store.run('DELETE FROM git_mappings WHERE project_id = ?', [
       project.id,
     ]);
+    await deps.git.removeProjectAccounts(project.id);
     await closeWrites(deps, project.id);
     await deps.tx.changed('project');
 

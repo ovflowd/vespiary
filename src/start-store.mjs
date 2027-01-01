@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { createClock, createStoreClock } from '#core/clock.mjs';
+import { markNewStore } from '#services/private-history.mjs';
 import { StoreAway, storeReason } from '#store/errors.mjs';
 import { pingStore, readStoreTime } from '#store/index.mjs';
 import { assertNotLeftBehind } from '#store/left-behind.mjs';
@@ -86,7 +87,8 @@ export const prepareStore = async (
   // Before anything is written: an empty one may be the wrong one.
   await assertNotLeftBehind(config.store, paths.home);
 
-  const applied = await migrate(store);
+  const applied = await migrate(store, { log });
+  await markNewStore(store, applied);
 
   if (applied.length > 0) {
     log.info({ migrations: applied }, 'applied migrations');

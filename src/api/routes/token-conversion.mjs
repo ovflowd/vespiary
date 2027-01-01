@@ -3,19 +3,25 @@ import { z } from 'zod';
 import { quoted } from '#access/sensitive.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
+import { accessSchema } from '#services/person-tokens.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
-import { allows, personOf } from './tokens.mjs';
+import { allows, allowsAccess, personOf } from './tokens.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const convertBody = z.strictObject({
+  access: accessSchema
+    .optional()
+    .describe(
+      'Instead of `permissions`: the switches it gets, no more than its role had.'
+    ),
   permissions: z
     .array(z.enum(TOKEN_PERMISSIONS))
     .max(TOKEN_PERMISSIONS.length)
@@ -72,7 +78,7 @@ const newOwner = async (ctx, request, person) => {
  */
 const converts = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const { permissions } = validate(convertBody, request.body, 'body');
+  const { permissions, access } = validate(convertBody, request.body, 'body');
   const { tokens } = ctx.services;
   const listed = await tokens.list();
   const token = listed.find(item => item.id === id);
@@ -85,7 +91,7 @@ const converts = async (ctx, request) => {
 
   return {
     line: 'tokens',
-    sentence: `Turn the old token ${quoted(token.label)} into one that acts as you and ${allows(granted)}`,
+    sentence: `Turn the old token ${quoted(token.label)} into one that acts as you and ${access ? allowsAccess(access) : allows(granted)}`,
   };
 };
 
@@ -105,6 +111,7 @@ const convertToken = async (ctx, request) => {
     id,
     personId,
     permissions: body.permissions,
+    access: body.access,
     ttl: ttlSec ? ttlSec * 1000 : ttlSec,
     inPerson: authOf(request).via !== 'socket',
   });
@@ -116,6 +123,7 @@ const convertToken = async (ctx, request) => {
       label: done.label,
       role: done.role,
       permissions: done.permissions,
+      ...(done.access && { access: done.access }),
       personId,
       expiresAt: done.expiresAt,
       joinCodes: done.joinCodes,

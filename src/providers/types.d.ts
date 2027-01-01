@@ -77,7 +77,9 @@ export type ProviderEventType =
   | 'result'
   | 'error'
   | 'notice'
-  | 'session';
+  | 'session'
+  /** The ACP bridge ran the CLI in the adapter's place, `message` says why */
+  | 'fallback';
 
 /**
  * One parsed line of a provider's JSON stream. Any event may also carry the
@@ -216,6 +218,8 @@ export interface BuildOptions {
   model?: string | null;
   effort?: string | null;
   mode?: JobMode;
+  /** Commits name the agent, so the CLI is to add no co-author line of its own. */
+  noCoAuthor?: boolean;
   promptFile?: string;
   resultFile?: string;
   /** Interactive/headless: text of the first message */

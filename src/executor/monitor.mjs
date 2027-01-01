@@ -4,10 +4,14 @@ import { lstatOrNull } from '#core/fs.mjs';
 import { isProcessAlive } from '#core/proc.mjs';
 
 import { keepLoginsCurrent } from './account-lending.mjs';
-import { NO_PID_GRACE_MS, SETUP_TIMEOUT_MS } from './constants.mjs';
+import {
+  CHECK_WAIT_MAX_MS,
+  NO_PID_GRACE_MS,
+  SETUP_TIMEOUT_MS,
+} from './constants.mjs';
 import { finish } from './finish.mjs';
 import { lazyProcesses } from './job-activity.mjs';
-import { readPid, readStatus } from './job-files.mjs';
+import { readPid, readStatus, waitsForChecks } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
 import { noteStart } from './launch-breaker.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
@@ -85,13 +89,47 @@ const continueStop = async (runtime, item) => {
 };
 
 /**
- * Keep the job deadline and bound pauses even while pressure persists.
+ * The job's deadline, which stands still while it waits for its turn to run
+ * checks. Only the start and the end of a wait are saved, so a restart in
+ * between loses none of it.
+ *
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {TrackedJob} item - Job being monitored
  * @param {number} now - Current time
+ * @returns {Promise<number | null>} When its time is up, once it counts
  */
-const enforceTimeout = (runtime, item, now) => {
-  const { timeoutAt, memoryPausedAt } = item.state;
+const deadlineOf = async (runtime, item, now) => {
+  const { state } = item;
+  if (state.timeoutAt === null) {
+    return null;
+  }
+
+  const waits = await waitsForChecks(runtime.paths, item);
+  const from = state.checkWaitFrom;
+  const waited = state.checkWaitedMs ?? 0;
+  const held =
+    from === undefined ? 0 : Math.min(now - from, CHECK_WAIT_MAX_MS - waited);
+  if (waits === (from !== undefined)) {
+    return state.timeoutAt + held;
+  }
+
+  state.timeoutAt += held;
+  state.checkWaitedMs = waited + held;
+  state.checkWaitFrom = waits ? now : undefined;
+  await saveState(runtime.paths, item);
+
+  return state.timeoutAt;
+};
+
+/**
+ * Keep the job deadline and bound pauses even while pressure persists.
+ * @param {ExecutorRuntime} runtime - Local executor
+ * @param {TrackedJob} item - Job being monitored
+ * @param {{ now: number, timeoutAt: number | null }} time - Current time, and
+ * the job's deadline
+ */
+const enforceTimeout = (runtime, item, { now, timeoutAt }) => {
+  const { memoryPausedAt } = item.state;
   const deadlineExpired = timeoutAt !== null && now >= timeoutAt;
   const pauseExpired =
     memoryPausedAt !== undefined && now - memoryPausedAt >= MINUTE_MS;
@@ -185,7 +223,8 @@ const checkLaunched = async (runtime, item, now) => {
   }
 
   syncUsage(runtime, item, now);
-  enforceTimeout(runtime, item, now);
+  const timeoutAt = await deadlineOf(runtime, item, now);
+  enforceTimeout(runtime, item, { now, timeoutAt });
   await continueStop(runtime, item);
   if (item.stopping && item.state.wrapper) {
     // What stops it must not depend on files or processes of the agent user.

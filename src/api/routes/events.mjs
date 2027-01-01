@@ -34,6 +34,7 @@ import {
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryList } from '../query-schemas.mjs';
+import { replayPage } from '../replay-turns.mjs';
 import { closeWhenAccessEnds, liveCall, openSse } from '../sse.mjs';
 import { validate } from '../validation.mjs';
 
@@ -277,36 +278,31 @@ const room = async stream => {
  *
  * @param {RouteContext} ctx - The route context
  * @param
- * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventView['filter'] }}
- * replay - The stream, the last event id the client has, the type filter and
- * the caller's scope
+ * {{ auth: Auth, stream: SseStream, since: number, types: string[] | undefined, filter: EventView['filter'] }}
+ * replay - Who asks, the stream, the last event id the client has, the type
+ * filter and the caller's scope
  * @returns {Promise<Set<number>>} The ids read
  */
-const replayStored = async (ctx, { stream, since, types, filter }) => {
+const replayStored = async (ctx, { since, ...replay }) => {
+  const { stream } = replay;
   /** @type {Set<number>} */
   const replayed = new Set();
   let after = since;
 
   for (;;) {
-    const page = await ctx.services.eventsLog.list({
-      after,
-      limit: REPLAY_PAGE,
-      types,
-    });
+    const { page, shown } = await replayPage(ctx, { ...replay, after });
 
-    for (const event of page) {
+    for (const { id } of page) {
+      replayed.add(id);
+    }
+
+    for (const event of shown) {
       if (stream.closed()) {
         return replayed;
       }
 
-      replayed.add(event.id);
-
-      const shown = await filter(event);
-
-      if (shown) {
-        await room(stream);
-        stream.send(frame(shown));
-      }
+      await room(stream);
+      stream.send(frame(event));
     }
 
     if (page.length < REPLAY_PAGE) {
@@ -434,6 +430,7 @@ const streamEvents = async (ctx, request, reply) => {
   try {
     if (since !== undefined) {
       replayed = await replayStored(ctx, {
+        auth,
         stream,
         since,
         types: query.types,
@@ -514,6 +511,32 @@ const closable = async (services, request, ids) => {
 };
 
 /**
+ * Whoever holds a token must not close what tells the owners of it. A repeat
+ * closes only with one of its own kind, so the ids named are enough.
+ *
+ * @param {RouteContext['services']} services - Events
+ * @param {Auth} auth - Who asks
+ * @param {number[]} ids - The alerts named
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_FORBIDDEN` for a token that names one of the guard
+ */
+const keepGuardAlerts = async (services, auth, ids) => {
+  if (auth.via !== 'token') {
+    return;
+  }
+
+  for (const id of ids) {
+    const [event] = await services.eventsLog.list({ after: id - 1, limit: 1 });
+
+    if (event?.id === id && String(event.data?.kind).startsWith('token.')) {
+      throw forbidden(
+        'no token can dismiss an alert of the token guard: do it on the dashboard, or with the `vespiary` command on the server'
+      );
+    }
+  }
+};
+
+/**
  * Closes alerts, and the earlier repeats of each, for everyone.
  *
  * @param {RouteContext} ctx - The route context
@@ -522,6 +545,7 @@ const closable = async (services, request, ids) => {
  */
 const dismissAlerts = async ({ services }, request) => {
   const body = validate(dismissBody, request.body, 'body');
+  await keepGuardAlerts(services, authOf(request), body.ids);
   const ids = await closable(services, request, body.ids);
   if (!ids.length) {
     return { dismissed: 0 };

@@ -26,10 +26,12 @@ import { runCommand } from '#core/process.mjs';
 import { createSecrets, parseMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
+import { createSettleTurn } from '#src/daemon-timers.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { openStore } from '#store/index.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { AccountsService } from '#services/types.d.ts' */
@@ -77,6 +79,16 @@ const alertsWithGit = async (home, version, cluster) => {
   } finally {
     await daemon.stop();
   }
+};
+
+/**
+ * @param {Awaited<ReturnType<typeof startDaemon>>} daemon - The daemon
+ * @returns {Promise<string[]>} The states of the tasks it lists
+ */
+const listedStates = async ({ ctx }) => {
+  const page = await ctx.services.tasks.list({ scope: null });
+
+  return page.tasks.map(task => task.state);
 };
 
 describe('daemon', () => {
@@ -462,6 +474,186 @@ describe('daemon', () => {
     const root = await test.adminFetch('/probe-root');
     const rootBody = await root.json();
     assert.deepEqual(rootBody, { ok: 'root' });
+  });
+
+  it('brings the saved state of tasks up to date, also while another node leads', async () => {
+    await using home = await tempDaemonHome();
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
+    const options = {
+      env,
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    };
+    /**
+     * Makes a task look queued although its job is gone.
+     *
+     * @param {Awaited<ReturnType<typeof startDaemon>>} daemon - The daemon
+     */
+    const fallBehind = async ({ ctx }) => {
+      await ctx.services.tasks.add(
+        { project: 'p', title: 't' },
+        { by: 'cli', personId: null, steer: true }
+      );
+      const store = openStore({
+        driver: 'sqlite',
+        url: join(home.path, 'vespiary.db'),
+      });
+      await store.run(
+        "UPDATE tasks SET job_id = 'j_gone', state = 'queued' WHERE state = 'todo'"
+      );
+      await store.close();
+    };
+    const first = await startDaemon(options);
+    try {
+      await first.ctx.services.projects.create({
+        name: 'p',
+        sourceKind: 'path',
+        source: '/srv/p',
+      });
+      await fallBehind(first);
+    } finally {
+      await first.stop();
+    }
+
+    // As an older member that saves no states.
+    const store = openStore({
+      driver: 'sqlite',
+      url: join(home.path, 'vespiary.db'),
+    });
+    await store.run(
+      "UPDATE leases SET holder = 'n_older', expires_at = ? WHERE name = 'leader'",
+      [Date.now() + DAY_MS]
+    );
+    await store.close();
+
+    const second = await startDaemon({
+      ...options,
+      intervals: { settleTasksMs: 20, settleAllTasksMs: 20 },
+    });
+    try {
+      assert.equal(second.ctx.isLeader(), false);
+      const atStart = await listedStates(second);
+      await fallBehind(second);
+      await waitUntil(async () => {
+        const states = await listedStates(second);
+
+        return states.every(state => state === 'needs-you');
+      });
+
+      assert.deepEqual(atStart, ['needs-you']);
+    } finally {
+      await second.stop();
+    }
+  });
+
+  it('goes on with a started goal after a restart', async () => {
+    await using home = await tempDaemonHome();
+    const options = {
+      env: {
+        VESPIARY_HOME: home.path,
+        VESPIARY_LISTEN_PORT: '0',
+        VESPIARY_SOCKET: home.socket,
+      },
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    };
+    const writer = { by: 'cli', personId: null, steer: true };
+    const first = await startDaemon({
+      ...options,
+      intervals: { settleTasksMs: DAY_MS },
+    });
+    let goal;
+
+    try {
+      const { projects, tasks } = first.ctx.services;
+      const project = await projects.create({
+        name: 'p',
+        sourceKind: 'git',
+        source: 'https://github.com/acme/p.git',
+        defaultBranch: 'main',
+        pushBranches: true,
+        providerOverrides: { gitPolicy: { delivery: 'pull-request' } },
+      });
+      goal = await tasks.addGoal({ project: project.id, title: 'g' }, writer);
+      await tasks.add(
+        { project: project.id, title: 'only', goal: goal.id },
+        writer
+      );
+      const { plan } = await tasks.goalPreview(goal.id);
+      await tasks.startGoal({ id: goal.id, input: { plan } }, { by: 'cli' });
+    } finally {
+      await first.stop();
+    }
+
+    const second = await startDaemon({
+      ...options,
+      intervals: { settleTasksMs: 20 },
+    });
+
+    try {
+      const { tasks } = second.ctx.services;
+      await waitUntil(async () => {
+        const view = await tasks.goalView(goal.id);
+
+        return view.tasks[0]?.jobId !== null;
+      });
+    } finally {
+      await second.stop();
+    }
+  });
+
+  it('gives one node the turns to settle, and looks at all now and then', async () => {
+    await using t = await createTestServices();
+    /** @type {[string, unknown][]} */
+    const asked = [];
+    /**
+     * @param {string} nodeId - A node
+     * @returns {() => Promise<void>} Its turn
+     */
+    const turnOf = nodeId =>
+      createSettleTurn(
+        {
+          services: /** @type {Services} */ (
+            /** @type {unknown} */ ({
+              leases: t.services.leases,
+              tasks: {
+                /** @param {unknown} options - Which tasks */
+                settle: async options => {
+                  asked.push([nodeId, options]);
+                },
+              },
+            })
+          ),
+          nodeId,
+          clock: t.clock,
+        },
+        { settleTasksMs: 5000, settleAllTasksMs: 60_000 }
+      );
+    const mine = turnOf('n_a');
+    const other = turnOf('n_b');
+    const began = t.clock.now();
+
+    await mine();
+    await other();
+    t.clock.advance(5000);
+    await mine();
+    t.clock.advance(55_000);
+    await mine();
+    t.clock.advance(31_000);
+    await other();
+
+    assert.deepEqual(asked, [
+      ['n_a', {}],
+      ['n_a', { since: began - 5000 }],
+      ['n_a', {}],
+      ['n_b', {}],
+    ]);
   });
 
   it('reclaims expired leases on its timer', async () => {

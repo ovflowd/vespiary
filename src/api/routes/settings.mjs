@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { assertNoTokenSignIn } from '#access/no-token.mjs';
+import {
+  assertNoTokenCutsChat,
+  assertNoTokenSignIn,
+} from '#access/no-token.mjs';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { primaryRules } from '#cluster/primary-rules.mjs';
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
@@ -153,6 +156,7 @@ const getSection = async (ctx, request, reply) => {
  */
 const assertMayChange = (auth, changes) => {
   assertNoTokenSignIn(auth, changes);
+  assertNoTokenCutsChat(auth, changes);
 
   if (auth.role === 'admin') {
     return;

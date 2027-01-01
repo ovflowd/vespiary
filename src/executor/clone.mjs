@@ -218,6 +218,27 @@ const makeClone = async (context, { source, repoDir, full }, auth) => {
 };
 
 /**
+ * Records which Git dir and host the clone of a project has, which its own
+ * config cannot say: jobs can write it. A repair needs both too, also in a
+ * daemon that has not fetched yet.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Project} project - A `git` project
+ * @returns {string} The clone's folder
+ * @throws {VespiaryError} For a URL with a credential
+ */
+export const nameClone = (context, project) => {
+  if (!safeSource(project.source)) {
+    throw invalid('use a credential-free Git URL');
+  }
+  const repoDir = context.paths.repo(project.name);
+  context.gitDirs.set(repoDir, join(repoDir, '.git'));
+  context.sources.set(repoDir, project.source);
+
+  return repoDir;
+};
+
+/**
  * Clones a git project's source into its shared clone, or fetches it when the
  * clone exists.
  *
@@ -228,14 +249,9 @@ const makeClone = async (context, { source, repoDir, full }, auth) => {
  * @returns {Promise<string>} The shared clone's directory
  */
 export const syncClone = async (context, project, auth = {}) => {
-  if (!safeSource(project.source)) {
-    throw invalid('use a credential-free Git URL');
-  }
   const { isolated } = context;
-  const repoDir = context.paths.repo(project.name);
+  const repoDir = nameClone(context, project);
   const commonDir = join(repoDir, '.git');
-  context.gitDirs.set(repoDir, commonDir);
-  context.sources.set(repoDir, project.source);
   const full = project.providerOverrides?.clone === 'full';
   const cloned = await pathExists(commonDir);
   if (cloned) {

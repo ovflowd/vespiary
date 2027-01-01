@@ -20,6 +20,8 @@ import { MAX_FINAL_COMMITS, MAX_SIGN_BYTES } from './constants.mjs';
  * @property {((data: Buffer) => Promise<string>) | null} sign - Makes an
  * armored signature, or null for none
  * @property {() => void} check - Throws once nobody waits for the work any more
+ * @property {(body: string) => string} [reword] - What a draft says from its
+ * message on in its final commit
  */
 
 /**
@@ -167,8 +169,17 @@ const assertSizes = async (run, commits) => {
 };
 
 /**
+ * @param {Seal} work - How to write the commits
+ * @param {boolean} kept - The message is signed, or may be somebody else's
+ * @returns {(body: string) => string} What its message becomes
+ */
+const rewordOf = ({ reword }, kept) =>
+  !kept && reword ? reword : body => body;
+
+/**
  * Writes the commits a job added again, oldest first: the same files, message,
- * author and dates, with the job's profile as committer and its signature.
+ * author and dates, with the job's profile as committer and its signature. Only
+ * `reword` changes a message, and never that of a signed or claimed commit.
  * Until then they are only drafts. Git runs no program for the signature, so
  * nothing the agent can change or call takes part.
  *
@@ -209,7 +220,10 @@ export const seal = async (run, work, limit = MAX_FINAL_COMMITS) => {
     const foreign =
       named.has(commit) &&
       (old.name !== committer || headers.some(isSignature));
-    if (!moved && (foreign || (!sign && old.name === committer))) {
+    const claimed = named.has(commit) || headers.some(isSignature);
+    const message = rewordOf(work, claimed)(body);
+    const unchanged = !sign && old.name === committer && message === body;
+    if (!moved && (foreign || unchanged)) {
       continue;
     }
     if (written.size === limit) {
@@ -227,14 +241,14 @@ export const seal = async (run, work, limit = MAX_FINAL_COMMITS) => {
           : header;
       });
     if (sign) {
-      const signature = await signed(sign, `${final.join('\n')}${body}`);
+      const signature = await signed(sign, `${final.join('\n')}${message}`);
       const header = commit.length === 64 ? 'gpgsig-sha256' : 'gpgsig';
       final.push(`${header} ${signature.trimEnd().replaceAll('\n', '\n ')}`);
     }
     // An old history can have commits that Git would no longer create.
     const object = await run(
       ['hash-object', '--literally', '-t', 'commit', '-w', '--stdin'],
-      Buffer.from(`${final.join('\n')}${body}`, 'latin1')
+      Buffer.from(`${final.join('\n')}${message}`, 'latin1')
     );
     written.set(commit, object.trim());
   }

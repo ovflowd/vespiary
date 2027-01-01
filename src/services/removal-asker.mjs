@@ -1,5 +1,6 @@
 import { isGranted } from '#access/groups.mjs';
 import { can } from '#access/index.mjs';
+import { ROUTE_TAGS } from '#access/route-tags.mjs';
 import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { OPERATORS } from '#git/queue/constants.mjs';
@@ -7,12 +8,19 @@ import { snapshot } from '#git/queue/removal.mjs';
 
 import { personPrincipal, tokenPrincipal } from './audit.mjs';
 import { personById } from './people-read.mjs';
-import { holderOf, limitTo } from './person-tokens.mjs';
+import { actingAs, holderOf } from './person-tokens.mjs';
 import { grants } from './token-askers.mjs';
 import { lookup } from './tokens.mjs';
 
 /** @import { Approval, Person, ServiceDeps, Services } from './types.d.ts' */
 /** @typedef {{ tokenId?: string, personId?: string, person?: Person }} Asker */
+
+/** A narrowed token asks for a removal as one commanding the merge queue. */
+const COMMANDS = (() => {
+  const tag = ROUTE_TAGS.get('POST /api/v1/merge-queue');
+
+  return [...(tag?.any ?? []), ...(tag?.with ?? [])];
+})();
 
 // Whoever asked for a removal may have lost their access by the time a person
 // agrees to it.
@@ -44,11 +52,11 @@ const signIns = async (deps, scope) => {
     const holder = await holderOf(deps, row);
 
     if (holder) {
-      const { person, permissions = [] } = holder;
+      const person = holder.person;
       found.push({
         tokenId: accessTokenId,
         personId: person?.id ?? approvedById ?? undefined,
-        person: person && limitTo(person, permissions),
+        person: person && actingAs(person, holder, COMMANDS),
       });
     }
   }
@@ -86,13 +94,13 @@ const askersOf = async (deps, asker, askedAt) => {
   if (!token || askedAt <= (token.convertedAt ?? -Infinity)) {
     return [];
   }
-  const { person, permissions = [], ownerId } = token;
+  const { person, ownerId } = token;
 
   return [
     {
       tokenId,
       personId: person?.id ?? ownerId,
-      person: person && limitTo(person, permissions),
+      person: person && actingAs(person, token, COMMANDS),
     },
   ];
 };

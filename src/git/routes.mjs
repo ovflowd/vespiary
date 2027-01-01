@@ -14,7 +14,10 @@ import {
   requireWholeRead,
 } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
-import { visibleProject } from '#api/auth/scope/visibility.mjs';
+import {
+  isProjectLimited,
+  visibleProject,
+} from '#api/auth/scope/visibility.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { validate } from '#api/validation.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
@@ -30,6 +33,7 @@ import { buildGrant, releaseGrants } from './grant.mjs';
 import { accountView } from './job-tools.mjs';
 import { projectRows } from './mapping-routes.mjs';
 import { publications } from './queue/publications.mjs';
+import { linkRoutes } from './routes-links.mjs';
 import { manageRoutes } from './routes-manage.mjs';
 import { personalRoutes } from './routes-personal.mjs';
 import { signForJob } from './signing.mjs';
@@ -86,10 +90,14 @@ const overview = async ctx => {
  * The git checks `vespiary doctor` shows.
  *
  * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The checks
  */
-const doctor = async ctx => {
-  const checks = await doctorChecks(ctx.services, ctx.clock.now());
+const doctor = async (ctx, request) => {
+  const everyProject = !isProjectLimited(authOf(request));
+  const checks = await doctorChecks(ctx.services, ctx.clock.now(), {
+    everyProject,
+  });
 
   return { checks };
 };
@@ -268,6 +276,7 @@ export const registerGitRoutes = async (app, ctx) => {
     ...manageRoutes({ admin, read, whole }),
     ...gitHostRoutes(admin),
     ...personalRoutes(),
+    ...linkRoutes(),
   ];
   mountRoutes(app, ctx, routes);
 };

@@ -59,8 +59,12 @@ in other steps still fail the gate.
 
 The tests need no provider account, chat platform or network. They use a fake agent CLI
 (`src/__tests__/fixtures/fake-agent.mjs`), an in-memory chat platform and a daemon in a temporary
-folder. `src/__tests__/e2e/live-browser.test.mjs` opens the dashboard in Chromium or Chrome and is
-skipped where neither is installed.
+folder. The agent CLIs on your machine are not run: for each one it has,
+`src/__tests__/fixtures/machine.mjs` puts a stand-in first on the test's `PATH`, so add a new CLI
+to its list. A test that builds a `PATH` of its own takes the system's folders from `SYSTEM_PATH`
+of `#test/constants.mjs`, which has the stand-ins too.
+`src/__tests__/e2e/live-browser.test.mjs` opens the dashboard in Chromium or Chrome and is skipped
+where neither is installed.
 
 To run the store tests against PostgreSQL as well, set `VESPIARY_TEST_PG_URL`. Each run uses a
 throwaway schema, so any database you can write to works:
@@ -305,6 +309,18 @@ To release:
    [setup script for cloud machines](docs/deployment/cloud.md) on a real Ubuntu.
 5. Tag that commit with a signed tag and push the tag:
    `git tag -s v<version> -m v<version> && git push origin v<version>`.
+6. Once the release is out, check it the way installs and updates do, since they refuse a release
+   they cannot prove ([release verification](docs/security.md#release-verification)):
+
+   ```sh
+   dir=$(mktemp -d)
+   file=vespiary-<version>.tgz
+   curl -fsSL -o "$dir/$file" "https://github.com/ovflowd/vespiary/releases/download/v<version>/$file"
+   digest=$(sha256sum "$dir/$file" | cut -d ' ' -f 1)
+   curl -fsSL -o "$dir/attestations.json" \
+     "https://api.github.com/repos/ovflowd/vespiary/attestations/sha256:$digest?predicate_type=provenance"
+   node src/updates/release-provenance.mjs "$dir/$file" <version> "$dir/attestations.json"
+   ```
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`

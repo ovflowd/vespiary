@@ -746,3 +746,26 @@ export const CommandArguments = {
     await expect(command).toHaveValue('npm run "Demo project"');
   },
 };
+
+/** @type {StoryObj<typeof GitPolicy>} */
+export const ProjectCommitMessages = {
+  render: () =>
+    html`<${GitPolicy}
+      project="docs"
+      value="{}"
+      onInput=${() => {}}
+      schema=${inputSchema}
+      defaults=${defaults}
+      onInvalid=${() => {}}
+      trailers=${{ 'Assisted-by': '{agent}' }}
+      onTrailers=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    const group = canvas.getByRole('region', {
+      name: 'Git policy · Commit messages',
+    });
+    await expect(
+      within(group).getByRole('switch', { name: 'Say which agent assisted' })
+    ).toBeChecked();
+  },
+};

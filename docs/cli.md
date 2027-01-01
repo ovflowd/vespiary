@@ -84,9 +84,11 @@ vespiary status
 
 `--url` and `--token` work on every command that talks to a daemon. `--token` takes a secret like
 any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
-acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
-read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
-`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
+acts as its person. With `--access` it reaches only the [switches](security.md#switches) named, such
+as `jobs:read,queue:write`. With `--allow` instead it reads what its person reads and changes what
+the list names: `request`, `approve` and `queue`, or `none` to only read. `ask` does nothing with a
+token yet, as only the dashboard has [chat](dashboard.md#chat).
+`owner`, in either, can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
 tokens or adding Git accounts, and [no token changes people or sign-ins](security.md#what-no-token-changes):
 `people`, `groups` and `auth` commands that change something are refused. Those need the dashboard, or
 the CLI on the server.
@@ -99,6 +101,13 @@ somebody else made only becomes theirs (`--for <name>`):
 ```sh
 vespiary tokens ls
 vespiary tokens convert t_abc123 --allow queue --ttl 30d
+```
+
+To change what a token may do without changing its value, name all the switches it is to have.
+`vespiary tokens switches` lists them:
+
+```sh
+vespiary tokens edit t_abc123 --access jobs:read,queue:read,queue:write
 ```
 
 ## Conventions
@@ -219,8 +228,8 @@ The rest are groups of subcommands:
   `messages`, `drop`, `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
   `start`, `stop`, `restart`, `nudge`, `messages`, `drop`, `pane`, `attach` with an orchestrator id
-- `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
-  `review`, `fallbacks set`
+- `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`,
+  [`stall`](architecture.md#jobs-that-hang), `mode`, `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
   `node`, `model`, `clear`. Use `vespiary queue again <id>` to run a job again. Use `--start-fresh` or
   **Start fresh** in the dashboard’s **Run again** menu to ignore unfinished edits
@@ -237,34 +246,39 @@ The rest are groups of subcommands:
   The old `resume`, `retry` and `rerun` commands and REST routes retain their original
   behavior for one minor version and are deprecated. `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
-- `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `stop-autopilot`, `rm`. A job whose
-  branch was not pushed shows `succeeded, not pushed` in `ls` and `show`. `show` also names the node
-  that has the work, the reason and the next step for that cause: a certificate Git does not trust,
-  a login the host refused, a host that did not answer, a branch that moved or a push a rule refused.
-  An admin can run `vespiary jobs push <id>` through the primary for a successful read-write job
-  on a connected satellite. In a PostgreSQL cluster any member can take the request and
-  the member with the clone or satellite tunnel handles it.
-  It pushes the saved commit with the current project credentials, even if automatic pushing
-  is off. It needs the original repository and does not rerun the job or force a push. For Git
-  projects in a cluster or any project with automatic publication, omit `--branch`. The queue
-  rejects custom output names that the project's
-  [job branch patterns](git.md#job-branch-names) do not allow. A branch that identifies earlier
-  work can still select that work for a fix. `ls` pages with `--before <id>` and `--after <id>` and says where the page sits, and
-  searches as `queue ls` does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says
-  how many it skipped), and `rm --all [--project <name>] [--state <states>]` every one that
-  matches.
-  `dismiss-autopilot <id>...` [dismisses waiting review loops](review-autopilot.md#dismiss-a-waiting-loop).
-  Use `dismiss-autopilot --all` for every waiting loop and `--yes` to confirm from a script
+- `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `diff`, `usage`, `samples`, `tree`
+  (related jobs), `stack` (reattach to the original stack), `comments`, `comment`, `rm`, and for the
+  review loop `pause-autopilot`, `resume-autopilot`, `cancel-autopilot`, `stop-autopilot`,
+  `dismiss-autopilot`. A job whose branch was not pushed shows `succeeded, not pushed` in `ls` and
+  `show`. `show` also names the node that has the work, the reason and the next step for that cause:
+  a certificate Git does not trust, a login the host refused, a host that did not answer, a branch
+  that moved or a push a rule refused. An admin can run `vespiary jobs push <id>` through the
+  primary for a successful read-write job on a connected satellite. In a PostgreSQL cluster any
+  member can take the request and the member with the clone or satellite tunnel handles it. It
+  pushes the saved commit with the current project credentials, even if automatic pushing is off. It
+  needs the original repository and does not rerun the job or force a push. For Git projects in a
+  cluster or any project with automatic publication, omit `--branch`. The queue rejects custom
+  output names that the project's [job branch patterns](git.md#job-branch-names) do not allow. A
+  branch that identifies earlier work can still select that work for a fix. `ls` pages with
+  `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls` does.
+  `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped), and
+  `rm --all [--project <name>] [--state <states>]` every one that matches.
+  `dismiss-autopilot <id>...`
+  [dismisses waiting review loops](review-autopilot.md#dismiss-a-waiting-loop). Use
+  `dismiss-autopilot --all` for every waiting loop and `--yes` to confirm from a script
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
-  `candidates`, `link`, `unlink`, `issues`, `add-issue`, `make-issue <id>` (interactive confirmation). `ls` lists
+  `candidates`, `link`, `unlink`, `issues`, `add-issue`, `make-issue <id>` (interactive confirmation), and
+  [`boards`](tasks.md#boards-of-your-own). `ls` lists
   [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
-- `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md).
-  For a landing, `show` ends with the address of the change on the Git host
+- `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `dismiss`, `choose` for a
+  [human decision](decisions.md), `bulk-approve`, `bulk-decide`, and `standing` for
+  [standing review approvals](security.md#standing-review-approvals). For a landing, `show` ends
+  with the address of the change on the Git host
 - `board`, the orchestrator's status board: `show`, `set`
 - `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
   and approve or reject several suggestions together with `targets`
@@ -272,8 +286,8 @@ The rest are groups of subcommands:
   with `--action`, and sets private chat delivery with `--delivery`
 - `terms` shows the [service terms](legal.md) that `--accept-terms` acknowledges, for one kind or all
 - `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,
-  `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
-  commands below
+  `show`, `test`, `accept`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the
+  group commands below
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage and its share of
   the next automatic runs), `show`, `add`, `login`, `update` (`--weight` sets that
   [share](providers.md#account-weights)), `enable`, `disable`, `rm`, `test`. `rm` also deletes the
@@ -288,17 +302,22 @@ The rest are groups of subcommands:
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, `models` for configured or locally installed models, and
   `conform <provider[:model]>`, which [runs a provider for real](providers.md#checking-a-provider-for-real)
-  to check that it works with Vespiary (`--account`, `--yes`), admin only
+  to check that it works with Vespiary (`--account`, `--yes`, and `--acp` for the ACP adapter),
+  admin only.
+  `acp claude [on|off]` reads or switches whether [jobs use the ACP
+  adapter](providers.md#jobs-through-the-acp-adapter)
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
-  `members` (who has a role in one), `ci` for [GitHub CI](ci-observe.md), `import` from a
+  `members` (who has a role in one), `ci` for [GitHub CI](ci-observe.md), `checks` for
+  [how each check does](merge-queue.md), `policy` for the [Git policy](git.md), `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
-  [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
-  and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`).
+  [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`,
+  `write` and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`).
   `projects add --path` follows symlinks, refuses folders that overlap Vespiary’s data or config
   folder and warns if someone limited to one project could reach another project’s files.
 - `git`, [git accounts, commit profiles and which project uses which](#git): `show` (the
   default), `doctor`, and the groups `accounts` (`ls`, `add`, `set`, `rm`, `test`, `login`),
-  `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
+  `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`), `map` (`ls`, `set`, `rm`) and `hosts`
+  ([managed connections](git-hosts.md))
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
   `roles` (the [roles](messaging.md#groups) there are), `groups` (the roles of one person),
@@ -349,8 +368,12 @@ The rest are groups of subcommands:
 - `models`, local models ([providers.md](providers.md#local-models-ollama-and-mlx)): `search` the
   catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
-- `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`, and
-  `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
+- `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`,
+  `allow <id> <address>` for what the [token guard](security.md#the-token-guard) held,
+  [`convert`](security.md#converting-an-old-token), `edit <id> --access <switches>` and `switches`
+  ([switches](security.md#switches)), and
+  `create --for <name> --access <switches>` (or `--allow <permissions>`) with `--label` and
+  `--ttl 30d|never` (90 days unless
   given). `--for` can be left out while there is one owner. `--role node` instead makes one for a
   machine, which belongs to nobody
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
@@ -365,15 +388,16 @@ The rest are groups of subcommands:
   even when the disk is not under pressure; `--node <id or name>` for another node, a satellite through its tunnel
 - `updates`, versions of the agent CLIs, system tools and Vespiary per node
   ([updates.md](updates.md)): `ls` (the updates available, and what could not be checked; `--all`
-  for every version), `check`, `apply` (`apply system` for the system packages, once approved),
-  `cancel`
+  for every version), `releases`, `check`, `apply` (`apply system` for the system packages, once
+  approved), `cancel`, and `cluster` for a [cluster update](updates.md#cluster-update)
 - `mcp`: `tools [--role <role>]` lists the MCP tools a token role can call (`--json` with their
   input schemas), `serve --stdio [--role <role>]` is a local MCP server for clients that start one
   (an `operator` unless asked otherwise), and `clients` (`ls`, `rm`) the MCP clients that signed in
   with OAuth ([mcp.md](mcp.md))
 - `mcp-servers`, [MCP servers and skill hubs for jobs](mcp-servers.md): `ls`, `apply`, `import`,
   `export`
-- `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)),
+- `install`: `agents`, `runtime`, `tools`, `service`, `gpu`, `postgres`, `completion`
+  ([below](#services-and-completion)),
   `runners` as root ([runners.md](runners.md#set-up); `--kind github --max-slots <n>` for GitHub
   Actions slots, `--kind codex` for Codex remote control), and `system-updates` as root, the helper
   that lets the daemon upgrade its system packages with apt, each run approved
@@ -425,7 +449,8 @@ Most pages match the group of the same name.
 - People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
   a passkey. **Manage groups** is `groups`. A project's **Members** is `projects members` and `people groups`.
 - Settings: `config set|edit|reset`, or the group commands above.
-- Security: `auth sessions|logout|logout-all`, `tokens`, `security log` and `audit`.
+- System: `auth sessions|logout|logout-all`, `tokens`, `security log`, `audit`, and
+  `backup`, `backup-key` and `restore`.
 
 The CLI authenticates through the socket or a token. Register passkeys and use
 [built-in chat](dashboard.md#chat) in the browser.
@@ -688,9 +713,12 @@ including another orchestrator's, so over `--url` it needs a token that can do e
 can. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
 A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
-a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+a sign-in screen or a draft in its terminal needs you, so the nudge is refused there. Text Vespiary
+typed itself is [sent or deleted on its own](architecture.md#unsent-text-and-a-blocked-orchestrator)
+after a few minutes.
 
-A queued message is typed at most once. `vespiary orchestrator messages` lists IDs, kinds,
+A queued message is typed again only after it was found unsubmitted in the input and deleted there.
+`vespiary orchestrator messages` lists IDs, kinds,
 lengths and states. An `unconfirmed` one was typed but not seen submitted, also across restarts:
 check `vespiary orchestrator pane`, press Enter there if it still waits in the input, or discard
 it with `vespiary orchestrator drop <message-id>` and send it again. A drop cannot recall a
@@ -828,6 +856,38 @@ missing for that host and method. `git doctor` shows the stored results without 
 Jobs receive no gh or glab credentials, even with `--tools` on the mapping. The daemon
 uses the configured account for Git transport and pull request delivery.
 
+### A token for one project
+
+A project can have a token of its own in place of a shared account, entered in the project's
+**Edit** form under **Projects**, or here:
+
+```sh
+vespiary git map token web                      # prompts: the project clones and pushes with it
+vespiary git map token web --github-projects    # a second one, for its GitHub Projects only
+vespiary git map projects-account web work      # or have those read with a shared account
+vespiary git map projects-account web           # back to the project's account
+vespiary git map token web --test               # ask the host about the stored token again
+vespiary git map token web --remove             # remove it: the project uses the default again
+```
+
+The token is stored like any account's, is tested at once and belongs to that project: it is not
+listed with the other accounts, is nobody's default, cannot be chosen for another project, a profile
+or a runner pool, and is removed with the project. It is for the host of the project's repository.
+On a server of your own, add a Git account on that host first, so that Vespiary knows what runs
+there. A token for GitHub Projects is for that repository's GitHub server, else for github.com, and
+the project does not clone or push with it. Storing a token and choosing the GitHub Projects account
+need an owner's passkey or the CLI on the server; no API token can do either.
+
+Without a choice, GitHub Projects are read with the project's account. Nothing reads them yet:
+Vespiary stores the choice and says what the account's last test shows it lacks. A classic token or
+a sign-in needs the `read:project` scope. A fine-grained token needs the organization permission
+**Projects**, and cannot read the projects of a user account.
+
+The project's **Edit** form shows each stored token's last test and expiry, and tests or removes it.
+`vespiary git doctor` reports them with the other accounts, named with their project.
+
+In a cluster, update every server before you store one.
+
 ## `vespiary init`
 
 `init` sets up a node. It writes `config.yaml` and the master key, migrates the store, and seeds
@@ -908,6 +968,10 @@ For agent, runtime and runner installs, use `--home <dir>` to select the service
 reviewed the terms. Updates reuse current reviews and leave changed terms pending for the
 dashboard on first use. New connections still require their own review. As root, these installs ask
 the running daemon and never open its store, so start it first.
+
+`vespiary install acp claude` installs the pinned
+[ACP adapter](providers.md#jobs-through-the-acp-adapter) into this node's data directory
+(`--home`), `--remove` deletes it and `--print` only says what would run.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

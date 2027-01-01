@@ -11,6 +11,8 @@ import { useResource } from '../../lib/use-resource.mjs';
  * @property {string} state - The tab shown, `all` for every state
  * @property {string} project - The project filter
  * @property {string} q - Text to look for
+ * @property {string} goal - The goal the written tasks are narrowed to, or
+ * `none`, or nothing
  */
 /** @typedef {{ title: string | null, issueState: string | null }} Issue */
 /**

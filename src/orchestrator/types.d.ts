@@ -18,6 +18,9 @@ import type {
 import type { Approval, Services } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { UnstickState } from './leftover-types.d.ts';
+import type { WakeMessage } from './message-queue.mjs';
+
 /** One configured orchestrator: its own provider, account and switch. */
 export interface OrchestratorSpec {
   id: string;
@@ -104,6 +107,8 @@ export interface Session extends Omit<OrchestratorSpec, 'id' | 'enabled'> {
   reason: string;
   /** When the conversation in its terminal began, if known. */
   since?: number;
+  /** A new conversation, not yet seen at work, that a start cannot continue. */
+  unproven?: true;
   /** The model its provider's settings gave, when none was chosen. */
   defaultModel?: string;
   /** The level its provider's settings gave, when none was chosen. */
@@ -160,9 +165,11 @@ export interface Wake {
   approvalRefs?: string[];
   messageKey?: string;
   recover?: string;
+  /** Words to queue again should they have to be deleted from the prompt. */
+  resend?: WakeMessage;
 }
 
-export interface GuardState {
+export interface GuardState extends UnstickState {
   doctor?: DoctorState;
   /** Pane fingerprint at the last snapshot. */
   signature: string | null;
@@ -359,6 +366,8 @@ export interface LastTurn {
 export interface SavedSession {
   id: string;
   accountId: string | null;
+  /** When its conversation began, if known. */
+  since?: number;
   /** The session's totals when its last turn ended (providers with `sessionUsage`). */
   usage?: UsageEntry[];
 }

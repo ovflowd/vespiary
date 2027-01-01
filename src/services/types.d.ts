@@ -34,6 +34,7 @@ import type {
   PersonRole,
 } from './models.d.ts';
 import type { NodeCopiesService } from './node-copy-types.d.ts';
+import type { hookReader, offerReader } from './queue/node-holds.mjs';
 
 export type * from './node-copy-types.d.ts';
 import type { createNodesService } from './nodes.mjs';
@@ -54,6 +55,7 @@ import type {
 import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTasksService } from './tasks/index.mjs';
 import type { createTokenConversionService } from './token-conversion.mjs';
+import type { TokenGuardService } from './token-models.d.ts';
 import type { createTokensService } from './tokens.mjs';
 import type { createTunnelSessions } from './tunnel-sessions.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
@@ -306,6 +308,7 @@ export interface Services extends ReviewServices, MachineServices {
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;
   tokenConversion: TokenConversionService;
+  tokenGuard: TokenGuardService;
   audit: AuditService;
   eventsLog: EventsLogService;
   logs: LogsService;
@@ -367,6 +370,13 @@ export interface QueueDeps extends ServiceDeps {
   startedAt: number;
   leaseTtlMs: number;
   backoffMs: (attempt: number) => number;
+  /** Rows and nodes that one read of the holds got together. */
+  shared?: {
+    jobRow: (id: string) => Promise<Row | undefined>;
+    offerOf: ReturnType<typeof offerReader>;
+    hookedOn: ReturnType<typeof hookReader>;
+    nodes: () => Promise<NodeInfo[]>;
+  };
 }
 
 /** Where a page of the log continues: after this entry. */

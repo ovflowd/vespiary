@@ -28,10 +28,11 @@ export const keptSince = now => Math.floor((now - KEPT_MS) / HOUR_MS) * HOUR_MS;
 const PRUNE_ROWS = 10_000;
 const PRUNE_STEPS = 200;
 
-/** SQLite would go through every test of the project instead of the few rows of
- * an index that has steps only. PostgreSQL finds it by itself.
+/** Without it SQLite takes a far wider index: every test of a project, or every
+ * succeeded job. PostgreSQL picks the narrow one by its statistics.
  * @param {ServiceDeps['store']} store - Database
- * @param {'check_history_counted'|'check_history_stopped'} index - Whose condition the query has word for word
+ * @param {'check_history_counted'|'check_history_stopped'|'jobs_parent'} index - One
+ * the query can use: for a partial index, it has its condition word for word
  * @returns {string} What to put after the name of the table */
 export const indexedBy = ({ driver }, index) =>
   driver === 'sqlite' ? ` INDEXED BY ${index}` : '';

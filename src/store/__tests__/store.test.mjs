@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
+import { createLogger } from '#core/logger.mjs';
 import {
   createTestSchema,
   createTestStore,
@@ -98,6 +99,16 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '112_converted_tokens',
   '113_identity_proofs',
   '114_linked_job_statistics',
+  '115_task_states',
+  '116_token_guard',
+  '117_git_links',
+  '119_task_boards',
+  '121_project_git_accounts',
+  '122_board_card_added',
+  '123_task_goals',
+  '124_token_holds',
+  '127_token_boxes',
+  '138_job_commit_index',
 ]);
 
 const TABLES = [
@@ -126,6 +137,9 @@ const TABLES = [
   'approval_messages',
   'job_waits',
   'tasks',
+  'boards',
+  'board_cards',
+  'task_goals',
   'webauthn_credentials',
   'web_sessions',
   'push_devices',
@@ -496,7 +510,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '114_linked_job_statistics');
+      assert.equal(applied.at(-1), '138_job_commit_index');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -584,7 +598,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '114_linked_job_statistics']
+        ['030_audit_publication', '138_job_commit_index']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -675,7 +689,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '114_linked_job_statistics');
+          assert.equal(applied.at(-1), '138_job_commit_index');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -727,9 +741,64 @@ for (const driver of DRIVERS) {
         '112_converted_tokens',
         '113_identity_proofs',
         '114_linked_job_statistics',
+        '115_task_states',
+        '116_token_guard',
+        '117_git_links',
+        '119_task_boards',
+        '121_project_git_accounts',
+        '122_board_card_added',
+        '123_task_goals',
+        '124_token_holds',
+        '127_token_boxes',
+        '138_job_commit_index',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);
+    });
+
+    it('saves a state on the tasks there are', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const at = MIGRATIONS.findIndex(m => m.id === '115_task_states');
+      await migrate(store, { migrations: MIGRATIONS.slice(0, at) });
+      await store.run(
+        "INSERT INTO projects (id, name, source_kind, source, created_at) VALUES ('p', 'p', 'path', '/p', 1)"
+      );
+      for (const [id, stage, person, job] of [
+        ['a', 'open', null, null],
+        ['b', 'open', 'sam', null],
+        ['c', 'done', null, 'j_1'],
+        ['d', 'dropped', null, null],
+        ['e', 'open', null, 'j_2'],
+      ]) {
+        await store.run(
+          `INSERT INTO tasks (id, project_id, title, rank, writers, created_by,
+             created_at, updated_at, stage, person_id, job_id)
+           VALUES (?, 'p', 'x', 1, '[]', 'cli', 1, 1, ?, ?, ?)`,
+          [id, stage, person, job]
+        );
+      }
+
+      await migrate(store);
+
+      const rows = await store.all(
+        'SELECT state, startable, revision, updated_at FROM tasks ORDER BY id'
+      );
+      assert.deepEqual(
+        rows.map(row => [
+          row.state,
+          Number(row.startable),
+          Number(row.revision),
+          Number(row.updated_at),
+        ]),
+        [
+          ['todo', 1, 1, 1],
+          ['todo', 0, 1, 1],
+          ['done', 0, 1, 1],
+          ['left-out', 0, 1, 1],
+          ['needs-you', 0, 1, 1],
+        ]
+      );
     });
 
     it('gives a migration more time than a statement', async test => {
@@ -767,6 +836,31 @@ for (const driver of DRIVERS) {
       } finally {
         await limited.close();
       }
+    });
+
+    it('logs each migration an upgrade applies, with its time', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      /** @type {{ msg: string, migration: string, ms?: number }[]} */
+      const lines = [];
+      const log = createLogger({
+        level: 'info',
+        destination: { write: line => lines.push(JSON.parse(line)) },
+      });
+      await migrate(fresh.store, {
+        migrations: MIGRATIONS.slice(0, -2),
+        log,
+      });
+      assert.equal(lines.length, 0);
+
+      await migrate(fresh.store, { log });
+
+      assert.deepEqual(
+        lines.map(line => [line.msg, line.migration, typeof line.ms]),
+        MIGRATIONS.slice(-2).flatMap(({ id }) => [
+          ['applying migration', id, 'undefined'],
+          ['applied migration', id, 'number'],
+        ])
+      );
     });
 
     it('resumes migrations after 032_git_host_grants', async () => {

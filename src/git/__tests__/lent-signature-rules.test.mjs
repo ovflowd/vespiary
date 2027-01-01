@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { agentIdentity } from '#providers/agent-identity.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { parseCommit, signedCommitId } from '../commit-payload.mjs';
@@ -92,9 +93,12 @@ describe('a squash that another node builds', () => {
         commitTrailers: { Tool: '{provider} {model}' },
       },
     });
-    const job = await t.services.jobs.get(jobId);
+    const { metadata } = await t.services.jobs.get(jobId);
+    const { provider, model } = /** @type {Record<string,string|null>} */ (
+      metadata.assisted
+    );
     const start = `${lending.title}\n\nVespiary-Job: ${jobId}`;
-    const message = `${start}\nTool: ${job.provider} default`;
+    const message = `${start}\nTool: ${provider} ${model ?? 'default'}`;
     const head = await repo.work(
       'log',
       '-1',
@@ -127,6 +131,32 @@ describe('a squash that another node builds', () => {
     }
     const none = await lentRows();
     assert.deepEqual(none, []);
+    const signed = await sign(payload({ message }));
+    assert.match(signed.signature, /BEGIN SSH SIGNATURE/);
+  });
+
+  it('names the agent of the reviewed job, not that of the candidate', async test => {
+    await using t = await createTestServices();
+    const policy = { mergeMethod: 'squash', conflicts: false };
+    const made = await leased(t, test, policy, true);
+    const { payload, sign, lending, jobId, repo, id } = made;
+    const project = await t.services.projects.get(repo.p.id);
+    await t.services.projects.update(repo.p.id, {
+      providerOverrides: {
+        ...project.providerOverrides,
+        commitTrailers: { 'Assisted-by': '{agent}' },
+      },
+    });
+    const source = await t.services.jobs.get(id);
+    const candidate = await t.services.jobs.get(jobId);
+    const model = source.metadata.model ?? source.model;
+    const line = agentIdentity(source.provider, model);
+    assert.deepEqual(candidate.metadata.assisted, {
+      provider: source.provider,
+      model,
+      identity: line,
+    });
+    const message = `${lending.title}\n\nVespiary-Job: ${jobId}\nAssisted-by: ${line}`;
     const signed = await sign(payload({ message }));
     assert.match(signed.signature, /BEGIN SSH SIGNATURE/);
   });

@@ -18,14 +18,15 @@ import { createTestServices } from '#test/services.mjs';
  * orchestrator, agent CLI or chat bot runs. Requests go in through
  * `app.inject`; nothing listens.
  *
- * @param {TestServicesOptions} [options] - Service overrides
+ * @param {TestServicesOptions & { env?: Record<string, string> }} [options] -
+ * Service overrides, and variables for the config
  * @returns {Promise<{ server: ApiServer } & Pick<TestServices, 'services' | 'store' | 'clock'> & AsyncDisposable>}
  * The server, its services and what they run on, disposable with `await using`
  */
 export const buildApi = async options => {
   const home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
   const config = await loadBootstrapConfig({
-    env: { VESPIARY_HOME: home.path },
+    env: { VESPIARY_HOME: home.path, ...options?.env },
   });
   const testServices = await createTestServices(options);
   const ctx = {

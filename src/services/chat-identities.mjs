@@ -52,8 +52,9 @@ export const withoutChatIdentities = value => {
 };
 
 /**
- * The data of an audit entry without the chat accounts of people. A change to
- * a person names the account as `id`, beside its platform.
+ * The data of an audit entry without the chat accounts of people, and without
+ * the Git accounts they linked, which only owners see too. A change to a person
+ * names the chat account as `id`, beside its platform.
  *
  * @param {string} action - The audited action
  * @param {Record<string, unknown>} data - Its data
@@ -61,6 +62,10 @@ export const withoutChatIdentities = value => {
  */
 export const auditWithoutChatIdentities = (action, data) => {
   const clean = withoutChatIdentities(data);
+
+  if (action === 'git.link.add') {
+    return { host: clean.host };
+  }
 
   return action.startsWith('person.') && Object.hasOwn(clean, 'platform')
     ? { ...clean, id: null }

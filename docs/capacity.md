@@ -21,8 +21,9 @@ CPU load can also hold starts.
 
 With one node, **Room for** on the Overview shows how many more jobs fit, and its tooltip the
 independent budgets of memory, CPU and the job limit. While something holds starts, **Next job**
-says what it waits for instead. **Memory by job** compares each job's use to its estimate. Memory
-divides remaining pool bytes by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
+says what it waits for instead. **Memory by job** compares each job's use to its estimate. For
+memory, the remaining pool is divided by the candidate job's estimate, or the default when no
+candidate was evaluated. With 6.9 GiB used in a
 35 GiB pool and no reservations, nine 3 GiB estimates fit. With 25 GiB available and a 4.7 GiB
 host reserve, at most six fit on the host. Five running jobs leave three starts under
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
@@ -110,8 +111,15 @@ which counts in a container and for detached jobs. A `sched_ext` scheduler repla
 kernel and may ignore both, as `scx_lavd` does. There, only CPUs that jobs may not use stay free for
 others, for example with `systemctl set-property vespiary.slice AllowedCPUs=2-31`. As it runs by
 default, `scx_lavd` also ignores CPU limits (`CPUQuota`), so a job can use every core.
+`vespiary doctor` warns about `scx_lavd` while jobs have no `AllowedCPUs`.
 
 The time limit of a check is wall-clock time, so on a busy machine a check can run out of it.
+
+Only a few jobs of a node run their checks at the same time: one for every 8 CPU threads, and at
+least two. The others wait, which counts against neither the time limit of the job nor that of a
+check. A job stops waiting and runs its checks anyway after 10 minutes, or once it has waited 20
+minutes in all. The job log says when it waits. This works on Linux, and needs no setting. It does
+not limit the tests an agent runs during its work.
 
 ## Jobs that do not fit
 

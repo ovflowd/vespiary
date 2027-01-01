@@ -1,0 +1,8 @@
+{
+  "name": "vespiary-claude-adapter",
+  "private": true,
+  "description": "What `vespiary install acp claude` installs. Not a dependency of Vespiary.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.120.1"
+  }
+}

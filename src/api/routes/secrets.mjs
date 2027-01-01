@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
+import { assertTokenKeepsChat } from '#access/no-token.mjs';
 import { quoted } from '#access/sensitive.mjs';
+import { secretRef } from '#services/secrets.mjs';
 
 import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
@@ -121,6 +124,24 @@ const createSecret = async (ctx, request, reply) => {
 };
 
 /**
+ * A chat channel's secret is part of the channel: no token changes or removes
+ * it (`assertTokenKeepsChat`).
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {ReturnType<typeof authOf>} auth - The caller
+ * @param {string} id - The secret
+ * @returns {Promise<void>}
+ */
+const assertTokenKeepsBot = async (ctx, auth, id) => {
+  const { channels } = await ctx.services.settings.get('messaging');
+  const ref = secretRef(id);
+
+  if (channels.some(channel => Object.values(channel.secrets).includes(ref))) {
+    assertTokenKeepsChat(auth);
+  }
+};
+
+/**
  * Replaces a secret's value.
  *
  * @param {RouteContext} ctx - The route context
@@ -131,6 +152,7 @@ const rotateSecret = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { value } = validate(rotateBody, request.body, 'body');
   await ctx.services.secrets.assertNotPersonal(id);
+  await assertTokenKeepsBot(ctx, authOf(request), id);
   const meta = await ctx.services.secrets.update(id, value);
 
   await audit(ctx.services, request, { action: 'secret.rotate', target: id });
@@ -150,6 +172,7 @@ const deleteSecret = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
   await ctx.services.secrets.assertNotPersonal(id);
+  await assertTokenKeepsBot(ctx, authOf(request), id);
   await ctx.services.secrets.remove(id);
   await audit(ctx.services, request, { action: 'secret.delete', target: id });
 

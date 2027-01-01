@@ -1,19 +1,19 @@
 # Getting started
 
-Set up Vespiary on one Linux machine or VM. To use a container instead, see
+Set up Vespiary on one Linux machine or VM and run a first job. For containers, see
 [Docker](deployment/docker.md) or [Kubernetes](deployment/kubernetes.md).
 
 ## What you need
 
-- Linux (x64 or arm64) with Node.js 26.13 or later, Git 2.43 or later (see
-  [older distributions](deployment/bare-metal.md#git-version)) and tmux.
+- Linux (x64 or arm64) with Node.js 26.13 or later, tmux and Git 2.43 or later
+  ([older distributions](deployment/bare-metal.md#git-version)).
 - [Bubblewrap](security.md#agent-user) for reviews of finished jobs. Ubuntu 24.04 and later also
   need an [AppArmor profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu).
 - An account for at least one [agent CLI](providers.md).
 
 > [!WARNING]
 > The agents run with the files and credentials of Vespiary's user. Give it its own user, or use a
-> machine where they may do anything you can. See [security](security.md).
+> machine where they may do anything you can. Read [Running it safely](security.md#running-it-safely).
 
 ## 1. Install
 
@@ -22,18 +22,17 @@ curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/insta
 ```
 
 This installs the latest release and runs `vespiary init`. To pick a version or verify the download
-yourself, see [installing on a server](deployment/bare-metal.md).
+yourself, [install by hand](../README.md#quick-start) or
+[as a system service](deployment/bare-metal.md).
 
 ## 2. Set up
 
-`vespiary init` asks for your providers and accounts, your first project, your name and whether to
-install the service. It can also install missing agent CLIs.
+`vespiary init` asks for your agents and accounts, your first project and your name. It offers to
+install missing agent CLIs and a service. On Debian and Ubuntu it suggests
+[PostgreSQL](deployment/bare-metal.md#database) and shows the command that sets it up. SQLite needs
+nothing.
 
-It also asks where to keep the data. On Debian and Ubuntu it suggests PostgreSQL, which a command it
-shows you sets up, with every root step listed before it runs
-([Database](deployment/bare-metal.md#database)). SQLite needs nothing.
-
-To run it unattended, pass the answers as flags, after reading the [terms](legal.md):
+To run it unattended, read the [terms](legal.md) and pass the answers as flags. This uses SQLite:
 
 ```sh
 vespiary init --non-interactive --accept-terms \
@@ -43,10 +42,12 @@ vespiary init --non-interactive --accept-terms \
   --account claude:login --account codex=env:OPENAI_API_KEY
 ```
 
-**Back up `master.key`** in `~/.local/share/vespiary/`: it encrypts every stored secret.
+**Back up `master.key`** in `~/.local/share/vespiary/`: it encrypts every stored secret. Your first
+`vespiary backup <file>` shows a second key, which opens your
+[backups](deployment/bare-metal.md#backups): save it too.
 
-Without the service, start the daemon with `vespiary daemon`. For an account that signs in through
-the provider, run `vespiary accounts login <id>`
+Without a service, start the daemon with `vespiary daemon`. To sign an account in through its
+provider, run `vespiary accounts login <id>`
 ([headless servers](providers.md#signing-in-on-a-headless-server)).
 
 ## 3. Open the dashboard
@@ -72,6 +73,7 @@ instead, use `vespiary requests add "…"` or the dashboard's [Chat](dashboard.m
 
 ## Next
 
+- [Merge queue](merge-queue.md): check and land reviewed work
 - [Chat apps](messaging.md): Telegram, Discord, Slack and WhatsApp
 - [More machines](cluster.md), which `vespiary nodes add <name> --ssh <host>` sets up for you
 - [Command line](cli.md) and [settings](configuration.md)

@@ -36,7 +36,9 @@ const grantsCell = row =>
   [
     ...new Set(
       row.grants.map(
-        (/** @type {any} */ grant) => grant.permissions?.join('+') || grant.role
+        (/** @type {any} */ grant) =>
+          [...(grant.permissions ?? []), ...(grant.access ?? [])].join('+') ||
+          grant.role
       )
     ),
   ].join(', ') || 'none';

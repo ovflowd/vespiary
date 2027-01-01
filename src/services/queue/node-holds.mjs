@@ -1,4 +1,5 @@
 import { satelliteReadiness } from '#cluster/lease-terms.mjs';
+import { writesAgent } from '#executor/commit-message.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
@@ -18,11 +19,24 @@ import { noRefusalTarget } from './refusal-targets.mjs';
  * @property {boolean} remote - A satellite, which picks from its own accounts
  * @property {string[]} [pendingTerms] - Its account targets, if it sends them
  * @property {boolean} [noGitHooks] - It has no agent user to run Git hooks
+ * @property {boolean} [noAgentTrailer] - It would commit `{agent}` as it is
  */
 
 const NO_PIN = 'no node has a usable account for this pin';
 export const NO_HOOKS =
   'no matching node has the agent user that Git hooks need';
+export const NO_AGENT_TRAILER =
+  'update Vespiary on its node, which cannot fill in the {agent} commit trailer';
+
+/**
+ * @param {Pick<QueueDeps, 'projects'>} deps - The services
+ * @returns {Promise<string[]>} The ids of the projects with that trailer
+ */
+export const agentProjects = async ({ projects }) => {
+  const all = await projects.list();
+
+  return all.filter(writesAgent).map(project => project.id);
+};
 
 /**
  * @param {string} provider - Provider that needs a model
@@ -48,6 +62,7 @@ const noModelWithHooks = provider =>
 export const recordOffer = async (deps, request) => {
   const { nodeId, signedOut, pendingTerms, noFileProjects, noGitHooks } =
     request;
+  const { noAgentTrailer } = request;
   if (!request.unavailable && !signedOut && !noFileProjects) {
     return;
   }
@@ -59,6 +74,7 @@ export const recordOffer = async (deps, request) => {
     remote: Boolean(noFileProjects),
     pendingTerms,
     noGitHooks,
+    noAgentTrailer,
   };
   const previous = await getValue(deps, LEASE_OFFERS, nodeId);
   if (JSON.stringify(previous) !== JSON.stringify(offer)) {
@@ -73,12 +89,11 @@ export const recordOffer = async (deps, request) => {
 /**
  * Share node offers across all jobs in a queue snapshot.
  * @param {QueueDeps} deps - Queue store
+ * @param {Map<string, LeaseOffer | undefined>} [cache] - Offers already read
  * @returns {(nodeId: string) => Promise<LeaseOffer | undefined>} A cached
  * reader of node offers.
  */
-export const offerReader = deps => {
-  /** @type {Map<string, LeaseOffer | undefined>} */
-  const cache = new Map();
+export const offerReader = (deps, cache = new Map()) => {
   /**
    * @param {string} nodeId - Node
    * @returns {Promise<LeaseOffer | undefined>} The node's last offer, if it
@@ -177,6 +192,12 @@ const refusal = async (deps, row, { id: nodeId, role }, policy) => {
     const hooked = await hookedOn(role);
     if (hooked.includes(row.project_id)) {
       return NO_HOOKS;
+    }
+  }
+  if (offer.noAgentTrailer && row.mode === 'rw') {
+    const outdated = await agentProjects(deps);
+    if (outdated.includes(row.project_id)) {
+      return NO_AGENT_TRAILER;
     }
   }
   const decision = await routeJob(deps, row, nodeId, {

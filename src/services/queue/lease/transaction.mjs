@@ -15,7 +15,7 @@ import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
 import { leaseTurns } from '../lease-turns.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
-import { recordOffer } from '../node-holds.mjs';
+import { agentProjects, recordOffer } from '../node-holds.mjs';
 import { noteRun } from '../own-review.mjs';
 import { parkBlocked } from '../relations.mjs';
 import { reviewStopped } from '../review-stop.mjs';
@@ -163,11 +163,12 @@ const roomFor = async (deps, request, node) => {
  *
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{ node: Row | undefined, now: number, hooked: string[] }} at - The
- * node's row, the current time and the projects it cannot run Git hooks for
+ * @param {{ node: Row | undefined, now: number, barred: string[] }} at - The
+ * node's row, the current time and the projects whose writing jobs it cannot
+ * run
  * @returns {Promise<Row | undefined>} Claimed job
  */
-const claimWithRoom = async (deps, request, { node, now, hooked }) => {
+const claimWithRoom = async (deps, request, { node, now, barred }) => {
   const full = await fullProviders(deps, request);
   const platform = platformSkips(node);
   const skip = [...new Set([...platform, ...full])];
@@ -180,7 +181,7 @@ const claimWithRoom = async (deps, request, { node, now, hooked }) => {
     skip,
     never,
     gpuWaits,
-    hooked,
+    barred,
     turns,
   });
   await turns.save(row);
@@ -208,6 +209,29 @@ const countFixRun = async ({ store }, row) => {
       row.id,
     ]);
   }
+};
+
+/**
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {Row | undefined} node - The node's row
+ * @returns {Promise<string[]>} The projects whose writing jobs the node cannot
+ * run: it lacks the agent user their Git hooks need, or a release that fills in
+ * their trailers
+ */
+const barredProjects = async (deps, { noGitHooks, noAgentTrailer }, node) => {
+  /** @type {string[]} */
+  const barred = [];
+  if (noGitHooks) {
+    const hooked = await hookProjects(deps, node?.role);
+    barred.push(...hooked);
+  }
+  if (noAgentTrailer) {
+    const outdated = await agentProjects(deps);
+    barred.push(...outdated);
+  }
+
+  return barred;
 };
 
 /**
@@ -250,15 +274,10 @@ const leaseInTx = async (deps, request) => {
 
   const room = await roomFor(deps, request, node);
   const now = clock.now();
-  /** @type {string[]} */
-  let hooked = [];
-  if (request.noGitHooks) {
-    hooked = await hookProjects(deps, node?.role);
-  }
-
+  const barred = await barredProjects(deps, request, node);
   const claiming = room
-    ? claimWithRoom(deps, request, { node, now, hooked })
-    : claimSignedCandidate(deps, request, { now, hooked });
+    ? claimWithRoom(deps, request, { node, now, barred })
+    : claimSignedCandidate(deps, request, { now, barred });
   const row = await claiming;
 
   if (!row) {

@@ -5,6 +5,7 @@ import {
   workMessage,
 } from '#executor/commit-subject.mjs';
 import { git } from '#executor/git.mjs';
+import { agentIdentity } from '#providers/agent-identity.mjs';
 
 import { messageCheck, MessageCheckFailure } from '../required-ci.mjs';
 import { resetEntry } from './edit-entry.mjs';
@@ -132,6 +133,16 @@ export function sourceMessage(source) {
     return subjectBody;
   }
   return typeof workSubject === 'string' ? workSubject : source.title;
+}
+
+/** A candidate runs no agent, so a squash names the one that did the work. Its
+ * name is resolved here, as the node that builds it may list other models.
+ * @param {Pick<Job,'provider'|'model'|'metadata'>} source - Reviewed job
+ * @returns {{provider:string,model:string|null,identity:string}} Its agent, the
+ * model it ran and what `{agent}` says of them */
+export function agentOf({ provider, model, metadata }) {
+  const ran = /** @type {string|null} */ (metadata.model ?? model);
+  return { provider, model: ran, identity: agentIdentity(provider, ran) };
 }
 
 /** Only candidate failures can start a rebuild. A red base still pauses the lane.

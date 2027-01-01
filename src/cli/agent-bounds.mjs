@@ -47,20 +47,21 @@ const takesCronList = async env => {
 };
 
 /**
- * Adds the agent user to a list of users, once.
+ * Adds a user to a list of users, once.
  *
  * @param {string} file - The list, one name a line
+ * @param {string} user - The account
  * @returns {Promise<void>}
  */
-const listAgentUser = async file => {
+const listUser = async (file, user) => {
   const current = await readTextFile(file);
   const text = current ?? '';
-  if (text.split('\n').includes(AGENT_USER)) {
+  if (text.split('\n').includes(user)) {
     return;
   }
 
   const start = text === '' || text.endsWith('\n') ? '' : '\n';
-  await appendFile(file, `${start}${AGENT_USER}\n`);
+  await appendFile(file, `${start}${user}\n`);
   if (current === null) {
     // `crontab` ignores a list its user cannot read.
     await chmod(file, 0o644);
@@ -68,52 +69,50 @@ const listAgentUser = async file => {
 };
 
 /**
- * Keeps the agent user from cron and `at`, so that the limits of its slice
- * cover all it starts. `at` without a list is root's alone, and a new one
- * would open it to everybody else, so none is made.
+ * Keeps a job user from cron and `at`, so that the limits of its slice cover
+ * all it starts. `at` without a list is root's alone, and a new one would open
+ * it to everybody else, so none is made.
  *
+ * @param {string} user - The account
  * @param {NodeJS.ProcessEnv} env - The environment the commands run in
  * @returns {Promise<string[]>} Hints for the admin
  */
-const denyScheduledJobs = async env => {
+const denyScheduledJobs = async (user, env) => {
   const cron = await takesCronList(env);
   if (cron) {
-    await listAgentUser(CRON_DENY);
+    await listUser(CRON_DENY, user);
   }
 
   const at = await pathExists(AT_DENY);
   if (at) {
-    await listAgentUser(AT_DENY);
+    await listUser(AT_DENY, user);
   }
 
-  const old = await runCommand('crontab', ['-l', '-u', AGENT_USER], { env });
+  const old = await runCommand('crontab', ['-l', '-u', user], { env });
 
   return old.code === 0
     ? [
-        `${AGENT_USER} has a crontab, which Vespiary never makes: look at it with crontab -l -u ${AGENT_USER} | cat -v, remove it with crontab -r -u ${AGENT_USER}`,
+        `${user} has a crontab, which Vespiary never makes: look at it with crontab -l -u ${user} | cat -v, remove it with crontab -r -u ${user}`,
       ]
     : [];
 };
 
 /**
- * Puts the metadata line and the daemon's port on the agent user's slice, where
+ * Puts the metadata line and the daemon's port on a job user's slice, where
  * its own service manager and rootless Docker run. The first holds for what
  * starts there from then on. The port is closed to all of them at the reload,
  * except to one that already listens on it.
  *
- * @param {string} uid - The agent user's uid
- * @param {Pick<ServiceOptions, 'env' | 'listen'>} options - The environment
+ * @param {{ user: string, uid: string }} account - The job user
+ * @param {{ env: NodeJS.ProcessEnv, port: number }} options - The environment
  * systemctl runs in, and where the daemon listens
  * @returns {Promise<string[]>} A hint about what already runs there
  */
-const closeSlice = async (uid, { env, listen }) => {
+const closeSlice = async ({ user, uid }, { env, port }) => {
   const file = join(SYSTEM_UNIT_DIR, `user-${uid}.slice.d`, 'vespiary.conf');
-  const text = [
-    '[Slice]',
-    UNIT_METADATA_DENY,
-    ...portRule(listen.port),
-    '',
-  ].join('\n');
+  const text = ['[Slice]', UNIT_METADATA_DENY, ...portRule(port), ''].join(
+    '\n'
+  );
   const previous = await readTextFile(file);
   if (previous === text) {
     return [];
@@ -127,50 +126,59 @@ const closeSlice = async (uid, { env, listen }) => {
     env,
   });
 
-  const publishing = listen.port
-    ? `. Elsewhere only a container that already publishes port ${listen.port} needs that`
+  const publishing = port
+    ? `. Elsewhere only a container that already publishes port ${port} needs that`
     : '';
 
   return running.code === 0
     ? [
-        `on a cloud machine, what ${AGENT_USER} already runs, such as its rootless Docker and containers, reaches the metadata service until systemctl restart ${manager}, which restarts them${publishing}`,
+        `on a cloud machine, what ${user} already runs, such as its rootless Docker and containers, reaches the metadata service until systemctl restart ${manager}, which restarts them${publishing}`,
       ]
     : [];
 };
 
 /**
- * Bounds what the agent user starts outside a job's unit: its own service
+ * Bounds what a job user starts outside its jobs' units: its own service
  * manager and rootless Docker through its slice, and cron and `at`. Needs
  * root, and does nothing until the user exists.
  *
- * @param {Pick<ServiceOptions, 'scope' | 'env' | 'listen'>} options - The
- * install
+ * @param {string} user - The account
+ * @param {{ env: NodeJS.ProcessEnv, port: number }} options - The environment
+ * the commands run in, and the daemon's port
  * @returns {Promise<string[]>} Hints for the admin
  */
-export const boundAgentUser = async ({ scope, env, listen }) => {
-  if (scope !== 'system') {
-    return [];
-  }
-
-  const account = await runCommand('getent', ['passwd', AGENT_USER], { env });
+export const boundJobUser = async (user, { env, port }) => {
+  const account = await runCommand('getent', ['passwd', user], { env });
   const uid = account.code === 0 ? account.stdout.split(':')[2] : undefined;
   if (!uid) {
     return [];
   }
 
-  const hints = await closeSlice(uid, { env, listen });
+  const hints = await closeSlice({ user, uid }, { env, port });
 
   try {
-    const scheduled = await denyScheduledJobs(env);
+    const scheduled = await denyScheduledJobs(user, env);
 
     return [...hints, ...scheduled];
   } catch (error) {
     // The units still go in: without them jobs reach more, not less.
     const reason = error instanceof Error ? error.message : String(error);
 
-    return [
-      ...hints,
-      `could not keep ${AGENT_USER} from cron and at: ${reason}`,
-    ];
+    return [...hints, `could not keep ${user} from cron and at: ${reason}`];
   }
+};
+
+/**
+ * @param {Pick<ServiceOptions, 'scope' | 'env' | 'listen'>} options - The
+ * install
+ * @returns {Promise<string[]>} Hints about the agent user
+ */
+export const boundAgentUser = async ({ scope, env, listen }) => {
+  if (scope !== 'system') {
+    return [];
+  }
+
+  const hints = await boundJobUser(AGENT_USER, { env, port: listen.port });
+
+  return hints;
 };

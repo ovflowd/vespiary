@@ -3,11 +3,12 @@ import { hash } from 'node:crypto';
 import { landingSchema } from '#config/sections/landing.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
+import { QUEUE_NAMESPACE } from '#git/queue/constants.mjs';
 import { repositoryOf } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { compareVersions, lineOf } from '#updates/versions.mjs';
 
-import { leaveOutAloneWords } from './check-steps.mjs';
+import { leaveOutAloneWords } from './check-step-leave.mjs';
 import { assertReachable } from './landing-approvers.mjs';
 import { ownSwitch } from './orchestrator-switch.mjs';
 
@@ -239,6 +240,30 @@ const assertBeside = async (deps, project, { defaults, confirm }) => {
   }
 };
 
+/** A queue is found by the source as it is written, so under another one it
+ * starts empty and what somebody answered in it no longer holds the work. That
+ * counts for a move too, as a second one brings the repository back under
+ * another spelling.
+ *
+ * @param {ServiceDeps} deps - The store, inside the write
+ * @param {string} projectId - The project
+ * @returns {Promise<boolean>} Whether a queue of it holds work not yet landed */
+const holdsQueuedWork = async ({ store }, projectId) => {
+  const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
+    QUEUE_NAMESPACE,
+  ]);
+  return rows.some(row => {
+    const lane = /** @type {any} */ (fromJson(row.value, null));
+    return (
+      lane?.project === projectId &&
+      lane.entries.some(
+        (/** @type {{state: string}} */ { state }) =>
+          !state.startsWith('landed')
+      )
+    );
+  });
+};
+
 /** A source that changes leaves one repository and joins another.
  *
  * @param {ServiceDeps} deps - The store, inside the write
@@ -251,6 +276,17 @@ const assertRepository = async (deps, current, next, write) => {
     const what = `Move the project ${current.name} to another repository`;
     await assertTakenAway(defaults, current, { deps, what, confirm });
   }
+  if (current) {
+    const held = await holdsQueuedWork(deps, current.id);
+    if (held) {
+      await askOwner(confirm, {
+        before: next.rules,
+        after: next.rules,
+        project: { id: null, name: current.name },
+        sentence: `Change the source of ${current.name}, which starts its merge queue empty and drops what people answered there`,
+      });
+    }
+  }
   await assertBeside(deps, { ...next, id: current?.id ?? null }, write);
 };
 
@@ -259,12 +295,14 @@ const assertRepository = async (deps, current, next, write) => {
  * such as a seed.
  * @param {{ providerOverrides?: Record<string, any> }} data - What is written
  * @param {Project | null} current - The project, none for a new one
- * @param {{ before: Rules, after: Rules, project: { id: string | null, name: string }, confirm?: ConfirmLoosening }} write - The write */
-const assertLeftOutAlone = async (data, current, { confirm, ...change }) => {
+ * @param {{ before: Rules, after: Rules, project: { id: string | null, name: string }, queue: Parameters<typeof leaveOutAloneWords>[3], confirm?: ConfirmLoosening }} write - The write, with the queue's defaults */
+const assertLeftOutAlone = async (data, current, write) => {
+  const { confirm, queue, ...change } = write;
   const words = leaveOutAloneWords(
     change.project.name,
     current?.providerOverrides,
-    data.providerOverrides
+    data.providerOverrides,
+    queue
   );
   if (words) {
     await askOwner(confirm, {
@@ -307,11 +345,13 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
     ownRule: current !== null,
     confirm,
   });
+  const queue = await deps.settings.get('mergeQueue');
   await assertLeftOutAlone(data, current, {
     before: applied,
     after: rules,
     project,
     confirm,
+    queue,
   });
 
   const kind = current?.sourceKind ?? data.sourceKind;

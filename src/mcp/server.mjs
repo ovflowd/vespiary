@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { askerOf } from '#access/principal.mjs';
 import { isPersonToken } from '#api/auth/rights.mjs';
+import { callerOfTool } from '#api/auth/token-boxes.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -103,6 +104,17 @@ export const toolView = (tool, auth) =>
     : { description: tool.description, input: tool.input };
 
 /**
+ * Whether there is a tool of a name that a caller's server leaves out, so a
+ * call of it is answered as one of no tool at all.
+ *
+ * @param {unknown} name - The name called
+ * @param {Auth} auth - The caller
+ * @returns {boolean} True for a tool the caller may not use
+ */
+export const isWithheld = (name, auth) =>
+  TOOLS.some(tool => tool.name === name && !mayUse(tool, auth));
+
+/**
  * Runs a tool and turns its outcome into an MCP result: VespiaryErrors are
  * shown to the model, anything else is logged and hidden.
  *
@@ -118,6 +130,10 @@ const runTool = async (tool, call, args) => {
       throw forbidden(`role ${call.auth.role} cannot use ${tool.name}`);
     }
 
+    if (!tool.annotations?.readOnlyHint) {
+      call.services.tokenGuard.mark('change');
+    }
+
     const output = await tool.run(args, call);
 
     return {
@@ -126,6 +142,11 @@ const runTool = async (tool, call, args) => {
     };
   } catch (error) {
     if (isVespiaryError(error)) {
+      // As over the API, where the answer's status says it.
+      if (error.status === 401 || error.status === 403) {
+        call.services.tokenGuard.mark('refused');
+      }
+
       return {
         isError: true,
         content: [{ type: 'text', text: `${error.code}: ${error.message}` }],
@@ -201,17 +222,45 @@ const elicitFor = (server, extra) => {
 };
 
 /**
+ * Counts a handler's calls while they run.
+ *
+ * @template {any[]} Args
+ * @template Result
+ * @param {() => () => void} work - Starts a count, and returns what ends it
+ * @param {(...args: Args) => Promise<Result>} handler - The handler
+ * @returns {(...args: Args) => Promise<Result>} The handler, counted
+ */
+const countedBy =
+  (work, handler) =>
+  async (...args) => {
+    const done = work();
+
+    try {
+      const result = await handler(...args);
+
+      return result;
+    } finally {
+      done();
+    }
+  };
+
+/**
  * A fresh MCP server holding only the tools, resources and prompts the
  * caller's role may use: filtering at registration keeps forbidden tools out
  * of `tools/list` and makes calling them fail as unknown.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
- * @param {McpClient | null} [client] - The client, when known before
- * `initialize` (its user agent)
+ * @param {{ client?: McpClient | null, work?: () => () => void }} [options]
+ * - The client, when known before `initialize` (its user agent), and how its
+ * running calls are counted
  * @returns {McpServer} The server
  */
-export const buildMcpServer = (ctx, auth, client = null) => {
+export const buildMcpServer = (
+  ctx,
+  auth,
+  { client = null, work = () => () => {} } = {}
+) => {
   const role = /** @type {Exclude<Role, 'node'>} */ (auth.role);
   const server = new McpServer(
     { name: 'vespiary', title: 'Vespiary', version: VERSION },
@@ -225,6 +274,8 @@ export const buildMcpServer = (ctx, auth, client = null) => {
 
   for (const tool of TOOLS.filter(item => mayUse(item, auth))) {
     const view = toolView(tool, auth);
+    // A narrowed token has each tool's own permissions in it.
+    const caller = callerOfTool(auth, tool.name) ?? auth;
 
     server.registerTool(
       tool.name,
@@ -234,13 +285,13 @@ export const buildMcpServer = (ctx, auth, client = null) => {
         inputSchema: view.input,
         annotations: tool.annotations,
       },
-      (/** @type {any} */ args, extra) =>
+      countedBy(work, (/** @type {any} */ args, /** @type {any} */ extra) =>
         runTool(
           tool,
           {
             ctx,
             services: ctx.services,
-            auth,
+            auth: caller,
             actor: {
               // As over the API, a job's creator is the person.
               by: isPersonToken(auth) ? `person:${auth.personId}` : auth.actor,
@@ -253,11 +304,12 @@ export const buildMcpServer = (ctx, auth, client = null) => {
           },
           args
         )
+      )
     );
   }
 
-  registerResources(server, ctx, auth);
-  registerPrompts(server, role);
+  registerResources(server, ctx, auth, handler => countedBy(work, handler));
+  registerPrompts(server, auth);
 
   return server;
 };

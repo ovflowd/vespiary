@@ -7,6 +7,7 @@ import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
 import { causeState } from './ci-cause.mjs';
+import { repairLanded } from './ci-repair-landed.mjs';
 import { otherRelease } from './ci-repair-limits.mjs';
 import { leaveSteps, unfinished, withRepairs } from './ci-repair-steps.mjs';
 import { repairPass } from './ci-repair.mjs';
@@ -336,7 +337,8 @@ export async function passing(deps, ids) {
 /**
  * @param {CiDeps} deps - Services
  * @returns {{ repair: (project: string, facts: Parameters<typeof repairPass>[2])
- * => ReturnType<typeof repairPass>, unfinished: () => Promise<Set<string>>, cause:
+ * => ReturnType<typeof repairPass>, repairLanded: (project: string, branch:
+ * string) => Promise<unknown>, unfinished: () => Promise<Set<string>>, cause:
  * (project: Parameters<typeof causeState>[1], failure: Parameters<typeof
  * causeState>[2]) => ReturnType<typeof causeState>, leave: (project: string, steps: string[])
  * => Promise<void>, schedule: (id: string, sha?: string) => Promise<void>, landed:
@@ -360,6 +362,10 @@ export function createCiService(deps) {
      * @returns {ReturnType<typeof repairPass>} What to ask GitHub next */
     repair: (project, facts) =>
       repairPass(deps, { project, configOf: repairConfig }, facts),
+    /** @param {string} project - Project id
+     * @param {string} branch - Where the queue lands
+     * @returns {Promise<unknown>} Why the queue refused a job, if it did */
+    repairLanded: (project, branch) => repairLanded(deps, project, branch),
     /** @returns {Promise<Set<string>>} Projects with a repair to end */
     unfinished: () => unfinished(deps),
     /** @param {Parameters<typeof causeState>[1]} project - Project

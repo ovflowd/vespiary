@@ -1,5 +1,6 @@
 import { InvalidArgumentError } from 'commander';
 
+import { BOX_IDS, boxWords } from '#access/catalogue.mjs';
 import { invalid } from '#core/errors.mjs';
 import { HAND_TOKEN_ROLES, TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
@@ -41,8 +42,13 @@ const whoseCell = ({ person, scope, role }) => {
  * @param {any} row - The token
  * @returns {string} e.g. `approve,queue`
  */
-const mayCell = ({ permissions, role }) =>
-  permissions ? permissions.join(',') || 'only read' : `role ${role}`;
+const mayCell = ({ permissions, access, role }) => {
+  if (access && !permissions?.includes('owner')) {
+    return access.join(',') || 'nothing';
+  }
+
+  return permissions ? permissions.join(',') || 'only read' : `role ${role}`;
+};
 
 /** @type {Column[]} */
 const TOKEN_COLUMNS = [
@@ -75,6 +81,26 @@ const permissionList = (value, previous) => {
 };
 
 /**
+ * A commander argParser for the switches of a token.
+ *
+ * @param {string} value - Switches, such as `jobs:read,queue:write`
+ * @param {string[] | undefined} previous - Those so far
+ * @returns {string[]} The switches
+ */
+const accessList = (value, previous) => {
+  const names = list(value, previous);
+
+  for (const name of names) {
+    choice(['owner', ...BOX_IDS], 'switch')(name);
+  }
+
+  return names;
+};
+
+/** What `--access` takes, for the help. */
+const SWITCHES = `${BOX_IDS.join(',')}, or owner for everything an owner can do`;
+
+/**
  * A commander argParser for how long a token lives.
  *
  * @param {string} value - A duration, or `never`
@@ -102,14 +128,18 @@ const lifetime = value => {
  * @param {Record<string, any>} opts - The options
  * @returns {Record<string, unknown>} That part of the request
  */
-const kindOf = ({ role, allow, for: person, scope }) => {
-  if (Boolean(role) === Boolean(allow)) {
+const kindOf = ({ role, allow, access, for: person, scope }) => {
+  if (allow && access) {
+    throw invalid('give --access or --allow, not both');
+  }
+
+  if (Boolean(role) === Boolean(allow || access)) {
     throw invalid(
-      `say what it may do with --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for a machine)`
+      `say what it may do with --access <switches> or --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for a machine)`
     );
   }
 
-  return { role, permissions: allow, person, scope };
+  return { role, permissions: allow, access, person, scope };
 };
 
 /**
@@ -153,11 +183,12 @@ const createToken = async ctx => {
  * @returns {Promise<void>}
  */
 const convertToken = async (ctx, id) => {
-  const { for: person, allow, ttl } = ctx.opts;
+  const { for: person, allow, access, ttl } = ctx.opts;
   const client = await ctx.client();
   const done = await client.post(`/tokens/${enc(id)}/convert`, {
     person,
     permissions: allow,
+    access,
     ...(ttl !== undefined && { ttlSec: ttl || null }),
   });
 
@@ -167,7 +198,7 @@ const convertToken = async (ctx, id) => {
       : 'never ends';
 
     ctx.out.success(
-      `token ${data.id} now acts as ${data.person.name}: ${data.permissions.join(',') || 'only read'}, ${ends}`
+      `token ${data.id} now acts as ${data.person.name}: ${mayCell(data) || 'only read'}, ${ends}`
     );
     ctx.out.line(
       `Its program keeps the same value. Whoever holds it reads ${data.person.name}'s private chats and, where the list allows, approves as them, landings included.`
@@ -199,6 +230,11 @@ const registerConvert = (io, tokens) => {
       permissionList
     )
     .option(
+      '--access <switches>',
+      'instead of --allow: its switches, no more than its role had',
+      accessList
+    )
+    .option(
       '--ttl <duration>',
       'how long it lives from now, such as 30d, or never: not past the end it had (default: 90d)',
       lifetime
@@ -206,6 +242,97 @@ const registerConvert = (io, tokens) => {
     .description('turn an old token with a role into a person’s; same value');
 
   bind(io, clientOptions(convert), convertToken);
+};
+
+/**
+ * Gives a token other switches and says what it has now.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} id - The token
+ * @returns {Promise<void>}
+ */
+const editToken = async (ctx, id) => {
+  const client = await ctx.client();
+  const done = await client.patch(`/tokens/${enc(id)}`, {
+    access: ctx.opts.access,
+  });
+
+  ctx.out.result(done, data => {
+    const now = data.permissions.includes('owner')
+      ? 'everything an owner can do'
+      : boxWords(data.access);
+
+    ctx.out.success(`token ${data.id} now has: ${now}`);
+  });
+};
+
+/**
+ * Registers `vespiary tokens allow`, which ends what the token guard held at
+ * an address.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} tokens - `vespiary tokens`
+ * @returns {void}
+ */
+const registerAllow = (io, tokens) => {
+  const allow = tokens
+    .command('allow')
+    .argument('<id>', 'token id (see vespiary tokens ls)')
+    .argument('<address>', 'where the guard held it')
+    .description('let a token act from an address the token guard held');
+
+  bind(io, clientOptions(allow), async (ctx, id, address) => {
+    const client = await ctx.client();
+
+    await client.post(`/tokens/${enc(id)}/allow`, { address });
+    ctx.out.result({ id, address, allowed: true }, () =>
+      ctx.out.success(`${id} may act from ${address}`)
+    );
+  });
+};
+
+/**
+ * Registers `vespiary tokens edit` and `switches`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} tokens - `vespiary tokens`
+ * @returns {void}
+ */
+const registerSwitches = (io, tokens) => {
+  const edit = tokens
+    .command('edit')
+    .argument('<id>', 'token id (see vespiary tokens ls)')
+    .requiredOption(
+      '--access <switches>',
+      `all the switches that are on from now: ${SWITCHES}`,
+      accessList
+    )
+    .description('change what a token may do; same value');
+
+  bind(io, clientOptions(edit), editToken);
+
+  const switches = tokens
+    .command('switches')
+    .description('the switches a token can have');
+
+  bind(io, clientOptions(switches), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/tokens/access');
+
+    ctx.out.result(body, data =>
+      ctx.out.table(
+        data.rows.flatMap((/** @type {any} */ row) =>
+          ['read', 'write'].flatMap(mode =>
+            row[mode] && data.held.includes(`${row.id}:${mode}`)
+              ? [{ switch: `${row.id}:${mode}`, what: row.help }]
+              : []
+          )
+        ),
+        [{ key: 'switch' }, { key: 'what', max: 90 }],
+        { empty: 'no switches' }
+      )
+    );
+  });
 };
 
 /**
@@ -243,6 +370,11 @@ export const registerTokenCommands = (io, program) => {
       `what it may do as them: ${TOKEN_PERMISSIONS.join(',')} (ask: nothing with a token yet; owner: everything an owner can do) or none to only read`,
       permissionList
     )
+    .option(
+      '--access <switches>',
+      `instead of --allow, only these are open to it: ${SWITCHES}`,
+      accessList
+    )
     .option('--label <label>', 'what it is for')
     .option(
       '--ttl <duration>',
@@ -260,6 +392,8 @@ export const registerTokenCommands = (io, program) => {
   bind(io, clientOptions(create), createToken);
 
   registerConvert(io, tokens);
+  registerAllow(io, tokens);
+  registerSwitches(io, tokens);
 
   const revoke = tokens
     .command('revoke')

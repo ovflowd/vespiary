@@ -2,8 +2,8 @@
 
 Make a new virtual machine a node of the Vespiary you already run. `vespiary nodes add --script`
 prints one script that a fresh Ubuntu 24.04 machine runs on its first boot, in any cloud, or that you
-run on it yourself. The machine then installs Vespiary, joins and runs jobs, with no step by hand
-but the sign-in to your providers.
+run yourself. The machine installs Vespiary and joins. The only step by hand is the sign-in to your
+providers.
 
 ## Before you start
 
@@ -13,8 +13,8 @@ The machine must be able to open your primary at an `https://` address. Set it a
 router, the script sets the machine up but cannot join it, and
 [you finish that over SSH](#a-primary-without-an-address).
 
-This machine gets the Git login of each project it works on. Until nodes work without one, use a
-[GitHub App](../cli.md#git) for projects that run on other machines.
+**This machine gets the Git login of each project it works on.** Use a [GitHub App](../cli.md#git)
+for projects that run on other machines.
 
 ## Print the script
 
@@ -25,13 +25,13 @@ vespiary nodes add cloud-1 --join-url https://vespiary.example.com --script > cl
 ```
 
 Print one for each machine. The script holds a code that lets one machine join, once, within 24
-hours, so keep the file private until your machine shows on the Nodes page. After that the code opens
-nothing, and copies of the script in Terraform's state or a cloud's console do no harm.
-`--capabilities` and `--ttl` work [as without `--script`](../cluster.md#satellites).
+hours, so **keep the file private until your machine shows on the Nodes page.** After that the code
+opens nothing, so copies in Terraform's state or a cloud's console do no harm. `--capabilities` and
+`--ttl` work [as without `--script`](../cluster.md#satellites).
 
 ## Give it to a machine
 
-Clouds call it user data or custom data. The script is about 6 KB; AWS takes up to 16.
+Clouds call it user data or custom data. The script is about 8 KB; AWS takes up to 16.
 
 | Cloud        | Where the script goes                                                                                                                                      |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,9 +40,8 @@ Clouds call it user data or custom data. The script is about 6 KB; AWS takes up 
 | Google Cloud | `gcloud compute instances create ... --metadata-from-file user-data=cloud-1.sh`, with an Ubuntu 24.04 image. Not as `startup-script`: that runs every boot |
 | Others       | The user data field, if the image runs cloud-init                                                                                                          |
 
-**None of these clouds has been tried yet.** The commands follow their documentation. What is tried
-is the script itself, on Ubuntu's own cloud image for x86-64 in a virtual machine. ARM machines
-should work too, and have not been tried.
+**None of these clouds has been tried yet.** The commands follow their documentation. The script is
+tried on Ubuntu's x86-64 cloud image in a virtual machine, not on ARM.
 
 For a new machine that already runs, send the script over SSH:
 
@@ -50,9 +49,9 @@ For a new machine that already runs, send the script over SSH:
 ssh ubuntu@<address> sudo sh < cloud-1.sh
 ```
 
-Give the machine no cloud identity (an instance role on AWS, a managed identity on Azure, a service
-account on Google Cloud). The script keeps Vespiary's users and their containers from the cloud's
-metadata address ([cloud metadata](../security.md#cloud-metadata)), but not other users of the machine.
+**Give the machine no cloud identity** (an instance role on AWS, a managed identity on Azure, a
+service account on Google Cloud). The script keeps Vespiary's users and their containers from the
+[cloud metadata](../security.md#cloud-metadata) address, but not other users of the machine.
 
 ## With Terraform
 
@@ -63,8 +62,8 @@ boot, in a network of its own and with no cloud identity. Nothing can connect to
 SSH with `ssh_from`.
 
 **The templates for Azure, AWS and Google Cloud have not been tested on a real account.** Their
-tests run against made-up clouds, which shows that the Terraform providers take the templates, not
-that a machine starts and joins. Read what Terraform is going to do before you say yes to it.
+tests run against made-up clouds, which does not show that a machine starts and joins. Read
+Terraform's plan before you say yes.
 
 With Terraform 1.9 or later, print the script into the folder of your cloud:
 
@@ -97,9 +96,8 @@ The last two lines are for Azure. The others differ in them, and in how you sign
 In a new Google Cloud project, turn on the Compute Engine API first, in the console or with
 `gcloud services enable compute.googleapis.com --project <project-id>`.
 
-Each of these sizes has 4 CPUs and 16 GB of memory. The disk has 64 GB, or your `disk_size`. Then make
-the machine. When it shows on the Nodes page, [sign in to your providers](#sign-in-to-your-providers)
-on it:
+Each size has 4 CPUs and 16 GB of memory. The disk has 64 GB, or your `disk_size`. Make the machine,
+and when it shows on the Nodes page, [sign in to your providers](#sign-in-to-your-providers) on it:
 
 ```sh
 terraform init
@@ -122,9 +120,10 @@ primary [connects to the machine over SSH](#a-primary-without-an-address).
 
 ## What the script does
 
-1. Installs git, tmux, bubblewrap and the other packages Vespiary needs with apt, Node.js from
-   nodejs.org, and the release of Vespiary that has your primary's version. Both downloads are
-   checked against their published checksums.
+1. Installs git, tmux, bubblewrap and other packages with apt, Node.js from nodejs.org, and the
+   release of Vespiary with your primary's version. Both downloads are checked against their
+   published checksums, and the release also against its
+   [build provenance](../security.md#release-verification), so the machine needs `api.github.com`.
 2. Creates the users `vespiary`, for the daemon, and `vespiary-agent`, for the jobs, both without
    `sudo`. Jobs cannot read the node's token or its account folders. A job does get a copy of the
    sign-in it runs with ([security.md](../security.md#agent-user)).
@@ -132,9 +131,9 @@ primary [connects to the machine over SSH](#a-primary-without-an-address).
    from the primary.
 4. Joins your primary and starts Vespiary as a system service. The data is in `/var/lib/vespiary`.
 
-If your primary runs code that is not released, the machine still gets the release with the same
-version number, and the Nodes page shows **Other build** for it. If that release is 0.3 or older, the
-script stops before it joins: such a release would keep the code as the node's token.
+If your primary runs unreleased code, the machine still gets the release with the same version
+number, and the Nodes page shows **Other build** for it. If that release is too old for the script,
+it stops before it joins and says so.
 
 ## A primary without an address
 
@@ -150,9 +149,9 @@ everything, then stops at the join and says so. Finish where you use the CLI:
 vespiary nodes add cloud-1 --ssh ubuntu@<address>
 ```
 
-This joins the machine as the script would have, with its two users, and needs `sudo` without a password
-there, which cloud images have. The code in the script stays unused and ends after 24 hours. Run the
-same command again when the machine has a new address.
+This joins the machine as the script would have. It needs `sudo` without a password there, which
+cloud images have. The code in the script stays unused and ends after 24 hours. Run the same command
+again when the machine has a new address.
 
 ## Sign in to your providers
 
@@ -165,16 +164,15 @@ sudo -iu vespiary vespiary accounts add codex --cli-login --login
 sudo systemctl restart vespiary
 ```
 
-Without the restart, it takes the node up to ten minutes to notice a new agent CLI. The sign-ins stay
-on the machine's disk. So keep such a machine and stop it when you don't need it, rather than making a
-new one each time.
+Without the restart, the node takes up to ten minutes to notice a new agent CLI. The sign-ins stay on
+the machine's disk, so stop the machine when you don't need it instead of making a new one each time.
 
 ## Update and remove it
 
 [Cluster update](../updates.md#cluster-update) updates the machine like your other nodes, and undoes
-the update if `vespiary doctor` finds an error there. One such error is a missing agent CLI: the node
-needs the one of its own `swarm.provider` setting, which is Codex unless you change it on the node.
-With only Claude, run this on the machine first:
+the update if `vespiary doctor` finds an error there. A missing agent CLI is one: the node needs the
+one of its own `swarm.provider` setting, Codex unless you change it there. With only Claude, run this
+on the machine first:
 
 ```sh
 sudo -iu vespiary vespiary config set swarm.provider claude
@@ -204,9 +202,9 @@ sudo sh /var/lib/cloud/instance/scripts/part-001
 After 24 hours, or when another machine used the code, print a new script for the same name and run
 that one.
 
-The script changes nothing on a machine that already runs Vespiary as a system service, such as a node
-it made, or that has another Vespiary in `/var/lib/vespiary`. It does not look elsewhere, such as in a
-home folder, so use a machine without Vespiary.
+The script changes nothing on a machine that already runs Vespiary as a system service or has another
+Vespiary in `/var/lib/vespiary`. It does not look elsewhere, such as in a home folder, so use a
+machine without Vespiary.
 
 A machine that has the service but must join again, because you removed the node or another machine
 with the same script joined first, takes the plain command. If the node still shows on the Nodes page,

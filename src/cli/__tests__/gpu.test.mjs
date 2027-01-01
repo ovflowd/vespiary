@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { userInfo } from 'node:os';
 import { after, before, describe, it } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
+
 import { applyGpuPlan, stepCommand } from '../gpu/apply.mjs';
 import { detectGpuHost, parseLspci, parseOsRelease } from '../gpu/detect.mjs';
 import { planGpuInstall } from '../gpu/plan.mjs';
@@ -633,7 +635,7 @@ describe('vespiary install gpu', () => {
     it('rejects an unknown user', async () => {
       const result = await cli(
         ['install', 'gpu', '--print', '--user', 'no-such-user-here'],
-        { env: { VESPIARY_HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` } }
+        { env: { VESPIARY_HOME: temp.dir, PATH: `${bin}:${SYSTEM_PATH}` } }
       );
       assert.notEqual(result.code, 0);
       assert.match(result.stderr, /no local user no-such-user-here/);

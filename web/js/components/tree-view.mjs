@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { plural } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { visibleName } from '../lib/visible-text.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { Tooltip } from './tooltip.mjs';
@@ -184,7 +185,7 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
   const dir = node.kind === 'dir';
 
   return html`<${Tooltip}
-    content=${node.path === node.name ? undefined : node.path.slice(0, -node.name.length)}
+    content=${node.path === node.name ? undefined : visibleName(node.path.slice(0, -node.name.length))}
     toggleOnClick=${false}
     ><li
       role="treeitem"
@@ -208,7 +209,7 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
           ? html`<${StatusMark} status=${node.file.status} />`
           : html`<${Icon} name=${dir ? 'down' : 'file'} />`
       }
-      <span class="tree-name">${node.name}</span>
+      <span class="tree-name">${visibleName(node.name)}</span>
       ${dir ? html`<span class="muted small">${node.files}</span>` : null}
       <${LineCounts}
         additions=${node.additions}

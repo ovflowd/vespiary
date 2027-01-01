@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { askedBy } from '#git/contributors.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
+import { assertSaved } from '#test/saved-tasks.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -212,10 +213,14 @@ for (const driver of DRIVERS) {
 
       await t.services.tasks.link(task, { job: first });
       const linked = await standing(t, task);
+      await assertSaved(t);
       const later = await queued(t, project, { metadata: { rerunOf: again } });
       const followed = await standing(t, task);
+      await t.services.tasks.settle();
+      await assertSaved(t);
       await t.services.tasks.unlink(task, first);
       const none = await standing(t, task);
+      await assertSaved(t);
 
       assert.deepEqual(linked, ['queued', [again, first]]);
       assert.deepEqual(followed, ['queued', [later, again, first]]);
@@ -234,6 +239,7 @@ for (const driver of DRIVERS) {
       await t.services.tasks.link(task, { job: work });
       await t.services.tasks.link(task, { job: look });
       const [state] = await standing(t, task);
+      await assertSaved(t);
 
       assert.equal(state, 'done');
     });
@@ -303,6 +309,7 @@ for (const driver of DRIVERS) {
       const reopened = await standing(t, task);
 
       assert.deepEqual(reopened, ['todo', []]);
+      await assertSaved(t);
     });
   });
 
@@ -423,7 +430,7 @@ for (const driver of DRIVERS) {
       assert.equal(page.issues[0]?.title, 'red [31m alert');
     });
 
-    it('marks no work of an issue a person only attached', async () => {
+    it('holds work of an outside issue a person only attached', async () => {
       await using t = await open(driver);
       const project = await repository(t);
       const { tasks, issues, jobs } = t.services;
@@ -443,8 +450,10 @@ for (const driver of DRIVERS) {
       });
       const plain = await jobs.get(forged);
 
-      assert.equal(job.metadata.issueTask, undefined);
+      // Nobody on the host is on Vespiary, so its title is outside text.
+      assert.equal(job.metadata.issueTask, 'held');
       assert.doesNotMatch(context, /Ignore the job/);
+      // What a caller sends is dropped.
       assert.equal(plain.metadata.issueTask, undefined);
     });
   });
@@ -503,10 +512,10 @@ for (const driver of DRIVERS) {
       const project = await repository(t);
       const task = await written(t, project);
       const job = await queued(t, project);
-      await t.services.tasks.link(task, { job });
       await land(t, project, job);
+      await t.services.tasks.link(task, { job });
 
-      // Not settled yet: that happens once a minute.
+      // Not settled yet, which is what would move it to the done ones.
       const board = await t.services.tasks.list({
         scope: null,
         view: 'board',
@@ -522,6 +531,28 @@ for (const driver of DRIVERS) {
       );
       assert.equal(board.columns?.active, 1);
       assert.equal(column.total, 1);
+    });
+
+    it('shows what was saved until it settles', async () => {
+      await using t = await open(driver);
+      const project = await repository(t);
+      const task = await written(t, project);
+      const job = await queued(t, project);
+      const { tasks } = t.services;
+      await tasks.link(task, { job });
+      await land(t, project, job);
+      /** @returns {Promise<string[]>} The states on the board */
+      const states = async () => {
+        const board = await tasks.list({ scope: null, view: 'board' });
+
+        return board.tasks.map(item => item.state);
+      };
+
+      const before = await states();
+      await tasks.settle();
+      const after = await states();
+
+      assert.deepEqual([before, after], [['queued'], []]);
     });
 
     it('leaves the texts out of the board', async () => {

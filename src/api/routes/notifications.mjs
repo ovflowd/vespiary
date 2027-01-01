@@ -1,3 +1,4 @@
+import { noticesFor } from '#access/feeds.mjs';
 import { inboxOwner } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { deliveryStatus } from '#messaging/notification-delivery.mjs';
@@ -66,6 +67,7 @@ export const inbox = async (ctx, request) => {
       mayReview:
         auth.via === 'socket' ||
         (auth.via === 'web' && Boolean(auth.personId && auth.sessionHash)),
+      hears: noticesFor(auth),
     },
     ctx.clock.now(),
     {

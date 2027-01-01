@@ -6,6 +6,7 @@ import { convergenceGuidance } from '#services/review/policy.mjs';
 import { findingsFormat } from '#src/review/contract.mjs';
 import { decisionFormat } from '#src/review/review-prompt.mjs';
 
+import { namesAgent } from './commit-message.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
 import { readsHistory } from './review-history.mjs';
 
@@ -205,31 +206,42 @@ const proposalRule = (checked, commits) =>
   `.pre-commit-config.yaml or lefthook.yml, run ${commits ? 'it' : 'the commands it lists'}, and propose it as a check with Vespiary's propose_checks tool. ` +
   `${checked ? '' : "The project has no checks yet: propose the repository's own test and lint commands too. "}Propose only what passes.`;
 
+/** Only the commits Vespiary writes itself get the project's trailers.
+ * @param {boolean} integration - The job may have to commit a merge
+ * @returns {string} The rule */
+const assistedRule = integration =>
+  `- Vespiary names the agent in the commit message. ${integration ? '' : 'Leave your changes uncommitted, so that it writes the commit. '}` +
+  'Add no Co-Authored-By or Assisted-by lines, neither to a commit nor to $VESPIARY_COMMIT_MESSAGE.';
+
 /** How a job's work is saved, and what it has to pass first.
  * @param {LeasedJob} job - The job
  * @param {Workspace} workspace - Its workspace
- * @param {{ push: boolean, commits: boolean, checks: string[][], optional?: {name:string,command:string[]}[], closed: boolean }} saving - Whether
+ * @param {{ push: boolean, commits: boolean, checks: string[][], optional?: {name:string,command:string[]}[], closed: boolean, project: Project }} saving - Whether
  * Vespiary pushes the branch, whether the agent can commit, what runs before,
- * and whether only Vespiary can open the repository
+ * whether only Vespiary can open the repository, and the job's project
  * @returns {string[]} The rules, none for a job without a branch */
 const savingRules = (
   job,
   workspace,
-  { push, commits, checks, optional, closed }
+  { push, commits, checks, optional, closed, project }
 ) => {
   const checked = checks.length > 0;
+  const assisted = namesAgent(project);
+  const integration = integrationJob(job);
   const branch = branchRule(job, workspace, {
     push,
     commits,
-    checked,
+    // Nor is an agent offered to commit where the message has to name it.
+    checked: checked || (assisted && !integration),
     closed,
   });
   if (!branch) {
     return [];
   }
-  const proposes = job.mode === 'rw' && !integrationJob(job);
+  const proposes = job.mode === 'rw' && !integration;
   return [
     branch,
+    ...(assisted && job.mode === 'rw' ? [assistedRule(integration)] : []),
     ...(commits || closed || job.mode === 'ro' ? [] : [READ_ONLY_GIT_RULE]),
     ...checkRules(checks),
     ...leaveOutRules(optional),
@@ -340,7 +352,7 @@ export const promptText = (
 ) => {
   const review = parentReview(job) && workspace.isGit;
   const closed = isClosed({ isolated, project, job });
-  const saving = { push, commits, checks, optional, closed };
+  const saving = { push, commits, checks, optional, closed, project };
   const lines = [
     // One quoted line: a title can hold text that reads as the prompt's own.
     `You are running Vespiary job ${job.id} (${JSON.stringify(String(job.title).replaceAll(/[\s\p{Cc}]+/gu, ' '))}) in project ${project.name}.`,

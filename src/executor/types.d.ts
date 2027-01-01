@@ -16,7 +16,7 @@ import type { LeasedJob, Project } from '#services/types.d.ts';
 import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
-import type { JobCapacity } from './capacity-types.d.ts';
+import type { CheckWait, JobCapacity } from './capacity-types.d.ts';
 import type { protectsWrappers, launchLimits } from './controls.mjs';
 import type { diskSpace } from './disk-room.mjs';
 import type { GitGrants } from './git-access/grants.mjs';
@@ -89,6 +89,8 @@ export type ExecJob = LeasedJob & {
   rebaseQueue?: boolean;
   /** Resolved by the primary for satellite jobs. */
   firstFixModel?: string;
+  /** The primary's switch for the ACP adapter, for satellite jobs. */
+  acp?: boolean;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
   /** From the same grant: what its gate may leave out. */
@@ -127,7 +129,7 @@ export interface LoginCopy {
  * Persisted per job in the daemon's own `executor/<id>.json` (0600, outside everything an agent can write) so a
  * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
  */
-export interface JobState {
+export interface JobState extends CheckWait {
   /** Old wrapper status cannot certify a checkout being updated. */
   refreshing?: string;
   previousReport?: string;
@@ -383,6 +385,8 @@ export interface PreparedJob {
   env: Record<string, string>;
   account: AccountCredential | null;
   workspace: Workspace;
+  /** What the job keeps of the ACP adapter, when its switch is on. */
+  acp?: { version?: string; fallback?: string };
 }
 
 /** The part of a job's executor state other modules may read (metrics): never the lease token or credentials. */

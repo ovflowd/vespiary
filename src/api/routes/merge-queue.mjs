@@ -369,6 +369,10 @@ export async function assertLandingConfirmed(
 ) {
   if (token && isPersonToken(auth)) {
     assertTokenMayLand(auth, project);
+    await ctx.services.tokenGuard.sensitive(auth, {
+      line: 'landing',
+      sentence,
+    });
     return;
   }
   const held =

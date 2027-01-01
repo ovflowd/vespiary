@@ -64,6 +64,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Exact host names, for “Listed hosts only”. Only programs that use the HTTP proxy reach them.',
   'instance.publicUrl':
     "The dashboard's public address, used in invite links and chat messages.",
+  'instance.gitLinkApps':
+    'Client ids of the OAuth applications people sign in through to link their accounts, by host, like git.example.com=abc123. Gitea needs one that nothing else uses.',
   'instance.issueBase':
     'What #123 in a chat message links to, like https://github.com/org/repo/issues/.',
   'instance.timezone':

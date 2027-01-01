@@ -253,6 +253,18 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       updated_at: 1,
     },
   ],
+  git_links: [
+    {
+      id: 'gl_1',
+      person_id: personId,
+      host: 'github.com',
+      host_type: 'github',
+      host_account_id: '583231',
+      server: 'https://api.github.com',
+      login: 'octocat',
+      linked_at: 1,
+    },
+  ],
   git_mappings: [
     { project_id: projectId, account_id: 'ga_1', tools: 1, updated_at: 1 },
   ],
@@ -400,6 +412,31 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       expires_at: 4_000_000_000_000,
     },
   ],
+  token_sources: [
+    {
+      token_id: 't_seeded',
+      address: '203.0.113.7',
+      client: 'curl é 😀',
+      first_seen: 1,
+      last_seen: 2,
+      requests: 3_000_000_000,
+    },
+  ],
+  token_activity: [
+    { token_id: 't_seeded', hour: 3_600_000, kind: 'read', requests: 3 },
+  ],
+  token_holds: [
+    {
+      token_id: 't_seeded',
+      address: '203.0.113.7',
+      line: 'backups',
+      rule: 'new-address new-token',
+      client: 'curl é 😀',
+      tried: 'Download a backup with all data',
+      at: 2,
+    },
+  ],
+  token_marks: [{ token_id: 't_seeded', reason: 'address', at: 2 }],
   tunnel_sessions: [
     {
       id: 'ts_1',
@@ -425,9 +462,27 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       task_id: 't_1',
     },
   ],
+  task_goals: [
+    {
+      id: 'go_1',
+      project_id: projectId,
+      title: 'a goal é 😀',
+      stage: 'open',
+      writers: '["p1"]',
+      started_by: 'cli',
+      started_at: 2,
+      created_by: 'test',
+      created_at: 1,
+      updated_at: 1,
+    },
+  ],
   tasks: [
     {
       id: 't_1',
+      goal_id: 'go_1',
+      needs: '["t_0"]',
+      vouched: 'digest',
+      issue_seen: 'https://example.org/issues/1',
       project_id: projectId,
       title: 'a task é 😀',
       rank: 1,
@@ -441,6 +496,19 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
     },
   ],
   web_chat_reads: [{ person_id: personId, read_id: 1, updated_at: 1 }],
+  boards: [
+    {
+      id: 'bd_1',
+      name: 'a board é 😀',
+      owner_id: 'cli',
+      projects: `["${projectId}"]`,
+      filter: '{"q":"é"}',
+      columns: '[{"id":"bc_1","name":"To do","states":[]}]',
+      created_at: 1,
+      updated_at: 1,
+    },
+  ],
+  board_cards: [{ board_id: 'bd_1', task_id: 't_1', column_id: 'bc_1' }],
 });
 
 /**

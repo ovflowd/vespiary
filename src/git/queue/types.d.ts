@@ -45,6 +45,13 @@ export type Approval = {
   target?: string;
 };
 
+export interface StartCheck {
+  /** The `reviewedBase` that was compared. */
+  from: string;
+  /** From it down, the commits whose changes the target lacks. */
+  lacking: string[];
+}
+
 export type Entry = {
   id: string;
   head: string;
@@ -120,6 +127,8 @@ export type Entry = {
   sourceBranch?: string;
   /** Starting revision of the change inspected by review. */
   reviewedBase?: string;
+  /** How that start compares with the target the candidate was built on. */
+  startCheck?: StartCheck;
   inspected?: string;
   /** Policy version under which retrying this failure would give the same result. */
   settled?: string;
@@ -208,10 +217,6 @@ export type Entry = {
     /** Whether the check jobs left something out or ran another command. */
     followed?: boolean;
     off?: boolean;
-    sure: number | null;
-    /** Earlier choices with a result, and how many of them held. */
-    held: number;
-    tried: number;
     /** Left-out checks that failed. */
     wrong?: string[];
   };

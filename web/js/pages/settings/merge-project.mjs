@@ -247,7 +247,7 @@ export const ProjectRules = props =>
 
 /**
  * Share a schema request between both cards in the project editor.
- * @param {QueueProps & {locked?:boolean,rules?:Rules,editRules?:(rules:Rules)=>void,orchestrator?:boolean|null,editOrchestrator?:(on:boolean|null)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue, and whether the viewer may change only the landing approvals
+ * @param {QueueProps & {locked?:boolean,rules?:Rules,editRules?:(rules:Rules)=>void,orchestrator?:boolean|null,editOrchestrator?:(on:boolean|null)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void,trailers?:Record<string,string>,onTrailers?:(trailers:Record<string,string>|undefined)=>void}}} props - Optional Git editor and queue, and whether the viewer may change only the landing approvals
  * @returns {Markup} The selected project's merge queue overrides or a loading
  * error
  */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { cliAddress } from '../tokens-panel.mjs';
+import { cliAddress } from '../create-token-dialog.mjs';
 
 it('writes the loopback address where the dashboard is open as localhost', () => {
   assert.equal(cliAddress('http://localhost:7700'), 'http://127.0.0.1:7700');

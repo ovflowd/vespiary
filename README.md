@@ -18,64 +18,66 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/overview-dark.png">
-  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, a review loop, node capacity and live activity">
+  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, review loops, node capacity and live activity">
 </picture>
 
 ## What is Vespiary?
 
-Vespiary is a self-hosted daemon that puts coding agents to work with your own
-accounts. Ask for something in chat or on the dashboard. An orchestrator agent
-splits it into jobs, and worker agents do them side by side, each in its own git
-worktree.
+Vespiary is a self-hosted daemon that puts coding agents to work with your own accounts. Ask for
+something in chat or on the dashboard. An orchestrator agent splits it into jobs, and worker agents
+run them side by side. In a Git project, each job has its own worktree.
 
-- **Your agents, together.** Use [Claude Code, Codex, OpenCode, Grok, GitHub
-  Copilot and Perplexity](docs/providers.md), or local models through Ollama and
-  MLX. Mix them freely, so one vendor's model can review another's work.
-- **Work that keeps going.** Jobs wait in a [priority
-  queue](docs/architecture.md#the-queue) that survives crashes and restarts.
-  Vespiary watches each account's [usage
+- **Your agents, together.** Mix [Claude Code, Codex, OpenCode, Grok, GitHub Copilot and
+  Perplexity](docs/providers.md), or local models through Ollama and MLX. One vendor's model can
+  review another's work.
+- **Work that keeps going.** Jobs wait in a [priority queue](docs/architecture.md#the-queue) that
+  survives crashes and restarts. Vespiary watches each account's [usage
   limits](docs/architecture.md#usage-limits) and prefers the ones with room left.
 - **Reviewed before it lands.** Another agent [reviews each finished
-  branch](docs/review-autopilot.md), and Vespiary queues the fixes and reviews
-  them again. The optional [merge queue](docs/merge-queue.md) then tests the work
-  on the latest target branch and asks an owner before landing it.
-- **You decide.** Risky actions wait for your
-  [approval](docs/dashboard.md#approvals) in chat, on the dashboard or in the
-  CLI. Everyone you invite gets [their own
-  permissions](docs/dashboard.md#what-each-person-sees).
-- **One machine or many.** Add [nodes](docs/cluster.md) to run more agents, use
-  their GPUs, share files or host experimental [remote
-  runners](docs/runners.md). They connect through an outbound tunnel, so they
+  branch](docs/review-autopilot.md), and Vespiary queues the fixes and reviews those too. The
+  optional [merge queue](docs/merge-queue.md) runs your checks on the latest target branch and lands
+  the work once it is approved.
+- **You decide.** Claude Code's risky commands wait for your
+  [approval](docs/dashboard.md#approvals) on the dashboard, in chat or in the CLI. Everyone you
+  invite gets [their own permissions](docs/dashboard.md#what-each-person-sees).
+- **One machine or many.** Add [nodes](docs/cluster.md) to run more agents, use their GPUs, share
+  files or host experimental [remote runners](docs/runners.md). Satellite nodes connect out, so they
   need no open port or VPN.
 - **Connected to your tools.** Talk to it on WhatsApp, Telegram, Discord or
   [Slack](docs/messaging.md), link [issues](docs/issues.md), and give jobs shared
-  [memories](docs/memories.md), [skills](docs/skills.md) and [MCP
-  servers](docs/mcp-servers.md).
+  [memories](docs/memories.md), [skills](docs/skills.md) and [MCP servers](docs/mcp-servers.md).
 
 See how it [compares with other agent orchestrators](docs/comparison.md).
 
 ## Quick start
 
 > [!WARNING]
-> The agents run with your accounts and git credentials. Approvals stop mistakes
-> and prompt injection, not an attacker who already runs code as the agents'
-> user. Read [Running it safely](docs/security.md#running-it-safely) first.
+> The agents run with your accounts and git credentials. The approval gate is no sandbox: it stops
+> Claude Code's mistakes and prompt-injected one-liners, not an attacker who already runs code as the
+> agents' user or an agent that sets out to get around it. Other agents have no gate. Read [Running
+> it safely](docs/security.md#running-it-safely) first.
 
-You need Linux (x64 or arm64) with Node.js 26.13 or later, Git 2.43 or later and
-tmux, and at least one [agent CLI](docs/providers.md) with an account for it.
-Reviews also need [Bubblewrap](docs/getting-started.md#what-you-need).
+You need Linux (x64 or arm64) with Node.js 26.13 or later, Git 2.43 or later and tmux, and an
+account for at least one [agent CLI](docs/providers.md). Reviews also need
+[Bubblewrap](docs/getting-started.md#what-you-need).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh
 ```
 
-This downloads the latest [release](https://github.com/ovflowd/vespiary/releases),
-checks it against its checksums, installs it and runs `vespiary init`, which sets
-up your providers, your first project and the service. Open the dashboard address
-it prints, enter the setup code and register a passkey.
+This installs the latest [release](https://github.com/ovflowd/vespiary/releases), checked against
+its checksums, and runs `vespiary init` to set up your agents, first project and service. Open the
+dashboard address it prints, enter the setup code and register a passkey. Then give it work:
 
-The [Getting started guide](docs/getting-started.md) covers each step, including
-your first chat channel.
+```sh
+vespiary queue add -p web "Fix the flaky date test in src/calendar"   # web: your project
+vespiary jobs logs <job> --follow   # follow it live
+vespiary status                     # orchestrators, queue and today's usage
+vespiary doctor                     # find what's wrong, with the fix
+```
+
+The [Getting started guide](docs/getting-started.md) covers each step. The CLI also works with a
+[remote daemon](docs/cli.md#local-and-remote).
 
 <details>
 <summary>Install a specific version by hand</summary>
@@ -105,29 +107,13 @@ Then run `vespiary init`.
 
 </details>
 
-<details>
-<summary>Install from a clone, to run <code>main</code></summary>
-
-Install the packed tarball, not the folder: `npm install --global .` only links to
-the clone.
-
-```sh
-git clone https://github.com/ovflowd/vespiary.git
-cd vespiary
-export NODE_DISABLE_COMPILE_CACHE=1
-npm pack --ignore-scripts
-npm install --global --engine-strict ./vespiary-*.tgz
-```
-
-Then run `vespiary init`.
-
-</details>
+To run `main`, [pack a clone and install the tarball](docs/deployment/bare-metal.md#install).
 
 Vespiary also runs on [Docker](docs/deployment/docker.md),
-[Kubernetes](docs/deployment/kubernetes.md), [Coder](docs/deployment/coder.md) and
-[a VM or server with systemd](docs/deployment/bare-metal.md).
-[macOS](docs/deployment/macos.md) and [Windows](docs/deployment/windows.md)
-machines can join to share files.
+[Kubernetes](docs/deployment/kubernetes.md), [Coder](docs/deployment/coder.md) and [a VM or server
+with systemd](docs/deployment/bare-metal.md). [Cloud VMs](docs/deployment/cloud.md),
+[macOS](docs/deployment/macos.md) and [Windows](docs/deployment/windows.md) machines can join it as
+extra nodes. Windows nodes only share files.
 
 ## A look around
 
@@ -170,15 +156,6 @@ machines can join to share files.
 
 The [dashboard guide](docs/dashboard.md) shows every page.
 
-You can do it from the terminal too, on the same machine or a remote one:
-
-```sh
-vespiary queue add -p web "Fix the flaky date test in src/calendar"
-vespiary jobs logs <job> --follow   # follow it live
-vespiary status                     # orchestrators, queue and today's usage
-vespiary doctor                     # find what's wrong, with the fix
-```
-
 ## How it works
 
 ```mermaid
@@ -194,19 +171,14 @@ flowchart LR
   nodes[Other nodes] -- outbound tunnel --> daemon
 ```
 
-The daemon runs the queue, the dashboard and the API. Orchestrators work only
-through its MCP tools: they read requests, queue jobs, read results and ask you
-questions. Outside containers, jobs keep running while the daemon restarts.
-
-A new primary keeps its state in PostgreSQL where Vespiary can set it up, shared by the members of a
-cluster for failover. Other nodes, and a primary that chose it, use SQLite.
-Read more in [Architecture](docs/architecture.md).
+The daemon runs the queue, the dashboard and the API. Orchestrators reach it only through its MCP
+tools. [Architecture](docs/architecture.md) follows a job from the queue to its result.
 
 ## Documentation
 
 | Guide                                      | What it covers                              |
 | ------------------------------------------ | ------------------------------------------- |
-| [Getting started](docs/getting-started.md) | From nothing to a working node              |
+| [Getting started](docs/getting-started.md) | From nothing to a first job                 |
 | [Dashboard](docs/dashboard.md)             | Every page, passkeys and remote access      |
 | [CLI](docs/cli.md)                         | Every command, local or remote              |
 | [Configuration](docs/configuration.md)     | Every setting                               |
@@ -218,35 +190,23 @@ The [documentation index](docs/README.md) lists the rest.
 ## Contributing
 
 Report bugs and suggest features in the [issue
-tracker](https://github.com/ovflowd/vespiary/issues), and read
-[CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Report security
-problems privately, as [SECURITY.md](SECURITY.md) describes.
-
-```sh
-npm ci
-node --run test
-node --run lint
-node --run format:check
-node --run typecheck
-```
-
-The tests use a fake agent and an in-memory chat, so they need no account.
+tracker](https://github.com/ovflowd/vespiary/issues). [CONTRIBUTING.md](CONTRIBUTING.md) covers
+setup, tests and pull requests. Report security problems privately, as [SECURITY.md](SECURITY.md)
+describes.
 
 ## License
 
-Vespiary is source-available under the [Business Source License 1.1](LICENSE).
-You may use it, also in production and within a company or other organisation.
-You may not sell it, or offer it or a product or service built on it to third
-parties as a paid product or a paid hosted or managed service. Each version
-becomes available under the Apache License, Version 2.0, four years after it is
-published. The license file says what applies; this is only a summary. Vespiary
-comes as is, without warranty.
+Vespiary is source-available under the [Business Source License 1.1](LICENSE). You may use it, also
+in production and within a company or other organisation. You may not sell it, or offer it or a
+product or service built on it to third parties as a paid product or a paid hosted or managed
+service. Each version becomes available under the Apache License, Version 2.0, four years after it
+is published. This is a summary: the license file says what applies. Vespiary comes as is, without
+warranty.
 
-Thanks to Node.js, Fastify, Preact, Simple Icons and the other projects in the
-[third-party notices](THIRD_PARTY_NOTICES).
+Thanks to Node.js, Fastify, Preact, Simple Icons and the other projects in the [third-party
+notices](THIRD_PARTY_NOTICES).
 
-Vespiary isn't affiliated with or endorsed by the providers it connects to, and
-their names and marks belong to them. You're responsible for following each
-service's terms, usage policies and rate limits. The WhatsApp bridge uses an
-unofficial protocol, so that number can be banned. See [terms and
-credits](docs/legal.md).
+Vespiary isn't affiliated with or endorsed by the providers it connects to, and their names and
+marks belong to them. You're responsible for following each service's terms, usage policies and rate
+limits. The WhatsApp bridge uses an unofficial protocol, so that number can be banned. See [terms
+and credits](docs/legal.md).

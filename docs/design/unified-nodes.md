@@ -1,8 +1,8 @@
 # Design: unified nodes
 
-Status: implemented capabilities, `nodes add`, the tunnel and reverse proxy, and file sharing
-with local confirmation, queued drops and expiry. See [tunnel status](../cluster.md#tunnel-status)
-and [timing settings](../cluster.md#tunnel-settings).
+Status: built as of 0.3.0, mainly in `src/cluster`: capabilities, `nodes add`, the tunnel and
+reverse proxy, and file sharing with local confirmation, queued drops and expiry. See
+[tunnel status](../cluster.md#tunnel-status) and [timing settings](../cluster.md#tunnel-settings).
 Per-user packages run at login on [macOS](../deployment/macos.md) and
 [Windows](../deployment/windows.md).
 
@@ -12,7 +12,7 @@ A node is any machine that runs Vespiary and is part of one instance. What it do
 | Capability | What the node does                                              | Platforms             |
 | ---------- | --------------------------------------------------------------- | --------------------- |
 | `agents`   | Leases jobs and runs agent CLIs (Claude Code, Codex, OpenCode…) | Linux, macOS          |
-| `runners`  | Hosts remote runner instances (`docs/design/remote-runners.md`) | Linux                 |
+| `runners`  | Hosts [remote runner](remote-runners.md) instances              | Linux                 |
 | `files`    | Shares folders the node's own config names, through the primary | Linux, macOS, Windows |
 
 This replaces two ideas: satellites that always run agents, and a separate "devices" noun for

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { pushCause } from '#web/lib/push-outcome.mjs';
 
 import {
@@ -102,7 +103,7 @@ describe('what Vespiary and SSH wrote around the line of Git', () => {
       { mode: 0o700 }
     );
     await assert.rejects(
-      git(['status'], { cwd: bin, env: { PATH: `${bin}:/usr/bin:/bin` } }),
+      git(['status'], { cwd: bin, env: { PATH: `${bin}:${SYSTEM_PATH}` } }),
       /were not given to Git in its sandbox/
     );
   });

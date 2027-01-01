@@ -1,0 +1,58 @@
+# One review's exec wrapper, as the user that is to keep reviews apart from jobs. No review runs here yet: the units
+# are there so that `vespiary doctor` can check what they leave that user. See docs/security.md#review-user.
+# Its group is its own. The daemon's group (vespiary) is only for the way through the folders above the data directory,
+# which is an empty one here but for the folders of the agent CLIs and of Vespiary's helper programs.
+
+[Unit]
+Description=Vespiary review (as the review user)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#review-user
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+Slice=vespiary-agents.slice
+MemoryMax=37%
+TasksMax=2048
+OOMPolicy=continue
+User=vespiary-review
+Group=vespiary-review
+SupplementaryGroups=vespiary
+Environment=VESPIARY_HOME=/var/lib/vespiary
+Environment=PATH=/var/lib/vespiary/.local/bin:/var/lib/vespiary/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_ENV=production
+# Reviews share this user. Node's option and the limit help keep the memory of a review's wrapper from other reviews.
+# `vespiary` is npm's link to the JavaScript file.
+ExecStart=/bin/sh -c 'exec node --disable-sigusr1 "$$(command -v vespiary)" exec-wrapper --socket'
+LimitCORE=0
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UMask=0007
+KillMode=control-group
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+# No cloud metadata service, which hands out the machine's credentials (docs/security.md#cloud-metadata).
+IPAddressDeny=169.254.0.0/16 fe80::a9fe:a9fe/128 fd00:ec2::254/128 fd20:ce::254/128 fd00:c1::a9fe:a9fe/128 100.100.100.200/32 168.63.129.16/32
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# No job listens on the port of the daemon's API (docs/security.md#the-api-port). A systemd without BPF leaves this out.
+SocketBindDeny=7700
+# The daemon also keeps these closed to its group; this holds even where a file was created group-readable.
+InaccessiblePaths=-/var/lib/vespiary/master.key -/var/lib/vespiary/backup.key -/var/lib/vespiary/vespiary.db -/var/lib/vespiary/vespiary.db-wal -/var/lib/vespiary/vespiary.db-shm -/var/lib/vespiary/vespiary.db-journal -/var/lib/vespiary/vespiary.db.restoring -/var/lib/vespiary/vespiary.db.moving -/var/lib/vespiary/vespiary.db.undoing -/var/lib/vespiary/store-move.json
+InaccessiblePaths=-/var/lib/vespiary/config.yaml -/var/lib/vespiary/backups -/var/lib/vespiary/restore-pending.json -/var/lib/vespiary/run -/var/lib/vespiary/executor -/var/lib/vespiary/files -/var/lib/vespiary/logs -/var/lib/vespiary/orchestrator -/var/lib/vespiary/accounts
+# The daemon user's own dotfiles: a umask of 0007 creates them group-writable, and the daemon runs what they configure.
+InaccessiblePaths=-/var/lib/vespiary/.claude -/var/lib/vespiary/.claude.json -/var/lib/vespiary/.codex -/var/lib/vespiary/.grok -/var/lib/vespiary/.copilot -/var/lib/vespiary/.config -/var/lib/vespiary/.gitconfig -/var/lib/vespiary/.git-credentials -/var/lib/vespiary/.ssh -/var/lib/vespiary/.gnupg -/var/lib/vespiary/.npmrc -/var/lib/vespiary/.bashrc -/var/lib/vespiary/.profile
+# Only the daemon talks to the launcher, and no job needs the system bus or the machine's PostgreSQL socket, where the
+# daemon's database may be.
+InaccessiblePaths=-/run/vespiary-agent -/run/dbus -/run/postgresql
+# Of the data directory only the folders of the agent CLIs and of Vespiary's helper programs, so that no job's folder,
+# clone or worktree is there.
+TemporaryFileSystem=/var/lib/vespiary:ro
+BindReadOnlyPaths=-/var/lib/vespiary/.local -/var/lib/vespiary/.opencode -/var/lib/vespiary/bin

@@ -1,6 +1,7 @@
 import { tellUnreadableSteps } from '#services/check-steps.mjs';
 
 import { advertisedQueueBranch } from '../review-target.mjs';
+import { askToLeaveOut } from './ask-left-out.mjs';
 import { closeInactiveCheckIncidents } from './check-incidents.mjs';
 import { defaultBranchKey, laneBases, laneKey, policyFor } from './policy.mjs';
 
@@ -9,7 +10,7 @@ import { defaultBranchKey, laneBases, laneKey, policyFor } from './policy.mjs';
 
 /** One project must not hold up the others.
  * @param {ModuleContext} ctx - Leader
- * @param {(ctx:ModuleContext,p:Project,base:string)=>Promise<void>} work - Step for each target
+ * @param {(ctx:ModuleContext,p:Project,base:string,heads:Map<string,Map<string,string>>)=>Promise<void>} work - Step for each target, with what the lanes of its project share in this pass
  * @param {AbortSignal} [signal] - Ends the pass before its next branch
  * @param {boolean} [refreshDefaults] - Probe ambiguous defaults before adoption */
 export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
@@ -19,6 +20,7 @@ export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
   for (const p of projects) {
     if (p.sourceKind !== 'git' || !p.pushBranches) {
       active.set(p.id, new Map());
+      await endQuestions(ctx, p);
       continue;
     }
     active.set(p.id, undefined);
@@ -31,19 +33,44 @@ export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
           policy = await policyFor(ctx, p);
         }
       }
-      const bases = policy.enabled ? laneBases(policy) : [];
+      const bases = await basesOf(ctx, p, policy);
       active.set(p.id, new Map(bases.map(base => [base, laneKey(p, base)])));
+      const heads = new Map();
       for (const base of bases) {
         if (signal?.aborted) {
           return;
         }
-        await work(ctx, p, base);
+        await work(ctx, p, base, heads);
       }
     } catch (error) {
       ctx.log.warn({ err: error }, 'Merge queue tick failed');
     }
   }
   await closeInactiveCheckIncidents(ctx, active, signal);
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Of its queue
+ * @returns {Promise<string[]>} Its branches with a queue */
+async function basesOf(ctx, p, policy) {
+  if (policy.enabled) {
+    return laneBases(policy);
+  }
+  await endQuestions(ctx, p);
+  return [];
+}
+
+/** No queue pass follows, so a question about the checks of a project without a
+ * queue ends here.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project */
+async function endQuestions(ctx, p) {
+  try {
+    await askToLeaveOut(ctx, p);
+  } catch (error) {
+    ctx.log.warn({ err: error }, 'Could not end the question about checks');
+  }
 }
 
 /** Share the host's default-branch observation with queue settings readers.

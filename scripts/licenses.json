@@ -20,6 +20,10 @@
       "source": "https://nodejs.org/dist/v26.15.1/SHASUMS256.txt.sig",
       "license": "MIT"
     },
+    "src/updates/__tests__/fixtures/attestation-v0.3.0.json.sn": {
+      "source": "Vespiary: build provenance bundle of its published release 0.3.0, as GitHub serves it",
+      "license": "BUSL-1.1"
+    },
     "docs/assets/logo.svg": {
       "source": "Vespiary project artwork",
       "license": "BUSL-1.1"
@@ -322,6 +326,10 @@
     },
     "src/__tests__/fixtures/seen/vitest-5-colors.txt": {
       "source": "Vespiary: output of its own small tests with Vitest 5.1",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-5-coverage-colors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 5.1.2",
       "license": "BUSL-1.1"
     },
     "src/__tests__/fixtures/seen/vitest-5-projects-errors.txt": {

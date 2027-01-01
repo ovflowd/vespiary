@@ -50,6 +50,8 @@ const SESSION_ONLY = {
   ...reasons('tokens are managed in person: a stolen one finds no others', [
     'GET /api/v1/tokens',
     'DELETE /api/v1/tokens/:id',
+    'GET /api/v1/tokens/access',
+    'PATCH /api/v1/tokens/:id',
   ]),
   ...reasons('marks and mutes notices: a token may not silence its person', [
     'POST /api/v1/notifications',
@@ -88,6 +90,9 @@ const SESSION_ONLY = {
     'POST /api/v1/auth/profile/git/profiles',
     'PATCH /api/v1/auth/profile/git/profiles/:id',
     'DELETE /api/v1/auth/profile/git/profiles/:id',
+  ]),
+  ...reasons('a person links their own accounts, in their own session', [
+    'GET /api/v1/auth/profile/git/links',
   ]),
   ...reasons('sends commits to an address typed in this session', [
     'POST /api/v1/jobs/:id/recover-push',
@@ -539,6 +544,19 @@ const firstDifference = (wanted, got, path = '') => {
 };
 
 describe('a token with everything its person may do', () => {
+  it('only shows linked Git accounts in the dashboard session', async () => {
+    const key = 'GET /api/v1/auth/profile/git/links';
+    const none = { job: '', approval: '', request: '' };
+    for (const name of PEOPLE) {
+      const { session, token } = callers[name] ?? assert.fail(name);
+      const cookie = await session();
+      const wanted = await call(key, 'x0', cookie, none);
+      const got = await call(key, 'x0', token, none);
+      assert.equal(wanted.status, 200, name);
+      assert.equal(got.status, 403, name);
+    }
+  });
+
   for (const name of PEOPLE) {
     it(`gets the same answer as the ${name}'s session on every route`, async () => {
       const different = [];

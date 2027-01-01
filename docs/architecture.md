@@ -378,7 +378,9 @@ For each job, the executor:
    without the [job's keys](security.md#keys-in-the-output-of-an-agent), counts tokens and writes
    `status.json` when the agent exits. Every ten seconds it saves changed counts to
    `usage.json`, using the matching session log for Codex. The executor replaces the current
-   attempt’s usage with each snapshot and reconciles it with the final report.
+   attempt’s usage with each snapshot and reconciles it with the final report. With the
+   [ACP adapter](providers.md#jobs-through-the-acp-adapter) on, `vespiary acp-run` stands where
+   `claude -p` stands, in the same process tree, and prints the same records.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, writes the [final commits](#final-commits), pushes the
    branch if the project says so, completes or fails the job, and revokes its token. A push that
@@ -396,8 +398,12 @@ represent the conflicting versions. Cancelling stops the job until someone expli
 
 A finished job commits nothing while Git lists a file as unmerged, as after a conflicted
 cherry-pick, revert or stash, or while a rebase is unfinished. It fails with the reason and can
-run again in the same worktree. A pending merge is handled as above, and is committed once its
-conflicts are resolved.
+run again in the same worktree, where its agent can finish or abort the rebase. Nothing is staged
+for a target check while a rebase is unfinished. If the target has moved, so that neither `HEAD`
+nor the job's branch has it, Vespiary stops before comparing or merging it, even if all conflicts
+are staged. Copy any files you need and start a new job. Uncommitted work stays in the original
+checkout. [Never run Git yourself there](security.md#your-own-commands-where-jobs-write). A pending
+merge is handled as above, and is committed once its conflicts are resolved.
 
 A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
 online. Existing node pins and the rule after two connection losses take precedence. An attempt
@@ -501,7 +507,9 @@ to set the overrides on a new project (include any existing overrides you want t
 vespiary projects set demo providerOverrides '{"commitTrailers":{"Assisted-by":"{provider}/{model}"}}'
 ```
 
-The model comes from reported usage, then the selected model, then `default`.
+The model comes from reported usage, then the selected model, then `default`. In a trailer,
+`{provider}` and `{model}` are the ids, and `{agent}` is a readable
+[line about who assisted](git.md#say-which-agent-assisted).
 
 The executor rejects forged approval, sign-off and attribution trailers in agent input.
 An unsafe title falls back to `Job changes`. The final message including trailers is limited
@@ -512,7 +520,8 @@ to 65,536 bytes. Invalid trailer expansions or an oversized result stop the comm
 The commits an agent makes are drafts. When a job on a node with the store has ended, the executor
 commits what is left and writes every commit the job added again: the same files, message, author
 and dates, with the job's profile as committer and its signature. The job's branch then points to
-these commits, so the commit ids an agent names in its report are not the final ones.
+these commits, so the commit ids an agent names in its report are not the final ones. A message
+changes only where [commits say which agent assisted](git.md#say-which-agent-assisted).
 
 What the branch started from stays as it is, and so do the commits of a newer target that an agent
 merged by itself. The executor tells them apart with the branches it has just fetched from the Git
@@ -552,11 +561,13 @@ of a job that writes, has `core.fsync=all` and `core.fsyncMethod=fsync`, also in
 Checks and setup commands don't: they would only slow a project's tests. These are settings of those
 commands only: no repository's config changes.
 
-When Git says that the clone of a `git` project is damaged, the node repairs it and goes on. It
-moves empty or broken loose objects, packs and refs to `repos/<project>/removed-damaged-<id>`,
-downloads the host's objects again, and gives a job branch its commit back from the branch's log. It
-never clones anew: the clone holds job branches, saved commits and checkouts that no host has. An
-alert says what was moved, and names branches whose commits only the node had.
+When Git says that the clone of a `git` project is damaged, the node repairs it and goes on. It also
+looks for empty or broken files before the first job after its daemon starts that is not a review,
+since no job need read what a stopped machine left behind. It moves empty or broken loose objects,
+packs and refs to `repos/<project>/removed-damaged-<id>`, downloads the host's objects again, and
+gives a job branch its commit back from the branch's log. It never clones anew: the clone holds job
+branches, saved commits and checkouts that no host has. An alert says what was moved, and names
+branches whose commits only the node had.
 
 Where that does not help, the job goes back into the queue without using an attempt, the node takes
 no job of the project for 30 minutes, then tries again, and an alert says what to do. `vespiary
@@ -593,7 +604,8 @@ so Claude Code's dim or grey suggestion counts as empty. Before pressing Enter, 
 that the input contains exactly the nudge it typed. If the nudge remains, it retries Enter up to
 twice. The status shows `nudge pending submit` while the nudge remains. After 60 seconds
 the guard rechecks that the input contains only complete automatic nudges, clears it with
-Ctrl-U and checks for an empty prompt before resending once. It leaves human drafts alone.
+Ctrl-U and checks for an empty prompt before resending once. One Ctrl-U deletes one row of a
+wrapped text, so it presses it until the box is empty. It leaves human drafts alone.
 Capture and send cannot be atomic. A pane that changes after the last capture can still
 receive the keys.
 
@@ -602,8 +614,10 @@ alert. Successful recovery stops stale alerts for those waiting items. An ambigu
 delivery keeps the cooldown and approval decisions and does not count toward a restart.
 
 A queued message is different: it is held in the queue under another key before its first
-keystroke and is never cleared or typed again, across restarts and leader changes. Only Enter is
-repeated, while the input still holds it. It leaves the queue once the transcript shows its turn,
+keystroke and is never typed again while it may have been submitted, across restarts and leader
+changes. Only Enter is repeated, while the input still holds it (see
+[Unsent text and a blocked orchestrator](#unsent-text-and-a-blocked-orchestrator) for the one
+exception). It leaves the queue once the transcript shows its turn,
 whoever pressed Enter. Otherwise the guard raises `orchestrator.delivery_uncertain` and an admin
 [drops it](cli.md#orchestrators).
 
@@ -685,6 +699,38 @@ path is, so a symlink out of it is left alone. Your own `~/.claude.json` only ev
 entry, and your own settings nothing. Codex gets no such seeding: finish its screens once with
 `vespiary orchestrator attach`.
 
+### Unsent text and a blocked orchestrator
+
+Text the guard typed can stay in the input with nothing left that follows it, such as after a lost
+Enter or when the box is redrawn at another width. Vespiary notes what it types, so it can later
+tell it from a person's draft: the box must hold that text, or its first 24 characters or more, and
+nothing else (line breaks and indentation aside). Once such text has sat at an idle prompt for two
+minutes, and no attached terminal has typed for five:
+
+- a message of a person that exists nowhere else (a queued one, or an administrator's) is submitted
+  with Enter. After two attempts, or when only its start is left, it is deleted, which proves it was
+  never submitted, and queued again;
+- anything else is deleted, and the guard wakes the orchestrator from the current work.
+
+Any other text is never submitted or deleted. Vespiary's claim on a text ends once it shows in the
+transcript, someone edits it, or its box stays empty, so a message the CLI brings back or a nudge
+recalled with the arrow keys belongs to the person. After three attempts without a confirmed turn
+Vespiary presses nothing more.
+
+An orchestrator that cannot be woken for five minutes raises one `orchestrator.blocked` alert with
+the reason and what to do: unsent text, no readable input prompt, a confirmation dialog, a message
+not confirmed, or a busy screen that stopped changing while no tokens are spent. Sign-in and setup
+screens, select prompts and usage limits keep their own alerts. The alert waits while someone types,
+and ends once the orchestrator can be woken again, or stops.
+
+The last resort is a restart that continues the conversation (one that may hold
+[outside issue text](security.md#issue-text-from-outside-vespiary) is replaced by a new one). It
+happens only when the box holds text Vespiary can prove it typed, three attempts to send or delete it
+failed, 15 minutes have passed without tokens being spent, no terminal is attached and
+`restartMinIntervalSec` allows it. All it can lose is that text, and a person's message among it is
+queued again first. A queued message deleted from the input is the one case in which it is typed a
+second time.
+
 ### Select prompts
 
 Vespiary never presses a key in the orchestrator's session because of what the pane seems to show.
@@ -705,6 +751,7 @@ AskUserQuestion dialog shows, since its preview or question can quote either.
 | `orchestrator.needs_login`    | warn  | The orchestrator waits on its CLI's sign-in screen               |
 | `orchestrator.needs_setup`    | warn  | The orchestrator waits on its CLI's first-run (theme, trust...)  |
 | `orchestrator.prompt`         | warn  | The orchestrator waits 2 min on a select prompt (never answered) |
+| `orchestrator.blocked`        | warn  | The orchestrator cannot be woken for 5 min, with why             |
 | `orchestrator.prompt_cleared` | info  | That select prompt is gone                                       |
 
 ### Headless turns

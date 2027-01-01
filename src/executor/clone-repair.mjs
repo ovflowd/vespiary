@@ -12,13 +12,21 @@ import { openNoFollow } from '#core/file-entry.mjs';
 import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { assertPacksMatch, isDamage, scanClone } from './clone-damage.mjs';
+import { nameClone } from './clone.mjs';
 import { HARDENED_GIT, OFFLINE_GIT, OWN_GIT } from './constants.mjs';
 import { DamagedCloneError } from './errors.mjs';
 import { fetchBranches } from './origin-fetch.mjs';
+import { closeClone } from './repo-guard.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { GitOptions, WorkspaceContext } from './types.d.ts' */
-/** @typedef {{ project: Project, auth: Record<string, string> }} Clone */
+/**
+ * @typedef {object} Clone
+ * @property {Project} project - Its project
+ * @property {Record<string, string>} auth - The job's git credential
+ * @property {(gitDir: string) => Promise<void>} [check] - What looks for damage
+ * before the work
+ */
 /** @typedef {{ aside: string, moved: string[], lost: string[] }} Repair */
 
 /** Refs of work that the host may not have. */
@@ -136,11 +144,14 @@ const dangling = async (context, repoDir) => {
 
 /**
  * @param {WorkspaceContext} context - The workspace context
- * @param {string} repoDir - The shared clone
- * @param {Record<string, string>} auth - The job's git credential
+ * @param {Clone} clone - The project and the job's credential
  * @returns {Promise<Repair>} What was done
  */
-const repairClone = async (context, repoDir, auth) => {
+const repairClone = async (context, { project, auth }) => {
+  const repoDir = nameClone(context, project);
+  if (context.isolated) {
+    await closeClone(context, repoDir);
+  }
   const aside = join(repoDir, `removed-damaged-${randomUUID()}`);
   const moved = await moveAway(join(repoDir, '.git'), aside);
   const own = moved.filter(path => OWN_REFS.test(path));
@@ -183,8 +194,8 @@ const givenUp = async (context, { project }, error) => {
 };
 
 /**
- * Runs work on a project's clone, and once more after a repair when Git says
- * that the clone is damaged.
+ * Runs work on a project's clone, and once more after a repair when the check
+ * or Git says that the clone is damaged.
  *
  * @template T
  * @param {WorkspaceContext} context - The workspace context
@@ -194,11 +205,11 @@ const givenUp = async (context, { project }, error) => {
  * @throws {DamagedCloneError} When the repair did not help
  */
 export const withSoundClone = async (context, clone, work) => {
-  const { project, auth } = clone;
+  const { project, check = assertPacksMatch } = clone;
   const gitDir = join(context.paths.repo(project.name), '.git');
   let repair;
   try {
-    await assertPacksMatch(gitDir);
+    await check(gitDir);
     const result = await work();
     await context.cloneState({ project, state: 'sound' });
     return result;
@@ -212,8 +223,7 @@ export const withSoundClone = async (context, clone, work) => {
     );
   }
   try {
-    const repoDir = context.paths.repo(project.name);
-    repair = await repairClone(context, repoDir, auth);
+    repair = await repairClone(context, clone);
     // A pack that still does not match would start a repair at every use.
     await assertPacksMatch(gitDir);
     const result = await work();

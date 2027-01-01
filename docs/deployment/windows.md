@@ -1,9 +1,9 @@
 # Windows file satellite
 
-Use a normal login on Windows 10 or later, Node.js 26.13 or newer and Windows PowerShell.
-Copy the Windows command from **Nodes → Add node** on the primary. Alternatively download and
-inspect the installer, then run it with the primary URL and node token. Treat the copied command
-and shell history as secrets until the machine has joined.
+Share folders of a Windows machine with your Vespiary. Use a normal login on Windows 10 or later,
+Node.js 26.13 or newer and Windows PowerShell. Copy the Windows command from **Nodes → Add node** on
+the primary, or download and inspect the installer, then run it with the primary URL and node token.
+**Treat the copied command and shell history as secrets until the machine has joined.**
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.ps1 -OutFile install.ps1
@@ -12,7 +12,8 @@ $env:Path = "$env:LOCALAPPDATA\Vespiary-bin;$env:Path"
 vespiary.cmd doctor
 ```
 
-The installer verifies the release tarball against SHA256SUMS, installs with npm and starts a
+The installer verifies the release tarball against SHA256SUMS and its
+[build provenance](../security.md#release-verification), installs with npm and starts a
 hidden per-user Task Scheduler task called `Vespiary-<username>`. It runs at logon and retries
 after failure. Add `%LOCALAPPDATA%\Vespiary-bin` to your user PATH permanently. With the CLI
 already installed you can run `vespiary.cmd init --join https://primary.example.org --code -`
@@ -69,10 +70,15 @@ Stop-ScheduledTask -TaskName $task
 Start-ScheduledTask -TaskName $task
 ```
 
-Restart after config changes. Update manually with `.\install.ps1 -Update` to keep enrollment
-and replace the task. To uninstall, remove the node on the primary (`vespiary nodes rm <node-id>`),
-which also ends its token, and run the following. The home and shared folders remain for you to
-review.
+Restart after config changes. To update by hand, keeping enrollment, download the installer again:
+
+```powershell
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.ps1 -OutFile install.ps1
+.\install.ps1 -Update
+```
+
+To uninstall, remove the node on the primary (`vespiary nodes rm <node-id>`), which also ends its
+token, and run the following. The home and shared folders remain for you to review.
 
 ```powershell
 Stop-ScheduledTask -TaskName $task
@@ -82,6 +88,5 @@ npm.cmd uninstall --global --prefix "$env:LOCALAPPDATA\Vespiary-bin" vespiary
 
 ## Verification
 
-The native CI job covers generated definitions, folder checks, shares and a two-daemon tunnel
-transfer. This change was developed on Linux. Native CI results, Windows logon, task recovery
-and cross-account pipe permissions on real devices have not been verified here.
+CI tests the generated definitions, folder checks and shares on Windows. Logon, task recovery and
+cross-account pipe permissions have not been verified on a real device.

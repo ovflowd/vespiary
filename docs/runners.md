@@ -7,9 +7,9 @@ workflow jobs. Vespiary starts and stops runners and watches their health. Runne
 jobs from the queue.
 
 Runner sessions are **untrusted**. Anyone in the claude.ai organization can start one, and a
-repository's text can steer it. For Claude, Vespiary keeps each session in a user of its own, never gives it
-the environment's long-lived secret, and holds every job that follows from a runner's request until
-a human approves it.
+repository's text can steer it. Vespiary holds every job that follows from a Claude or Codex session's
+request until a human approves it. A Claude session also runs as a user of its own and never gets the
+environment's long-lived secret.
 
 The design behind this page is [design/remote-runners.md](design/remote-runners.md).
 
@@ -41,16 +41,12 @@ The `claude` kind runs the vendor's `claude self-hosted-runner` in orchestrator 
 - The daemon on that node reconciles every `runners.pollSec` (10 s): it writes the secret and the
   flags, starts and stops units toward the pool's desired state, probes `/healthz` on loopback and
   stores what it saw. It never owns runner processes, so restarting the daemon ends no session.
-- Root, not systemd, reads what the daemon and the orchestrator write for the units
-  (`<root>/bin/runner-credential`, before each start): it takes the work order, or reads the secret
-  as the daemon, only as a regular, single-link 0600 file of its writer, inside a directory it
-  checked, and hands the unit's user a 0400 copy under `/run/vespiary-runners`. The flags reach the
-  vendor binary through `<root>/bin/runner-run`, as the unit's user. Nothing the daemon writes is an
-  `EnvironmentFile=` or a `LoadCredential=` source, which systemd would read as root.
+- Root, not systemd, reads what the daemon and the orchestrator write for the units, and hands the
+  unit's user a copy ([how](design/remote-runners.md#how-the-pieces-fit)). Nothing the daemon writes
+  is an `EnvironmentFile=` or a `LoadCredential=` source, which systemd would read as root.
 
 Runner kinds are separate from providers. A provider has models, accounts and swarm roles; a runner
-kind has a binary, flags and a health check. GitHub Actions runners and Codex remote control are
-the other kinds.
+kind has a binary, flags and a health check.
 
 ## Requirements
 
@@ -705,9 +701,9 @@ Paired devices stay paired across restarts; revoke them from the Codex apps.
 Sign-in and pairing run as the instance's user, so only the daemon on the pool's node can start
 them: run the CLI, or open the dashboard, on that node, as for `runners logs`. The dashboard hides
 **Sign in** and **Pair device** for pools on other nodes and says where to go, as does the Nodes
-page. Runner pools, of either kind, live on nodes that share the store (standalone nodes and
-members); satellites cannot host them yet, and members reach each other only through the store,
-with no tunnel between them that could carry a sign-in or a pairing code. **Pair device** is also
+page. Claude and Codex pools live on nodes that share the store (standalone nodes and members);
+satellites cannot host them yet, and members reach each other only through the store, with no tunnel
+between them that could carry a sign-in or a pairing code. **Pair device** is also
 hidden for pools with the `foreground` launch, which cannot be paired from Vespiary.
 
 ### Launch

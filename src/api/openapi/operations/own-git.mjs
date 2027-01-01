@@ -6,6 +6,7 @@ import {
   renewBody,
   signInBody,
 } from '#git/personal.mjs';
+import { linkBody, linkFinishBody } from '#git/routes-links.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import { nameInput } from '#services/git-personal.mjs';
 
@@ -126,6 +127,45 @@ export const OWN_GIT_OPERATIONS = /** @type {const} */ ([
     path: `${PATH}/profiles/:id`,
     id: 'removeOwnGitName',
     summary: 'Remove a name you commit as',
+    params: idParams,
+    status: 204,
+  },
+  {
+    method: 'GET',
+    path: `${PATH}/links`,
+    id: 'getOwnGitLinks',
+    summary: 'Read the Git accounts you linked',
+    description:
+      '`links` with the host and your login there, and the `hosts` you can link on: `via` is `code` for a sign-in with a code, `redirect` for one the browser goes to the host for.',
+  },
+  {
+    method: 'POST',
+    path: `${PATH}/links`,
+    id: 'linkOwnGitAccount',
+    noToken: true,
+    summary: 'Sign in at a host to link your account there',
+    description:
+      'Proves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes; once done, its `accountId` is the link and `login` the account. Its code ends after 5 minutes. A `redirect` host answers the `url` to open.',
+    body: linkBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${PATH}/links/finish`,
+    id: 'finishOwnGitLink',
+    noToken: true,
+    summary: 'Finish the sign-in a host sent you back from',
+    description:
+      'With the `code` and `state` of the address it sent you to. Answers your links, with the new one named in `linked`.',
+    body: linkFinishBody,
+    status: 201,
+  },
+  {
+    method: 'DELETE',
+    path: `${PATH}/links/:id`,
+    id: 'unlinkOwnGitAccount',
+    noToken: true,
+    summary: 'Remove a Git account you linked',
     params: idParams,
     status: 204,
   },

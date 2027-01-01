@@ -3,7 +3,7 @@ import { expect, fn, spyOn, userEvent, waitFor } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
-import { CheckChoiceList, CheckChoices } from '../check-choices.mjs';
+import { CheckChoiceList, CheckChoices, Wrongs } from '../check-choices.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { CheckChoices as Choices } from '../../check-types.d.ts' */
@@ -12,7 +12,7 @@ import { CheckChoiceList, CheckChoices } from '../check-choices.mjs';
 export default {
   title: 'Components/CheckChoices',
   component: CheckChoices,
-  subcomponents: { CheckChoiceList },
+  subcomponents: { CheckChoiceList, Wrongs },
 };
 
 /** @param {string} name - Of a check
@@ -120,6 +120,37 @@ export const NotAnOwner = {
   },
 };
 
+/** Failures of left-out checks are one closed line, and fit a phone.
+ * @type {StoryObj} */
+export const FailedWhileLeftOut = {
+  render: () =>
+    html`<${CheckChoiceList}
+      choices=${{
+        ...leaving,
+        wrongs: [
+          {
+            check: 'end to end '.repeat(8),
+            at: 0,
+            entry: 'j_1',
+            commit: 'abc1234def',
+            landed: true,
+            repair: 'running',
+          },
+          { check: 'lint', at: 0, commit: '9999999aaa', landed: false },
+        ],
+      }}
+      onChange=${onChange}
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByText('Failed although left out (2)'));
+    await expect(canvas.getByRole('link', { name: 'abc1234' })).toBeVisible();
+    await expect(canvas.getByText(/caught before landing/)).toBeVisible();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
+      canvasElement.clientWidth
+    );
+  },
+};
+
 /** Many checks come a page at a time.
  * @type {StoryObj} */
 export const ManyChecks = {
@@ -197,6 +228,36 @@ export const Saves = {
       expect(api.put).toHaveBeenCalledWith('/projects/p1/check-steps', {
         mode: 'needed',
       })
+    );
+  },
+};
+
+const onAnswer = fn();
+
+/** A check that the trials never needed is asked about, above the rest.
+ * @type {StoryObj} */
+export const Asks = {
+  render: () =>
+    html`<${CheckChoiceList}
+      choices=${{ ...untouched, suggested: [{ id: 'e2e', name: 'npm run e2e', minutes: 11, held: 14 }] }}
+      onChange=${onChange}
+      onAnswer=${onAnswer}
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByText(/npm run e2e takes about 11 min\. In 14 of 14/)
+    ).toBeVisible();
+    onAnswer.mockClear();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Skip it when it cannot matter' })
+    );
+    await expect(onAnswer).toHaveBeenCalledWith('e2e', true);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Keep running it' })
+    );
+    await expect(onAnswer).toHaveBeenCalledWith('e2e', false);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
+      canvasElement.clientWidth
     );
   },
 };

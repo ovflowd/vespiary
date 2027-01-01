@@ -87,6 +87,7 @@ export const HOLDERS = [
  */
 const REFERENCES = [
   ['git_mappings', 'account_id', 'git_accounts'],
+  ['git_mappings', 'projects_account_id', 'git_accounts'],
   ['git_mappings', 'profile_id', 'git_profiles'],
   ['git_profiles', 'account_id', 'git_accounts'],
   ['projects', 'remote_id', 'file_remotes'],
@@ -216,10 +217,16 @@ const keepHolder = async (db, holder, current) => {
 
   const people = await db.all('SELECT id FROM people');
   const known = new Set(people.map(person => person.id));
+  const projects = await db.all('SELECT id FROM projects');
+  const there = new Set(projects.map(project => project.id));
 
   for (const row of current) {
-    // Who was added since is gone after the restore, and so is what is theirs.
-    if (!row.person_id || known.has(row.person_id)) {
+    // Who or what was added since is gone after the restore, and so is what is
+    // theirs.
+    if (
+      (!row.person_id || known.has(row.person_id)) &&
+      (!row.project_id || there.has(row.project_id))
+    ) {
       await insertRow(db, table, row);
     }
   }
@@ -261,6 +268,7 @@ const keepMappings = async (db, current) => {
     if (
       current.projects.has(String(row.project_id)) ||
       held.has(row.account_id) ||
+      held.has(row.projects_account_id) ||
       held.has(row.profile_id)
     ) {
       await db.run('DELETE FROM git_mappings WHERE project_id = ?', [

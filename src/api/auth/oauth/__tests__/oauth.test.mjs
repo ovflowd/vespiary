@@ -140,6 +140,24 @@ const memoryProvider = () => {
  */
 const consentId = html => /name="request" value="([^"]+)"/.exec(html)?.[1];
 
+/**
+ * @param {string} value - A code or token
+ * @returns {string} What it is stored under
+ */
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+
+/**
+ * @param {string} html - A consent page
+ * @returns {Record<string, string>} What a browser sends of what it had ticked
+ */
+const ticked = html =>
+  Object.fromEntries(
+    [...html.matchAll(/name="(allow_[a-z:-]+)" checked/g)].map(match => [
+      match[1],
+      'on',
+    ])
+  );
+
 describe('OAuth for /mcp', () => {
   /** @type {TestDaemon} */
   let d;
@@ -175,6 +193,7 @@ describe('OAuth for /mcp', () => {
       const pending = await store.takeRequest(id);
       assert.ok(pending);
       delete pending.offered;
+      delete pending.boxes;
       await store.putRequest(id, pending);
     }
     const action = '/oauth/authorize';
@@ -187,6 +206,7 @@ describe('OAuth for /mcp', () => {
         decision: answer.decision ?? 'approve',
         role: answer.role ?? 'operator',
         page_key: pageKey(answer.as ?? cookie),
+        ...ticked(html),
         ...answer.fields,
       }),
       headers: {
@@ -862,6 +882,7 @@ describe('OAuth for /mcp', () => {
           decision,
           role: 'admin',
           page_key: pageKey(cookie),
+          ...ticked(html),
         }),
         headers: { ...form({}).headers, cookie, origin: d.url },
       });
@@ -892,6 +913,95 @@ describe('OAuth for /mcp', () => {
     const approved = await answer('approve');
     assert.equal(approved.status, 302, 'the same page still answers');
     await approved.body?.cancel();
+  });
+
+  it('keeps a grant with switches where no older version looks, and ends it with its mark', async () => {
+    // From an address of its own: the others use up the limit of this one.
+    const registered = await d.daemon.server.app.inject({
+      method: 'POST',
+      url: '/oauth/register',
+      remoteAddress: '203.0.113.78',
+      payload: {
+        client_name: 'Switched',
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: 'none',
+      },
+    });
+    const body = registered.json();
+    const pair = pkce();
+    const url = authorizeUrl(body.client_id, {
+      code_challenge: pair.challenge,
+    });
+    const page = await fetch(url, { headers: { cookie } });
+    const html = await page.text();
+    const id = consentId(html) ?? '';
+    const empty = await d.httpFetch('/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      ...form({
+        request: id,
+        decision: 'approve',
+        page_key: pageKey(cookie),
+      }),
+      headers: { ...form({}).headers, cookie, origin: d.url },
+    });
+    assert.equal(empty.status, 400);
+    const told = await empty.text();
+    assert.match(told, /Nothing was ticked/);
+
+    const answered = await answerConsent(page, html, id, {
+      fields: { 'allow_queue:write': 'on' },
+    });
+    assert.equal(answered.status, 302);
+    const back = new URL(answered.headers.get('location') ?? '');
+    await answered.body?.cancel();
+    const code = back.searchParams.get('code') ?? '';
+    const kv = d.services.kv;
+    const older = ['oauth.codes', 'oauth.refresh'];
+    const codes = await kv.keys('oauth.codes');
+    assert.ok(!codes.includes(sha256(code)));
+
+    const issued = await token({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: pair.verifier,
+      client_id: body.client_id,
+    });
+    assert.equal(issued.status, 200, JSON.stringify(issued.body));
+    assert.match(issued.body.scope, /queue:write/);
+    const held = sha256(issued.body.refresh_token);
+
+    for (const namespace of older) {
+      const keys = await kv.keys(namespace);
+      assert.ok(!keys.includes(held), namespace);
+    }
+
+    const access = await d.services.tokens.verify(issued.body.access_token);
+    assert.deepEqual(access?.permissions, []);
+    assert.ok(access?.access?.includes('queue:write'));
+
+    const renewed = await token({
+      grant_type: 'refresh_token',
+      refresh_token: issued.body.refresh_token,
+      client_id: body.client_id,
+    });
+    assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+
+    // What a restore by an older version does: it empties the namespaces it
+    // knows, and keeps the others as they are.
+    const known = await kv.keys('oauth.refresh');
+
+    for (const key of known) {
+      await kv.delete('oauth.refresh', key);
+    }
+
+    const ended = await token({
+      grant_type: 'refresh_token',
+      refresh_token: renewed.body.refresh_token,
+      client_id: body.client_id,
+    });
+    assert.equal(ended.status, 400);
+    assert.equal(ended.body.error, 'invalid_grant');
   });
 
   it('removes a client and every token it holds', async () => {
@@ -999,7 +1109,25 @@ describe('OAuth for /mcp', () => {
       });
       const html = await page.text();
       assert.match(html, /name="allow_owner"/);
-      assert.doesNotMatch(html, / checked/);
+      // Ticked are the reads anybody holds, and nothing else: not the owner
+      // switch, no write, and no read that takes a permission.
+      assert.deepEqual(
+        [...html.matchAll(/name="allow_([a-z:-]+)" checked/g)].map(
+          match => match[1]
+        ),
+        [
+          'jobs:read',
+          'queue:read',
+          'requests:read',
+          'approvals:read',
+          'activity:read',
+          'memory:read',
+          'machines:read',
+          'projects:read',
+          'settings:read',
+          'people:read',
+        ]
+      );
     }
   });
 
@@ -1025,7 +1153,7 @@ describe('OAuth for /mcp', () => {
       match => match[1]
     );
     assert.deepEqual(offered, []);
-    assert.match(html, /name="allow_queue"/);
+    assert.match(html, /name="allow_queue:write"/);
     assert.doesNotMatch(html, /name="allow_owner"/);
     const id = consentId(html) ?? '';
     const answered = await answerConsent(page, html, id, {
@@ -1170,7 +1298,7 @@ describe('OAuth for /mcp', () => {
     );
     const text = await page2.text();
     assert.equal(page2.status, 200);
-    assert.doesNotMatch(text, /name="allow_queue"/);
+    assert.doesNotMatch(text, /name="allow_queue:write"/);
   });
 
   it('keeps only checked permissions over OAuth refresh and follows project changes', async () => {
@@ -1193,12 +1321,12 @@ describe('OAuth for /mcp', () => {
       { headers: { cookie: as } }
     );
     const html = await page.text();
-    assert.match(html, /name="allow_queue"/);
+    assert.match(html, /name="allow_queue:write"/);
     assert.doesNotMatch(html, /name="allow_owner"/);
     const answered = await answerConsent(page, html, consentId(html) ?? '', {
       as,
       role: 'personal',
-      fields: { allow_queue: 'on', allow_owner: 'on' },
+      fields: { 'allow_queue:write': 'on', allow_owner: 'on' },
     });
     const back = new URL(answered.headers.get('location') ?? '');
     const issued = await token({
@@ -1214,7 +1342,12 @@ describe('OAuth for /mcp', () => {
       client_id: clientId,
     });
     assert.equal(renewed.status, 200);
-    assert.equal(renewed.body.scope, 'observer queue');
+    const scope = renewed.body.scope.split(' ');
+    assert.equal(scope[0], 'observer');
+    assert.deepEqual(
+      scope.filter((/** @type {string} */ item) => !item.endsWith(':read')),
+      ['observer', 'queue:write']
+    );
     const client = await connect(d.url, renewed.body.access_token);
     const list = await client.listTools();
     const names = new Set(list.tools.map(tool => tool.name));
@@ -1580,6 +1713,105 @@ describe('OAuth for /mcp', () => {
       await again.close();
       await other.close();
     }
+  });
+
+  /**
+   * Refreshes with a sign-in's refresh token.
+   *
+   * @param {{ clientId: string, tokens: any }} signed - The sign-in
+   * @returns {ReturnType<typeof token>} The answer
+   */
+  const renew = ({ clientId, tokens }) =>
+    token({
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token,
+      client_id: clientId,
+    });
+
+  /**
+   * Revokes an access token as a person does on the dashboard or with the CLI.
+   *
+   * @param {string} bearer - The access token
+   * @returns {Promise<void>}
+   */
+  const revokeById = async bearer => {
+    const id = /^vsp_([a-z]+_[0-9a-z]+)_/.exec(bearer)?.[1];
+    const revoked = await d.adminFetch(`/api/v1/tokens/${id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(revoked.status, 204);
+  };
+
+  /**
+   * Checks that nothing of a sign-in works any more.
+   *
+   * @param {{ clientId: string, tokens: any }} signed - The sign-in
+   * @returns {Promise<void>}
+   */
+  const assertSignedOut = async signed => {
+    const status = await mcpStatus(signed.tokens.access_token);
+    assert.equal(status, 401, 'the access token is refused');
+    const refused = await renew(signed);
+    assert.equal(refused.status, 400, 'and the refresh token');
+    assert.equal(refused.body.error, 'invalid_grant');
+  };
+
+  it('ends a sign-in for good when its access token is revoked, and no other', async () => {
+    const first = await signInClient();
+    const again = await signInClient({ clientId: first.clientId });
+    const other = await signInClient();
+
+    await revokeById(first.tokens.access_token);
+
+    await assertSignedOut(first);
+    for (const signed of [again, other]) {
+      const status = await mcpStatus(signed.tokens.access_token);
+      assert.equal(status, 200);
+      const renewed = await renew(signed);
+      assert.equal(renewed.status, 200);
+    }
+
+    const anew = await signInClient({ clientId: first.clientId });
+    const status = await mcpStatus(anew.tokens.access_token);
+    assert.equal(status, 200, 'approved again, it signs in again');
+  });
+
+  it('ends a sign-in whose revoked access token was replaced meanwhile', async () => {
+    const signed = await signInClient();
+    const renewed = await renew(signed);
+    assert.equal(renewed.status, 200);
+
+    await revokeById(signed.tokens.access_token);
+
+    await assertSignedOut({ ...signed, tokens: renewed.body });
+  });
+
+  it('drops the codes that wait for a client of the person whose token is revoked', async () => {
+    const signed = await signInClient();
+    const otherId = await addClient('Waiting Client');
+    const waiting = [];
+    for (const clientId of [signed.clientId, otherId]) {
+      const pair = pkce();
+      const back = await consent(
+        authorizeUrl(clientId, { code_challenge: pair.challenge })
+      );
+      waiting.push({
+        grant_type: 'authorization_code',
+        code: back.searchParams.get('code') ?? '',
+        code_verifier: pair.verifier,
+        client_id: clientId,
+      });
+    }
+    const [own, others] = waiting;
+    assert.ok(own && others);
+
+    await revokeById(signed.tokens.access_token);
+
+    const refused = await token(own);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error, 'invalid_grant');
+    const kept = await token(others);
+    assert.equal(kept.status, 200, 'another client keeps its code');
   });
 
   it('drops OAuth state that expired every hour while the module runs', async t => {

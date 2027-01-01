@@ -42,6 +42,7 @@ const composed = async ({ settings }, { job, project }, title) => {
     job: { id: job.id, provider: job.provider, title },
     model: job.model ?? providers[job.provider]?.model ?? null,
     trailers: project.providerOverrides.commitTrailers,
+    agent: job.createdBy === 'merge-queue' ? job.metadata.assisted : undefined,
   });
 
   return asBytes(message);

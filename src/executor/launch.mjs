@@ -336,6 +336,8 @@ const markStarted = async (runtime, item, prepared) => {
       pid: item.pid?.pid ?? null,
       branch: prepared.workspace.branch,
       limits: item.limits,
+      // Said at the start, so a job that never ends still names outside code.
+      ...(prepared.acp && { acp: prepared.acp }),
     });
 
     if (prepared.account) {

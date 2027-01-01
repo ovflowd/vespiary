@@ -1,3 +1,4 @@
+import { reads } from '#access/feeds.mjs';
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { startOfUtcDay } from '#core/clock.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -272,6 +273,43 @@ const decisionStatus = async (ctx, projectIds, admin) => {
   return { staleDecisions, unfiledDecisions };
 };
 
+/** The reads each part of the status takes of a narrowed token. */
+const PART_READS = Object.freeze({
+  orchestrator: ['machines:read'],
+  orchestrators: ['machines:read'],
+  nodes: ['machines:read'],
+  store: ['machines:read'],
+  eventLoop: ['machines:read'],
+  jobs: ['jobs:read'],
+  followups: ['jobs:read'],
+  held: ['jobs:read', 'queue:read'],
+  requests: ['requests:read'],
+  approvals: ['approvals:read'],
+  memories: ['memory:read'],
+  redMain: ['projects:read'],
+});
+
+/**
+ * @param {Auth} auth - The caller
+ * @param {Record<string, unknown>} status - All of it
+ * @returns {Record<string, unknown>} It without the parts their switches do
+ * not read, named in `hidden`
+ */
+const shownStatus = (auth, status) => {
+  const hidden = Object.entries(PART_READS)
+    .filter(([, needed]) => !reads(auth, ...needed))
+    .map(([part]) => part);
+
+  return hidden.length === 0
+    ? status
+    : {
+        ...Object.fromEntries(
+          Object.entries(status).filter(([part]) => !hidden.includes(part))
+        ),
+        hidden,
+      };
+};
+
 /**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
  * follow-ups, approvals, today's usage, the cluster and the hold on the store's files.
@@ -324,7 +362,7 @@ const getStatus = async (ctx, request) => {
     followupScope(auth, projectIds)
   );
 
-  return {
+  return shownStatus(auth, {
     now,
     node: nodeSummary(
       ctx,
@@ -341,7 +379,7 @@ const getStatus = async (ctx, request) => {
     usage: { today: usageToday },
     nodes: nodesSummary(nodes),
     ...extras,
-  };
+  });
 };
 
 /** @type {RouteSpec[]} */

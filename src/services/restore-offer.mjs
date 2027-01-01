@@ -367,10 +367,12 @@ const putRow = async (db, { table, row }) => {
   // No project uses it before somebody chooses it: what watches a project
   // would send it by itself.
   if (holder.table === 'git_accounts') {
-    await db.run(
-      'UPDATE git_mappings SET account_id = NULL WHERE account_id = ?',
-      [held.id]
-    );
+    for (const column of ['account_id', 'projects_account_id']) {
+      await db.run(
+        `UPDATE git_mappings SET ${column} = NULL WHERE ${column} = ?`,
+        [held.id]
+      );
+    }
   }
 
   return nameOf(holder, held);

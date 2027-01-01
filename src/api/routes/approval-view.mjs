@@ -6,12 +6,8 @@ import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { hasAction } from '../auth/rights.mjs';
-import {
-  deciderOf,
-  mayDismissApprovals,
-  refuseWithdrawer,
-} from './approval-batch.mjs';
+import { deciderOf, hasAction } from '../auth/rights.mjs';
+import { mayDismissApprovals, refuseWithdrawer } from './approval-batch.mjs';
 import { landingView } from './landing-view.mjs';
 
 /** @import {Approval} from '#services/types.d.ts' */

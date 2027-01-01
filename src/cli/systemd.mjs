@@ -6,7 +6,11 @@ import { dirname, join } from 'node:path';
 import { isNotFound } from '#core/file-entry.mjs';
 import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote, unitText } from '#core/shell.mjs';
-import { DEFAULT_AGENT_SOCKET, JOBS_CPU_WEIGHT } from '#executor/constants.mjs';
+import {
+  DEFAULT_AGENT_SOCKET,
+  JOBS_CPU_WEIGHT,
+  REVIEW_SOCKET_NAME,
+} from '#executor/constants.mjs';
 import { NO_DEBUG_SIGNAL } from '#executor/debug-signal.mjs';
 import { JOBS_SLICE } from '#executor/give-way.mjs';
 import { unitLimits } from '#executor/limits.mjs';
@@ -22,6 +26,11 @@ import {
   AGENT_UNIT_DOCS,
   AGENT_USER,
   AGENT_WRITABLE,
+  REVIEW_SERVICE_UNIT,
+  REVIEW_SHOWN,
+  REVIEW_SOCKET_UNIT,
+  REVIEW_UNIT_DOCS,
+  REVIEW_USER,
   SOCKET_UNIT,
   SYSTEM_BIN_DIRS,
   SYSTEM_HARDENING,
@@ -243,19 +252,21 @@ const writableLines = ({ home, userHome }) =>
     : [];
 
 /**
- * The launcher socket: only the daemon's user may connect (the agent user is
- * in its group), and each connection starts one job's wrapper.
+ * A launcher socket: only the daemon's user may connect (the users of the
+ * launchers are in its group), and each connection starts one wrapper.
  *
  * @param {AgentUnitOptions} options - The launcher options
+ * @param {{ description: string, docs: string, path: string }} launcher - Which
+ * launcher
  * @returns {string[]} The socket unit's lines
  */
-const agentSocketLines = options => [
+const launcherSocketLines = (options, { description, docs, path }) => [
   '[Unit]',
-  'Description=Vespiary agent launcher (starts jobs as the agent user)',
-  `Documentation=${AGENT_UNIT_DOCS}`,
+  `Description=${description}`,
+  `Documentation=${docs}`,
   '',
   '[Socket]',
-  `ListenStream=${DEFAULT_AGENT_SOCKET}`,
+  `ListenStream=${path}`,
   `SocketUser=${options.user}`,
   `SocketGroup=${options.group}`,
   'SocketMode=0600',
@@ -278,16 +289,22 @@ const agentSocketLines = options => [
 export const portRule = port => (port ? [`SocketBindDeny=${port}`] : []);
 
 /**
- * The per-connection job service, run as the agent user with the daemon's
- * secrets and the daemon user's dotfiles hidden.
+ * The per-connection service of a launcher, with the daemon's secrets and the
+ * daemon user's dotfiles hidden.
  *
  * @param {AgentUnitOptions} options - The launcher options
+ * @param {{ description: string, docs: string, identity: string[],
+ * files: string[] }} launcher - What it is, who it runs as, and what else it
+ * does with files
  * @returns {string[]} The service unit's lines
  */
-const agentServiceLines = options => [
+const launcherServiceLines = (
+  options,
+  { description, docs, identity, files }
+) => [
   '[Unit]',
-  'Description=Vespiary job (as the agent user)',
-  `Documentation=${AGENT_UNIT_DOCS}`,
+  `Description=${description}`,
+  `Documentation=${docs}`,
   'CollectMode=inactive-or-failed',
   '',
   '[Service]',
@@ -297,8 +314,7 @@ const agentServiceLines = options => [
   ...(!options.limits?.memoryMax
     ? [`MemoryMax=${options.poolJobMax ?? '37%'}`]
     : []),
-  `User=${AGENT_USER}`,
-  `Group=${options.group}`,
+  ...identity,
   environmentLine('VESPIARY_HOME', options.home),
   environmentLine(
     'PATH',
@@ -326,10 +342,49 @@ const agentServiceLines = options => [
   // No job needs the socket of the machine's PostgreSQL, where the daemon's
   // database may be.
   'InaccessiblePaths=-/run/vespiary-agent -/run/dbus -/run/postgresql',
-  pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
-  ...writableLines(options),
+  ...files,
   '',
 ];
+
+/**
+ * @param {AgentUnitOptions} options - The launcher options
+ * @returns {string[]} The agent service unit's lines
+ */
+const agentServiceLines = options =>
+  launcherServiceLines(options, {
+    description: 'Vespiary job (as the agent user)',
+    docs: AGENT_UNIT_DOCS,
+    identity: [`User=${AGENT_USER}`, `Group=${options.group}`],
+    files: [
+      pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
+      ...writableLines(options),
+    ],
+  });
+
+/**
+ * The data directory is an empty one of the unit's own, with only the folders
+ * of the agent CLIs and of Vespiary's helper programs put back, so that nothing
+ * added there later shows up. The daemon's group is for the way through the
+ * folders above it.
+ *
+ * @param {AgentUnitOptions} options - The launcher options
+ * @returns {string[]} The review service unit's lines
+ */
+const reviewServiceLines = options =>
+  launcherServiceLines(options, {
+    description: 'Vespiary review (as the review user)',
+    docs: REVIEW_UNIT_DOCS,
+    identity: [
+      `User=${REVIEW_USER}`,
+      `Group=${REVIEW_USER}`,
+      `SupplementaryGroups=${options.group}`,
+    ],
+    files: [
+      `TemporaryFileSystem=${systemdQuote(`${options.home}:ro`)}`,
+      pathsLine('BindReadOnlyPaths', options.home, REVIEW_SHOWN),
+      pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
+    ],
+  });
 
 /**
  * The agent launcher (deploy/systemd/vespiary-agent.socket and
@@ -342,8 +397,29 @@ export const renderAgentUnits = options => ({
   ...renderCapacityUnits(options.user),
   [JOBS_SLICE]: `[Unit]\nDescription=Vespiary jobs and runners, which give way to other programs\n\n[Slice]\nCPUWeight=${JOBS_CPU_WEIGHT}\n`,
   'vespiary-agents.slice': `[Unit]\nDescription=Vespiary job memory pool\n\n[Slice]\nMemoryMax=${options.poolMax ?? '75%'}\n\n[Install]\nWantedBy=multi-user.target\n`,
-  [AGENT_SOCKET_UNIT]: agentSocketLines(options).join('\n'),
+  [AGENT_SOCKET_UNIT]: launcherSocketLines(options, {
+    description: 'Vespiary agent launcher (starts jobs as the agent user)',
+    docs: AGENT_UNIT_DOCS,
+    path: DEFAULT_AGENT_SOCKET,
+  }).join('\n'),
   [AGENT_SERVICE_UNIT]: agentServiceLines(options).join('\n'),
+});
+
+/**
+ * The review launcher (deploy/systemd/vespiary-review.socket and
+ * vespiary-review@.service), for a system install whose admin made the review
+ * user.
+ *
+ * @param {AgentUnitOptions} options - The launcher options
+ * @returns {Record<string, string>} Unit file name → text
+ */
+export const renderReviewUnits = options => ({
+  [REVIEW_SOCKET_UNIT]: launcherSocketLines(options, {
+    description: 'Vespiary review launcher (for the review user)',
+    docs: REVIEW_UNIT_DOCS,
+    path: join(dirname(DEFAULT_AGENT_SOCKET), REVIEW_SOCKET_NAME),
+  }).join('\n'),
+  [REVIEW_SERVICE_UNIT]: reviewServiceLines(options).join('\n'),
 });
 
 /**

@@ -27,6 +27,19 @@ verify() {
   (cd "$work" && awk -v file="$2" 'substr($0, 67) == file' "$1" | sha256sum --check --strict)
 }
 
+# Fails unless release.yml built the tarball for its tag: whoever can replace it in the release can replace the sums too.
+provenance() {
+  digest=$(sha256sum "$work/vespiary-$version.tgz" | cut -d ' ' -f 1)
+  curl -fsSL --retry 3 -o "$work/attestations.json" \
+    "https://api.github.com/repos/ovflowd/vespiary/attestations/sha256:$digest?predicate_type=provenance" ||
+    fail 'cannot fetch the build provenance from api.github.com, so nothing of Vespiary was installed'
+  cat >"$work/release-provenance.mjs" <<'PROVENANCE'
+@PROVENANCE@
+PROVENANCE
+  node --use-env-proxy "$work/release-provenance.mjs" "$work/vespiary-$version.tgz" "$version" "$work/attestations.json" ||
+    fail 'nothing of Vespiary was installed'
+}
+
 # Everything runs from main, called on the last line, so a script cut short runs nothing.
 main() {
   [ "$(id -u)" = 0 ] || fail 'run it as root'
@@ -89,6 +102,7 @@ PROFILE
   download "$release/SHA256SUMS" || fail "cannot download $release: only a released version can be installed"
   download "$release/vespiary-$version.tgz"
   verify SHA256SUMS "vespiary-$version.tgz"
+  provenance
   npm install --global --prefix /usr/local --ignore-scripts --no-fund --no-audit "$work/vespiary-$version.tgz"
   # A release without this option knows no join codes: it would keep this one as its token, and clouds keep this script.
   vespiary nodes add --help | grep -q -e --script ||

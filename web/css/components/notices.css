@@ -85,6 +85,13 @@
   margin: 0;
   padding: 0;
 }
+/* In a dialog on a narrow screen the bottom is where its buttons are. At the
+   top left a short message also leaves Close free. */
+@media (max-width: 900px) {
+  dialog > .toasts {
+    inset: 1rem auto auto 1rem;
+  }
+}
 .toast {
   display: flex;
   gap: 0.5rem;

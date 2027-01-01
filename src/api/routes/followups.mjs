@@ -13,6 +13,7 @@ import {
 } from '../auth/guard.mjs';
 import { assertMayIn, isPerson, principalOf } from '../auth/rights.mjs';
 import { readScope } from '../auth/scope/visibility.mjs';
+import { assertSwitch } from '../auth/token-boxes.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { queuerOf } from './queue-links.mjs';
@@ -270,6 +271,7 @@ const registryRoutes = [
     async handler(context, request) {
       const auth = authOf(request);
       const scope = await scopeFor(context.services, auth);
+      assertSwitch(auth, 'queue:write');
       const { ids, note } = validate(jobInput, request.body);
       await assertMayOn(context, auth, ids, 'steer');
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
@@ -292,6 +294,7 @@ const registryRoutes = [
     async handler(context, request) {
       const auth = authOf(request);
       const scope = await scopeFor(context.services, auth);
+      assertSwitch(auth, 'queue:write');
       const { project } = validate(cleanUpInput, request.body);
       return context.services.followups.cleanUp(
         scope,

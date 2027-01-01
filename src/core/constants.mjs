@@ -61,7 +61,10 @@ export const UNIT_DENIED = Object.freeze(
  */
 export const METADATA_DENY = `IPAddressDeny=${METADATA_ADDRESSES.join(' ')}`;
 
-/** The line of the daemon's unit, where the orchestrator runs, and the jobs'. */
+/**
+ * The line of the daemon's unit, where the orchestrator runs, and of the units
+ * of jobs and of reviews.
+ */
 export const UNIT_METADATA_DENY = `IPAddressDeny=${UNIT_DENIED.join(' ')}`;
 
 export const ERROR_STATUS = Object.freeze({
@@ -153,11 +156,15 @@ export const ID_PREFIX = Object.freeze({
   runnerMessage: 'rm',
   gitAccount: 'ga',
   gitProfile: 'gp',
+  gitLink: 'gl',
   fileRemote: 'fr',
   sourceWrite: 'sw',
   webUpload: 'wu',
   conversation: 'wc',
   task: 'tk',
+  board: 'bd',
+  boardColumn: 'bc',
+  goal: 'go',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

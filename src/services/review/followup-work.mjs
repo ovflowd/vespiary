@@ -1,5 +1,7 @@
 import { fromJson } from '#store/columns.mjs';
-import { sqlList } from '#store/sql.mjs';
+import { readInSteps, sqlList } from '#store/sql.mjs';
+
+import { indexedBy } from '../check-runs.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -86,11 +88,13 @@ async function queued({ store }) {
  * @param {Map<string,number>} landed - What the queue still has
  * @returns {Promise<Map<string,number>>} When each of them landed, if it did */
 async function withAudit({ store }, ids, landed) {
-  const rows = await store.all(
-    `SELECT target, MAX(at) AS at FROM audit
-     WHERE action IN ('merge.landed','merge.landed-equivalent') AND target IN ${sqlList(ids)}
-     GROUP BY target`,
-    ids
+  const rows = await readInSteps(ids, part =>
+    store.all(
+      `SELECT target, MAX(at) AS at FROM audit
+       WHERE action IN ('merge.landed','merge.landed-equivalent') AND target IN ${sqlList(part)}
+       GROUP BY target`,
+      part
+    )
   );
   return new Map([
     ...landed,
@@ -115,10 +119,13 @@ export async function loopQueue(deps, ids) {
  * @param {string[]} ids - Rounds of all work items
  * @returns {Promise<Set<string>>} Approved rounds */
 async function approvedOutside({ store }, ids) {
-  const reviews = await store.all(
-    `SELECT parent_id, metadata FROM jobs WHERE kind='review' AND state='succeeded'
-     AND review_root IS NULL AND parent_id IN ${sqlList(ids)}`,
-    ids
+  const reviews = await readInSteps(ids, part =>
+    store.all(
+      `SELECT parent_id, metadata FROM jobs${indexedBy(store, 'jobs_parent')}
+       WHERE kind='review' AND state='succeeded' AND review_root IS NULL
+       AND parent_id IN ${sqlList(part)}`,
+      part
+    )
   );
   return new Set(
     reviews
@@ -204,6 +211,24 @@ const roundsOf = (root, members) => ({
   nothing: root.state === 'succeeded' && members.every(leftNothing),
 });
 
+/**
+ * @param {ServiceDeps} deps - Services
+ * @param {string[]} roots - Work items
+ * @returns {Promise<Row[]>} Their rounds
+ */
+async function membersOf({ store }, roots) {
+  const found = await readInSteps(roots, part => {
+    const list = sqlList(part);
+    return store.all(
+      `SELECT id, project_id, review_root, title, state, attempts, started_at, review_status, review_data, base_ref, metadata, updated_at FROM jobs
+       WHERE kind='agent' AND (id IN ${list} OR review_root IN ${list})`,
+      [...part, ...part]
+    );
+  });
+  // A round that is asked about itself can come with two steps.
+  return [...new Map(found.map(row => [row.id, row])).values()];
+}
+
 /** Find out what became of work items, by the job ID of their first round.
  * Deleted jobs are left out: nothing is known about them.
  * @param {ServiceDeps} deps - Services
@@ -214,12 +239,7 @@ export async function workStates(deps, roots) {
   if (!roots.length) {
     return works;
   }
-  const list = sqlList(roots);
-  const rows = await deps.store.all(
-    `SELECT id, project_id, review_root, title, state, attempts, started_at, review_status, review_data, base_ref, metadata, updated_at FROM jobs
-     WHERE kind='agent' AND (id IN ${list} OR review_root IN ${list})`,
-    [...roots, ...roots]
-  );
+  const rows = await membersOf(deps, roots);
   if (!rows.length) {
     return works;
   }

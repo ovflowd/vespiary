@@ -8,6 +8,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { AGENT_CLIS } from '#test/constants.mjs';
+
 /** @import { SlotHost } from './types.d.ts' */
 
 /** Paths of the host that a reset script must never reach from a test. */
@@ -134,7 +136,7 @@ export const createSlotHost = dir => {
       rmSync(join(host, 'looked'), { force: true });
 
       const result = spawnSync('bash', ['-c', here(script), 'x', ...args], {
-        env: { PATH: `${bin}:/usr/sbin:/usr/bin:/sbin:/bin` },
+        env: { PATH: `${bin}:${AGENT_CLIS}:/usr/sbin:/usr/bin:/sbin:/bin` },
         cwd: '/',
         encoding: 'utf8',
         timeout: 60_000,

@@ -17,7 +17,7 @@ import { FilterBar } from './list-controls.mjs';
 import { Notice } from './notice.mjs';
 import { PersonActions } from './people/actions.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
-import { PersonGit } from './people/git.mjs';
+import { PersonGit, PersonLinks } from './people/git.mjs';
 import { GroupList } from './people/groups.mjs';
 import { PersonChat } from './people/link-code.mjs';
 import { useNameLookup } from './people/names.mjs';
@@ -102,14 +102,41 @@ const RoleBadges = ({ person }) => {
 };
 
 /**
+ * What only an owner sees on a card: the dashboard passkeys and invites, and
+ * the Git accounts somebody else connected or linked.
+ *
+ * @param {{ person: any, access: Access, me: boolean, actions: CardActions,
+ * git?: boolean, own?: Markup }} props - As for the card
+ * @returns {Markup} The sections
+ */
+const OwnerSections = ({ person, access, me, actions, git, own }) =>
+  html`<${PersonPasskeys}
+      person=${person}
+      access=${access}
+      me=${me}
+      onEdit=${actions.onEditPasskey}
+      onInvite=${actions.onInvite}
+      reload=${actions.reload}
+    />
+    ${git && !me ? html`<${PersonGit} person=${person} />` : null}
+    ${
+      // The signed-in person's own are part of `own`.
+      me && own
+        ? null
+        : html`<${PersonLinks} person=${person} reload=${actions.reload} />`
+    }`;
+
+/**
  * One person: roles, identities, dashboard passkeys and invites, and their
  * buttons.
  *
  * @param
- * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, onLinkCode?: (code: LinkCode) => void, directory?:boolean, git?:boolean, preferences?:Markup, platforms?: string[] | null }}
+ * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, onLinkCode?: (code: LinkCode) => void, directory?:boolean, git?:boolean, preferences?:Markup, own?:Markup, platforms?: string[] | null }}
  * props - The person, their passkeys and invites, whether it is the signed-in
  * person or the only owner, the card's actions, what shows a link code when
- * there are none, and whether to list the Git accounts they connected
+ * there are none, whether to list the Git accounts they connected, and what
+ * only the signed-in person's own card shows. An owner's card actions also bring
+ * the accounts the person linked
  * @returns {Markup} The card
  */
 export const PersonCard = ({
@@ -123,6 +150,7 @@ export const PersonCard = ({
   directory,
   git,
   preferences,
+  own,
 }) =>
   html`<${ItemCard}
     class="person-card"
@@ -159,18 +187,12 @@ export const PersonCard = ({
         />
         ${
           isAdmin() &&
-          html`<${PersonPasskeys}
-              person=${person}
-              access=${access}
-              me=${me}
-              onEdit=${actions.onEditPasskey}
-              onInvite=${actions.onInvite}
-              reload=${actions.reload}
-            />
-            ${git && !me ? html`<${PersonGit} person=${person} />` : null}`
+          html`<${OwnerSections}
+            ...${{ person, access, me, actions, git, own }}
+          />`
         }`
     }
-    ${preferences}
+    ${me && own} ${preferences}
   <//>`;
 
 /**
@@ -309,7 +331,7 @@ const PeopleFilters = ({ search, reload }) => {
  * The people, each as a card, or a note when there is nobody.
  *
  * @param
- * {{ people: { data?: any, loading: boolean, reload: () => Promise<void> }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean, preferences?:Markup }}
+ * {{ people: { data?: any, loading: boolean, reload: () => Promise<void> }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean, preferences?:Markup, own?:Markup }}
  * props - The people as loaded, everyone's passkeys and invites, the cards'
  * actions, and whether to stack the cards; the signed-in person's card says
  * so
@@ -323,6 +345,7 @@ const PeopleList = ({
   selected,
   platforms,
   preferences,
+  own,
 }) => {
   /** @type {any[]} */
   const all = people.data?.people ?? [];
@@ -360,6 +383,7 @@ const PeopleList = ({
               me=${person.id === authState.value?.user?.person?.id}
               actions=${actions}
               preferences=${preferences}
+              own=${own}
             />`
         )}
       </div>
@@ -435,12 +459,18 @@ const usePeopleDialogs = reload => {
  * platforms with `useChatPlatforms` and pass them in.
  *
  * @param
- * {{ compact?: boolean, platforms: string[] | null, selected?:string|null, preferences?:Markup }}
+ * {{ compact?: boolean, platforms: string[] | null, selected?:string|null, preferences?:Markup, own?:Markup }}
  * props - `compact` stacks the cards instead of a grid; the platforms with a
  * chat channel (null when unknown) and an optional person id
  * @returns {Markup} The panel
  */
-export const PeoplePanel = ({ compact, platforms, selected, preferences }) => {
+export const PeoplePanel = ({
+  compact,
+  platforms,
+  selected,
+  preferences,
+  own,
+}) => {
   const admin = isAdmin();
   const manages = mayEverywhere('manage');
   const people = useResource(signal => api.get('/people', { signal }), [], {
@@ -449,6 +479,7 @@ export const PeoplePanel = ({ compact, platforms, selected, preferences }) => {
       'changed.group',
       'changed.auth',
       'changed.project',
+      'git.updated',
     ],
     intervalMs: 60_000,
   });
@@ -466,7 +497,7 @@ export const PeoplePanel = ({ compact, platforms, selected, preferences }) => {
     }
     <${ErrorNotice} error=${people.error ?? access.error} retry=${reload} />
     <${PeopleList}
-      ...${{ platforms, selected, people, preferences }}
+      ...${{ platforms, selected, people, preferences, own }}
       access=${access.data}
       actions=${manages ? actions : undefined}
       compact=${compact}

@@ -57,6 +57,11 @@ export interface LeaseRequest {
    * jobs of projects that have them stay for a node that can.
    */
   noGitHooks?: boolean;
+  /**
+   * Set for a satellite that would commit `{agent}` as it is: writing jobs of
+   * projects with that trailer stay for a node that fills it in.
+   */
+  noAgentTrailer?: boolean;
 }
 
 export interface JobFailure {
@@ -72,6 +77,8 @@ export interface JobFailure {
   gateFailureSummary?: string;
   retryable?: boolean;
   exitCode?: number | null;
+  /** The ACP adapter's version, and why the CLI ran instead of it. */
+  acp?: { version?: string; fallback?: string };
   /**
    * Its account hit a usage limit: requeued from `availableAt` without using
    * up an attempt.

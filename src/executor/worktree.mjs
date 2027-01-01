@@ -6,6 +6,7 @@ import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
 import { retainedCheckoutBase, saveCheckoutBase } from './checkout-base.mjs';
 import {
   addCheckout,
+  addNewBranch,
   dropDeletedCheckouts,
   dropUnfinished,
   refuseUsed,
@@ -18,6 +19,7 @@ import { isIntegration } from './integration-job.mjs';
 import { retainedBranch } from './own-branch.mjs';
 import { pointCheckout, reviewPaths } from './review-view.mjs';
 import { hasChanges } from './stage-files.mjs';
+import { isRebasing } from './unsettled.mjs';
 
 export { syncClone, loadFiles, locateFolder, commonDirOf } from './clone.mjs';
 export { reviewPaths };
@@ -209,11 +211,10 @@ const addBranchWorktree = async (context, request, baseCommit) => {
   await loadFiles(context, repoDir, [local ?? start, baseCommit], auth);
   if (local) {
     await refuseUsed(context, request, branch);
+    await addCheckout(context, request, [worktree, branch]);
+  } else {
+    await addNewBranch(context, request, branch, start);
   }
-  const args = local
-    ? [worktree, branch]
-    : ['-b', branch, worktree, commitById(start)];
-  await addCheckout(context, request, args);
 
   return branch;
 };
@@ -408,7 +409,12 @@ async function seriesCheckout(context, request, base, { gitDir, existing }) {
 async function reuseCheckout(context, request, gitDir, base) {
   const { job } = request;
   const named = await checkedOutBranch(context, request, gitDir);
-  const branch = await takeBack(context, request, gitDir, named);
+  let branch = await takeBack(context, request, gitDir, named);
+  // A rebase detaches HEAD until it ends, and the checkout stays the branch's.
+  const rebasing = await isRebasing(gitDir);
+  if (rebasing && job.mode === 'rw') {
+    branch ??= job.branch ?? null;
+  }
   const retained = {
     branch,
     baseCommit: base.baseCommit,

@@ -11,7 +11,7 @@ import {
 import { holdParams, queuedParams } from '#cluster/files/waiting-routes.mjs';
 import { forwardBody } from '#cluster/schemas.mjs';
 import { reportQuery, runBody } from '#janitor/routes.mjs';
-import { capabilityChangeSchema } from '#services/nodes.mjs';
+import { capabilityChangeSchema, labelChangeSchema } from '#services/nodes.mjs';
 
 import { executorQuery } from '../../query-schemas.mjs';
 import { V1 } from '../constants.mjs';
@@ -137,6 +137,18 @@ const NODES = [
     roles: ADMIN,
     params: idParams,
     body: capabilityChangeSchema,
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/nodes/:id/labels`,
+    id: 'setNodeLabels',
+    tag: 'Nodes',
+    summary: "Set a satellite's labels",
+    description:
+      'Replaces every label, as `{ "labels": ["gpu"] }`. A satellite brings its labels when it first joins; what it sends later is not used. Other nodes are refused: they take theirs from their own `cluster.labels`.',
+    roles: ADMIN,
+    params: idParams,
+    body: labelChangeSchema,
   },
   {
     method: 'DELETE',

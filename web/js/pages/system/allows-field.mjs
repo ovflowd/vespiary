@@ -1,11 +1,13 @@
-import { CheckField } from '../../components/fields/check-field.mjs';
+import { AccessGrid } from '../../components/access-grid.mjs';
 import { Fieldset } from '../../components/fields/fieldset.mjs';
-import { TOKEN_HINTS, TOKEN_PERMISSIONS } from '../../lib/constants.mjs';
-import { sentenceCase } from '../../lib/format.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin, may } from '../../lib/rights.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
-/** @import { Markup, Right } from '../../types.d.ts' */
+/** @import { Markup, Resource } from '../../types.d.ts' */
+/** @import { TokenSwitches } from '../../lib/token-types.d.ts' */
 
 const SECONDS_PER_DAY = 86400;
 
@@ -26,7 +28,10 @@ export const LIFETIMES = [
 export const ttlSecOf = days =>
   days === 'never' ? null : Number(days) * SECONDS_PER_DAY;
 
-/** What each permission lets a program do, in the order the form shows. */
+/**
+ * What each permission of a token without switches lets a program do, in the
+ * order the list says it.
+ */
 export const PERMISSION_TEXT = /** @type {Record<string, string>} */ ({
   ask: 'talk to the orchestrator',
   request: 'ask for work',
@@ -40,67 +45,29 @@ export const PERMISSION_TEXT = /** @type {Record<string, string>} */ ({
 });
 
 /**
- * What a new token may be offered: what its person may, and for an owner
- * everything. Talking to the orchestrator is left out, as no program can do
- * that with a token yet.
+ * The switches there are, and which of them the person at the dashboard can
+ * turn on, following their roles.
  *
- * @returns {string[]} The permissions
+ * @returns {Resource<TokenSwitches>} The resource
  */
-export const offeredToNew = () =>
-  TOKEN_PERMISSIONS.filter(name =>
-    name === 'owner'
-      ? isAdmin()
-      : name !== 'ask' && may(/** @type {Right} */ (name))
-  );
+export const useSwitches = () =>
+  useResource(signal => api.get('/tokens/access', { signal }), [], {
+    events: ['changed.person', 'changed.group'],
+  });
 
 /**
- * What a token reads. Without everything an owner can do, it does not open
- * what only owners do.
+ * The switches of a token under their heading, once they are loaded.
  *
- * @param {string[]} permissions - The permissions ticked
- * @param {string[]} offered - Those there are to tick
- * @returns {string} The sentence
- */
-const readsText = (permissions, offered) => {
-  const what =
-    isAdmin() && !permissions.includes('owner')
-      ? "what everybody on the dashboard can read, not the owners' pages"
-      : 'what you can read, but not your private notes';
-
-  if (offered.length === 0) {
-    return `It only reads ${what}.`;
-  }
-
-  return permissions.length > 0
-    ? `It also reads ${what}.`
-    : `With nothing ticked, it only reads ${what}.`;
-};
-
-/**
- * Ticks for what a token may do; everything an owner can do ticks them all.
- *
- * @param {{ offered: string[], value: string[], onChange: (permissions: string[]) => void }} props
- * - The permissions there are, those ticked, and what to do with a change
+ * @param {{ switches: Resource<TokenSwitches>, offered: string[], value: string[], owner: boolean, onChange: (value: string[]) => void }}
+ * props - The loaded catalogue, and what `AccessGrid` takes
  * @returns {Markup} The fieldset
  */
-export const AllowsField = ({ offered, value, onChange }) => {
-  const full = value.includes('owner');
-
-  return html`<${Fieldset} legend="It may">
-    ${offered.map(
-      name =>
-        html`<${CheckField}
-          key=${name}
-          label=${sentenceCase(PERMISSION_TEXT[name] ?? name)}
-          checked=${full || value.includes(name)}
-          disabled=${full && name !== 'owner'}
-          onChange=${(/** @type {boolean} */ on) => onChange(on ? [...value, name] : value.filter(item => item !== name))}
-          hint=${TOKEN_HINTS[name]}
-        />`
-    )}
-    <p class="muted small">
-      ${readsText(value, offered)} MCP clients follow this list and your current
-      project permissions. They can never approve anything.
-    </p>
+export const SwitchesField = ({ switches, ...grid }) =>
+  html`<${Fieldset} legend="It may">
+    <${ErrorNotice} error=${switches.error} retry=${switches.reload} />
+    ${
+      switches.data
+        ? html`<${AccessGrid} rows=${switches.data.rows} ...${grid} />`
+        : !switches.error && html`<${SkeletonText} count=${6} />`
+    }
   <//>`;
-};

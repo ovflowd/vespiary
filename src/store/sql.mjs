@@ -68,6 +68,33 @@ export const forReference = store =>
  */
 export const sqlList = values => `(${values.map(() => '?').join(', ')})`;
 
+/** Values of a long list one statement takes: SQLite binds 32,766 in all. */
+const LIST_STEP = 10_000;
+
+/**
+ * Reads the rows of a list that can be longer than one statement takes, a step
+ * at a time.
+ *
+ * @template T, R
+ * @param {readonly T[]} values - The values of the `IN` list
+ * @param {(part: T[]) => Promise<R[]>} read - Reads the rows of some of them
+ * @returns {Promise<R[]>} All rows, those of one step after another
+ */
+export const readInSteps = async (values, read) => {
+  /** @type {R[]} */
+  const found = [];
+
+  for (let from = 0; from < values.length; from += LIST_STEP) {
+    const rows = await read(values.slice(from, from + LIST_STEP));
+
+    for (const row of rows) {
+      found.push(row);
+    }
+  }
+
+  return found;
+};
+
 /**
  * The SET list of an UPDATE, for columns named in code.
  *

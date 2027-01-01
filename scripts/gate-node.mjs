@@ -1,9 +1,18 @@
 // oxlint-disable import/no-default-export -- The runner loads the default reporter export.
 import { relative } from 'node:path';
 
-import { recordProgress } from './gate-progress.mjs';
+import { recordProgress, reporterOptions } from './gate-progress.mjs';
 
 /** @import { TestEvent } from 'node:test/reporters' */
+
+// The runner loads this before it starts a test file. A test run that a test
+// starts itself must not inherit these options and write into this report.
+if (process.env.NODE_OPTIONS) {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(
+    reporterOptions(String(process.env.VESPIARY_GATE_REPORT)),
+    ''
+  );
+}
 
 /**
  * @param {string|boolean} skip - Reason supplied to the Node test runner

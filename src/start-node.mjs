@@ -348,12 +348,50 @@ const attachLogSink = (sink, services, shutdown) => {
   }
 };
 
+/**
+ * What must be done before the API listens, so that no leftover token is
+ * answered even once, and no list from states of tasks that are behind: after a
+ * stop during which jobs ended, or the upgrade that added them.
+ *
+ * @param {Services} services - The service layer
+ * @param {Logger} log - The daemon log
+ * @returns {Promise<void>}
+ */
+const catchUp = async ({ tokens, tasks }, log) => {
+  await tokens.revokeOrphans();
+
+  try {
+    await tasks.settle();
+  } catch (error) {
+    // The timer tries again, and a node must start without it.
+    log.warn({ err: error }, 'could not bring the tasks up to date');
+  }
+};
+
 /** @param {Services} services - Request queue */
 const prepareRequests = async ({ requests }) => {
   await requests.closeObsolete();
   await requests.answerBacklog();
   await requests.restoreOwed();
   await requests.checkStale();
+};
+
+/**
+ * Builds the API and registers its teardown.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {NonNullable<DaemonOptions['modules']>} modules - Whose routes it has
+ * @param {Shutdown} shutdown - The teardown
+ * @returns {ReturnType<typeof createApiServer>} The server, not yet listening
+ */
+const createServer = async (ctx, modules, shutdown) => {
+  const server = await createApiServer({ ctx, modules });
+
+  // Runs after the server closed, so its last requests are saved too.
+  shutdown.defer(() => ctx.services.tokenGuard.flush());
+  shutdown.defer(() => server.close());
+
+  return server;
 };
 
 /**
@@ -389,8 +427,7 @@ const bootNode = async (node, boot) => {
 
   await seedAndRegister(services, { config, env, nodeId, log });
   await reportRestore(services, restored, log);
-  // Before the API listens, so no leftover token is answered even once.
-  await services.tokens.revokeOrphans();
+  await catchUp(services, log);
   attachLogSink(node.sink, services, shutdown);
 
   const elector = createLeaderElector({ config, services, log, nodeId, clock });
@@ -401,9 +438,7 @@ const bootNode = async (node, boot) => {
   await checkBeforeListening(ctx, node.keyCreated);
   const modules = options.modules ?? createDefaultModules();
   const registry = createModuleRegistry({ modules, ctx });
-  const server = await createApiServer({ ctx, modules });
-
-  shutdown.defer(() => server.close());
+  const server = await createServer(ctx, modules, shutdown);
 
   if (listenFds.length > 1) {
     log.warn(

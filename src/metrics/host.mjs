@@ -1,5 +1,12 @@
 import { readdir, readFile, realpath } from 'node:fs/promises';
-import { arch, cpus, loadavg, uptime } from 'node:os';
+import {
+  arch,
+  cpus,
+  loadavg,
+  networkInterfaces,
+  platform,
+  uptime,
+} from 'node:os';
 import { basename, join } from 'node:path';
 
 import {
@@ -78,13 +85,81 @@ const readGraphics = async () => {
   return JSON.parse(stdout);
 };
 
+/** Where Linux counts what each network interface carried. */
+const NET_DIR = '/sys/class/net';
+
+/**
+ * Throughput from the kernel's counters. systeminformation starts a shell for
+ * every interface at every reading.
+ *
+ * @param {{ root?: string, names?: () => string[], now?: () => number }}
+ * [source] - Where the counters are, which interfaces there are and the time
+ * @returns {() => Promise<Pick<Systeminformation.NetworkStatsData, 'iface' | 'rx_sec' | 'tx_sec'>[]>}
+ * Reads the bytes per second since the previous reading, none at the first
+ */
+export const linuxNetworkStats = ({
+  root = NET_DIR,
+  names = () => Object.keys(networkInterfaces()),
+  now = Date.now,
+} = {}) => {
+  /** @type {Map<string, { at: number, rx: number, tx: number }>} */
+  const last = new Map();
+
+  /**
+   * @param {string} iface - Interface
+   * @param {'rx' | 'tx'} way - Received or sent
+   * @returns {Promise<number>} The bytes so far
+   */
+  const bytes = async (iface, way) => {
+    const text = await readFile(
+      join(root, iface, 'statistics', `${way}_bytes`),
+      'utf8'
+    );
+
+    return Number(text);
+  };
+
+  /**
+   * @param {string} iface - Interface
+   * @returns {Promise<{ iface: string, rx_sec: number, tx_sec: number }>} Its
+   * rates, none when it is gone
+   */
+  const rate = async iface => {
+    const idle = { iface, rx_sec: 0, tx_sec: 0 };
+    let reading;
+
+    try {
+      const rx = await bytes(iface, 'rx');
+      const tx = await bytes(iface, 'tx');
+      reading = { at: now(), rx, tx };
+    } catch {
+      return idle;
+    }
+
+    const before = last.get(iface);
+    last.set(iface, reading);
+    const seconds = before ? (reading.at - before.at) / 1000 : 0;
+
+    // Neither a clock set back nor counters that start again give a rate.
+    return before && seconds > 0
+      ? {
+          iface,
+          rx_sec: Math.max(0, reading.rx - before.rx) / seconds,
+          tx_sec: Math.max(0, reading.tx - before.tx) / seconds,
+        }
+      : idle;
+  };
+
+  return () => Promise.all(names().map(rate));
+};
+
 /** The systeminformation calls used, injectable for tests. */
 const SYSTEM_INFO = Object.freeze({
   currentLoad,
   mem,
   fsSize,
   cpuTemperature,
-  networkStats,
+  networkStats: platform() === 'linux' ? linuxNetworkStats() : networkStats,
   graphics: readGraphics,
   amdVram,
 });
@@ -159,7 +234,7 @@ const diskStats = disks =>
 /**
  * Throughput of every interface but loopback.
  *
- * @param {Systeminformation.NetworkStatsData[]} network - The network probe's
+ * @param {Awaited<ReturnType<SystemInfo['networkStats']>>} network - The network probe's
  * reading
  * @returns {NetworkStats[]} Bytes per second each way
  */

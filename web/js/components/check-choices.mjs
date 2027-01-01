@@ -1,9 +1,10 @@
 import { api } from '../lib/api.mjs';
-import { plural } from '../lib/format.mjs';
+import { plural, shortDay } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { useSubmit } from '../lib/use-submit.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { CheckField } from './fields/check-field.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { Notice } from './notice.mjs';
@@ -30,6 +31,42 @@ const WHEN = [
   { value: 'when-it-matters', label: 'When a change needs it' },
   { value: 'after-landing', label: 'After landing' },
 ];
+
+/** @param {{asked:NonNullable<Choices['suggested']>,disabled:boolean,onAnswer:(check:string,leaveOut:boolean)=>void}} props - Checks that the trials never needed
+ * @returns {Markup} One question for each */
+const Questions = ({ asked, disabled, onAnswer }) =>
+  html`${asked.map(
+    ({ id, name, minutes, held }) =>
+      html`<div
+        key=${id}
+        class="notice stack break-anywhere"
+        role="group"
+        aria-label=${name}
+      >
+        <p>
+          ${name} takes about ${minutes} min. In ${held} of ${held} changes
+          where the reviewer would have skipped it, it passed. Work that lands
+          without you still runs it. Saying yes starts the checks of waiting
+          work over and ends a standing approval.
+        </p>
+        <div class="row control-row" data-size="small">
+          <button
+            class="small"
+            disabled=${disabled}
+            onClick=${() => onAnswer(id, true)}
+          >
+            Skip it when it cannot matter
+          </button>
+          <button
+            class="small"
+            disabled=${disabled}
+            onClick=${() => onAnswer(id, false)}
+          >
+            Keep running it
+          </button>
+        </div>
+      </div>`
+  )}`;
 
 /** @param {Choices} choices - Of a project
  * @returns {string} What happens to its checks, in one sentence */
@@ -96,6 +133,32 @@ const about = ({ name, command, skipped, wrong }) =>
     .filter(Boolean)
     .join(' · ');
 
+const REPAIRS = {
+  running: 'repair running',
+  landed: 'repair landed',
+  person: 'needs you',
+};
+
+/** @param {{wrongs:NonNullable<Choices['wrongs']>}} props - Newest first
+ * @returns {Markup} One line for each, closed */
+export const Wrongs = ({ wrongs }) =>
+  html`<${Disclosure} label=${`Failed although left out (${wrongs.length})`}>
+    <ul class="known-checks small" aria-label="Failed although left out">
+      ${wrongs.map(({ check, at, entry, commit, landed, repair }) => {
+        const short = commit.slice(0, 7);
+        const rest = [
+          !landed && 'caught before landing',
+          repair && REPAIRS[repair],
+        ].filter(Boolean);
+        return html`<li key=${`${commit} ${check}`} class="break-anywhere">
+          <span
+            >${`${check} · ${shortDay(at)} · `}${entry ? html`<a href=${`#/jobs/${entry}`}>${short}</a>` : short}${rest.map(text => ` · ${text}`)}</span
+          >
+        </li>`;
+      })}
+    </ul>
+  <//>`;
+
 /** @param {{steps:Choices['steps'],leaving:boolean,disabled:boolean,onChange:(change:Change)=>void}} props - The checks, and whether one can be left out
  * @returns {Markup} One row for each */
 const Steps = ({ steps, leaving, disabled, onChange }) => {
@@ -137,10 +200,12 @@ const Steps = ({ steps, leaving, disabled, onChange }) => {
 };
 
 /** What a project checks and can leave out, and the choice of it.
- * @param {{choices:Choices,onChange:(change:Change)=>void,busy?:boolean,locked?:boolean}} props - The answer of the API, and whether it is being saved or the viewer may not change it
+ * @param {{choices:Choices,onChange:(change:Change)=>void,onAnswer?:(check:string,leaveOut:boolean)=>void,busy?:boolean,locked?:boolean}} props - The answer of the API, and whether it is being saved or the viewer may not change it
  * @returns {Markup} The level, then the checks */
-export const CheckChoiceList = ({ choices, onChange, busy, locked }) => {
-  const { mode, unreadable, steps = [], record } = choices;
+export const CheckChoiceList = props => {
+  const { choices, onChange, onAnswer = () => {}, busy, locked } = props;
+  const { mode, unreadable, record, steps = [] } = choices;
+  const { suggested = [], wrongs = [] } = choices;
   if (!steps.length) {
     return html`<p class="muted">
       This project has no checks in its merge queue.
@@ -148,6 +213,11 @@ export const CheckChoiceList = ({ choices, onChange, busy, locked }) => {
   }
   const disabled = Boolean(busy || locked || unreadable);
   return html`<div class="stack">
+    <${Questions}
+      asked=${suggested}
+      disabled=${Boolean(busy || locked)}
+      onAnswer=${onAnswer}
+    />
     <${SelectField}
       label="How much to check"
       options=${LEVELS}
@@ -164,6 +234,7 @@ export const CheckChoiceList = ({ choices, onChange, busy, locked }) => {
       disabled=${disabled}
       onChange=${onChange}
     />
+    ${wrongs.length > 0 && html`<${Wrongs} wrongs=${wrongs} />`}
     ${record.tried > 0 && html`<p class="small muted">${record.held} of ${plural(record.tried, 'earlier choice')} to leave something out held.</p>`}
     ${
       mode === 'needed' &&
@@ -207,12 +278,26 @@ export const CheckChoices = ({ project }) => {
         await reload();
       }
     });
+  /** @param {string} check - That was asked about
+   * @param {boolean} leaveOut - The answer
+   * @returns {Promise<void>} Saved and read again */
+  const answer = (check, leaveOut) =>
+    save.run(async () => {
+      try {
+        await api.post(`/projects/${id}/check-steps/answer`, {
+          check,
+          leaveOut,
+        });
+      } finally {
+        await reload();
+      }
+    });
   return html`<section class="stack" aria-label="What is checked">
     <h3>What is checked before landing</h3>
     <${ErrorNotice} error=${error} retry=${reload} />
     <${FormError} message=${save.error} />
     <${Loaded} loading=${loading} empty=${!data} fallback=${null}>
-      ${data?.steps && html`<${CheckChoiceList} choices=${data} busy=${save.busy} locked=${!isAdmin()} onChange=${choose} />`}
+      ${data?.steps && html`<${CheckChoiceList} choices=${data} busy=${save.busy} locked=${!isAdmin()} onChange=${choose} onAnswer=${answer} />`}
     <//>
   </section>`;
 };

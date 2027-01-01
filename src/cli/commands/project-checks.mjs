@@ -70,4 +70,9 @@ export async function checksOfProject(ctx, name) {
   }
   const found = await client.get(`${path}/checks`);
   ctx.out.result({ ...found, choices });
+  for (const { name: check, held } of choices.suggested ?? []) {
+    ctx.out.info(
+      `${check} passed in all ${held} changes where the reviewer would have skipped it. Answer on the dashboard, under What is checked.`
+    );
+  }
 }

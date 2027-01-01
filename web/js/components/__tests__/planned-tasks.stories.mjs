@@ -1,4 +1,11 @@
-import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import {
+  expect,
+  fireEvent,
+  spyOn,
+  userEvent,
+  waitFor,
+  within,
+} from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html, render } from '../../lib/html.mjs';
@@ -149,7 +156,10 @@ const daemon = {
   /** What somebody rewrites just before the first Start arrives. */
   rewrite: /** @type {Record<string, unknown> | null} */ (null),
   /** The words of a task's issue, as the Git host gives them. */
-  written: /** @type {{ title: string, body: string } | null} */ (null),
+  written:
+    /** @type {{ title: string, body: string, outside: boolean } | null} */ (
+      null
+    ),
 };
 
 /**
@@ -164,6 +174,7 @@ const preview = ({ revision, startable, title, body, fromIssue, issue }) =>
       title,
       body,
       issue: fromIssue ? issue : null,
+      linked: fromIssue ? null : issue,
       written: fromIssue ? daemon.written : null,
     },
   });
@@ -299,6 +310,20 @@ const open =
         });
       }
 
+      if (url.pathname.endsWith('/tasks/goals')) {
+        return Response.json({
+          goals: [],
+          total: 0,
+          offset: 0,
+          finished: 0,
+          grouped: { open: 0, done: 0, leftOut: 0 },
+        });
+      }
+
+      if (url.pathname.endsWith('/tasks/boards')) {
+        return Response.json({ boards: [] });
+      }
+
       if (!url.pathname.includes('/tasks/planned')) {
         return real(input, init);
       }
@@ -425,6 +450,10 @@ export const Start = {
     await expect(dialog).toHaveTextContent(TASKS[0].title);
     await expect(dialog).toHaveTextContent('you vouch for this text');
     await expect(dialog).not.toHaveTextContent('untrusted');
+    await expect(
+      within(dialog).getByRole('link', { name: `Issue #${TASKS[0].issue.key}` })
+    ).toBeVisible();
+    await expect(dialog).toHaveTextContent('may comment on it and close it');
     await expect(daemon.sent).toEqual([]);
     await answerWith(dialog, 'Start');
     await expectStarted([1]);
@@ -474,6 +503,7 @@ export const StartFromIssue = {
     written: {
       title: 'Settings page is unreadable at night',
       body: 'White on white.\nSteps: open Settings after sunset.\\u202e',
+      outside: true,
     },
   }),
   play: async ({ canvas }) => {
@@ -484,6 +514,7 @@ export const StartFromIssue = {
     await expect(dialog).toHaveTextContent('by anybody, and untrusted');
     await expect(dialog).toHaveTextContent('issue #12');
     await expect(dialog).toHaveTextContent('open Settings after sunset.');
+    await expect(dialog).toHaveTextContent('who is not on Vespiary');
   },
 };
 
@@ -689,6 +720,48 @@ export const Board = {
 };
 
 /**
+ * Without a board of one's own the cards drag too: To do onto In progress asks
+ * to Start, and onto Done to mark it done. Nothing is sent before the answer.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const DragOnBoard = {
+  beforeEach: open('?view=board'),
+  play: async ({ canvas }) => {
+    const name = `Move ${TASKS[0].title}`;
+    /**
+     * @param {string} column - Where the first card is dropped
+     * @returns {Promise<void>} Once dragged there
+     */
+    const drop = async column => {
+      const grip = await canvas.findByRole('button', { name });
+      const target = canvas.getByRole('region', { name: column });
+      const dataTransfer = new DataTransfer();
+      fireEvent.dragStart(grip, { dataTransfer });
+      fireEvent.dragOver(target, { dataTransfer });
+      fireEvent.drop(target, { dataTransfer });
+      fireEvent.dragEnd(grip, { dataTransfer });
+    };
+
+    await drop('Done');
+    const closing = await canvas.findByRole('dialog', {
+      name: 'Mark this task as done?',
+    });
+    await expect(daemon.sent).toEqual([]);
+    await answerWith(closing, 'Cancel');
+    await waitFor(() =>
+      expect(canvas.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+
+    await drop('In progress');
+    const dialog = await startDialog(canvas);
+    await expect(daemon.sent).toEqual([]);
+    await answerWith(dialog, 'Start');
+    await expectStarted([1]);
+  },
+};
+
+/**
  * Work that just landed stays in sight until its task is moved to Done.
  *
  * @type {StoryObj<typeof TasksPage>}
@@ -808,9 +881,8 @@ export const FromIssues = {
     });
     await userEvent.click(add);
     await expect(within(dialog).getAllByText('Added')).toHaveLength(2);
-    // A standing approval may still land it, so no more is promised.
     await expect(
-      within(dialog).getByText(/the orchestrator never approves its landing/)
+      within(dialog).getByText(/unless everyone who wrote it is on Vespiary/)
     ).toBeVisible();
     await expect(daemon.sent.map(item => item.body)).toEqual([
       { project: 'web', issue: ISSUES[1].url },

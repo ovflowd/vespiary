@@ -243,12 +243,13 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### instance
 
-| Key                  | Default    | Meaning                                                                                                                             |
-| -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `instance.name`      | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator                                                          |
-| `instance.publicUrl` | `null`     | The URL people reach this instance at, used for invite links and to add nodes. Jobs on a satellite use the address it joined with   |
-| `instance.timezone`  | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                |
-| `instance.issueBase` | `null`     | `https` URL that `#123` in chat links to, like `https://github.com/org/repo/issues/`. A channel's `options.issueBase` overrides it. |
+| Key                    | Default    | Meaning                                                                                                                             |
+| ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `instance.name`        | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator                                                          |
+| `instance.publicUrl`   | `null`     | The URL people reach this instance at, used for invite links and to add nodes. Jobs on a satellite use the address it joined with   |
+| `instance.timezone`    | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                |
+| `instance.issueBase`   | `null`     | `https` URL that `#123` in chat links to, like `https://github.com/org/repo/issues/`. A channel's `options.issueBase` overrides it. |
+| `instance.gitLinkApps` | unset      | Client IDs of the applications people [sign in through to link their accounts](security.md#applications-for-linking), by host       |
 
 ### orchestrator
 
@@ -268,7 +269,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.console.defaultSize.rows`    | `50`                 | Detached height in lines, from 24 to 80                                                                                                                                                    |
 | `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle time before a reminder. Fresh work wakes a ready tmux prompt on the next guard pass.                                                                                                  |
 | `orchestrator.guard.nudgeCooldownSec`      | `900`                | Minimum interval between reminders for the same work                                                                                                                                       |
-| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                                                                                                                       |
+| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session unless it read [outside issue text](security.md#issue-text-from-outside-vespiary)                                     |
 | `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                                                                                                                             |
 | `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row                                                                                                           |
 | `orchestrator.guard.usageLimitAlert`       | `true`               | Alert everyone when a [usage limit](architecture.md#usage-limits) pauses it, and when it resumes                                                                                           |
@@ -666,6 +667,10 @@ all of this is true:
   | `.venv`, `venv`                                                                        | `pyvenv.cfg` in it                                                        |
   | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`                   | Nothing else                                                              |
 
+- Neither the folder nor one inside it is a bare Git repository: a `HEAD` file beside `objects` and
+  `refs` folders, or beside a `commondir` file, where a link counts for any of them. Where
+  `commondir` or a link points is not looked up, so a build folder that holds only the objects and
+  refs of a repository whose `HEAD` is outside it can go.
 - Nothing in it is a `.git`, and nothing is mounted in it. `dist`, `build`, `target`, `coverage`
   and `.cache` also hold no `.env*`, `*.db` or `*.sqlite` file.
 

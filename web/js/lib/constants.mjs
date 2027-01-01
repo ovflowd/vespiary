@@ -23,13 +23,6 @@ export const RELEASES_URL = 'https://github.com/ovflowd/vespiary/releases';
 export const PERSON_ROLES = ['owner', 'approver', 'member', 'observer'];
 export const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
 export const CHAT_KINDS = ['dm', 'group'];
-/** What a box of a token's list allows that its name does not say. */
-export const TOKEN_HINTS = /** @type {Record<string, string>} */ ({
-  approve:
-    'With “Answer jobs”, also landings you may approve, never of work you asked for.',
-  owner:
-    'Approves landings, except of work you asked for. Not what needs your passkey: access for others, new tokens, Git accounts, standing approvals, and new MCP servers and skills.',
-});
 /** What each built-in role is for, by its id. */
 export const GROUP_HINTS = /** @type {Record<string, string>} */ ({
   owner: 'Everything, including choosing admins and deleting projects.',
@@ -474,3 +467,6 @@ export const LOGIN_POLL_MS = 1000;
 
 /** Providers whose OAuth token accounts can mint a token through a sign-in. */
 export const TOKEN_SIGN_IN_PROVIDERS = ['claude'];
+
+/** The references a page looks up at once; as many as HTTP/1.1 would send. */
+export const REFERENCE_LOOKUPS = 6;

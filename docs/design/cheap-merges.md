@@ -1,8 +1,10 @@
 # Cheap conflict resolution
 
-Design only, unbuilt. For maintainers of rebase and [queue repair](../merge-queue.md#automatic-replay-and-conflict-repair),
-keep the current rules and leave git-imerge out. It asked for help on all 12 conflicts. A smaller
-first question can be useful to a person, but gives the queue no finished answer to check.
+Status: as of 0.3.0, the replay this page keeps is built, in `src/executor/replay.mjs`. git-imerge
+and the smaller first question are not. For maintainers of rebase and
+[queue repair](../merge-queue.md#automatic-replay-and-conflict-repair): keep the current rules and
+leave git-imerge out. It asked for help on all 12 conflicts. A smaller first question can be useful
+to a person, but gives the queue no finished answer to check.
 
 ## Results on 0.2.0
 

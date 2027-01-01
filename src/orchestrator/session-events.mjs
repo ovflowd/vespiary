@@ -110,6 +110,11 @@ export const SessionEvents = class SessionEvents extends SessionState {
       this.lastObservation = { ...this.lastObservation, screen: null };
     }
 
+    if (next === 'stopped') {
+      // Stopping closes the alert, so a new start reports again.
+      delete this.guard.blocked;
+    }
+
     const previous = this.state;
     this.state = next;
     this.stateSince = this.clock.now();

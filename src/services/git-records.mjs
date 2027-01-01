@@ -18,8 +18,9 @@ import { fromFlag, fromJson, num } from '#store/columns.mjs';
 /**
  * Whose accounts and profiles an operation sees: one person's, or without one
  * Vespiary's own. Nothing sees both, so nobody gets a person's by accident.
+ * A project's own accounts are Vespiary's, and seen only with its id.
  *
- * @typedef {ServiceDeps & { personId?: string }} GitScope
+ * @typedef {ServiceDeps & { personId?: string, projectId?: string }} GitScope
  */
 
 /** What every read of an account or profile asks, with `ownerOf`. */
@@ -30,6 +31,15 @@ export const OWNED = "COALESCE(person_id, '') = ?";
  * @returns {string} The value of `OWNED`
  */
 export const ownerOf = ({ personId }) => personId ?? '';
+
+/**
+ * What a read of one account also asks, with the id of the project it is for,
+ * or '': a project's token is for that project only.
+ */
+export const FOR_PROJECT = "COALESCE(project_id, '') IN ('', ?)";
+
+/** `OWNED` for the accounts that are no one project's. */
+export const SHARED = `${OWNED} AND project_id IS NULL`;
 
 /**
  * A label or name as the table keeps it. It is unique there, so a person's
@@ -47,8 +57,11 @@ export const storedName = ({ personId }, name) =>
  * @param {string} name - Its stored label or name
  * @returns {string} The one its owner gave it
  */
-const shownName = ({ person_id: personId }, name) =>
-  personId ? name.slice(personId.length + 1) : name;
+const shownName = ({ person_id: personId, project_id: projectId }, name) => {
+  const owner = personId ?? projectId;
+
+  return owner ? name.slice(owner.length + 1) : name;
+};
 
 /**
  * What the secret of an account is called where owners list secrets.
@@ -269,6 +282,7 @@ export const toAccount = row => ({
   isDefault: fromFlag(row.is_default),
   expiresAt: num(row.expires_at),
   ...storedCheckState(row),
+  ...(row.project_id ? { projectId: row.project_id } : {}),
   ...(row.person_id
     ? {
         personId: row.person_id,
@@ -320,6 +334,9 @@ export const toMapping = row => ({
   profileId: row.profile_id ?? null,
   tools: fromFlag(row.tools),
   updatedAt: Number(row.updated_at),
+  ...(row.projects_account_id
+    ? { projectsAccountId: row.projects_account_id }
+    : {}),
 });
 
 /**
@@ -361,9 +378,29 @@ export const changed = async ({ tx }, kind, id) => {
  */
 export const findAccountRow = (deps, idOrLabel, lock = '') =>
   deps.store.get(
-    `SELECT * FROM git_accounts WHERE (id = ? OR label = ?) AND ${OWNED}
+    `SELECT * FROM git_accounts
+    WHERE (id = ? OR label = ?) AND ${OWNED} AND ${FOR_PROJECT}
     ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1${lock}`,
-    [idOrLabel, storedName(deps, idOrLabel), ownerOf(deps), idOrLabel]
+    [
+      idOrLabel,
+      storedName(deps, idOrLabel),
+      ownerOf(deps),
+      deps.projectId ?? '',
+      idOrLabel,
+    ]
+  );
+
+/**
+ * Reads an account by its id alone.
+ *
+ * @param {GitScope} deps - The store, and whose account
+ * @param {string} id - Its id
+ * @returns {Promise<Row | undefined>} The row
+ */
+export const findAccountById = (deps, id) =>
+  deps.store.get(
+    `SELECT * FROM git_accounts WHERE id = ? AND ${OWNED} AND ${FOR_PROJECT}`,
+    [id, ownerOf(deps), deps.projectId ?? '']
   );
 
 /**

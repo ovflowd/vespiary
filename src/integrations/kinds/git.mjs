@@ -97,6 +97,12 @@ const usersByAccount = async services => {
       name: names.get(mapping.projectId) ?? mapping.projectId,
       detachable: true,
     });
+    addUser(users, mapping.projectsAccountId ?? null, {
+      kind: 'github-projects',
+      id: mapping.projectId,
+      name: names.get(mapping.projectId) ?? mapping.projectId,
+      detachable: true,
+    });
   }
 
   const fallbacks = await defaultUsers(services, mappings);
@@ -211,7 +217,8 @@ const list = async (services, { now }) => {
 
 /**
  * Unties projects and profiles from an account: projects fall back to their
- * host's default account, and keep their profile.
+ * host's default account, and keep their profile. Their GitHub Projects are
+ * read with that account again.
  *
  * @param {Services} services - Git
  * @param {IntegrationUser[]} users - The users to untie
@@ -230,6 +237,10 @@ const detach = async (services, users) => {
         tools: mapping.tools,
       });
     }
+  }
+
+  for (const user of usersOfKind(users, 'github-projects')) {
+    await services.git.setProjectsAccount(user.id, null);
   }
 
   for (const user of usersOfKind(users, 'profile')) {

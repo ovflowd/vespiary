@@ -9,6 +9,7 @@ import {
   DEFAULT_SCOPES,
   DEVICE_DEFAULT_INTERVAL_SEC,
   DEVICE_RETAIN_MS,
+  LINK_SIGN_IN_TIMEOUT_MS,
 } from './constants.mjs';
 import {
   accountNamed,
@@ -46,6 +47,8 @@ import { servicesOf } from './personal.mjs';
  * @property {{baseUrl:string,selection:Selection}} [connection] - Managed permissions
  * @property {GitAccountRecord} [replacement] - Connection snapshot to replace
  * @property {boolean} [isDefault] - Make it the host's default
+ * @property {boolean} [link] - Only link the person to the account that signs
+ * in, and keep no credential
  */
 
 /**
@@ -65,7 +68,8 @@ import { servicesOf } from './personal.mjs';
  * @property {string} verificationUri - Where they enter it
  * @property {number} intervalMs - How often to poll
  * @property {number} expiresAt - When the code expires
- * @property {string | null} accountId - The account, once signed in
+ * @property {string | null} accountId - The account or link, once signed in
+ * @property {string} [login] - The login a link was made for
  * @property {string | null} detail - Why it failed
  * @property {Promise<void>} [pending] - The shared poll
  * @property {boolean} [saving] - Persistence has won the race with cancellation
@@ -100,6 +104,7 @@ const viewOf = session => ({
   verificationUri: session.state === 'waiting' ? session.verificationUri : null,
   expiresAt: session.expiresAt,
   accountId: session.accountId,
+  ...(session.login && { login: session.login }),
   detail: session.detail,
 });
 
@@ -213,6 +218,7 @@ const pollCli = async (manager, session, run) => {
 
   if (outcome.state === 'done') {
     session.accountId = outcome.accountId;
+    session.login = outcome.login;
     finish(manager, session, { state: 'done', detail: null });
   } else if (outcome.state === 'failed') {
     finish(manager, session, { state: 'failed', detail: outcome.detail });
@@ -473,7 +479,8 @@ const startCli = async (manager, owner, input) => {
     userCode: shown.userCode,
     verificationUri: shown.url,
     intervalMs: CLI_LOGIN_POLL_MS,
-    expiresAt: now + CLI_LOGIN_TIMEOUT_MS,
+    expiresAt:
+      now + (input.link ? LINK_SIGN_IN_TIMEOUT_MS : CLI_LOGIN_TIMEOUT_MS),
     accountId: null,
     detail: null,
     timer: null,

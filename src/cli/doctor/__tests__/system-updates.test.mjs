@@ -38,6 +38,8 @@ const host = (files, present = ['/usr/bin/apt-get']) => ({
 
 const INSTALLED = {
   [SYSTEM_UPDATE_FILES.unit]: '[Unit]',
+  [SYSTEM_UPDATE_FILES.packageRelease]:
+    "import {} from './release-provenance.mjs';",
   [SYSTEM_UPDATE_FILES.config]: JSON.stringify({
     version: HELPER_PROTOCOL,
     user: 'vespiary',
@@ -63,6 +65,23 @@ describe('doctor: system updates', () => {
     const check = await systemUpdatesCheck(host({}));
     assert.equal(check.status, 'skip');
     assert.match(check.detail, /sudo vespiary install system-updates/);
+  });
+
+  it('warns about a helper that does not check build provenance', async () => {
+    for (const source of ["import {} from './system-helper-node.mjs';", null]) {
+      const { [SYSTEM_UPDATE_FILES.packageRelease]: _, ...files } = INSTALLED;
+      const check = await systemUpdatesCheck(
+        host({
+          ...files,
+          ...(source ? { [SYSTEM_UPDATE_FILES.packageRelease]: source } : {}),
+        })
+      );
+      assert.equal(check.status, 'warn');
+      assert.match(
+        check.detail,
+        /without checking its build provenance.*sudo vespiary install system-updates/
+      );
+    }
   });
 
   it('shows the last run, and warns when it failed', async () => {

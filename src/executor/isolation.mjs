@@ -22,6 +22,7 @@ import {
 import { probeGpu } from './gpu.mjs';
 import { killGroup } from './job-group.mjs';
 import { checkStart, launchProblem } from './launch-probe.mjs';
+import { launcherIdentity } from './launcher-identity.mjs';
 import { isPortRefused } from './port-probe.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
@@ -222,7 +223,7 @@ const grantLaunch = async (socket, request, reply) => {
  * @param {{ home: string, env: NodeJS.ProcessEnv, gpuProbe: typeof probeGpu }}
  * options - Vespiary's home, the launcher's own environment and the GPU probe
  * @returns {Promise<Pick<AgentReply, 'sandbox' | 'gpu' | 'refused' | 'check' |
- * 'problem'>>} How the probe went, or why the launch cannot start
+ * 'problem' | 'identity'>>} How the probe went, or why the launch cannot start
  */
 const runProbe = async (request, { home, env, gpuProbe }) => {
   switch (request.op) {
@@ -242,6 +243,10 @@ const runProbe = async (request, { home, env, gpuProbe }) => {
     case 'gpu': {
       const gpu = await gpuProbe(env);
       return { gpu };
+    }
+    case 'identity': {
+      const identity = await launcherIdentity(home, env);
+      return { identity };
     }
     case 'port': {
       const refused = await isPortRefused(request);

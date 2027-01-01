@@ -116,6 +116,40 @@ describe('file tree', () => {
 });
 
 describe('parsePatch', () => {
+  it('marks what hides or reorders a line, as an approver reads it', () => {
+    const lines = parsePatch(
+      '@@ -1 +1,2 @@ if\u202e\n-a\r\n+a\u200b\u202eb\r\n+\tkept \u2028\r\n'
+    );
+
+    assert.deepEqual(
+      lines.map(line => line.text),
+      ['@@ -1 +1,2 @@ if\ufffd', 'a', 'a\ufffd\ufffdb', '\tkept \ufffd']
+    );
+  });
+
+  it('keeps emoji whole, but not what only looks like a part of one', () => {
+    const whole = [
+      '\u26a0\ufe0f note',
+      '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}',
+      '\u{1f3f3}\ufe0f\u200d\u{1f308}',
+      '\u{1f469}\u{1f3fd}\u200d\u{1f4bb}',
+    ];
+    const marked = [
+      ['a\ufe0fb', 'a\ufffdb'],
+      ['\u26a0\ufe0f\ufe0f', '\u26a0\ufe0f\ufffd'],
+      ['\u26a0\u200dx', '\u26a0\ufffdx'],
+      ['x\u200d\u26a0', 'x\ufffd\u26a0'],
+    ];
+    const patch = [...whole, ...marked.map(([line]) => line)]
+      .map(line => `+${line}\n`)
+      .join('');
+
+    assert.deepEqual(
+      parsePatch(patch).map(line => line.text),
+      [...whole, ...marked.map(([, text]) => text)]
+    );
+  });
+
   it('numbers old and new lines across hunks and skips the header', () => {
     const lines = parsePatch(
       [

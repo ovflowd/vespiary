@@ -21,6 +21,7 @@ import { createPaths } from '#core/paths.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { requiresSshKeygen } from '#test/host.mjs';
 import { socketPath } from '#test/socket.mjs';
 
@@ -187,7 +188,7 @@ const invoke = async (options, preload = {}) => {
       .replace('SIGNER', signer)
       .replace('MISSING_SOCKET', () => socketPath(dir, 'none'));
   const env = Object.entries({
-    PATH: `${join(dir, 'bin')}:/usr/bin:/bin`,
+    PATH: `${join(dir, 'bin')}:${SYSTEM_PATH}`,
     VESPIARY_HOME: 'HOME/data',
     ...options.env,
   }).map(([name, value]) => [name, fill(value)]);

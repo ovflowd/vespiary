@@ -89,7 +89,11 @@ describe('orchestrator controller (headless mode)', () => {
       effort: 'high',
     });
     await h.orchestrator.tick();
-    await idle(h);
+    // The in-memory state changes before its event is saved and emitted.
+    await waitUntil(
+      () => h.eventsOf('orchestrator.state').at(-1)?.data.state === 'idle',
+      { what: 'the idle state event' }
+    );
     const states = h.eventsOf('orchestrator.state');
     const last = states.at(-1);
     assert.equal(last?.data.state, 'idle');

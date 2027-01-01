@@ -395,12 +395,40 @@ describe('Vitest', () => {
     }
     for (const line of [
       'All fine',
-      ' % Coverage report from v8',
+      'File      | % Stmts |',
+      ' % Coverage report from v8\nAll fine',
+      ' % Coverage report from v8\n ✓ a.test.js (1 test) 3ms',
+      ' % Coverage report from v8\n Test Files  1 passed (1)',
+      ' % Coverage report from v8\n % Coverage report from v8\n::error::x',
       '::error file=a.test.js::x',
       ' ✓ a.test.js (1 test) 3ms',
     ]) {
       assert.equal(read({ out: `${out}${line}\n`, err: '' }, 0), undefined);
     }
+  });
+
+  it('reads on past its own report of the coverage', () => {
+    const own = { out: text('vitest-5-coverage'), err: '' };
+    const green = read(own, 0);
+    assert.deepEqual(slowNames(own), ['cart > waits for the bank']);
+    assert.deepEqual(sums(green), ['vitest', 2, 0, 0]);
+    for (const name of ['colors', 'summary']) {
+      const out = text(`vitest-5-coverage-${name}`);
+      assert.ok(read({ out, err: '' }, 0), name);
+    }
+    const coveredRed = {
+      out: text('vitest-5-coverage-red'),
+      err: text('vitest-5-coverage-red-errors'),
+    };
+    assert.deepEqual(sums(read(coveredRed)), ['vitest', 2, 1, 0]);
+    // A second run in the same check.
+    const twice = text('vitest-5-coverage') + vitest('5-green').out;
+    assert.equal(read({ out: twice, err: '' }, 0), undefined);
+    const missed = {
+      out: text('vitest-5-coverage-missed'),
+      err: text('vitest-5-coverage-missed-errors'),
+    };
+    assert.equal(read(missed), undefined);
   });
 
   it('names no slow test if its name can go on, or if the file was faster', () => {

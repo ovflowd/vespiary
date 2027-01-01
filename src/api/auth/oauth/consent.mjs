@@ -1,12 +1,17 @@
 import { counted, isConfirmed } from '#access/sensitive.mjs';
 import { DEFAULT_CONFIRM_MINUTES } from '#config/constants.mjs';
 import { randomToken } from '#core/ids.mjs';
-import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
 import { PAGE_KEY_HEADER } from '../../constants.mjs';
 import { matchesKey, sessionIdOf } from '../guard.mjs';
-import { ACTION_TEXT, hasAction, isInNoGroup } from '../rights.mjs';
+import { isInNoGroup } from '../rights.mjs';
 import { isProjectLimited } from '../scope/visibility.mjs';
+import {
+  chosen,
+  offeredTo,
+  OWNER_LABEL,
+  switchesOf,
+} from './consent-switches.mjs';
 import {
   CODE_TTL_MS,
   LOOPBACK_HOSTS,
@@ -34,6 +39,10 @@ import { issuerOf, resourceOf } from './site.mjs';
 const SIGN_IN_AGAIN =
   'Sign in to the dashboard in this browser again, then start again from the application.';
 
+/** What an approval with no switch is told. */
+const NOTHING_TICKED =
+  'Nothing was ticked, so the client could do nothing. Go back, tick at least one switch, and approve again.';
+
 /** What the person is told when a consent answer finds no request. */
 const EXPIRED =
   'This page expired or was answered already: start again from the application.';
@@ -59,22 +68,6 @@ const consentRefusal = auth => {
   }
 
   return isInNoGroup(auth) ? 'Join a group before connecting a client.' : null;
-};
-
-/** Permissions available on both the consent page and its submission.
- * @param {Auth} auth - Current session
- * @returns {TokenPermission[]} The available boxes
- */
-const offeredTo = auth =>
-  TOKEN_PERMISSIONS.filter(action =>
-    action === 'owner' ? auth.role === 'admin' : hasAction(auth, action)
-  );
-
-const labels = {
-  ...ACTION_TEXT,
-  approve: 'deny approvals',
-  owner:
-    'use all your owner permissions except approvals and actions requiring a passkey',
 };
 
 /**
@@ -215,12 +208,10 @@ const legacyLimited = (pending, auth) =>
 const consentPage = (reply, { client, id, pending }) => {
   const target = URL.parse(pending.redirectUri);
   const destination = target?.host || target?.protocol || pending.redirectUri;
-  const boxes = pending.offered
-    ?.map(
-      action =>
-        `<label><input type="checkbox" name="allow_${action}" /> ${escapeHtml(labels[action])}</label>`
-    )
-    .join('\n');
+  const owner = pending.offered?.includes('owner')
+    ? `<label><input type="checkbox" name="allow_owner" /> ${escapeHtml(OWNER_LABEL)}</label>\n`
+    : '';
+  const boxes = owner + switchesOf(pending.boxes ?? []);
 
   return sendPage(reply, {
     status: 200,
@@ -235,7 +226,7 @@ const consentPage = (reply, { client, id, pending }) => {
   <script type="module" src="/ui/js/consent-key.mjs"></script>
   <fieldset>
     <legend>What it may do</legend>
-    <p>The client can read what you can read. Tick any extra permissions it needs.
+    <p>The client does only what is ticked: untick what it need not read, tick what it should change.
     Your current roles and projects always apply. No client can approve anything.</p>
     ${boxes}
   </fieldset>
@@ -314,7 +305,7 @@ const askConsent = async (
     ...asked,
     clientId: client.id,
     role: 'observer',
-    offered: offeredTo(auth),
+    ...offeredTo(auth),
     sessionKey: auth.sessionKey,
     expiresAt: ctx.clock.now() + REQUEST_TTL_MS,
   };
@@ -415,15 +406,21 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
  * @param {ConsentDeps} deps - The module context and the store
  * @param {{ auth: Auth, client: OAuthClient, pending: PendingRequest,
  * form: Record<string,unknown> }} answer - Who approved, for which client and
- * request, and the boxes they ticked
- * @returns {Promise<string>} The code
+ * request, and what they sent
+ * @returns {Promise<string | null>} The code, or null when nothing was ticked
  */
 const grantCode = async ({ ctx, store }, { auth, client, pending, form }) => {
+  const granted = chosen(auth, pending, form);
+
+  if (!granted) {
+    // The page can be answered again.
+    await store.putRequest(String(form.request), pending);
+
+    return null;
+  }
+
   // Only an outstanding form from an older node can grant a role.
-  const current = offeredTo(auth);
-  const permissions = pending.offered?.filter(
-    action => form[`allow_${action}`] === 'on' && current.includes(action)
-  );
+  const { permissions, access } = granted;
   const role =
     !permissions && auth.role === 'admin'
       ? (OAUTH_ROLES.find(item => item === form.role) ?? 'observer')
@@ -435,6 +432,7 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, form }) => {
     clientId: client.id,
     role,
     permissions,
+    access,
     resource: pending.resource,
     approvedBy: auth.actor,
     approvedById: auth.personId ?? null,
@@ -449,7 +447,7 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, form }) => {
     via: 'web',
     action: 'oauth.authorize',
     target: client.id,
-    data: { client: client.name, role, permissions },
+    data: { client: client.name, role, permissions, access },
   });
 
   return code;
@@ -549,5 +547,7 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
   }
   const code = await grantCode({ ctx, store }, { auth, client, pending, form });
 
-  return redirectBack(reply, pending.redirectUri, { ...answer, code });
+  return code
+    ? redirectBack(reply, pending.redirectUri, { ...answer, code })
+    : sendError(reply, 400, NOTHING_TICKED);
 };

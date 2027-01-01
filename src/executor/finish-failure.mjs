@@ -1,5 +1,6 @@
 import { scrubText } from '#core/scrub.mjs';
 import { accountHome } from '#providers/accounts.mjs';
+import { adapterFallback } from '#providers/acp/record.mjs';
 import {
   MODEL_REJECTION,
   cooldownUntil,
@@ -313,6 +314,7 @@ const forFullDisk = now => ({
 const failureReport = (item, status, { ended, error, said }) => ({
   error,
   checkRuns: status?.checkRuns,
+  ...adapterFallback(status),
   gateFailureSummary: status?.gateFailureSummary,
   kind: exitKind(item, status, { resource: ended.resource, message: said }),
   modelRejected: ended.refusal.modelRejected,

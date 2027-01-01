@@ -1,4 +1,3 @@
-import { REF_ALPHABET } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { newShortCode } from '#core/ids.mjs';
 import { toFlag } from '#store/columns.mjs';
@@ -66,32 +65,35 @@ const keepConflict = error => {
 
 /**
  * @param {ServiceDeps} deps - The store
- * @param {string} text - A message, which may hold codes in any case
+ * @param {string} text - A message, which may hold codes in any case and with
+ * anything between their letters
  * @returns {Promise<number>} How many codes it held, none of which works now
  */
 const discardLinkCode = async (deps, text) => {
-  const words = new Set(
-    text
-      .toUpperCase()
-      .match(/[A-Z\d]+/g)
-      // Only what a code can be, so chat about other things writes nothing.
-      ?.filter(
-        word =>
-          word.length === LINK_CODE_LENGTH &&
-          [...word].every(letter => REF_ALPHABET.includes(letter))
-      )
-  );
+  const letters = text
+    .normalize('NFKC')
+    .toUpperCase()
+    .replaceAll(/[^A-Z\d]+/g, '');
 
-  if (words.size === 0) {
+  if (letters.length < LINK_CODE_LENGTH) {
     return 0;
   }
 
-  const { changes } = await deps.store.run(
-    `DELETE FROM link_codes WHERE code IN (${[...words].map(() => '?')})`,
-    [...words]
-  );
+  // The open codes are few. One statement for each number of words a message
+  // can hold would fill the store's cache.
+  const open = await deps.store.all('SELECT code FROM link_codes');
+  let ended = 0;
+  for (const { code } of open) {
+    if (letters.includes(String(code))) {
+      const { changes } = await deps.store.run(
+        'DELETE FROM link_codes WHERE code = ?',
+        [code]
+      );
+      ended += changes;
+    }
+  }
 
-  return changes;
+  return ended;
 };
 
 /**

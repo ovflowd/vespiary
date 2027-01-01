@@ -5,11 +5,8 @@ import { laneFor } from '#git/queue/policy.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
-import {
-  leaveOutAloneWords,
-  stepsOf,
-  tellUnreadableSteps,
-} from '../check-steps.mjs';
+import { leaveOutAloneWords } from '../check-step-leave.mjs';
+import { listMark, stepsOf, tellUnreadableSteps } from '../check-steps.mjs';
 import { protectedProjectFields } from '../settings-owners.mjs';
 
 const lint = ['npm', 'run', 'lint'];
@@ -43,6 +40,131 @@ it('shows all of a command that it asks to leave out', () => {
       `“e2e” (“sh -c "${'x'.repeat(400)} && ./deploy.sh\ufffd"”)`
     ),
     words
+  );
+});
+
+const full = {
+  name: 'e2e',
+  command: ['npm', 'run', 'e2e'],
+  run: 'when-it-matters',
+  when: ['src/**'],
+  subset: ['node', '--test', '{files}'],
+  tests: ['test/**'],
+  selects: false,
+  whole: ['npm', 'run', 'all'],
+  ci: 'build',
+  shorten: false,
+  skipAlone: true,
+};
+/** @param {object[]} steps - Of the list
+ * @param {object} [more] - The rest of it
+ * @returns {Record<string, unknown>} A project's overrides */
+const stepList = (steps, more) => ({
+  checkSteps: { everything: ['a/**'], steps, ...more },
+});
+
+it('asks about every field of a step that may be left out unseen', () => {
+  /** @type {Record<string, unknown>} */
+  const other = {
+    name: 'smoke',
+    command: ['true'],
+    run: 'after-landing',
+    when: ['src/**', 'docs/**'],
+    subset: ['node', '{files}'],
+    tests: ['spec/**'],
+    selects: true,
+    whole: ['true'],
+    ci: 'test',
+    shorten: true,
+  };
+  const fields = Object.keys(full).filter(name => name !== 'skipAlone');
+  assert.deepEqual(Object.keys(other), fields);
+  for (const field of fields) {
+    const changed = { ...full, [field]: other[field] };
+    const words = leaveOutAloneWords(
+      'demo',
+      stepList([full]),
+      stepList([changed])
+    );
+    assert.ok(words, field);
+    const inert = { ...changed, skipAlone: false };
+    const before = stepList([{ ...full, skipAlone: false }]);
+    assert.equal(
+      leaveOutAloneWords('demo', before, stepList([inert])),
+      undefined
+    );
+    const off = stepList([changed], { checkAll: true });
+    assert.equal(leaveOutAloneWords('demo', stepList([full]), off), undefined);
+  }
+  const when = leaveOutAloneWords(
+    'demo',
+    stepList([full]),
+    stepList([{ ...full, when: [] }])
+  );
+  assert.equal(
+    when,
+    'change when the check “e2e” (“npm run e2e”) runs for work that lands without a person in the project demo'
+  );
+  const two = stepList([full, { ...full, name: 'b', command: ['b'] }]);
+  const turned = stepList([{ ...full, name: 'b', command: ['b'] }, full]);
+  assert.equal(leaveOutAloneWords('demo', two, turned), undefined);
+});
+
+it('asks about a pattern of everything that goes, not about a new one', () => {
+  const more = stepList([full], { everything: ['a/**', 'b/**'] });
+  assert.equal(leaveOutAloneWords('demo', stepList([full]), more), undefined);
+  const words = leaveOutAloneWords('demo', more, stepList([full]));
+  assert.match(String(words), /for a change of “b\/\*\*”/);
+  const inert = { ...full, skipAlone: false };
+  const without = stepList([inert], { everything: [] });
+  assert.equal(
+    leaveOutAloneWords('demo', stepList([inert]), without),
+    undefined
+  );
+});
+
+it('asks before a write stops a step from running whole', () => {
+  const defaults = /** @type {any} */ ({});
+  const picks = ['npm', 'run', 'changed'];
+  const step = { name: 'unit', command: picks, selects: true };
+  /** @param {object|undefined} only - The only step, if any
+   * @param {string[][]} [checks] - Of the queue
+   * @returns {Record<string, unknown>} A project's overrides */
+  const project = (only, checks = [picks]) => ({
+    mergeQueue: { checks },
+    ...(only && { checkSteps: { steps: [only] } }),
+  });
+  /** @param {Record<string, unknown>} before - As it is
+   * @param {Record<string, unknown>} after - As it would be
+   * @returns {string|undefined} What is asked */
+  const asked = (before, after) =>
+    leaveOutAloneWords('demo', before, after, defaults);
+  const whole = { ...step, whole: unit };
+
+  assert.match(
+    String(asked(project(whole), project({ ...step, selects: false }))),
+    /run “npm run changed” for the check “unit” \(“npm run changed”\), which picks its tests itself and runs all of them with “npm test”,/
+  );
+  assert.ok(asked(project(whole), project(undefined)));
+  assert.ok(asked(project(step), project(undefined)));
+  assert.ok(asked(project(whole), project({ ...step, whole: ['true'] })));
+  assert.equal(asked(project(whole), project(step)), undefined);
+  assert.equal(asked(project(step), project(step)), undefined);
+  assert.equal(asked(project(whole, [lint]), project(undefined)), undefined);
+  // The words for the leave show only the new step.
+  const leave = { run: 'when-it-matters', skipAlone: true };
+  const leftOut = { ...whole, ...leave };
+  const bare = { name: 'unit', command: picks, ...leave };
+  for (const before of [leftOut, whole]) {
+    assert.match(
+      String(asked(project(before), project(bare))),
+      /, and run “npm run changed” for the check .* all of them with “npm test”,/
+    );
+  }
+  const other = { ...leftOut, whole: ['true'] };
+  assert.doesNotMatch(
+    String(asked(project(leftOut), project(other))),
+    /, and run “/
   );
 });
 
@@ -221,6 +343,64 @@ for (const driver of DRIVERS) {
       await leave('inheriting', false);
       await settings.update('mergeQueue', { checks: [unit] });
       await leave('inheriting', false);
+    });
+
+    it('lets no writer that cannot ask stop a step from running whole', async t => {
+      const { services, cleanup } = await createTestServices({ driver });
+      t.after(cleanup);
+      const { projects } = services;
+      const step = { ...entry, selects: true, whole: ['npm', 'run', 'all'] };
+      await projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: 'https://example.test/o/demo.git',
+        ...listing({ steps: [step] }),
+      });
+
+      await assert.rejects(
+        projects.update('demo', listing(/** @type {any} */ (null))),
+        {
+          code: 'E_FORBIDDEN',
+          message: /^Run “npm test” for the check/,
+        }
+      );
+    });
+
+    it('keeps plans stopped unless an owner changes the list', async t => {
+      const { services, cleanup } = await createTestServices({ driver });
+      t.after(cleanup);
+      const { projects, checkHistory } = services;
+      const demo = await projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: 'https://example.test/o/demo.git',
+        ...listing({ steps: [entry] }),
+      });
+      const off = { mark: listMark(demo), at: 1 };
+      await services.kv.set('checks.plans', demo.id, {
+        list: [],
+        wrong: [],
+        off,
+      });
+      /** @param {object} checkSteps - The new list
+       * @param {boolean} [restartsPlans] - Whether an owner writes
+       * @returns {Promise<boolean>} Whether plans count again */
+      const write = async (checkSteps, restartsPlans) => {
+        const next = listing(/** @type {any} */ (checkSteps));
+        const project = await projects.update('demo', next, {
+          restartsPlans,
+        });
+        const { follow } = await checkHistory.followPlans(
+          demo.id,
+          listMark(project)
+        );
+        return follow;
+      };
+
+      const other = await write({ steps: [{ ...entry, when: ['a'] }] });
+      assert.equal(other, false);
+      const owner = await write({ steps: [entry] }, true);
+      assert.equal(owner, true);
     });
 
     it('adds a project whose list names a removed check', async t => {

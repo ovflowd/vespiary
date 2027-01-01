@@ -52,13 +52,28 @@ export const plannedView = () => {
 };
 
 /**
+ * Whether the table shows the goals above it, and so only the tasks of no goal.
+ * A search, another view or a filter shows all tasks in one list.
+ *
  * @param {TaskFilters} filters - The tab and the filters
+ * @returns {boolean} Whether it does
+ */
+export const groupsShown = ({ state, q, goal }) => {
+  const { board, show } = plannedView();
+
+  return state === 'planned' && !board && show === 'open' && !q && !goal;
+};
+
+/**
+ * @param {TaskFilters} filters - The tab and the filters
+ * @param {boolean} elsewhere - Whether a board somebody made shows instead
  * @returns {string} The query of GET /tasks/planned
  */
-const paramsOf = ({ state, project, q }) => {
+const paramsOf = (filters, elsewhere) => {
+  const { state, project, q, goal } = filters;
   const { board, show, sort } = plannedView();
   const { size, offset } = readPage(location.value.query);
-  const shown = state === 'planned';
+  const shown = state === 'planned' && !elsewhere;
   /** @type {Record<string, string>} */
   let page = { limit: '1' };
 
@@ -68,8 +83,15 @@ const paramsOf = ({ state, project, q }) => {
     page = { state: show, sort, limit: String(size), offset: String(offset) };
   }
 
+  let only = '';
+
+  if (shown) {
+    only = groupsShown(filters) ? 'none' : goal;
+  }
+
   return new URLSearchParams({
     ...(project && { project }),
+    ...(only && { goal: only }),
     ...(q && { q }),
     ...page,
   }).toString();
@@ -77,15 +99,17 @@ const paramsOf = ({ state, project, q }) => {
 
 /**
  * The tasks somebody wrote down, read again when they or their jobs change.
- * With another tab open only their number is asked.
+ * With another tab or a board of somebody's open only their number is asked.
  *
  * @param {TaskFilters} filters - The tab and the filters
+ * @param {boolean} [elsewhere] - Whether a board somebody made shows instead
  * @returns {{ data: any, error: Error | null, loading: boolean, reload: () => Promise<void>, anchor: any, footer: any }}
  * The page of tasks, its pager and where the pager scrolls to
  */
-export const usePlanned = filters => {
-  const paged = filters.state === 'planned' && !plannedView().board;
-  const params = paramsOf(filters);
+export const usePlanned = (filters, elsewhere = false) => {
+  const paged =
+    filters.state === 'planned' && !elsewhere && !plannedView().board;
+  const params = paramsOf(filters, elsewhere);
   const resource = useResource(
     signal => api.get(`/tasks/planned?${params}`, { signal }),
     [params],
@@ -104,9 +128,10 @@ export const usePlanned = filters => {
  * @returns {{ data: any, error: Error | null, reload: () => Promise<void> }} The
  * latest done tasks, none while folded
  */
-export const useDoneTasks = ({ project, q }, open) => {
+export const useDoneTasks = ({ project, q, goal }, open) => {
   const params = new URLSearchParams({
     ...(project && { project }),
+    ...(goal && { goal }),
     ...(q && { q }),
     state: 'done',
     sort: plannedView().sort,

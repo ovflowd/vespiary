@@ -28,6 +28,12 @@ const PAGES = [
   `${JOB}/samples`,
   `${JOB}/comments`,
   '/tasks',
+  '/tasks/planned?goal=none',
+  '/tasks/goals',
+  '/tasks/goals/go_page',
+  '/tasks/boards',
+  '/tasks/boards/bd_page/tasks',
+  '/tasks/boards/bd_page/tasks?view=board',
   '/approvals?view=summary&state=pending',
   '/notifications',
   '/events/recent?types=alert&limit=100',
@@ -76,16 +82,6 @@ const GROWS = [
     why: 'the project of each approval, for somebody who sees some projects only',
   },
   {
-    pages: /^\/(?:status|queue)/,
-    sql: /^SELECT \* FROM jobs WHERE id=\?$/,
-    why: 'whether the series of each waiting review is paused',
-  },
-  {
-    pages: /^\/queue/,
-    sql: /review_series_id|review_extensions/,
-    why: 'the rounds left of each waiting review',
-  },
-  {
     pages: /^\/followups/,
     sql: /^SELECT id, state, review_status FROM jobs WHERE id=\?$/,
     why: 'the work of each finding on the page, at most 50',
@@ -126,10 +122,6 @@ const SCANS = [
     pages: /^\/review\/metrics$/,
     sql: /^SELECT string_agg\(.* AS outcomes FROM jobs WHERE review_status IS NOT NULL/,
     why: 'adds up every reviewed job, for which it reads one short entry each in an index alone',
-  },
-  {
-    sql: /^WITH prices.* FROM usage u /,
-    why: 'the usage of each job, of all times',
   },
 ];
 

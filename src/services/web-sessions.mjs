@@ -17,6 +17,7 @@ import {
 import { readMemberships } from './memberships.mjs';
 import { noteUse } from './note-use.mjs';
 import { lockPeople } from './people-checks.mjs';
+import { endLinkCodes } from './private-chats.mjs';
 import {
   addCredential,
   getCredential,
@@ -347,14 +348,22 @@ const lookup = async (deps, idHash) => {
 };
 
 /**
- * Ends a session by the digest of its id.
+ * Ends a session by the digest of its id. Whoever ends one of the list may be
+ * shutting somebody out, who could hold a link code made in it, so no open code
+ * outlives that.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idHash - The session id's SHA-256, hex
+ * @param {{ signOut?: boolean }} [options] - Whether its own browser ends it,
+ * which keeps the codes
  * @returns {Promise<boolean>} Whether the session existed
  */
-const revokeByHash = async ({ store, events }, idHash) => {
+const revokeByHash = async (deps, idHash, { signOut = false } = {}) => {
+  const { store, events } = deps;
   const result = await store.tx(async () => {
+    if (!signOut) {
+      await lockPeople(deps);
+    }
     const removed = await store.run(
       'DELETE FROM web_sessions WHERE id_hash = ?',
       [idHash]
@@ -362,6 +371,9 @@ const revokeByHash = async ({ store, events }, idHash) => {
     await store.run('DELETE FROM push_devices WHERE session_hash = ?', [
       idHash,
     ]);
+    if (!signOut && removed.changes > 0) {
+      await endLinkCodes(deps);
+    }
     return removed;
   });
 
@@ -377,7 +389,7 @@ const revokeByHash = async ({ store, events }, idHash) => {
  * @returns {Promise<boolean>} Whether the session existed
  */
 const revoke = (deps, sessionId) =>
-  revokeByHash(deps, hash('sha256', sessionId));
+  revokeByHash(deps, hash('sha256', sessionId), { signOut: true });
 
 /**
  * Ends every session.
@@ -393,6 +405,7 @@ const revokeAll = async deps => {
 
     const removed = await store.run('DELETE FROM web_sessions');
     await store.run('DELETE FROM push_devices');
+    await endLinkCodes(deps);
     return removed;
   });
   events.revoke('sessions');

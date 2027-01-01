@@ -177,12 +177,14 @@ export const isGranted = (person, permission, project) =>
  * Whether a membership lets somebody approve what belongs to no project, which
  * can change the server: a system upgrade, a file on a machine. Of the
  * built-in groups only `Owner` and `Approver (older)` do, which are from before
- * the other built-in roles.
+ * the other built-in roles. A narrowed token without the switch for it takes
+ * that from every membership (`server`).
  *
  * @param {Membership} grant - The membership
  * @returns {boolean} True when it does
  */
-export const approvesForServer = ({ group, permissions, projects }) =>
+export const approvesForServer = ({ group, permissions, projects, server }) =>
+  server !== false &&
   projects === null &&
   permissions.includes('approve') &&
   (group === 'owner' ||

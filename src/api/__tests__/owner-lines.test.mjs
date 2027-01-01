@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
+import { withStore } from '#test/sessions.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -51,6 +53,10 @@ describe('what stays with people and owners', () => {
       personId: mara.id,
       label: 'mara',
       permissions: ['manage'],
+    });
+    await withStore(d, async store => {
+      await allowToken(store, full.id);
+      await allowToken(store, managing.id);
     });
     Object.assign(tokens, { olga: full.token, mara: managing.token });
   });

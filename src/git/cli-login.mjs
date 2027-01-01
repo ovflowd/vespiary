@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { z } from 'zod';
@@ -93,6 +93,25 @@ export const cliEnv = (dir, env = process.env) => ({
 });
 
 /**
+ * `cliEnv`, isolated for a sign-in that has to show who entered its code and
+ * nothing else: then the machine's own settings for git and glab, and a
+ * repository around the sign-in's directory, are out of reach too.
+ *
+ * @param {string} dir - The sign-in's directory
+ * @param {boolean} [isolated] - Whether nothing of the machine may be read
+ * @param {NodeJS.ProcessEnv} [env] - The daemon's environment
+ * @returns {Record<string, string>} The environment
+ */
+const signInEnv = (dir, isolated, env) => ({
+  ...cliEnv(dir, env),
+  ...(isolated && {
+    XDG_CONFIG_DIRS: join(dir, '.config-system'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CEILING_DIRECTORIES: dirname(dir),
+  }),
+});
+
+/**
  * Parses a `cli` account's secret.
  *
  * @param {string} value - The stored JSON
@@ -174,12 +193,14 @@ const checkTokenCommand = (cli, bin, env, result) => {
  *
  * @param {string} bin - glab
  * @param {string} host - The host
- * @param {Record<string, string>} env - The sign-in's environment
+ * @param {{ env: Record<string, string>, cwd?: string }} run - The sign-in's
+ * environment, and where to run
  * @returns {Promise<string>} The token, or '' when glab gave none
  */
-const glabToken = async (bin, host, env) => {
+const glabToken = async (bin, host, { env, cwd }) => {
   const helper = await runCommand(bin, ['auth', 'git-credential', 'get'], {
     env,
+    cwd,
     input: `protocol=https\nhost=${host}\n\n`,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
@@ -201,12 +222,14 @@ const glabToken = async (bin, host, env) => {
  *
  * @param {string} bin - gh
  * @param {string} host - The host
- * @param {Record<string, string>} env - The sign-in's environment
+ * @param {{ env: Record<string, string>, cwd?: string }} run - The sign-in's
+ * environment, and where to run
  * @returns {Promise<string>} The token, or '' when gh gave none
  */
-const ghToken = async (bin, host, env) => {
+const ghToken = async (bin, host, { env, cwd }) => {
   const status = await runCommand(bin, ['auth', 'status', '--hostname', host], {
     env,
+    cwd,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
   checkTokenCommand('gh', bin, env, status);
@@ -218,6 +241,7 @@ const ghToken = async (bin, host, env) => {
 
   const result = await runCommand(bin, ['auth', 'token', '--hostname', host], {
     env,
+    cwd,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
 
@@ -232,15 +256,18 @@ const ghToken = async (bin, host, env) => {
  * The token a sign-in's gh or glab holds now. Nothing the CLI prints goes
  * into an error, since it may hold the token.
  *
- * @param {{ cli: GitCli, host: string, dir: string, bin?: string, env?: NodeJS.ProcessEnv }}
- * input - The CLI, the host, the sign-in's directory, the binary and the
- * daemon's environment
+ * @param {{ cli: GitCli, host: string, dir: string, bin?: string, env?: NodeJS.ProcessEnv, isolated?: boolean }}
+ * input - The CLI, the host, the sign-in's directory, the binary, the daemon's
+ * environment, and whether nothing of the machine may be read
  * @returns {Promise<string>} The token
  */
-export const readCliToken = async ({ cli, host, dir, bin, env }) => {
-  const cliEnvironment = cliEnv(dir, env);
+export const readCliToken = async ({ cli, host, dir, bin, env, isolated }) => {
+  const run = {
+    env: signInEnv(dir, isolated, env),
+    cwd: isolated ? dir : undefined,
+  };
   const read = cli === 'gh' ? ghToken : glabToken;
-  const token = await read(bin ?? cli, host, cliEnvironment);
+  const token = await read(bin ?? cli, host, run);
   if (token && !TOKEN_PATTERN.test(token)) {
     throw unavailable(`${cli} returned an unreadable token, retry later`);
   }
@@ -388,6 +415,7 @@ export const sweepCliLogins = async (services, home) => {
  * @property {Promise<unknown>} [checking] - The poll reading it now
  * @property {{id:string,dir:string}} [expected] - Login generation when sign-in started
  * @property {boolean} [stored] - Whether an account now uses its login
+ * @property {string} [login] - The login a link was made for
  */
 
 /**
@@ -397,11 +425,10 @@ export const sweepCliLogins = async (services, home) => {
  * @param {string} bin - glab
  * @param {string} host - The host
  * @param {string} clientId - The application's client id
- * @param {string} dir - The sign-in's directory
+ * @param {Record<string, string>} env - The sign-in's environment
  * @returns {Promise<void>}
  */
-const setGlabClientId = async (bin, host, clientId, dir) => {
-  const env = cliEnv(dir);
+const setGlabClientId = async (bin, host, clientId, env) => {
   const result = await runCommand(
     bin,
     ['config', 'set', 'client_id', clientId, '--global', '--host', host],
@@ -428,9 +455,10 @@ const setGlabClientId = async (bin, host, clientId, dir) => {
  * link and the code it shows.
  *
  * @param {HostDeps} host - The home and the binaries
- * @param {{ host: string, hostType: 'github' | 'gitlab', apiUrl?: string | null, clientId?: string | null, emails?: boolean }}
- * input - The host, its API, for glab an OAuth application's client id, and
- * whether to ask for the user's addresses too
+ * @param {{ host: string, hostType: 'github' | 'gitlab', apiUrl?: string | null, clientId?: string | null, emails?: boolean, link?: boolean }}
+ * input - The host, its API, for glab an OAuth application's client id,
+ * whether to ask for the user's addresses too, and whether it only links an
+ * account
  * @param {{ waitMs?: number }} [options] - How long to wait for the code
  * @returns {Promise<{ run: CliRun, url: string, userCode: string }>} The
  * running CLI, the link and the code
@@ -462,6 +490,7 @@ export const startCliLogin = async (host, input, options = {}) => {
     input.emails
   );
   const { name, dir } = await makeCliLoginDir(host.home);
+  const env = signInEnv(dir, input.link);
   /** @type {LoginTerminal} */
   let terminal;
   try {
@@ -470,7 +499,7 @@ export const startCliLogin = async (host, input, options = {}) => {
         host.glab ?? 'glab',
         input.host,
         input.clientId,
-        dir
+        env
       );
     }
 
@@ -478,7 +507,7 @@ export const startCliLogin = async (host, input, options = {}) => {
       name: `vespiary-git-login-${name}`,
       command: host[cli] ?? cli,
       args: flow.args,
-      env: cliEnv(dir),
+      env,
       cwd: dir,
       tty: false,
     });

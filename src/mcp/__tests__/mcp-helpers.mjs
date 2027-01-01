@@ -1,8 +1,10 @@
 import { after, before } from 'node:test';
 
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { connect } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
+import { withStore } from '#test/sessions.mjs';
 
 import { createMcpModule } from '../index.mjs';
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
@@ -57,6 +59,9 @@ export const setupMcp = setDaemon => {
       'node',
     ])) {
       const created = await d.services.tokens.create({ label: role, role });
+      // As once its person allowed it here: the token guard would hold the
+      // first sensitive action of the full-power one.
+      await withStore(d, store => allowToken(store, created.id));
       tokens[role] = created.token;
     }
     for (const role of /** @type {const} */ ([

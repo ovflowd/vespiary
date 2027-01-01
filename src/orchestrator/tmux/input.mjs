@@ -1,6 +1,6 @@
-import { matchesTurn } from '../composer.mjs';
 import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
+import { clearOwn, copies, observeInput } from '../own-text.mjs';
 import { paneSignature } from '../pane-capture.mjs';
 import {
   blocksTyping,
@@ -34,34 +34,6 @@ import { confirmation, followTurn } from './receipt.mjs';
  * UsageLimit,
  * } from '#providers/types.d.ts'
  */
-
-/**
- * Until the first echo an empty box may be a redraw. After the echo,
- * any visible edit or clear ends ownership, even if the text is recalled.
- * @param {GuardState} guard - Current session
- * @param {string} pane - Captured terminal
- * @param {PaneHints} hints - Active provider
- * @returns {string | null}
- * Observed text, or null when the pane does not expose it.
- */
-export const observeInput = (guard, pane, hints) => {
-  const input = promptInput(pane, hints);
-  const owned = guard.outstanding;
-  if (owned && input !== null) {
-    if (owned.provisional && !input) {
-      return input;
-    }
-    if (
-      owned.provisional &&
-      (matchesTurn(input, owned.input) || pasteChip(input, owned.input))
-    ) {
-      guard.outstanding = { ...owned, input, provisional: false };
-    } else if (input !== owned.input) {
-      delete guard.outstanding;
-    }
-  }
-  return input;
-};
 
 /**
  * Update the watcher even when tmux cannot supply the latest rows.
@@ -253,6 +225,13 @@ const reader = (driver, hints, usageRetry) => {
 /** @typedef {ReturnType<typeof reader>} Reader */
 
 /**
+ * @param {TmuxDriver} driver - Interactive session
+ * @param {PaneHints} hints - Provider patterns
+ * @returns {Reader} Pane operations for this leadership term
+ */
+export const paneReader = (driver, hints) => reader(driver, hints, false);
+
+/**
  * A CLI can take a while to render a paste.
  * @param {Reader} pane - Terminal
  * @param {string} before - Display before typing
@@ -292,6 +271,13 @@ const typeText = async (pane, text, wake) => {
   if (before === null) {
     return null;
   }
+  // Noted before the first write, so that whatever stays in the box can later
+  // be told from a person's draft.
+  const { kind, messageKey, resend, approvalRefs } = wake;
+  const at = runtime.clock.now();
+  const earlier = copies(before, text);
+  const noted = { kind, messageKey, resend, approvalRefs, text, earlier, at };
+  runtime.guard.typed = noted;
   if (paste) {
     await tmux.pasteText(text, leading);
     if (!leading()) {
@@ -303,8 +289,8 @@ const typeText = async (pane, text, wake) => {
   // A redraw can hide the first echo. Until we see the rendering, only
   // the literal automatic text can be ours, never an arbitrary paste chip.
   runtime.guard.outstanding = {
-    kind: wake.kind,
-    messageKey: wake.messageKey,
+    kind,
+    messageKey,
     input: text,
     provisional: true,
   };
@@ -321,20 +307,20 @@ const typeText = async (pane, text, wake) => {
     return wake.messageKey ? { before, input: text, chip: '' } : null;
   }
 
-  const { kind, messageKey } = wake;
   runtime.guard.outstanding = { kind, messageKey, input };
+  if (chip) {
+    runtime.guard.typed = { ...noted, chip };
+  }
   return { before, input, chip };
 };
 
 /**
- * @param {Reader} reader - Terminal
+ * @param {Reader} terminal - Terminal
  * @param {string} [recover] - Exact input being recovered
  * @returns {Promise<boolean>} Whether the box is ready for typing
  */
-const prepare = async (
-  { runtime, tmux, capture, unchanged, idle, driver, leading },
-  recover
-) => {
+const prepare = async (terminal, recover) => {
+  const { runtime, capture, unchanged, idle, driver, leading } = terminal;
   /**
    * @param {string} pane - Captured terminal
    * @returns {boolean}
@@ -363,8 +349,11 @@ const prepare = async (
     if (!safe(current) || !leading()) {
       return false;
     }
-    await tmux.sendKeys('C-u');
-    await driver.sleep(driver.typeDelayMs);
+    const { earlier } = runtime.guard.typed ?? {};
+    const emptied = await clearOwn(terminal, { text: recover, earlier });
+    if (!emptied) {
+      return false;
+    }
     const cleared = await capture();
     return idle(cleared);
   }
@@ -378,7 +367,7 @@ const prepare = async (
  * @param {Wake} wake - Revalidate before every attempt
  * @returns {Promise<boolean>} Whether Enter was attempted
  */
-const submitEnter = async (
+export const submitEnter = async (
   { runtime, capture, unchanged, tmux, leading },
   input,
   wake

@@ -110,6 +110,27 @@ export const helperState = async (deps, home) => {
 };
 
 /**
+ * Whether the installed helper checks a release's build provenance: one an
+ * older Vespiary installed does not, until root installs it again.
+ *
+ * @param {Pick<UpdatesDeps, 'readText'>} deps - The system
+ * @param {string} [path] - The helper's package module
+ * @returns {Promise<boolean>} True when it does
+ */
+export const helperChecksProvenance = async (
+  deps,
+  path = SYSTEM_UPDATE_FILES.packageRelease
+) => {
+  try {
+    const source = await deps.readText(path);
+
+    return source.includes("'./release-provenance.mjs'");
+  } catch {
+    return false;
+  }
+};
+
+/**
  * The Node.js binary the installed helper switches, as its config names it.
  *
  * @param {Pick<UpdatesDeps, 'readText'>} deps - The system

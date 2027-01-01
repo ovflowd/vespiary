@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it, mock } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { ageSessions, withStore } from '#test/sessions.mjs';
@@ -311,10 +312,11 @@ describe('system package updates', () => {
   });
 
   it('closes the request when the approval is denied', async () => {
-    const { token } = await daemon.services.tokens.create({
+    const { id, token } = await daemon.services.tokens.create({
       role: 'admin',
       label: 'upgrade',
     });
+    await withStore(daemon, store => allowToken(store, id));
     const asked = await daemon.httpFetch('/api/v1/updates/apply', {
       method: 'POST',
       token,

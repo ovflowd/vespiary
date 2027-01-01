@@ -83,6 +83,36 @@ for (const driver of DRIVERS) {
       assert.equal(gone, null);
     });
 
+    it('ends a link code shown in a group, however it is written', async () => {
+      const { people } = t.services;
+      await people.create({ name: 'Olga', roles: ['owner'] });
+      /** @type {((code: string) => string)[]} */
+      const shapes = [
+        code => `${code.slice(0, 4)}-${code.slice(4)}`,
+        code => `it is ${code.slice(0, 4)} ${code.slice(4).toLowerCase()}`,
+        code => `${code.slice(0, 3)}\u200b${code.slice(3)}`,
+        code => `/link${code}`,
+        code => [...code].join('.'),
+      ];
+      for (const [index, shape] of shapes.entries()) {
+        const { code } = await people.createLinkCode('Olga');
+        const ended = await people.discardLinkCode(shape(code));
+        assert.equal(ended, 1, shape(code));
+        const linked = await people.redeemLinkCode(
+          code,
+          'telegram',
+          String(index + 1)
+        );
+        assert.equal(linked, null);
+      }
+
+      const { code } = await people.createLinkCode('Olga');
+      const ended = await people.discardLinkCode('lunch at noon, anybody?');
+      assert.equal(ended, 0);
+      const linked = await people.redeemLinkCode(code, 'telegram', '99');
+      assert.equal(linked?.name, 'Olga');
+    });
+
     it('redeems codes while an owner is demoted', async () => {
       const { people } = t.services;
       await people.create({ name: 'Olga', roles: ['owner'] });

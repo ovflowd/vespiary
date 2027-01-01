@@ -1,3 +1,5 @@
+import { visibleSource } from './visible-text.mjs';
+
 /**
  * @typedef {object} PatchLine
  * @property {'hunk' | 'add' | 'delete' | 'context' | 'note'} kind - A hunk
@@ -11,7 +13,8 @@ const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/u;
 
 /**
  * The lines of a one-file unified diff with their old and new numbers. The
- * header before the first hunk is left out.
+ * header before the first hunk is left out. Somebody approves what these show,
+ * so nothing in them hides or reorders text.
  *
  * @param {string} patch - `git diff` output for one file
  * @returns {PatchLine[]} The lines
@@ -25,7 +28,8 @@ export const parsePatch = patch => {
   const fragment =
     /^[+-]/u.test(patch) && !/^(?:--- |\+\+\+ |@@ )/mu.test(patch);
   let inHunk = fragment;
-  const raw = patch.endsWith('\n') ? patch.slice(0, -1) : patch;
+  const shown = visibleSource(patch);
+  const raw = shown.endsWith('\n') ? shown.slice(0, -1) : shown;
 
   for (const line of raw ? raw.split('\n') : []) {
     const hunk = HUNK.exec(line);

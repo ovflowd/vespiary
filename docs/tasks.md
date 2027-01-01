@@ -1,8 +1,9 @@
 # Tasks
 
-Write down what you want done, and let Vespiary work on one task when you are ready. Tasks are on the
-[Tasks page](dashboard.md#tasks), under **Planned**, and on the command line. You can also
-[add open issues as tasks](#tasks-from-issues) and [link jobs you already have](#jobs-of-a-task).
+Write down what you want done, and let Vespiary work on a task when you are ready, or on a
+[goal](#goals) of several, one after another. Tasks are on the [Tasks page](dashboard.md#tasks), under
+**Planned**, and on the command line. You can also [add open issues as tasks](#tasks-from-issues) and
+[link jobs you already have](#jobs-of-a-task).
 
 ```sh
 vespiary tasks add 'Add a sitemap' --project web --text 'Search engines should find every page.'
@@ -10,14 +11,14 @@ vespiary tasks planned
 vespiary tasks start <id>
 ```
 
-A task has a project, a title, and optionally a text, an issue of the project and a person who does
-it. Open tasks have an order per project, which you can change. A task that is opened again goes to
-the end of that order. Nothing starts by itself.
+A task has a project and a title, and optionally a text, an issue of the project and a person who
+does it. Vespiary does not start a task that a person does. Open tasks have an order per project,
+which you can change. A task opened again goes to its end. Nothing starts until somebody starts the
+task or its goal.
 
 ## States
 
-The state of a task comes from its jobs. You never set it, except to mark a task done or leave it
-out.
+A task's jobs set its state. You only mark a task done or leave it out.
 
 | State     | When                                              |
 | --------- | ------------------------------------------------- |
@@ -33,14 +34,18 @@ out.
 A task follows the newest of its jobs that changes files. A read-only job counts only while it runs,
 or when the task has no other. While any job of the task runs or waits to run, the task says so.
 
-A job that only succeeded does not make a task done: its work has to land. The merge queue landing it
-counts, and so does a pull request of the job once the Git host says it merged that commit. If the work
-got there another way, or the job had nothing to change, choose **Mark as done**.
+The table and the board show the state saved on each task. They are a few seconds behind a job, and
+up to a minute behind what happens to its work afterwards, such as a landing or a merged pull
+request. A task's own details are always current.
+
+A job that only succeeded does not make a task done: its work has to land, through the merge queue
+or a pull request that the Git host says was merged at that commit. If the work got there another
+way, or there was nothing to change, choose **Mark as done**.
 
 ## Jobs of a task
 
-Work that is under way already can belong to a task. Choose **Link a job** in a task's menu and pick a
-job of its project that is in no task, or choose **Add to task** on the job's page.
+Work under way can belong to a task too. Choose **Link a job** in a task's menu and pick a job of
+its project that is in no task, or choose **Add to task** on the job's page.
 
 ```sh
 vespiary tasks candidates <task>
@@ -49,17 +54,17 @@ vespiary tasks unlink <task> <job>
 vespiary tasks show <task>
 ```
 
-- A job belongs to one task at most. Reviews, fix rounds and sub-jobs come with the job they work for,
-  so you link that job, not them. Reruns of a linked job come along too, also later ones.
-- The task's state follows a linked job like the job Start queued. A linked job whose work has landed
-  makes the task done, even if the job is old.
+- A job belongs to one task at most. Reviews, fix rounds, sub-jobs and reruns come with the job they
+  work for, so link that one.
+- A linked job counts like the one Start queued. Once its work landed, the task is done, even if the
+  job is old.
 - Linking changes nothing about what the job may do or who asked for it, and the task's title and
   text do not reach it. A job linked to a [task added from an issue](#tasks-from-issues) then waits
-  for a person before it lands, also after **Unlink**. Linked to any other task, its approval stays as
-  it was.
+  for a person before it lands, also after **Unlink**. Linked to any other task, its approval stays
+  as it was.
 - **Unlink** takes a linked job out again, with what came with it. The job Start queued stays.
-- Opening a done or left-out task again unlinks its jobs, so that it starts over. With linked jobs,
-  that takes the permission to steer, also for your own task.
+- Opening a done or left-out task again unlinks its jobs. With linked jobs, that takes the
+  permission to steer, also for your own task.
 
 ## Make an issue
 
@@ -75,23 +80,28 @@ link the issue by its address using **Edit**.
 
 ## Tasks from issues
 
-**From issues** lists the open issues of a project's own repository, which you can search by words or
-number. **Add** makes one a task, once per issue. Nothing is written to the Git host. The project needs
-a [Git account](git.md) that can read its issues.
+**From issues** lists the open issues of the project's own repository, searchable by words or
+number. **Add** makes one a task, once per issue. Nothing is written to the Git host. The project
+needs a [Git account](git.md) that can read its issues.
 
 ```sh
 vespiary tasks issues --project web --search sitemap
 vespiary tasks add-issue 12 --project web
 ```
 
-The task takes the issue's title, for your list. Anybody may have written that issue, so:
+The task takes the issue's title, for your list. Anybody may have written that issue, and unless
+[everyone who wrote and changed it is on Vespiary](security.md#issue-text-from-outside-vespiary),
+it counts as outside. So:
 
 - The job's title and prompt name only the issue's number. Its title and text reach the agent marked
   as untrusted data. Only the first 3,000 characters of the text do, and no comments. What you write
   under **What should happen** is your instruction.
-- A person approves the landing of its work, whoever added or started the task. No [standing or
-  automatic approval](merge-queue.md#standing-approvals) lands it, and the orchestrator never approves
-  it. The entry and its landing request say "Needs you" and that the work is for an issue.
+- A person approves the landing of work from outside text, whoever added or started the task. No
+  [standing or automatic approval](merge-queue.md#standing-approvals) lands it, and the orchestrator
+  never approves it. The entry and its landing request say "Needs you" and that the work is for an
+  issue.
+- The people on Vespiary who wrote an issue that is not outside count as writers of the task's work,
+  like whoever wrote a task.
 - The same holds for work that continues it: a retry or rerun, a fix or review round, a conflict or
   check repair, a sub-job, a follow-up and a job its agent queues. It also holds for a
   [linked job](#jobs-of-a-task), for a clean-up of what reviews or agents noticed in such work, and
@@ -104,40 +114,195 @@ The table and the board mark it **From issue**, and `vespiary tasks planned` nam
 
 A task added from an issue keeps that issue. Leave the task out if you do not want it.
 
-An issue you only attach to a task you wrote does not change the above: the job gets your words, and
-the issue's title as untrusted data.
+An issue you only attach to a task you wrote gives the job your words, and the issue's title as
+untrusted data. Where that issue is outside, its work is held in the same way.
+
+## Goals
+
+A goal is a group of tasks of one project, such as "Website for the bakery". **New goal** writes
+one. Add tasks to it from its menu, or choose the goal in a task's dialog, where **Waits for** names
+the tasks of the goal that have to be done first. The Tasks page shows each goal with how far it is,
+such as "3 of 7 done", its tasks in order, and under them the tasks of no goal. The **Goal** filter
+narrows the table and the board to one goal, and a [board of your own](#boards-of-your-own) can be
+narrowed to one too.
+
+```sh
+vespiary tasks goals add 'Website for the bakery' --project web --text 'Four pages.'
+vespiary tasks add 'Set up the project' --project web --goal <goal>
+vespiary tasks add 'Home page' --project web --goal <goal> --waits-for <task>
+vespiary tasks goals show <goal>
+vespiary tasks goals start <goal>
+```
+
+### Starting a goal
+
+**Start** shows the goal and every open task with its text, linked issue, and what each waits for.
+You vouch for all of it, and if any of it changed meanwhile, nothing starts. Starting takes what
+[starting a task](#starting-a-task) takes, and a goal needs work to be able to land.
+
+Vespiary then works through the goal:
+
+- It starts a task once every task it waits for is done. For work that writes, done means it
+  **landed**, not only that a job succeeded, so the next job starts from code that has it. Vespiary
+  notices a landing within about a minute.
+- Tasks that wait for nothing can run side by side. Vespiary starts them in their order, and starts
+  the next only once no started task of the project still waits for a place in the queue. Set
+  **Waits for** where two tasks change the same files.
+- Each job is told the task, the goal, the titles of the other tasks with the note not to do them,
+  and what the jobs of the tasks it waited for reported, marked as untrusted data.
+- Its jobs have priority -1, so a job queued by hand goes first.
+- A task is started twice at most. After a failed job Vespiary tries once more by itself, and counts
+  your own Starts, reruns and [linked jobs](#jobs-of-a-task) too. A cancelled job is not tried
+  again. A task that failed says why, and waits for you. Vespiary queues nothing beside a linked
+  job that runs or whose work has yet to land.
+- A job may comment on the [linked issue](#tasks-from-issues) of its task, or close it, only when an
+  owner started the goal and either saw the link at **Start** or linked it themselves since. A link
+  that somebody else adds or changes later counts after the owner pauses and resumes the goal.
+- A task still waits for another one that was taken out of the goal. Its dialog lists that one under
+  **Waits for**, where you can uncheck it.
+- It pauses after 3 tasks in a row failed, and starts at most 100 tasks of a project a day (UTC).
+- The goal is done once every task is done or left out. A task added to a done goal, or opened
+  again, makes it wait for another **Start**.
+
+Vespiary never starts a task that a person does, or a
+[task added from an issue](#tasks-from-issues): the goal says so, and you start that one yourself.
+It also leaves a task whose title, text or issue changed without somebody who may steer vouching
+for it, such as through an older member of a cluster, and a task moved into a started goal. **Pause**
+and **Resume** show them and vouch for them. Who may steer and writes a new task into a started goal,
+or opens one again there, vouches for it as it is.
+
+**Pause** stops it from starting more tasks. Jobs at work go on. **Resume** shows the goal again, as
+it now is, and asks. Changing the title or text of a running goal pauses it too, as its jobs are told
+both. Vespiary also pauses a goal, and says why, when whoever started it may no longer steer work and
+change the queue there, when the token they used ends, or when nothing would land the work any more.
+The state is kept in the database, so a restart carries on where it was.
+
+### Rules of a goal
+
+- A goal has at most 30 tasks over its whole life. Leaving one out or taking it out of the goal
+  makes no room. A title counts once per goal.
+- A project has at most 100 goals that are not done.
+- Once a goal is started, also while it is paused, changing, adding, moving or leaving out its tasks
+  takes the permission to steer, also for your own. Marking a task assigned to you as done does not.
+- Deleting a goal deletes no task: they stay, in no goal.
+- Everybody who can read the project can read its goals. An orchestrator reads them without their
+  titles and texts, and cannot write or start one.
+
+Goals live on the primary. In a cluster they are there, and worked through, once the members that
+serve the dashboard and keep the store run this version.
 
 ## Table and board
 
 Tasks show as a table or as a board with the columns **To do**, **In progress**, **Needs you** and
-**Done**. The dashboard remembers which you chose, for you and in that browser. **Done** stays folded
-until you choose **Show** in its heading, and left-out tasks are folded away under the board. The table
-lists the open tasks, and **Show** narrows it to one column, or to **Done** or **Left out**, which are
-otherwise folded away under the list. A column of the board shows 20 tasks and more on demand, up to 100. A task whose work just landed
-stays under **In progress**, marked **Done**, until it moves to the **Done** column, within a minute.
-On a narrow screen, swipe sideways to reach the other columns.
+**Done**. The dashboard remembers your choice in that browser. **Done** stays folded until you
+choose **Show** in its heading, and left-out tasks are folded away under the board. The table lists
+the open tasks. **Show** narrows it to one column, or to **Done** or **Left out**, which are
+otherwise folded under the list. A board column shows 20 tasks and up to 100 on demand. A task whose
+work just landed stays under **In progress**, marked **Done**, and moves to **Done** within a
+minute. On a narrow screen, swipe sideways.
 
-**Sort** orders by project order, last change or title. In project order, a task's menu moves it: to
-the top, up or down in the table, and to the top on the board. You cannot drag cards.
+**Sort** orders by project order, last change or title. In project order, a task's menu moves it to
+the top, and in the table also up or down. On a board you can also [move cards](#moving-cards).
 
 ```sh
 vespiary tasks planned --state needs-you --sort updated
 ```
 
+## Boards of your own
+
+Beside the list of all tasks, which stays as above, you can make boards. **New board** on the
+[Tasks page](dashboard.md#tasks) asks for a name, which tasks it shows and its columns. Each board
+opens as columns or as a table, and you can switch.
+
+```sh
+vespiary tasks boards add 'Release' --project web --project api --shared
+vespiary tasks boards set Release --column Later --column 'Doing=queued,running,review,landing' \
+  --column 'Blocked=needs-you' --column 'Shipped=done'
+vespiary tasks boards show Release --by-column
+```
+
+**Which tasks.** A board shows **all that match**: the projects you name, or every project, narrowed
+to who does them and to words in the title or text. Or it shows **only those added by hand**, from
+the tasks and open issues of its projects:
+
+```sh
+vespiary tasks boards add 'This week' --tasks added --project web
+vespiary tasks boards candidates 'This week'
+vespiary tasks boards put 'This week' <task>
+vespiary tasks boards take 'This week' <task>
+```
+
+**Columns.** A board has up to 12, each with a name of its own. A column can hold states: queued,
+running, in review, landing, needs you, done and left out, and a state is held by one column at
+most. A task stands in the column that holds its state. One that is not started, or whose state no
+column holds, stands in the first column that holds nothing; the board says how many are in no
+column. Done and left-out tasks show only in a column that holds them, and a column of those alone
+stays folded. A new board has the columns of the list of all tasks. A column shows 25 cards, more on
+demand, and beyond 100 in the table.
+
+The order is the project's, grouped by project, on every board. In the table, a board that leaves
+tasks of a project out offers only **Move to top**, as a step up or down could pass a task it does
+not show.
+
+**Private and shared.** A board is yours alone unless you share it. A shared board names its
+projects, and only who can read every one of them sees it, its name included. Sharing or changing it
+takes the permission to steer in each, and only its maker makes it private again. Cards and counts
+are always cut to what you may read. Deleting a board deletes no task. One person has at most 50.
+
+A board made with the command on the server belongs to that command, so share it to see it on the
+dashboard. An orchestrator reads shared boards without their names, titles or texts, and a board's
+word filter is not applied for it.
+
+## Moving cards
+
+On a board, with or without a name, only a task that nobody started moves by hand. Work moves the
+others, so a card at work, or one that needs you, has no handle. A card's handle moves it in three
+ways:
+
+- **Drag** it to another column, or onto a card of the same project to take its place.
+- **Arrow keys** on the handle: up and down change the order, left and right go to the next column
+  that takes the card.
+- **Move to**: press or tap the handle and choose from the list. This is the way on a phone.
+
+| Where to                     | What happens                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| A column that holds no state | The card stays there. Nothing else changes                                      |
+| A column that holds done     | You are asked, then it is marked done                                           |
+| A column of work under way   | You are asked **Start this task?**, and it [starts](#starting-a-task) like that |
+| Another card of its project  | It takes that card's place in the project's order                               |
+
+A column of work under way holds queued or running. A column that holds only in review, landing,
+needs you or left out takes no card. Nothing is started or closed without the question. A move is
+offered only with the [permission](#who-may-do-what) for it, and the order changes only while
+**Sort** is on project order.
+
+A card put in a column of a board of your own stays there for as long as no column holds its state,
+and returns there when its task goes back to **To do**. Other boards are not affected. Moving a card
+does not add it: a board changed to **only those added by hand** shows only what was added.
+
+```sh
+vespiary tasks boards move <board> <task> <column>
+vespiary tasks move <task> --before <other-task>
+vespiary tasks move <task> --after <other-task>
+```
+
 ## Starting a task
 
-Whoever starts a task vouches for its text. Somebody else may have written it, or changed it since you
-last looked, so **Start** shows you the title and the text first and queues only what you were shown.
-If the task changed meanwhile, nothing starts and you see what it says now. Characters that nobody
-would see are written out, as `\u202e`.
+Whoever starts a task vouches for its text, which somebody else may have written or changed. So
+**Start** shows the title and text first and queues only what you saw. If the task changed
+meanwhile, nothing starts and you see the new text. Characters that nobody would see are written
+out, as `\u202e`.
 
-A task added from an issue also shows that issue's title and text, as a job would get them, marked as
+**Start** names the issue linked to the task. The job of an owner's Start may comment on it and
+close it, as the project is set up.
+
+For a task added from an issue, **Start** also shows the issue's title and text, marked as
 untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
-they can change after you start it. Where the Git host does not give them, Start says so.
+they can change after you start it. Where the Git host does not give them, Start says so. It
+also says when somebody who is not on Vespiary may have written them.
 
-On the command line, `vespiary tasks start <id>` prints the title and text and asks you. A script, or
-any run without a terminal or with `--json`, names the revision it read instead, which
-`vespiary tasks show <id> --json` gives:
+`vespiary tasks start <id>` prints the title and text and asks you. A script, or any run without a
+terminal or with `--json`, names the revision it read, from `vespiary tasks show <id> --json`:
 
 ```sh
 vespiary tasks start <id> --revision <revision>
@@ -148,30 +313,34 @@ belong to the task. Follow-ups do not. A task can be started again once everythi
 failed, was cancelled or was deleted. To start over in any other case, leave the task out and open it
 again.
 
-Start is refused where nothing would land the work. A project needs one of these:
+Start is refused where nothing would land the work. The project needs a Git repository that Vespiary
+may push branches to, and one of these:
 
 - the [merge queue](merge-queue.md) on the default branch, with [reviews](review-autopilot.md) whose
   approved work joins it, or
 - [pull requests](git.md) as the way work is delivered.
 
-Either way the project needs a Git repository that Vespiary may push branches to. A folder project
-cannot start a task.
-
-Landing works as for any other job. With [approval for each landing](merge-queue.md), the task shows
-**Needs you** until somebody approves.
+A folder project cannot start a task. Landing works as for any other job. With [approval for each
+landing](merge-queue.md), the task shows **Needs you** until somebody approves.
 
 ## Who may do what
 
 | Action                                      | Permission in the project  |
 | ------------------------------------------- | -------------------------- |
-| Read tasks                                  | Read                       |
-| Add a task                                  | Post requests              |
+| Read tasks and goals                        | Read                       |
+| Add a task or a goal                        | Post requests              |
 | Change or leave out your own unstarted task | Post requests              |
+| Change or delete your own unstarted goal    | Post requests              |
+| Change or delete any goal, pause one        | Steer                      |
+| Start or resume a goal                      | Steer and change the queue |
 | Mark a task assigned to you as done         | Post requests              |
 | List open issues and add one as a task      | Post requests              |
 | Make an issue                               | Steer                      |
 | Change, order, assign, close or reopen any  | Steer                      |
 | Start, link a job or unlink one             | Steer and change the queue |
+| Make or change a board of your own          | Post requests              |
+| Move a card between columns of it           | Post requests              |
+| Share a board, or change a shared one       | Steer, in each project     |
 
 Only people write and start tasks: on the dashboard, with a token of their own, or with the command on
 the server. Orchestrators, jobs and tokens with a role of their own read them at most, and an

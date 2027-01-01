@@ -16,12 +16,12 @@ const OPEN = [
 ].join(' ');
 
 /**
- * Why the agent unit is not asked.
+ * Why a launcher's unit is not asked about the daemon's port.
  *
  * @param {BootstrapConfig} config - The bootstrap config
  * @returns {string | null} The reason, or null when it can be asked
  */
-const notAsked = ({ listen, executor }) => {
+export const notAsked = ({ listen, executor }) => {
   if (listen.host === '::') {
     return 'no job could take it: the daemon has it at every address';
   }

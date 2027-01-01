@@ -5,6 +5,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  rename,
   symlink,
   utimes,
   writeFile,
@@ -417,6 +418,98 @@ describe('janitor under disk pressure', () => {
       .join('\n');
     assert.match(notes, /holds a Git repository/);
     assert.match(notes, /\.env/);
+  });
+
+  it('keeps build folders that hold a bare Git repository', async () => {
+    const { dir } = await job('failed', {
+      'notes.txt': 'dirty',
+      'build/app.js': 'x',
+      'packages/a/package.json': '{}',
+      'packages/b/package.json': '{}',
+      'packages/b/build/app.js': 'x',
+    });
+    const nested = join(dir, 'build', 'cache', 'repo.git');
+    const atBuildRoot = join(dir, 'packages', 'a', 'build');
+    await git(['init', '-q', '--bare', nested]);
+    await git(['init', '-q', '--bare', atBuildRoot]);
+    await age(dir, now - 2 * DAY);
+
+    const report = await run({ usedPct: 99 });
+
+    const nestedHead = await exists(join(nested, 'HEAD'));
+    assert.equal(nestedHead, true, 'the nested bare repository stays');
+    const rootHead = await exists(join(atBuildRoot, 'HEAD'));
+    assert.equal(rootHead, true, 'the bare repository at the build root stays');
+    const ordinaryBuild = await exists(join(dir, 'packages/b/build'));
+    assert.equal(ordinaryBuild, false);
+    assert.match(
+      report.actions.find(action => action.path === join(dir, 'build'))?.note ??
+        '',
+      /holds a Git repository/
+    );
+  });
+
+  it('removes build folders where those names are not a repository', async () => {
+    const { dir } = await job('failed', {
+      'notes.txt': 'dirty',
+      'build/HEAD': 'x',
+      'build/objects': 'x',
+      'build/refs': 'x',
+      'packages/a/package.json': '{}',
+      'packages/a/build/HEAD/a': 'x',
+      'packages/a/build/objects/a': 'x',
+      'packages/a/build/refs/a': 'x',
+    });
+    await age(dir, now - 2 * DAY);
+
+    await run({ usedPct: 99 });
+
+    const left = await present(dir, ['build', 'packages/a/build']);
+    assert.deepEqual(left, []);
+  });
+
+  it('keeps a bare repository whose markers are links', async () => {
+    const { dir } = await job('failed', {
+      'notes.txt': 'dirty',
+      'build/app.js': 'x',
+    });
+    const outside = join(t.paths.home, 'store.git');
+    await git(['init', '-q', '--bare', outside]);
+    const linked = join(dir, 'build', 'linked.git');
+    await mkdir(linked);
+    await symlink('refs/heads/main', join(linked, 'HEAD'));
+    await symlink(join(outside, 'objects'), join(linked, 'objects'));
+    await symlink(join(outside, 'refs'), join(linked, 'refs'));
+    await git(['--git-dir', linked, 'rev-parse', '--git-dir']);
+    await age(dir, now - 2 * DAY);
+
+    await run({ usedPct: 99 });
+
+    const found = await exists(join(dir, 'build', 'app.js'));
+    assert.equal(found, true);
+  });
+
+  it('keeps a bare repository that names its common folder', async () => {
+    const { dir } = await job('failed', {
+      'notes.txt': 'dirty',
+      'packages/a/package.json': '{}',
+      'packages/a/build/HEAD': 'ref: refs/heads/main\n',
+      'packages/a/build/commondir': '/nonexistent\n',
+    });
+    const gitDir = join(dir, 'build', 'repo');
+    const common = join(dir, 'build', 'store');
+    await git(['init', '-q', '--bare', common]);
+    await mkdir(gitDir);
+    await rename(join(common, 'HEAD'), join(gitDir, 'HEAD'));
+    await writeFile(join(gitDir, 'commondir'), '../store\n');
+    await git(['--git-dir', gitDir, 'rev-parse', '--git-dir']);
+    await age(dir, now - 2 * DAY);
+
+    await run({ usedPct: 99 });
+
+    const kept = ['build/repo/HEAD', 'build/store/objects', 'packages/a/build'];
+    const left = await present(dir, kept);
+    assert.deepEqual(left, kept);
   });
 
   it('says nothing of an empty folder, which has nothing to free', async () => {

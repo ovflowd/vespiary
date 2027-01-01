@@ -1,0 +1,21 @@
+# The launcher of the review user, which is to keep reviews apart from jobs. No review runs there yet. Only the daemon's
+# user may connect, and the socket is in a folder that no job's unit sees. See docs/security.md#review-user.
+#   sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin vespiary-review
+#   sudo install -m 0644 vespiary-review.socket vespiary-review@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary-review.socket
+
+[Unit]
+Description=Vespiary review launcher (for the review user)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#review-user
+
+[Socket]
+ListenStream=/run/vespiary-agent/review.sock
+SocketUser=vespiary
+SocketGroup=vespiary
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=256
+
+[Install]
+WantedBy=sockets.target

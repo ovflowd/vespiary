@@ -19,6 +19,12 @@ import {
   removeProfile,
   updateProfile,
 } from './profile-routes.mjs';
+import {
+  removeProjectToken,
+  setProjectsAccount,
+  setProjectToken,
+  testProjectToken,
+} from './project-accounts.mjs';
 import { GIT_ACTIONS } from './sensitive-actions.mjs';
 
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -51,6 +57,20 @@ export const manageRoutes = ({ admin, read, whole }) =>
     ['GET', '/git/mappings', whole, listMappings],
     ['PUT', '/git/mappings/:project', admin, setMapping],
     ['DELETE', '/git/mappings/:project', admin, removeMapping],
+    ['PUT', '/git/mappings/:project/tokens/:use', admin, setProjectToken],
+    ['DELETE', '/git/mappings/:project/tokens/:use', admin, removeProjectToken],
+    [
+      'POST',
+      '/git/mappings/:project/tokens/:use/test',
+      admin,
+      testProjectToken,
+    ],
+    [
+      'PUT',
+      '/git/mappings/:project/projects-account',
+      admin,
+      setProjectsAccount,
+    ],
   ]).map(([method, url, preHandler, handler]) => ({
     method,
     url,

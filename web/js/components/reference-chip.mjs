@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { REFERENCE_LOOKUPS } from '../lib/constants.mjs';
 import { cutText } from '../lib/cut.mjs';
 import { html } from '../lib/html.mjs';
+import { limited } from '../lib/limited.mjs';
 import { referenceLabel } from '../lib/references.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { safeHref } from './markdown/urls.mjs';
@@ -13,6 +15,12 @@ import { useFirstIntersection } from './use-first-intersection.mjs';
 /** @import {Reference} from '../lib/references.d.ts' */
 
 const stateMarks = { open: '○', closed: '✓', merged: '⇄', unknown: '↗' };
+
+/**
+ * A page may hold more links than the daemon takes requests at once, and HTTP/2
+ * sends them all, so the lookups take turns.
+ */
+const inTurn = limited(REFERENCE_LOOKUPS);
 
 /**
  * Read metadata only from the daemon, under the current session's access.
@@ -26,7 +34,11 @@ export const resolveReference = async (ref, signal, project) => {
   if (project) {
     params.set('project', project);
   }
-  const response = await api.get(`/references/resolve?${params}`, { signal });
+  const response = await inTurn(async () => {
+    signal.throwIfAborted();
+    const answer = await api.get(`/references/resolve?${params}`, { signal });
+    return answer;
+  });
   return response.item;
 };
 

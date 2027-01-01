@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { noticesFor } from '#access/feeds.mjs';
 import { inboxOwner } from '#access/principal.mjs';
 import { readerOf } from '#api/auth/rights.mjs';
 import { readScope, requestPosterOf } from '#api/auth/scope/visibility.mjs';
@@ -48,6 +49,7 @@ export const statusTools = [
           personId: requestPosterOf(auth),
           owner: inboxOwner(auth),
           admin: auth.role === 'admin',
+          hears: noticesFor(auth),
         },
         ctx.clock.now(),
         args

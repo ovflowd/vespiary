@@ -91,6 +91,8 @@ export interface ApprovalDecision {
   /** The person behind it, and the token they answer through. */
   personId?: string;
   tokenId?: string;
+  /** The switches of that token that counted on what it called. */
+  lent?: string[];
   approve: boolean;
   by: string;
   via: string;

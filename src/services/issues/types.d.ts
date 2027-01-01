@@ -52,6 +52,11 @@ export interface IssueProvider {
     comments?: boolean
   ): Promise<IssueItem | null>;
   search(query: string, kind?: 'pull' | 'issue'): Promise<IssueItem[]>;
+  /**
+   * The host's numbers of everyone who wrote or changed the title or the text,
+   * or null where the host does not say.
+   */
+  writers(kind: 'issue' | 'pull', key: string): Promise<string[] | null>;
   /** A page of the repository's open issues, the latest first. */
   listOpen(query: {
     q: string;
@@ -131,8 +136,14 @@ export type IssueDeps = ServiceDeps & {
 export type ForgeRequest = (
   suffix: string,
   request?: import('#git/http.mjs').HostRequest & {
+    /** A POST that only reads, such as a GraphQL query. */
+    reads?: boolean;
+    /** What a GitHub App token needs, when the path does not tell. */
+    permissions?: Record<string, string>;
     /** Drops what is not wanted before the size of the answer is judged. */
     trim?: (body: unknown) => unknown;
+    /** Told how many records there are in all, NaN when the host does not say. */
+    counted?: (total: number) => void;
   }
 ) => Promise<any>;
 

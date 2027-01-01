@@ -250,6 +250,13 @@ export const registerWebUploadRoute = async (app, ctx) => {
       method: 'PUT',
       url: '/messaging/web/uploads',
       bodyLimit: UPLOAD_HARD_LIMIT,
+      // The waiting files are a count of its own, taken before the body is read.
+      config: {
+        inProgress: {
+          /** @returns {number} None, so it is not counted twice */
+          weigh: () => 0,
+        },
+      },
       /**
        * Checks the caller and the size before the body is read.
        *

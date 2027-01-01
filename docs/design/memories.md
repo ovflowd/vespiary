@@ -1,9 +1,10 @@
 # Memories
 
-The [memory guide](../memories.md) covers the implemented features. Each memory belongs to the install,
-one project or one person. Store an opaque id, scope and owner keys, encrypted
-title, body and tags, source and author, review state, pin, expiry and lifecycle
-timestamps. A join table records job uses without copying content into job rows.
+Status: built as of 0.3.0, in `src/services` (`memory*.mjs`). The [memory guide](../memories.md)
+covers how to use it. Each memory belongs to the install, one project or one person. Store an opaque
+id, scope and owner keys, encrypted title, body and tags, source and author, review state, pin,
+expiry and lifecycle timestamps. A join table records job uses without copying content into job
+rows.
 
 ## Privacy
 
@@ -16,13 +17,15 @@ data and keep private context out of shared conversations.
 
 ## Delivery
 
-1. Ship storage, scoped operations and review, bounded lexical retrieval,
+All six steps are built.
+
+1. Storage, scoped operations and review, bounded lexical retrieval,
    job links, dashboard, CLI, REST and MCP.
-2. Ship [local ranking, job suggestions and Markdown import](../memories.md). Use the same access checks before decryption and ranking.
-   Bind cached vectors to the encrypted content and guard background writes
-   with the previous nonce so a concurrent edit wins. Keep suggestion source
-   jobs separate from retrieval history. Recheck duplicates on import.
-3. Ship learning. Agents suggest facts from their work, linked to the
+2. [Local ranking, job suggestions and Markdown import](../memories.md). Use the same access checks
+   before decryption and ranking. Bind cached vectors to the encrypted content and guard background
+   writes with the previous nonce so a concurrent edit wins. Keep suggestion source jobs separate
+   from retrieval history. Recheck duplicates on import.
+3. Learning. Agents suggest facts from their work, linked to the
    job. The review queue is the Memory page with a count in the sidebar, not a
    [typed request](../dashboard.md#requests): requests close with their job, wait for
    an answer or expire, while a suggestion stays until a person decides. Nothing

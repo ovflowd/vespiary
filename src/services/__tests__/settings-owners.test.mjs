@@ -80,6 +80,7 @@ describe('settings for owners', () => {
       .filter(([section]) => section !== 'providers')
       .map(path => path.join('.'));
     assert.deepEqual(found.toSorted(), [
+      'instance.gitLinkApps',
       'instance.publicUrl',
       'messaging.approvals.inDm',
       'messaging.approvals.inDmKinds',

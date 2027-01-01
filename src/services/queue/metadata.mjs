@@ -1,7 +1,7 @@
 import { GPU_LABEL } from '#config/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
-import { fromJson } from '#store/columns.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor } from '../types.d.ts' */
@@ -14,6 +14,7 @@ import { fromJson } from '#store/columns.mjs';
 export const initialMetadata = input => {
   const metadata = { ...input };
   delete metadata.unfinished;
+  delete metadata.acp;
   delete metadata.accountFailover;
   delete metadata.usedAccountId;
   delete metadata.usedAccountLabel;
@@ -54,6 +55,33 @@ export const initialMetadata = input => {
   delete metadata.agentTries;
   delete metadata.startAfter;
   return metadata;
+};
+
+/**
+ * What a job that starts or ends keeps. The adapter's version stays when a
+ * later attempt runs the CLI, as outside code did see the login.
+ *
+ * @param {Row} row - The job
+ * @param {{ usedAccountId?: string | null, usedAccountLabel?: string | null,
+ * acp?: { version?: string, fallback?: string } }} info - What its node says
+ * @returns {string | null} The column's new text, or the old one with nothing
+ * to add
+ */
+export const runningMetadata = (row, info) => {
+  const { usedAccountId, usedAccountLabel, acp } = info;
+  if (usedAccountId === undefined && !acp) {
+    return /** @type {string | null} */ (row.metadata);
+  }
+  const stored = fromJson(row.metadata, {});
+
+  return toJson({
+    ...stored,
+    ...(usedAccountId !== undefined && {
+      usedAccountId,
+      usedAccountLabel: usedAccountId ? usedAccountLabel : undefined,
+    }),
+    ...(acp && { acp: { ...stored.acp, fallback: undefined, ...acp } }),
+  });
 };
 
 /** Whoever puts a job back in the queue asked for it too, so no token of

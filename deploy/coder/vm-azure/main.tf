@@ -677,6 +677,7 @@ data "cloudinit_config" "user_data" {
       init_script      = base64encode(coder_agent.main.init_script)
       node_version     = var.node_version
       vespiary_version = var.vespiary_version
+      provenance       = base64gzip(file("${path.module}/cloud-init/release-provenance.mjs"))
       accept_terms     = data.coder_parameter.accept_terms.value == "true" ? "--accept-terms" : ""
       agents           = data.coder_parameter.agents.value
       gpu              = data.coder_parameter.gpu.value

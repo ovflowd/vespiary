@@ -1137,9 +1137,16 @@ for (const driver of DRIVERS) {
       const kept = await outcomes(t);
       assert.deepEqual(kept, before);
 
-      // A new remote starts a new queue and leaves this one behind.
-      await t.services.projects.update(project.id, {
-        source: 'https://example.org/moved',
+      // A new remote starts a new queue. Only an owner can confirm the move
+      // while the current queue still holds work that has not landed.
+      const patch = { source: 'https://example.org/moved' };
+      await assert.rejects(t.services.projects.update(project.id, patch), {
+        code: 'E_FORBIDDEN',
+      });
+      await t.services.projects.update(project.id, patch, {
+        confirmLoosening: async ({ sentence }) => {
+          assert.match(sentence, /starts its merge queue empty/);
+        },
       });
       const after = await outcomes(t);
       assert.deepEqual(after, { 1: landed, 2: waiting });

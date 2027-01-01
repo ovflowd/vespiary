@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { noLinesReason, parsePatch } from '../lib/patch.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { useResource } from '../lib/use-resource.mjs';
+import { visibleName, visibleSource } from '../lib/visible-text.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
 import { Markdown } from './markdown.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
@@ -62,7 +63,7 @@ export const PatchTable = ({ patch, path }) => {
 
   return html`<table class="patch">
       <caption class="sr-only">
-        Changes to ${path}
+        Changes to ${visibleName(path)}
       </caption>
       <thead class="sr-only">
         <tr>
@@ -79,6 +80,12 @@ export const PatchTable = ({ patch, path }) => {
     </table>
     ${paging ? html`<${PagingFooter} table paging=${paging} />` : null}`;
 };
+
+/** A byte order mark only says how the file is encoded, and before a heading it
+ * would stop it from being one. The patch still marks it.
+ * @param {string} source - A Markdown file
+ * @returns {string} The file as the preview renders it */
+const previewSource = source => visibleSource(source.replace(/^\ufeff/, ''));
 
 /**
  * What a loaded diff shows: its patch, or why there is none.
@@ -111,7 +118,7 @@ export const DiffContent = ({ diff, path }) => {
     ? html`<${MarkdownDiff}
         key=${path}
         patch=${patch}
-        markdown=${diff.markdown}
+        markdown=${{ ...diff.markdown, source: previewSource(diff.markdown.source) }}
       />`
     : patch;
 };
@@ -160,6 +167,7 @@ export const DiffView = ({ id, file, load }) => {
     [id, file.path]
   );
   let content = null;
+  const path = visibleName(file.path);
 
   if (diff.loading) {
     content = html`<${LoadingStatus} label="Loading the diff…" />
@@ -178,15 +186,15 @@ export const DiffView = ({ id, file, load }) => {
     content = html`<${DiffContent} diff=${diff.data} path=${file.path} />`;
   }
 
-  return html`<section class="diff-view" aria-label=${`Diff of ${file.path}`}>
+  return html`<section class="diff-view" aria-label=${`Diff of ${path}`}>
     <header class="diff-head">
       <${StatusMark} status=${file.status} />
       <div class="diff-file">
-        <code class="diff-path">${file.path}</code>
+        <code class="diff-path">${path}</code>
         ${
           file.oldPath
             ? html`<div class="muted small">
-                from <code>${file.oldPath}</code>
+                from <code>${visibleName(file.oldPath)}</code>
               </div>`
             : null
         }
@@ -195,13 +203,13 @@ export const DiffView = ({ id, file, load }) => {
         compact
         text=${file.path}
         label="Copy path"
-        name=${`Copy path ${file.path}`}
+        name=${`Copy path ${path}`}
       />
     </header>
     <div
       class="diff-body"
       role="region"
-      aria-label=${`Lines of ${file.path}`}
+      aria-label=${`Lines of ${path}`}
       tabindex="0"
     >
       ${content}

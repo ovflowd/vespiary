@@ -156,7 +156,7 @@ export const serviceAccount = async ({ scope, user, home, env, unit }) => {
  * @param {NodeJS.ProcessEnv} env - The environment `id` runs in
  * @returns {Promise<number[]>} The ids of its groups, none when unknown
  */
-const groupsOf = async (name, env) => {
+export const groupsOf = async (name, env) => {
   const result = await runCommand('id', ['-G', '--', name], { env });
 
   return result.code === 0 ? result.stdout.trim().split(' ').map(Number) : [];

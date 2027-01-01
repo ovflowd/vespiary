@@ -46,6 +46,7 @@ import {
   independentReview,
   latestReview,
   latestRound,
+  writersOf,
 } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
 import { clampLimit } from './pagination.mjs';
@@ -424,7 +425,8 @@ const removeOne = async (deps, id, actor, options) => {
  * publicationLineage, workRoot: typeof workRoot, reviewContext: typeof
  * reviewContext, independentReview: typeof independentReview, latestReview:
  * typeof latestReview, latestRound: typeof
- * latestRound, refusals: typeof refusals, list: typeof list, notices: typeof
+ * latestRound, writersOf: typeof writersOf, refusals: typeof refusals, list:
+ * typeof list, notices: typeof
  * notices, count: typeof count, page: typeof page, counts: typeof counts,
  * files: typeof files, readOutput: typeof readOutput, readFile: typeof
  * readFile, readResult: typeof readResult, reportPreview: typeof reportPreview,
@@ -452,6 +454,7 @@ export const createJobsService = (deps, { projects }) =>
       independentReview,
       latestReview,
       latestRound,
+      writersOf,
       refusals,
       list,
       notices,

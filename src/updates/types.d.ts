@@ -245,3 +245,11 @@ export interface ScanContext extends InspectContext {
   now: number;
   force: boolean;
 }
+
+/** The public keys that build provenance is checked against, as PEM. */
+export type SigstoreKeys = {
+  /** Fulcio's intermediate certificate, which signs those of workflows */
+  ca: string;
+  /** The key of the Rekor transparency log */
+  log: string;
+};

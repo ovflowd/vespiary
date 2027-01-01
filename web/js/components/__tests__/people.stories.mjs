@@ -8,7 +8,7 @@ import { ConfirmHost } from '../dialog.mjs';
 import { Roles } from '../forms/person-roles.mjs';
 import { RolePicker } from '../forms/role-picker.mjs';
 import { PersonActions } from '../people/actions.mjs';
-import { PersonGit } from '../people/git.mjs';
+import { GitAccountList, PersonGit, PersonLinks } from '../people/git.mjs';
 import { GroupList } from '../people/groups.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
@@ -67,6 +67,8 @@ export default {
     ProfileIdentities,
     PersonActions,
     PersonGit,
+    PersonLinks,
+    GitAccountList,
     GroupList,
     Roles,
     RolePicker,
@@ -118,6 +120,47 @@ const showPeople = (query, platforms = [], count = 0) => {
 };
 
 /**
+ * An owner sees on each card of the list which Git accounts somebody linked,
+ * as they do chat accounts.
+ *
+ * @type {StoryObj<typeof MessagingPage>}
+ */
+export const LinkedOnTheList = {
+  beforeEach: () => {
+    const previous = location.value;
+    location.value = { path: '/people', query: new URLSearchParams() };
+    const people = ['Rae Kim', 'Sam Ode'].map((name, index) => ({
+      ...person,
+      id: `person_${index}`,
+      name,
+      roles: ['member'],
+      links: [
+        { id: `gl_${index}`, host: 'github.com', login: `login${index}` },
+      ],
+    }));
+    const get = spyOn(api, 'get').mockResolvedValue({
+      people,
+      channels: [],
+      passkeys: [],
+      invites: [],
+    });
+    return () => {
+      location.value = previous;
+      get.mockRestore();
+    };
+  },
+  render: () => html`<${MessagingPage} />`,
+  play: async ({ canvas }) => {
+    for (const [index, name] of ['Rae Kim', 'Sam Ode'].entries()) {
+      const linked = await canvas.findByRole('region', {
+        name: `Linked Git accounts of ${name}`,
+      });
+      await expect(linked).toHaveTextContent(`login${index}`);
+    }
+  },
+};
+
+/**
  * What an owner sees of the Git accounts somebody else connected.
  *
  * @type {StoryObj<typeof MessagingPage>}
@@ -152,7 +195,12 @@ export const OwnGitAccounts = {
             ],
           }
         : {
-            people: [other],
+            people: [
+              {
+                ...other,
+                links: [{ id: 'gl_1', host: 'gitlab.com', login: 'rae.kim' }],
+              },
+            ],
             channels: [{ platform: 'telegram' }],
             passkeys: [],
             invites: [],
@@ -183,6 +231,24 @@ export const OwnGitAccounts = {
     );
     await waitFor(() =>
       expect(api.del).toHaveBeenCalledWith('/people/person_other/git/ga_1')
+    );
+    const linked = await canvas.findByRole('region', {
+      name: 'Linked Git accounts of Rae Kim',
+    });
+    await userEvent.click(
+      within(linked).getByRole('button', {
+        name: 'Remove the linked gitlab.com account of Rae Kim',
+      })
+    );
+    const unlink = await canvas.findByRole('alertdialog');
+    await expect(unlink).toHaveTextContent('Only Rae Kim can link it again');
+    await userEvent.click(
+      within(unlink).getByRole('button', { name: 'Remove' })
+    );
+    await waitFor(() =>
+      expect(api.del).toHaveBeenCalledWith(
+        '/people/person_other/git-links/gl_1'
+      )
     );
     await userEvent.click(
       canvas.getByRole('button', { name: /^Remove person/ })

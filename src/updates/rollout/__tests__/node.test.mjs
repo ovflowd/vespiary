@@ -5,12 +5,75 @@ import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 import { VERSION } from '#core/version.mjs';
+import { AGENT_CLIS } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { KV_NAMESPACE } from '../../constants.mjs';
+import { KV_NAMESPACE, SUPERVISOR } from '../../constants.mjs';
 import { rolloutReport } from '../../schemas.mjs';
 import { requestPath } from '../../system-updates.mjs';
 import { runRelease } from '../node.mjs';
+
+/** @returns {{ id: string, from: string, version: string }} A new update */
+const newUpdate = () => ({
+  id: crypto.randomUUID(),
+  from: VERSION,
+  version: '999.0.0',
+});
+
+it('hands a release only to an installer that checks build provenance', async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
+  const helper = join(dir.path, 'package-release.mjs');
+  const started = join(dir.path, 'started');
+  await writeFile(
+    join(dir.path, 'systemctl'),
+    `#!/bin/sh\necho "$*" >> '${started}'\n`,
+    { mode: 0o755 }
+  );
+  const { env, send } = process;
+  t.after(() => {
+    process.env = env;
+    process.send = send;
+  });
+  const clean = {
+    TMPDIR: dir.path,
+    HOME: dir.path,
+    PATH: `${dir.path}:${AGENT_CLIS}:${dirname(process.execPath)}:/usr/bin:/bin`,
+  };
+  process.env = clean;
+  await using node = await startTestDaemon({ env: clean });
+  const { ctx } = node.daemon;
+  const path = requestPath(node.home);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(helper, "import {} from './system-helper-node.mjs';");
+  const refused = await runRelease(ctx, newUpdate(), helper);
+  assert.equal(refused.state, 'failed');
+  assert.match(
+    refused.detail ?? '',
+    /does not check build provenance: run `sudo vespiary install system-updates.*` on this node/
+  );
+  await assert.rejects(access(path), 'no request for the old helper');
+  await assert.rejects(access(started), 'and it was not started');
+
+  await writeFile(helper, "import {} from './release-provenance.mjs';");
+  const taken = await runRelease(ctx, newUpdate(), helper);
+  assert.equal(taken.state, 'installing', taken.detail);
+  await access(path);
+  await access(started);
+
+  const sent = t.mock.fn(() => true);
+  process.send = sent;
+  // A supervisor from an older image says 1.
+  process.env = { ...clean, VESPIARY_SUPERVISED: '1' };
+  const old = await runRelease(ctx, newUpdate(), helper);
+  assert.equal(old.state, 'failed');
+  assert.match(old.detail ?? '', /pull a newer image/);
+  assert.equal(sent.mock.callCount(), 0);
+
+  process.env = { ...clean, VESPIARY_SUPERVISED: SUPERVISOR };
+  const supervised = await runRelease(ctx, newUpdate(), helper);
+  assert.equal(supervised.state, 'installing', supervised.detail);
+  assert.equal(sent.mock.callCount(), 1);
+});
 
 it('updates a node whose Git is too old for the merge queue', async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
@@ -29,7 +92,7 @@ it('updates a node whose Git is too old for the merge queue', async t => {
   t.after(() => {
     process.env = env;
   });
-  const PATH = `${dir.path}:${dirname(process.execPath)}:/usr/bin:/bin`;
+  const PATH = `${dir.path}:${AGENT_CLIS}:${dirname(process.execPath)}:/usr/bin:/bin`;
   const clean = {
     TMPDIR: dir.path,
     HOME: dir.path,

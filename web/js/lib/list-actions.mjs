@@ -27,13 +27,15 @@ function bulkAction(command, bulk, reload) {
     /** Confirm the snapshot once and preserve each individual request. */
     async run() {
       if (command.confirm) {
+        const verb = command.confirmVerb ?? command.label;
+        const noun = command.noun ?? 'item';
         const ok = await confirmAction({
-          title: `${command.label} ${count} selected?`,
+          title: `${verb} ${bulkQuantity(count, `selected ${noun}`)}?`,
           bulk: {
             description: command.confirm,
             items: targets.map(row => ({ title: row.name ?? row.label })),
           },
-          confirmLabel: `${command.confirmVerb ?? command.label} ${bulkQuantity(count, command.noun ?? 'item')}`,
+          confirmLabel: `${verb} ${bulkQuantity(count, noun)}`,
         });
         if (!ok) {
           return;

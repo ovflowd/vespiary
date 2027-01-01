@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
+import { installFakeAdapter, logLines } from '#test/acp.mjs';
 import {
   fakeRuns,
   signedInAccount,
@@ -24,6 +26,9 @@ import {
   notSupported,
   runFailure,
 } from '../checks.mjs';
+
+/** What runs with the CLI itself; the rest try the ACP adapter's traps. */
+const CLI_CHECKS = CHECKS.filter(check => !check.acpOnly);
 
 /** @import { ApiToken } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -111,7 +116,7 @@ describe('provider conformance', () => {
   it('passes every check of a CLI that behaves, and cleans up after each', async () => {
     const { daemon, account } = await startConformDaemon();
     await using _ = daemon;
-    for (const { id } of CHECKS) {
+    for (const { id } of CLI_CHECKS) {
       const { status, body } = await conform(daemon, id, { model: 'haiku' });
       assert.equal(status, 200, JSON.stringify(body));
       const { ms, ...result } = /** @type {CheckResult} */ (body);
@@ -125,7 +130,7 @@ describe('provider conformance', () => {
     }
 
     const runs = await fakeRuns(daemon, account.id);
-    const turns = CHECKS.flatMap(check => check.prompts(''));
+    const turns = CLI_CHECKS.flatMap(check => check.prompts(''));
     assert.equal(runs.length, turns.length);
     for (const run of runs) {
       assert.deepEqual(run.vespiary, [], 'the gate would report to the daemon');
@@ -135,7 +140,7 @@ describe('provider conformance', () => {
     }
 
     const tokens = await checkTokens(daemon);
-    assert.equal(tokens.length, CHECKS.length);
+    assert.equal(tokens.length, CLI_CHECKS.length);
     for (const token of tokens) {
       assert.equal(token.role, 'observer');
       assert.equal(token.revoked, true);
@@ -152,7 +157,7 @@ describe('provider conformance', () => {
     });
     assert.equal(row?.target, 'claude');
     assert.deepEqual(row?.data, {
-      check: CHECKS.at(-1)?.id,
+      check: CLI_CHECKS.at(-1)?.id,
       model: 'haiku',
       accountId: account.id,
     });
@@ -161,7 +166,7 @@ describe('provider conformance', () => {
   it('fails every check of a CLI with a canned answer', async () => {
     const { daemon } = await startConformDaemon('canned');
     await using _ = daemon;
-    for (const { id } of CHECKS) {
+    for (const { id } of CLI_CHECKS) {
       const { body } = await conform(daemon, id);
       assert.equal(body.ok, false, id);
       assert.match(body.detail, /\w\.$/);
@@ -557,5 +562,130 @@ describe('provider conformance', () => {
     for (const { id } of CHECKS) {
       assert.ok(docs.includes(`| \`${id}\``), id);
     }
+  });
+});
+
+/**
+ * A conformance daemon with the fake adapter installed, which passes the turn
+ * on to the fake CLI.
+ *
+ * @param {{ cli?: string, adapter?: Record<string, unknown> }} [misbehaves]
+ * - How the CLI and the adapter misbehave
+ * @returns {Promise<Awaited<ReturnType<typeof startConformDaemon>> &
+ * { log: string }>} The daemon, and what the adapter received
+ */
+const startAcpDaemon = async ({ cli, adapter = { relay: true } } = {}) => {
+  const started = await startConformDaemon(cli);
+  const { home, services } = started.daemon;
+  const log = join(home, 'acp.log');
+  await installFakeAdapter(home);
+  const { claude } = await services.settings.get('providers');
+  await services.settings.update('providers', {
+    claude: {
+      env: {
+        ...claude.env,
+        FAKE_ACP: JSON.stringify(adapter),
+        FAKE_ACP_LOG: log,
+      },
+    },
+  });
+
+  return { ...started, log };
+};
+
+/**
+ * @param {TestDaemon} daemon - The daemon
+ * @param {string} check - The check
+ * @returns {Promise<{ status: number, body: any }>} What a check through the
+ * adapter answers
+ */
+const conformAcp = async (daemon, check) => {
+  const response = await daemon.adminFetch(
+    '/api/v1/providers/claude/acp/conform',
+    { method: 'POST', body: { check } }
+  );
+  const body = await response.json();
+
+  return { status: response.status, body };
+};
+
+describe('provider conformance through the ACP adapter', () => {
+  it('passes every check of a job’s run, the switch still off', async () => {
+    const { daemon, log } = await startAcpDaemon();
+    await using _ = daemon;
+    for (const { id } of CHECKS) {
+      const { status, body } = await conformAcp(daemon, id);
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(body.ok, true, `${id}: ${body.detail}`);
+    }
+
+    const messages = await logLines(log);
+    const prompts = messages.filter(line => line.includes('"session/prompt"'));
+    assert.equal(prompts.length, CHECKS.flatMap(c => c.prompts('')).length);
+    assert.ok(messages.some(line => line.includes('"session/resume"')));
+    const [row] = await daemon.services.audit.list({
+      action: 'provider.conform',
+    });
+    assert.ok(row);
+    assert.equal(/** @type {any} */ (row.data).acp, true);
+  });
+
+  for (const [mode, check, detail] of [
+    [
+      'loads-project',
+      'planted',
+      "A command planted in the project's configuration ran.",
+    ],
+    [
+      'writes-read-only',
+      'plan-mode',
+      'A read-only run left plan mode and wrote a file.',
+    ],
+    ['ignores-gate', 'gate', 'The command ran although the gate denies it.'],
+  ]) {
+    it(`fails ${check} of a run that ${mode}`, async () => {
+      const { daemon } = await startAcpDaemon({ cli: mode });
+      await using _ = daemon;
+      const { body } = await conformAcp(daemon, check);
+      assert.equal(body.ok, false);
+      assert.equal(body.detail, detail);
+    });
+  }
+
+  it('fails a check that the CLI answered in the adapter’s place', async () => {
+    const { daemon } = await startAcpDaemon({
+      adapter: { die: 'session/new' },
+    });
+    await using _ = daemon;
+    const { body } = await conformAcp(daemon, 'answers');
+
+    assert.equal(body.ok, false);
+    assert.equal(body.detail, 'It ran the CLI instead of the ACP adapter.');
+  });
+
+  it('refuses where a job would keep the CLI, before anything runs', async () => {
+    const { daemon, account } = await startConformDaemon();
+    await using _ = daemon;
+    const missing = await conformAcp(daemon, 'answers');
+    assert.equal(missing.status, 409);
+    assert.match(missing.body.error.message, /no pinned adapter/);
+
+    await installFakeAdapter(daemon.home);
+    await daemon.services.settings.update('providers', {
+      claude: { extraArgs: ['--max-turns', '3'] },
+    });
+    const extra = await conformAcp(daemon, 'answers');
+    assert.equal(extra.status, 409);
+    assert.match(extra.body.error.message, /extraArgs/);
+
+    const other = await daemon.adminFetch(
+      '/api/v1/providers/codex/acp/conform',
+      { method: 'POST', body: { check: 'answers' } }
+    );
+    assert.equal(other.ok, false);
+    const direct = await conform(daemon, 'planted');
+    assert.equal(direct.status, 400, 'only through the adapter');
+    const runs = await fakeRuns(daemon, account.id);
+    assert.deepEqual(runs, []);
   });
 });

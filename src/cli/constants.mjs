@@ -217,11 +217,21 @@ export const AGENT_SOCKET_UNIT = 'vespiary-agent.socket';
 
 export const AGENT_SERVICE_UNIT = 'vespiary-agent@.service';
 
+/** The user deploy/systemd/vespiary-review@.service is to run reviews as. */
+export const REVIEW_USER = 'vespiary-review';
+
+export const REVIEW_SOCKET_UNIT = 'vespiary-review.socket';
+
+export const REVIEW_SERVICE_UNIT = 'vespiary-review@.service';
+
 export const UNIT_DOCS =
   'https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md';
 
 export const AGENT_UNIT_DOCS =
   'https://github.com/ovflowd/vespiary/blob/main/docs/security.md#agent-user';
+
+export const REVIEW_UNIT_DOCS =
+  'https://github.com/ovflowd/vespiary/blob/main/docs/security.md#review-user';
 
 /**
  * What under VESPIARY_HOME a job never needs: the agent unit hides them even
@@ -283,6 +293,12 @@ export const AGENT_HIDDEN_DOTFILES = Object.freeze([
  * as itself.
  */
 export const AGENT_READ_ONLY = Object.freeze(['.local', '.opencode']);
+
+/**
+ * All that the review unit shows of the data directory: where the agent CLIs
+ * are, and in `bin` Vespiary's own signing and hook programs.
+ */
+export const REVIEW_SHOWN = Object.freeze(['.local', '.opencode', 'bin']);
 
 /**
  * What jobs write in the data directory, opened again where it is in one of

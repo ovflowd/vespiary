@@ -140,6 +140,24 @@ export const readyForUse = async (kv, kind, ref, recordUse = true) => {
   return false;
 };
 
+/** Testing a connection again is a use of it: terms accepted for it before
+ * have to be the current ones.
+ * @param {Services['kv']} kv - Shared storage
+ * @param {string} kind - Provider
+ * @param {string} ref - Connection
+ * @returns {Promise<void>} Refused, and noted for the owner, until reviewed
+ */
+export const assertStillReviewed = async (kv, kind, ref) => {
+  const prior = await kv.get(receiptsNamespace, `${kind}:${ref}`);
+  if (!prior) {
+    return;
+  }
+  const ready = await readyForUse(kv, kind, ref);
+  if (!ready) {
+    throw conflict('Review the integration terms in the dashboard');
+  }
+};
+
 /** Keep receipts beyond the lifetime of a challenge or audit entry.
  * @param {Pick<ServiceDeps,'clock'|'tx'|'store'>} deps - Transaction and store
  * @param {Services['kv']} kv - Shared storage
@@ -301,6 +319,27 @@ export const currentReceipt = async (services, item, admin) => {
 };
 
 /**
+ * The tokens entered on single projects, each named with its project.
+ *
+ * @param {Services} services - Accounts and projects
+ * @returns {Promise<{ id: string, hostType: string, label: string }[]>} Them
+ */
+const projectTokens = async services => {
+  const accounts = await services.git.listProjectAccounts();
+  if (!accounts.length) {
+    return [];
+  }
+  const projects = await services.projects.list();
+  const names = new Map(projects.map(project => [project.id, project.name]));
+
+  return accounts.map(({ id, hostType, label, projectId = '' }) => ({
+    id,
+    hostType,
+    label: `${label} of ${names.get(projectId) ?? projectId}`,
+  }));
+};
+
+/**
  * Project only the review targets, without loading test results or resolving
  * project dependencies on every bell poll. A CI pool also has a runner card.
  * @param {Services} services - Current connections
@@ -308,9 +347,10 @@ export const currentReceipt = async (services, item, admin) => {
  * }[]>} Every connection that can need a review.
  */
 const reviewTargets = async services => {
-  const [accounts, git, remotes, pools, settings] = await Promise.all([
+  const [accounts, git, own, remotes, pools, settings] = await Promise.all([
     services.accounts.list(),
     services.git.listAccounts(),
+    projectTokens(services),
     services.fileRemotes.list(),
     services.runners.listPools(),
     services.settings.getAll(),
@@ -322,7 +362,7 @@ const reviewTargets = async services => {
       ref: a.id,
       name: a.label,
     })),
-    ...git.map(a => ({
+    ...[...git, ...own].map(a => ({
       group: 'git',
       kind: a.hostType === 'generic' ? 'git' : a.hostType,
       ref: a.id,

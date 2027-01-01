@@ -107,6 +107,16 @@ import * as confirmationWindow from './111_confirmation_window.mjs';
 import * as convertedTokens from './112_converted_tokens.mjs';
 import * as identityProofs from './113_identity_proofs.mjs';
 import * as linkedJobStatistics from './114_linked_job_statistics.mjs';
+import * as taskStates from './115_task_states.mjs';
+import * as tokenGuard from './116_token_guard.mjs';
+import * as gitLinks from './117_git_links.mjs';
+import * as taskBoards from './119_task_boards.mjs';
+import * as projectGitAccounts from './121_project_git_accounts.mjs';
+import * as boardCardAdded from './122_board_card_added.mjs';
+import * as taskGoals from './123_task_goals.mjs';
+import * as tokenHolds from './124_token_holds.mjs';
+import * as tokenBoxes from './127_token_boxes.mjs';
+import * as jobCommitIndex from './138_job_commit_index.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -221,4 +231,14 @@ export const MIGRATIONS = [
   convertedTokens,
   identityProofs,
   linkedJobStatistics,
+  taskStates,
+  tokenGuard,
+  gitLinks,
+  taskBoards,
+  projectGitAccounts,
+  boardCardAdded,
+  taskGoals,
+  tokenHolds,
+  tokenBoxes,
+  jobCommitIndex,
 ];

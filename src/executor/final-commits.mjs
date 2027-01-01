@@ -3,6 +3,7 @@ import { seal } from '#git/seal.mjs';
 import { leavesDrafts } from '#services/job-model.mjs';
 
 import { resolveCommit } from './branches.mjs';
+import { assistedRewrite } from './commit-message.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { objectId } from './merge-work.mjs';
@@ -320,6 +321,7 @@ const replaceDrafts = async (context, input, options, drafts) => {
       committer: { ...gitUser, email: gitUser.email ?? DEFAULT_GIT_EMAIL },
       sign,
       check,
+      reword: assistedRewrite(input),
     }
   );
   const final = written.get(head);

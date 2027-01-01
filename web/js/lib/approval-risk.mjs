@@ -4,7 +4,7 @@
  * shows nothing. The server reads this for chat notices too.
  */
 
-import { visibleText } from './visible-text.mjs';
+import { visibleName } from './visible-text.mjs';
 
 /** @typedef {'security' | 'bugs'} RiskCategory */
 /**
@@ -271,6 +271,6 @@ export const landingRisk = ({ state, changesProtected }) => {
       )
     : {
         ...security('It changes a file that decides how work is checked'),
-        file: visibleText(path).replaceAll(/[\n\t]/g, '\ufffd'),
+        file: visibleName(path),
       };
 };

@@ -1298,7 +1298,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.version` is the version of SQLite or of the PostgreSQL server, and `store.backupAt` when the last backup was made (`null` when none was). `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `store.searchIndex` is `false` for a PostgreSQL store without the extension `pg_trgm`, or without the right to use it, where searches of jobs and logs read all text. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.version` is the version of SQLite or of the PostgreSQL server, and `store.backupAt` when the last backup was made (`null` when none was). `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `store.searchIndex` is `false` for a PostgreSQL store without the extension `pg_trgm`, or without the right to use it, where searches of jobs and logs read all text. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it. A token with [switches](security.md#switches) gets only the parts its reads cover, and `hidden` names those left out.",
         "responses": {
           "200": {
             "description": "OK",
@@ -5469,7 +5469,7 @@
           "Tasks"
         ],
         "summary": "List the tasks written down",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `goal` narrows to the tasks of one goal, or with `none` to those of no goal. `goalId` is the goal of a task, and `needs` the tasks it waits for. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.",
         "parameters": [
           {
             "name": "project",
@@ -5478,6 +5478,16 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "goal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             }
           },
           {
@@ -5588,7 +5598,7 @@
           "Tasks"
         ],
         "summary": "Write a task down",
-        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nIt goes to the end of its project's list, and nothing runs until somebody starts it. `issue` takes a number such as `#12` or the address of an issue of the project, and a project has each issue once. `person` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nIt goes to the end of its project's list, and nothing runs until somebody starts it, or its goal. `goal` puts it in a goal of the project, and `needs` names up to 10 tasks of that goal it waits for. A started goal takes the right to steer work. `issue` takes a number such as `#12` or the address of an issue of the project, and a project has each issue once. `person` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5619,6 +5629,21 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "needs": {
+                    "default": [],
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
                   }
                 },
                 "required": [
@@ -5697,7 +5722,7 @@
           "Tasks"
         ],
         "summary": "Change a task, or close or reopen it",
-        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a task that changed since is a 409. `stage` marks it `done`, leaves it out as `dropped`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. Whoever may steer work changes every task; whoever added one changes and leaves it out until it is started; whoever it is assigned to marks it done.",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a task that changed since is a 409. `stage` marks it `done`, leaves it out as `dropped`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. `goal` moves it to another goal, or with null out of its goal, which drops what it waited for; `needs` sets that. A started goal does not start a task moved into it until it is paused and started again. In a started goal every change takes the right to steer work, other than marking a task of your own done. Whoever may steer work changes every task; whoever added one changes and leaves it out until it or its goal is started; whoever it is assigned to marks it done.",
         "parameters": [
           {
             "name": "id",
@@ -5755,6 +5780,27 @@
                       }
                     ]
                   },
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "needs": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
                   "stage": {
                     "type": "string",
                     "enum": [
@@ -5799,7 +5845,7 @@
           "Tasks"
         ],
         "summary": "Move a task in its project’s list",
-        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`to` is `top`, `up` or `down`. It takes the right to steer work in the project.",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nNames one of `to` (`top`, `up` or `down`), `before` or `after`, the last two the id of another open task of the same project. It takes the right to steer work in the project.",
         "parameters": [
           {
             "name": "id",
@@ -5826,11 +5872,18 @@
                       "up",
                       "down"
                     ]
+                  },
+                  "before": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "after": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   }
                 },
-                "required": [
-                  "to"
-                ],
                 "additionalProperties": false
               }
             }
@@ -5963,7 +6016,7 @@
           "Tasks"
         ],
         "summary": "Read what Start would queue",
-        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe task's `revision`, `title` and `body` for whoever is about to start it, who vouches for them. For a task added from an issue, `issue` names it and `written` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe task's `revision`, `title` and `body` for whoever is about to start it, who vouches for them. For a task added from an issue, `issue` names it and `written` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. For another task with a linked issue, `linked` names it: a job an owner starts may comment on it and close it. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
         "parameters": [
           {
             "name": "id",
@@ -6000,7 +6053,7 @@
           "Tasks"
         ],
         "summary": "Start a task",
-        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nQueues one job with the task's text, so a second start is a 409. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nQueues one job with the task's text, so a second start is a 409, as is a start of a task that waits for another one. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.",
         "parameters": [
           {
             "name": "id",
@@ -6285,7 +6338,7 @@
           "Tasks"
         ],
         "summary": "Add an open issue as a task",
-        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`issue` is a number such as `#12` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data, and the orchestrator never approves the landing of its work. It takes the right to post requests in the project.",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`issue` is a number such as `#12` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data. Unless everyone who wrote and changed it is on Vespiary, a person approves the landing of its work. It takes the right to post requests in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6329,6 +6382,1190 @@
           "admin"
         ],
         "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards": {
+      "get": {
+        "operationId": "listTaskBoards",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the boards of tasks",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nYour own private boards and the shared ones whose projects you can all read, by name. A board has a `name`, `membership` (`matching` shows what its `projects` and `filter` find, `added` what somebody adds), up to 12 `columns` with the `states` each holds, and the `layout` it opens with, `board` or `table`. `mine` marks the ones you made and `editable` those you may change. An orchestrator gets no names and no words of a filter.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addTaskBoard",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Make a board",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nWithout `columns` it gets `To do`, `In progress`, `Needs you` and `Done`. A task stands in the column that holds its state, an open one else in the first column that holds nothing; a done or left-out one shows only where a column holds that state. A state is held by one column at most. A board is yours alone unless `shared` is true, which needs `projects` by name and the right to steer work in each. `filter.person` is `me`, `nobody` or a person, and `filter.q` looks in titles and texts. It takes the right to post requests, and one person has at most 50 boards.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "shared": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "membership": {
+                    "default": "matching",
+                    "type": "string",
+                    "enum": [
+                      "matching",
+                      "added"
+                    ]
+                  },
+                  "projects": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "filter": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "person": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "q": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "goal": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "states": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "review",
+                              "landing",
+                              "needs-you",
+                              "done",
+                              "left-out"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "layout": {
+                    "default": "board",
+                    "type": "string",
+                    "enum": [
+                      "board",
+                      "table"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards/{id}": {
+      "get": {
+        "operationId": "getTaskBoard",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read one board",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA board you cannot see is answered as a missing one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "patch": {
+        "operationId": "updateTaskBoard",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Change a board",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a board that changed since is a 409. A column sent with its `id` stays that column. Changing a shared board, or sharing one, takes the right to steer work in every project it names, and only its maker makes it private again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "shared": {
+                    "type": "boolean"
+                  },
+                  "membership": {
+                    "type": "string",
+                    "enum": [
+                      "matching",
+                      "added"
+                    ]
+                  },
+                  "projects": {
+                    "anyOf": [
+                      {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "filter": {
+                    "type": "object",
+                    "properties": {
+                      "person": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "q": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "goal": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "states": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "review",
+                              "landing",
+                              "needs-you",
+                              "done",
+                              "left-out"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "layout": {
+                    "type": "string",
+                    "enum": [
+                      "board",
+                      "table"
+                    ]
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      },
+      "delete": {
+        "operationId": "removeTaskBoard",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Delete a board",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nDeletes no task. A shared board takes the right to steer work in every project it names.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards/{id}/tasks": {
+      "get": {
+        "operationId": "listTaskBoardTasks",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the tasks of a board",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA page of the tasks on the board that you can read, each with its `columnId`, the open ones in the order of their projects. `columns` counts the tasks of each, and `unplaced` those open that no column takes. `view=board` gives the first `limit` tasks of every column instead, without their texts. `column`, `project` and `q` narrow it further. An orchestrator gets no titles, texts or names of columns, and neither its search nor the board's is applied.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "board"
+              ]
+            }
+          },
+          {
+            "name": "column",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "order",
+                "updated",
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addTaskBoardTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Add a task to a board",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nFor a board whose `membership` is `added`. The task is of one of the board's projects. It takes what changing the board takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "task"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards/{id}/candidates": {
+      "get": {
+        "operationId": "listTaskBoardCandidates",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the tasks that can be added to a board",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nA page of the open tasks of the board's projects that are not on it, for a board whose tasks are added by hand. It takes what changing the board takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards/{id}/tasks/{taskId}": {
+      "delete": {
+        "operationId": "removeTaskBoardTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Take a task off a board",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nTakes it off a board whose tasks are added by hand, and deletes no task. It takes what changing the board takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards/{id}/tasks/{taskId}/move": {
+      "post": {
+        "operationId": "moveTaskBoardCard",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Put a card in a column",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nPuts a task of the board that nobody started in a column that holds no state; work places the others. It starts and closes nothing. It takes what changing the board takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "column"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals": {
+      "get": {
+        "operationId": "listTaskGoals",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the goals",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA page of the goals that are not done, running ones first, or with `state=done` those done. Each has its `stage`: `draft` until somebody starts it, `open` while Vespiary works through it, `paused` or `done`, and a `reason` when it is paused or nothing of it starts. `total` counts its tasks without those left out, then `done`, `running`, `needsYou` and `leftOut`. `grouped` counts the tasks of all goals by stage, and `finished` the goals done. An orchestrator gets no titles, texts or reasons.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Write a goal down",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nA goal groups tasks of one project, and nothing runs until somebody starts it. Tasks are added with `goal` on the task. Its `body` is told to each job of the goal. It takes the right to post requests in the project, which has at most 100 goals that are not done.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "project",
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals/{id}": {
+      "get": {
+        "operationId": "getTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read one goal with its tasks",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe goal and its `tasks` in their order, each with `waits`, which says why Vespiary does not start it yet, if something besides its state does. `elsewhere` has the tasks they wait for that have left the goal.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "patch": {
+        "operationId": "updateTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Change the words of a goal",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a goal that changed since is a 409. Whoever may steer work changes every goal, others their own until it is started. Changing the title or body of a running goal pauses it until it is started again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      },
+      "delete": {
+        "operationId": "removeTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Delete a goal",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nDeletes no task: its tasks stay, in no goal, and jobs at work go on. Whoever may steer work deletes every goal, others their own until it is started.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals/{id}/start": {
+      "get": {
+        "operationId": "previewTaskGoalStart",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read what starting a goal agrees to",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe goal's words and its open tasks with theirs, in order, each with its linked `issue`, the titles it waits for in `after` and a `note` when Vespiary will not start it. `refusal` says why it cannot be started, and `plan` stands for all that is shown. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "startTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Start or resume a goal",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`plan` is the one you read: anything that changed since is a 409. It takes the right to steer work and to change the queue in the project. Vespiary then starts the open tasks in their order, one job each, as the caller, whose rights it checks again before each one. A task starts once the tasks it needs are done, which for work that writes means landed, and no other started task of the project still waits for a place in the queue. Tasks added from issues or assigned to a person are never started this way. A task whose job failed is started once more, and Vespiary starts at most 100 tasks of a project a day. A job counts as asked for by the caller and by everybody whose words it is told. It may comment on and close a linked issue only when the caller is an owner and saw that link when they started the goal, or linked it themselves since.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "plan"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals/{id}/pause": {
+      "post": {
+        "operationId": "pauseTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Pause a goal",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nNothing more of it starts until it is started again. Jobs at work go on. It takes the right to steer work in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
         "x-vespiary-projects": "scoped"
       }
     },
@@ -8561,6 +9798,18 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "gitLinkApps": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
                       }
                     },
                     "additionalProperties": false
@@ -13070,7 +14319,7 @@
           "Projects"
         ],
         "summary": "See what a project checks and what it can leave out",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held. `suggested` holds the questions nobody answered yet: a check that in `held` changes would have been left out and passed, and takes about `minutes`. `wrongs` lists the newest 20 failures of left-out checks: `check`, `at`, the `commit` of the change and its work as `entry` while that exists, `landed` (false if caught before landing), then `red`, the commit it failed on, and `repair` (`running`, `landed` or `person`) where Vespiary repairs it.",
         "parameters": [
           {
             "name": "id",
@@ -13110,7 +14359,7 @@
           "Projects"
         ],
         "summary": "Change what a project can leave out",
-        "description": "Roles: `admin`, or a person who may `manage` in the project; only an owner may change it.\n\n`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. `alone` sets `skipAlone` of single checks by their `id`: whether one may also be left out of work that lands without a person, which only a check with another `run` than `always` can. Neither `mode` nor `runs` turns it on for the first time, and a check that ran `always` loses it when it gets another `run`. It changes `providerOverrides.checkSteps`, never which checks there are. It takes an owner's passkey on the dashboard. A change that newly lets a check be left out of work that lands without a person is refused to tokens and the CLI on the server. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project; only an owner may change it.\n\n`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. `alone` sets `skipAlone` of single checks by their `id`: whether one may also be left out of work that lands without a person, which only a check with another `run` than `always` can. Neither `mode` nor `runs` turns it on for the first time, and a check that ran `always` loses it when it gets another `run`. It changes `providerOverrides.checkSteps`, never which checks there are. It takes an owner's passkey on the dashboard. A change that newly lets a check be left out of work that lands without a person, or changes a step that may be, is refused to tokens and the CLI on the server. Plans that two wrong choices stopped are tried again only after an owner changes the list on the dashboard. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
         "parameters": [
           {
             "name": "id",
@@ -13186,6 +14435,73 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/check-steps/answer": {
+      "post": {
+        "operationId": "answerCheckQuestion",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Answer whether a check may be left out",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nAnswers one of the `suggested` questions of `GET /projects/:id/check-steps`, named by its `check`. `leaveOut: true` sets the check to `when-it-matters`, which asks for the passkey; `false` keeps it running and the question does not come back. Only a person answers: tokens and the socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "check": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "leaveOut": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "check",
+                  "leaveOut"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/people": {
       "get": {
         "operationId": "listPeople",
@@ -13193,7 +14509,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, `identityNames`, the display name and username behind each by `platform:id`, and `provenIdentities`, the `platform:id` of those that sent a link code and so may approve from chat; anyone else gets `platforms`, the chat platforms that reach the person.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, `identityNames`, the display name and username behind each by `platform:id`, and `provenIdentities`, the `platform:id` of those that sent a link code and so may approve from chat; anyone else gets `platforms`, the chat platforms that reach the person. An admin also gets `links`: the `id`, `host` and `login` of each Git account the person linked to themselves.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13443,7 +14759,7 @@
           "People"
         ],
         "summary": "Read a person",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves, and `links`, as in the list.",
         "parameters": [
           {
             "name": "id",
@@ -13867,6 +15183,54 @@
         ]
       }
     },
+    "/api/v1/people/{id}/git-links/{item}": {
+      "delete": {
+        "operationId": "removePersonGitLink",
+        "tags": [
+          "People"
+        ],
+        "summary": "Remove a Git account a person linked",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nBy the ids of both. What the host shows under that account counts as theirs no more. Only the person can link one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/people/{id}/identities": {
       "post": {
         "operationId": "linkIdentity",
@@ -14075,7 +15439,7 @@
           "Tokens"
         ],
         "summary": "List API tokens",
-        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. `access` is its [switches](security.md#switches), null for one from before them; `switches` is what either shows as switches, and `losesLandings` is true where saving them as shown would end its approving of landings. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get (`convertibleSwitches` is that as switches for you, left out where every switch you hold is open); `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays. `used` is there for a token that was seen: `sources`, the addresses it was used from, latest first, each with the client's name as the caller sent it (`relayed` when the request carried forwarding headers from an address that is not trusted), `activity`, its requests of the last 30 days by kind (`wouldHold` counting those the guard only reported), and `held`, what it refused in the last 7 days and nobody allowed. `reportsUntil` is there while, after an upgrade, an unknown address is only reported. It is saved every few seconds and is no boundary ([security](security.md#the-token-guard)).",
         "parameters": [
           {
             "name": "all",
@@ -14145,6 +15509,43 @@
                       ]
                     }
                   },
+                  "access": {
+                    "description": "Instead of `permissions`: the switches that are on, such as `jobs:read` and `queue:write`, and nothing else is open to it. A write turns on the read beside it. `owner` is everything an owner can do. [The switches](security.md#switches).",
+                    "minItems": 1,
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "jobs:read",
+                        "jobs:write",
+                        "queue:read",
+                        "queue:write",
+                        "requests:read",
+                        "requests:write",
+                        "approvals:read",
+                        "approvals:write",
+                        "landings:write",
+                        "merge:read",
+                        "activity:read",
+                        "memory:read",
+                        "audit:read",
+                        "machines:read",
+                        "machines:write",
+                        "runners:read",
+                        "runners:write",
+                        "projects:read",
+                        "projects:write",
+                        "settings:read",
+                        "settings:write",
+                        "people:read",
+                        "cleanup:write",
+                        "server-approvals:write",
+                        "delete:write"
+                      ]
+                    }
+                  },
                   "person": {
                     "description": "Whose it is, by id or name. On the server only, where the one owner is meant unless given: everybody makes their own.",
                     "type": "string",
@@ -14203,6 +15604,159 @@
         ]
       }
     },
+    "/api/v1/tokens/access": {
+      "get": {
+        "operationId": "getTokenSwitches",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "List the switches of a token",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nThe rows, each with its words and what its `read` and `write` switch lend (`perms`), where they count and what they `need`. `defaults` are on for a new token, `held` are the ones the caller can turn on, and `owner` says whether they may give everything an owner can do.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/tokens/{id}": {
+      "patch": {
+        "operationId": "editToken",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "Change the switches of a token",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nYour own token; the server changes anybody’s. It keeps its value, and what it had open ends. A change that lets it reach more takes your passkey; taking away takes none. No token can, an owner’s neither. Versions from before switches refuse the token from then on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "access": {
+                    "minItems": 1,
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "jobs:read",
+                        "jobs:write",
+                        "queue:read",
+                        "queue:write",
+                        "requests:read",
+                        "requests:write",
+                        "approvals:read",
+                        "approvals:write",
+                        "landings:write",
+                        "merge:read",
+                        "activity:read",
+                        "memory:read",
+                        "audit:read",
+                        "machines:read",
+                        "machines:write",
+                        "runners:read",
+                        "runners:write",
+                        "projects:read",
+                        "projects:write",
+                        "settings:read",
+                        "settings:write",
+                        "people:read",
+                        "cleanup:write",
+                        "server-approvals:write",
+                        "delete:write"
+                      ]
+                    },
+                    "description": "The switches that are on from now, all of them. A token from before switches then has these instead of its list."
+                  }
+                },
+                "required": [
+                  "access"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "revokeToken",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "Revoke an API token",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/tokens/{id}/convert": {
       "post": {
         "operationId": "convertToken",
@@ -14230,6 +15784,43 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "access": {
+                    "description": "Instead of `permissions`: the switches it gets, no more than its role had.",
+                    "minItems": 1,
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "jobs:read",
+                        "jobs:write",
+                        "queue:read",
+                        "queue:write",
+                        "requests:read",
+                        "requests:write",
+                        "approvals:read",
+                        "approvals:write",
+                        "landings:write",
+                        "merge:read",
+                        "activity:read",
+                        "memory:read",
+                        "audit:read",
+                        "machines:read",
+                        "machines:write",
+                        "runners:read",
+                        "runners:write",
+                        "projects:read",
+                        "projects:write",
+                        "settings:read",
+                        "settings:write",
+                        "people:read",
+                        "cleanup:write",
+                        "server-approvals:write",
+                        "delete:write"
+                      ]
+                    }
+                  },
                   "permissions": {
                     "description": "What it may do as its person, never more than its role had: none for `observer`; `ask`, `request`, `queue`, `steer` and `operate` for `operator`; anything for `admin`. All of that unless given.",
                     "maxItems": 9,
@@ -14297,14 +15888,14 @@
         ]
       }
     },
-    "/api/v1/tokens/{id}": {
-      "delete": {
-        "operationId": "revokeToken",
+    "/api/v1/tokens/{id}/allow": {
+      "post": {
+        "operationId": "allowToken",
         "tags": [
           "Tokens"
         ],
-        "summary": "Revoke an API token",
-        "description": "Role `admin`, or anybody's dashboard session for what is their own.",
+        "summary": "Let a token act from an address",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nWhat the [token guard](security.md#the-token-guard) held there then goes through. The token was used or held at the address before. No token can do this, whatever it may do: an owner, or the person the token belongs to, does, with a passkey.",
         "parameters": [
           {
             "name": "id",
@@ -14317,6 +15908,28 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "The address, as the list of tokens shows it."
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "No Content"
@@ -14325,6 +15938,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -17039,6 +18657,179 @@
                       "tools",
                       "resumes",
                       "gate"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "check"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/providers/{id}/acp": {
+      "get": {
+        "operationId": "getProviderAcp",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Read the ACP adapter switch",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nOnly `claude` has an adapter. `enabled` is the switch of the whole cluster, off until an owner turns it on. `version` is the adapter this release pins, and `installed` says whether the node that answers has it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      },
+      "put": {
+        "operationId": "setProviderAcp",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Switch the ACP adapter on or off",
+        "description": "Roles: `admin`.\n\nTurns running author jobs through the adapter on or off, on every node that has it installed (`vespiary install acp claude`). Turning it on needs a fresh passkey confirmation, as the adapter is outside code that sees the login. Reviews, the orchestrator and the merge queue keep the CLI. Audited as `provider.acp`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/providers/{id}/acp/conform": {
+      "post": {
+        "operationId": "conformProviderAcp",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Run one conformance check through the ACP adapter",
+        "description": "Roles: `admin`.\n\nAs `POST /providers/:id/conform`, with the run going through the ACP adapter as a job would, and two checks more: `planted` and `plan-mode`. Only `claude` has an adapter. A run that falls back to the CLI fails the check. It works while the switch is off, so the adapter can be checked before jobs use it. Needs a fresh passkey confirmation, as the adapter sees the login. A 409 also when a job of this node would not use the adapter.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "check": {
+                    "type": "string",
+                    "enum": [
+                      "answers",
+                      "writes",
+                      "read-only",
+                      "tools",
+                      "resumes",
+                      "gate",
+                      "planted",
+                      "plan-mode"
                     ]
                   },
                   "model": {
@@ -22307,7 +24098,7 @@
           "Git"
         ],
         "summary": "List the project mappings",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEach project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEach project's account and profile, its own tokens (`projectAccounts`, without the secret) and its GitHub Projects account. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -22437,6 +24228,261 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/mappings/{project}/tokens/{use}": {
+      "put": {
+        "operationId": "setProjectToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Store a token for one project",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nFor `git` the project clones and pushes with it, for `github-projects` its GitHub Projects are read with it. It replaces the project’s token of that use, is not offered anywhere else, is removed with the project and is tested at once. The token is never returned.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "use",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git",
+                "github-projects"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accepted": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "secret",
+                  "challengeId",
+                  "accepted",
+                  "termsVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "removeProjectToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Remove a project's own token",
+        "description": "Roles: `admin`.\n\nThe project goes back to the default.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "use",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git",
+                "github-projects"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/mappings/{project}/tokens/{use}/test": {
+      "post": {
+        "operationId": "testProjectToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Test a project's own token",
+        "description": "Roles: `admin`.\n\nAsks the host again what the stored token may do, and records the result on it.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "use",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git",
+                "github-projects"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/mappings/{project}/projects-account": {
+      "put": {
+        "operationId": "setGitProjectsAccount",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Set a project's GitHub Projects account",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nA GitHub account that is shared or the project's own; `null` for the account the project uses. `projectsNote` says what the account's last test shows it lacks. Nothing reads GitHub Projects yet.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "account": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "account"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -23732,6 +25778,69 @@
                     }
                   }
                 },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/labels": {
+      "patch": {
+        "operationId": "setNodeLabels",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Set a satellite's labels",
+        "description": "Roles: `admin`.\n\nReplaces every label, as `{ \"labels\": [\"gpu\"] }`. A satellite brings its labels when it first joins; what it sends later is not used. Other nodes are refused: they take theirs from their own `cluster.labels`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "labels": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "required": [
+                  "labels"
+                ],
                 "additionalProperties": false
               }
             }
@@ -25238,6 +27347,9 @@
                       ]
                     }
                   },
+                  "agentTrailer": {
+                    "type": "boolean"
+                  },
                   "providerLimits": {
                     "type": "object",
                     "propertyNames": {
@@ -25621,6 +27733,21 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "acp": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "fallback": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -26138,6 +28265,21 @@
                   "gateFailureSummary": {
                     "type": "string",
                     "maxLength": 1200
+                  },
+                  "acp": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "fallback": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "kind": {
                     "type": "string",
@@ -30993,6 +33135,193 @@
         ],
         "summary": "Remove a name you commit as",
         "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/links": {
+      "get": {
+        "operationId": "getOwnGitLinks",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Read the Git accounts you linked",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\n`links` with the host and your login there, and the `hosts` you can link on: `via` is `code` for a sign-in with a code, `redirect` for one the browser goes to the host for.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      },
+      "post": {
+        "operationId": "linkOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Sign in at a host to link your account there",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nProves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes; once done, its `accountId` is the link and `login` the account. Its code ends after 5 minutes. A `redirect` host answers the `url` to open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/links/finish": {
+      "post": {
+        "operationId": "finishOwnGitLink",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Finish the sign-in a host sent you back from",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nWith the `code` and `state` of the address it sent you to. Answers your links, with the new one named in `linked`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "state": {
+                    "type": "string",
+                    "pattern": "^vgs_[\\w-]{43}$"
+                  }
+                },
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/links/{id}": {
+      "delete": {
+        "operationId": "unlinkOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Remove a Git account you linked",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.",
         "parameters": [
           {
             "name": "id",

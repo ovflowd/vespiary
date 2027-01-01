@@ -73,15 +73,42 @@
   width: 4rem;
 }
 .people-table.tokens-table thead th:first-child {
-  width: 22%;
+  width: 19%;
 }
 /* Whose it is and what it allows, counted from the end: one's own list has no
    column for the first. */
 .tokens-table thead th:nth-last-child(6):not(:first-child) {
-  width: 17%;
+  width: 14%;
 }
 .tokens-table thead th:nth-last-child(5) {
+  width: 19%;
+}
+/* Holds the addresses a token was used from. */
+.tokens-table thead th:nth-last-child(3) {
   width: 22%;
+}
+.token-sources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.token-held {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A token's name goes on with the sentence, unlike the notice's title. */
+.token-held strong {
+  display: inline;
+}
+.token-held li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  margin-block-start: 0.5rem;
 }
 .audit-list thead th:first-child {
   width: 7.5rem;
@@ -133,9 +160,10 @@
     flex-wrap: wrap;
     gap: 0.25rem 0.5rem;
   }
-  /* Leaves room for the button, or the badge in its place, on the same line. */
+  /* Leaves room for the buttons, or the badge in their place, on the same
+     line. */
   .tokens-table tr > [data-label='Label'] {
-    max-width: calc(100% - 6rem);
+    max-width: calc(100% - 7rem);
   }
   .tokens-table tr > [data-label='Actions'] {
     order: 1;
@@ -150,6 +178,16 @@
   }
   .tokens-table tr > :is([data-label='Last used'], [data-label='Ends']) {
     order: 3;
+  }
+  .tokens-table tr > [data-label='Last used']:has(.token-sources) {
+    flex: 1 0 100%;
+  }
+  /* On a line of their own, so nothing to set apart from. */
+  .tokens-table
+    tr
+    > [data-label='Last used']:has(.token-sources)
+    ~ [data-label='Ends']::before {
+    content: 'Ends ';
   }
   .tokens-table
     tr

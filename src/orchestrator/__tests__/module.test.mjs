@@ -3,6 +3,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { parseSse } from '#cli/sse.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -35,7 +36,7 @@ describe('orchestrator module routes', () => {
           getProvider: () => provider,
           sleep: async () => {},
           tickMs: 0,
-          env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+          env: { PATH: SYSTEM_PATH, HOME: '/home/test' },
         }),
       ],
     });
@@ -363,7 +364,7 @@ describe('the console of headless orchestrators', () => {
           spawn,
           tickMs: 0,
           wakeDebounceMs: 0,
-          env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+          env: { PATH: SYSTEM_PATH, HOME: '/home/test' },
         }),
       ],
     });
@@ -486,7 +487,7 @@ describe('orchestrators routes', () => {
           getProvider: () => provider,
           sleep: async () => {},
           tickMs: 0,
-          env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+          env: { PATH: SYSTEM_PATH, HOME: '/home/test' },
         }),
       ],
     });

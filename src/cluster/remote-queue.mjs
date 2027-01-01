@@ -22,6 +22,7 @@ import {
   ROLLOUT_FEATURE,
   MEMORY_POOL_FEATURE,
   CPU_FEATURE,
+  AGENT_TRAILER_FEATURE,
   HELD_PROJECTS_FEATURE,
   PRIMARY_RULES_FEATURE,
   TERMS_FEATURE,
@@ -298,11 +299,14 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
 /**
  * @param {LeaseRequest} request - Which projects the node asks for
  * @param {string[] | null} features - What the primary serves; an older one
- * refuses a lease that names held projects
- * @returns {Pick<LeaseRequest, 'projects' | 'heldProjects'>} What it is told
+ * refuses a lease that names held projects, or says that this node fills in
+ * `{agent}`
+ * @returns {Pick<LeaseRequest, 'projects' | 'heldProjects'> & {
+ * agentTrailer?: true }} What it is told
  */
 const projectsOffer = ({ projects, heldProjects }, features) => ({
   projects,
+  agentTrailer: features?.includes(AGENT_TRAILER_FEATURE) || undefined,
   heldProjects:
     features?.includes(HELD_PROJECTS_FEATURE) && heldProjects?.length
       ? heldProjects
@@ -361,6 +365,7 @@ const leasedJob = (result, baseUrl, request) => {
   return {
     ...result.job,
     firstFixModel: result.firstFixModel,
+    ...(result.acp === true && { acp: true }),
     ...(ownChecks && { ownChecks }),
     project: withOwnRules(result, request.rules),
     agent: reachableAccess(baseUrl, result.agent),

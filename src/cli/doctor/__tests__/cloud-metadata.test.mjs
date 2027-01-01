@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { METADATA_DENY, UNIT_METADATA_DENY } from '#core/constants.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 
 import { cli, fakeBin, tempDir } from '../../__tests__/fixtures/cli.mjs';
 import { installService } from '../../service.mjs';
@@ -47,7 +48,7 @@ describe('cloud metadata on this machine', () => {
       `# nameserver 169.254.169.254\n${servers.map(server => `nameserver ${server}\n`).join('')}search corp.test\n`
     );
 
-    return { env: { PATH: `${bin}:/usr/bin:/bin` }, resolvConf };
+    return { env: { PATH: `${bin}:${SYSTEM_PATH}` }, resolvConf };
   };
   const both = [UNIT_METADATA_DENY, UNIT_METADATA_DENY];
 
@@ -64,7 +65,7 @@ describe('cloud metadata on this machine', () => {
       user: userInfo().username,
       home: join(temp.dir, 'home'),
       listen: { host: '127.0.0.1', port: 7700 },
-      env: { PATH: '/usr/bin:/bin', HOME: temp.dir },
+      env: { PATH: SYSTEM_PATH, HOME: temp.dir },
       resolvConf,
     };
   };
@@ -130,6 +131,22 @@ describe('cloud metadata on this machine', () => {
     }
   });
 
+  it("asks the review user's unit too, where there is one", async () => {
+    const dir = join(temp.dir, 'review');
+    const bin = await fakeBin(dir, {
+      systemctl: `for unit in "$@"; do case "$unit" in
+vespiary.service | vespiary-agent@*) printf 'LoadState=loaded\\n%s\\n\\n' '${UNIT_METADATA_DENY}' ;;
+vespiary-review@*) printf 'LoadState=loaded\\nIPAddressDeny=\\n\\n' ;;
+esac; done`,
+    });
+    const resolvConf = join(dir, 'resolv.conf');
+    await writeFile(resolvConf, 'nameserver 127.0.0.53\n');
+    const env = { PATH: `${bin}:${SYSTEM_PATH}` };
+    const check = await cloudMetadataCheck({ env, resolvConf });
+    assert.equal(check.status, 'warn');
+    assert.match(check.detail, /169\.254\.0\.0\/16/);
+  });
+
   it("takes a router's link-local nameserver, which the units do reach", async () => {
     const router = await machine(both, ['fe80::1%eth0']);
     const check = await cloudMetadataCheck(router);
@@ -192,7 +209,7 @@ describe('cloud metadata on this machine', () => {
       ],
       {
         env: {
-          PATH: `${bin}:/usr/bin:/bin`,
+          PATH: `${bin}:${SYSTEM_PATH}`,
           HOME: temp.dir,
           VESPIARY_HOME: join(temp.dir, 'home'),
         },

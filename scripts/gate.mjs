@@ -13,7 +13,7 @@ import {
   selection,
   SUITE_TIMEOUT_MINUTES,
 } from './affected.mjs';
-import { fileSummary, unfinished } from './gate-progress.mjs';
+import { fileSummary, reporterOptions, unfinished } from './gate-progress.mjs';
 
 /** @import { SpawnSyncReturns } from 'node:child_process' */
 
@@ -179,7 +179,7 @@ async function run(step, selected, known) {
       '--reporter=./scripts/gate-stories.mjs'
     );
   } else if (step.startsWith('test')) {
-    env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gate-node.mjs --test-reporter-destination="${path}"`;
+    env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} ${reporterOptions(path)}`;
   }
   const child = spawnSync(process.execPath, args, {
     env,

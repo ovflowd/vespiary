@@ -106,6 +106,8 @@ export const renewedGuardState = (state, now) => ({
   ...initialGuardState(now),
   lastRestartAt: state.lastRestartAt,
   doctor: state.doctor,
+  // A new session ends the alert only once it can be woken.
+  blocked: state.blocked,
   alerts: state.alerts,
   recoveredKeys: state.recoveredKeys,
 });

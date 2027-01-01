@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
+import { KV, OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import {
   forbidden,
   notFound,
@@ -27,11 +27,13 @@ import {
 import { noteUse } from './note-use.mjs';
 import { lockPeople, runLocked } from './people-basics.mjs';
 import {
+  accessOf,
   createFor,
   createOAuth,
   digestOf,
   holderOf,
   insertToken,
+  narrowedDigest,
 } from './person-tokens.mjs';
 import { grants, peopleBehind } from './token-askers.mjs';
 import {
@@ -42,6 +44,7 @@ import {
   seenAs,
   storedAsPerson,
 } from './token-convertible.mjs';
+import { edit } from './token-edit.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -56,7 +59,11 @@ import {
  * } from './types.d.ts'
  */
 
-const TOKEN_FORMAT = /^vsp_([a-z]+_[0-9a-z]+)_([A-Za-z0-9_-]{20,})$/;
+/**
+ * A token as it is sent. Its secret takes no `:`, so none can spell what the
+ * digest of a narrowed token is made of.
+ */
+export const TOKEN_FORMAT = /^vsp_([a-z]+_[0-9a-z]+)_([A-Za-z0-9_-]{20,})$/;
 
 const NOTE_USE = 'UPDATE api_tokens SET last_used_at = ? WHERE id = ?';
 
@@ -66,6 +73,13 @@ const createSchema = z.strictObject({
   role: z.enum(TOKEN_ROLES),
   ttl: z.number().int().min(1000).nullable().optional(),
   scope: z.string().min(1).max(200).nullable().optional(),
+  signIn: z
+    .strictObject({
+      grantId: z.string(),
+      clientId: z.string(),
+      approvedById: z.string().nullable(),
+    })
+    .optional(),
 });
 
 /**
@@ -86,6 +100,7 @@ const toToken = row => ({
   revoked: fromFlag(row.revoked),
   ...(fromFlag(row.retired) && { retired: true }),
   permissions: fromJson(row.permissions, null),
+  access: accessOf(row) ?? null,
   ...(row.holder_id && {
     person: { id: row.holder_id, name: row.owner_name },
   }),
@@ -200,9 +215,10 @@ const verify = async (deps, token) => {
 
   const row = await store.get('SELECT * FROM api_tokens WHERE id = ?', [id]);
   const expected = Buffer.from(row?.token_hash ?? digestOf('missing'), 'hex');
+  const stored = digestOf(secret, storedAsPerson(row));
   const equal = timingSafeEqual(
     expected,
-    Buffer.from(digestOf(secret, storedAsPerson(row)), 'hex')
+    Buffer.from(accessOf(row) ? narrowedDigest(stored) : stored, 'hex')
   );
 
   if (!row || !equal) {
@@ -296,7 +312,7 @@ const list = async ({ store, clock }, query = {}) => {
   const rows = await store.all(
     `SELECT t.id, t.label, t.role, t.scope, t.created_at, t.last_used_at,
             t.expires_at, t.revoked, t.retired, t.owner_id, t.permissions,
-            t.person_id, p.id AS holder_id, p.name AS owner_name,
+            t.areas, t.person_id, p.id AS holder_id, p.name AS owner_name,
             j.id AS job_id, j.title AS job_title, j.state AS job_state
        FROM api_tokens t
        LEFT JOIN people p ON p.id = COALESCE(t.person_id, t.owner_id)
@@ -429,7 +445,10 @@ export const revokeAudited = async (deps, rows, why) => {
       data: {
         label: row.label,
         ...(row.person_id
-          ? { permissions: fromJson(row.permissions, []) }
+          ? {
+              permissions: fromJson(row.permissions, []),
+              access: accessOf(row),
+            }
           : { role: row.role }),
         ...why(row),
       },
@@ -452,7 +471,7 @@ const revokeOwned = async (deps, endOf) => {
   const { store, clock } = deps;
   const rows = await store.all(
     `SELECT t.id, t.label, t.role, t.scope, t.owner_id, t.person_id,
-            t.permissions, t.last_used_at, b.value AS bound_node
+            t.permissions, t.areas, t.last_used_at, b.value AS bound_node
        FROM api_tokens t
        LEFT JOIN kv b ON b.namespace = ? AND b.key = t.id
       WHERE t.revoked = 0
@@ -542,7 +561,7 @@ const revokeOrphans = deps =>
 
 /**
  * Deletes revoked and long-expired tokens, and the node bindings, platforms,
- * join codes and SSH connections of tokens that are gone.
+ * join codes, SSH connections and sign-ins of tokens that are gone.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns {Promise<number>} How many tokens were deleted
@@ -555,8 +574,8 @@ const prune = ({ store, tx, clock }) =>
     );
 
     await store.run(
-      'DELETE FROM kv WHERE namespace IN (?, ?, ?, ?) AND key NOT IN (SELECT id FROM api_tokens)',
-      [TOKEN_BINDINGS, TOKEN_PLATFORMS, JOIN_CODES, FORWARDS]
+      'DELETE FROM kv WHERE namespace IN (?, ?, ?, ?, ?) AND key NOT IN (SELECT id FROM api_tokens)',
+      [TOKEN_BINDINGS, TOKEN_PLATFORMS, JOIN_CODES, FORWARDS, KV.access]
     );
 
     return result.changes;
@@ -569,7 +588,7 @@ const prune = ({ store, tx, clock }) =>
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns {BoundOperations<{ create: typeof create,createOAuth:typeof createOAuth, createFor: typeof
- * createFor, verify: typeof verify, lookup: typeof lookup, peopleBehind: typeof
+ * createFor, edit: typeof edit, verify: typeof verify, lookup: typeof lookup, peopleBehind: typeof
  * peopleBehind, converted: typeof converted, list: typeof list, get: typeof get, revoke: typeof revoke,
  * revokeScope: typeof revokeScope, revokeOrphans: typeof revokeOrphans, prune:
  * typeof prune }>} The token operations bound to these dependencies.
@@ -579,6 +598,7 @@ export const createTokensService = deps =>
     create,
     createOAuth,
     createFor,
+    edit,
     verify,
     lookup,
     peopleBehind,

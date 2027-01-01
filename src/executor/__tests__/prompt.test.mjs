@@ -483,3 +483,22 @@ it('names advisory push commands without making them required', () => {
   assert.match(text, /runs `npm test` here and commits only if it passes/);
   assert.match(text, /also runs `lint`.*warning/);
 });
+
+it('has the work left for Vespiary where commits name the agent', () => {
+  const assisting = {
+    ...project,
+    providerOverrides: { commitTrailers: { 'Assisted-by': '{agent}' } },
+  };
+  const input = {
+    job: job({ kind: 'agent' }),
+    workspace: workspace({}),
+    push: true,
+  };
+  const text = promptText(paths, { ...input, project: assisting });
+  assert.match(text, /names the agent.*Leave your changes uncommitted/);
+  assert.match(text, /Add no Co-Authored-By or Assisted-by lines/);
+  assert.doesNotMatch(text, /Commit there/);
+  const usual = promptText(paths, { ...input, project });
+  assert.match(usual, /Commit there or leave changes uncommitted/);
+  assert.doesNotMatch(usual, /Co-Authored-By/);
+});

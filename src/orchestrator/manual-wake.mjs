@@ -33,12 +33,14 @@ const agentWorking = async driver => {
 /**
  * @param {TmuxDriver} driver - Interactive session
  * @param {string} line - Manual nudge
- * @param {PendingWork['requests']} requests - Delivered queue
+ * @param {object} wake - What goes with the line
+ * @param {PendingWork['requests']} wake.requests - Delivered queue
+ * @param {{line: string, by: string, reason: string}} [wake.resend] - Admin's words
  * @param {() => Promise<void>} onReply - Record a successful nudge
  * @returns {Promise<boolean>} False when nothing was typed because the agent is
  * working, so the caller can deliver it later
  */
-const typeNudge = async (driver, line, requests, onReply) => {
+const typeNudge = async (driver, line, { requests, resend }, onReply) => {
   const alive = await driver.tmux.hasSession();
   if (!alive) {
     throw conflict('the orchestrator session is not running');
@@ -46,6 +48,7 @@ const typeNudge = async (driver, line, requests, onReply) => {
   const typed = await driver.typeLine(line, {
     kind: 'direct',
     requests,
+    resend,
     onReply,
   });
   if (typed === 'uncertain') {
@@ -78,20 +81,20 @@ export const manualWake = async (tmux, headless, { by, text }) => {
   const pending = await runtime.gatherPending();
   const line = nudgeLine({ by, text }, pending);
   const reason = text ? 'message' : 'manual';
+  const message = { line: text ? adminLine(by, text) : line, by, reason };
   /** Keep the line for the next moment it can be typed.
    * @returns {Promise<void>} Once stored */
-  const queued = () =>
-    queueMessage(runtime, {
-      line: text ? adminLine(by, text) : line,
-      by,
-      reason,
-    });
+  const queued = () => queueMessage(runtime, message);
   if (runtime.session?.mode === 'headless') {
     await queued();
     headless.wake();
     return false;
   }
-  const typed = await typeNudge(tmux, line, pending.requests, async () => {
+  const wake = {
+    requests: pending.requests,
+    resend: text ? message : undefined,
+  };
+  const typed = await typeNudge(tmux, line, wake, async () => {
     runtime.guard.lastNudgeAt = runtime.clock.now();
     await runtime.logNudge({ reason, by });
   });

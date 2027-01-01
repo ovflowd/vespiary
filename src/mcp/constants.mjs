@@ -113,3 +113,12 @@ export const IDEMPOTENT_WRITE = Object.freeze({
   idempotentHint: true,
   openWorldHint: false,
 });
+
+/** The first protocol revision without JSON-RPC batches. */
+export const NO_BATCH_SINCE = '2025-06-18';
+
+/** The JSON-RPC code of a message the server does not take. */
+export const JSONRPC_INVALID_REQUEST = -32600;
+
+/** The jobs `queue_list` lists when no `limit` is given. */
+export const QUEUE_TOOL_PAGE = 200;

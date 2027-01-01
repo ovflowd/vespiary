@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { PROVIDER_IDS } from '#config/constants.mjs';
@@ -32,12 +33,14 @@ describe('a node on which jobs cannot start', () => {
 
   it('stops leasing without using up attempts, and goes on once its check passes', async t => {
     const h = await createExecutorHarness({ isolated: true });
-    // The probe would also find any other enabled CLI on the host's PATH.
-    const others = PROVIDER_IDS.filter(id => id !== 'claude');
-    await h.services.settings.update(
-      'providers',
-      Object.fromEntries(others.map(id => [id, { enabled: false }]))
-    );
+    // Keep provider discovery independent of the host's PATH.
+    const missing = { command: join(h.paths.home, 'missing-agent') };
+    await h.services.settings.update('providers', {
+      codex: missing,
+      opencode: missing,
+      grok: missing,
+      copilot: missing,
+    });
     await h.services.settings.update('swarm', {
       memory: { pressureAvg10: 100 },
     });
@@ -100,10 +103,12 @@ describe('a node on which jobs cannot start', () => {
       },
       { by: 'test' }
     );
+    // The node stops being ready before the last job is back in the queue.
     await waitUntil(async () => {
       await executor.poke();
       const { ready } = await executor.status();
-      return !ready;
+      const { state } = await h.services.jobs.get(job.id);
+      return !ready && state === 'queued';
     });
 
     const { notReady } = await executor.status();
@@ -135,6 +140,15 @@ describe('a node on which jobs cannot start', () => {
       h
         .eventsOf('alert')
         .some(event => event.data.kind === 'executor.launch_works')
+    );
+    await h.services.settings.update(
+      'providers',
+      Object.fromEntries(
+        PROVIDER_IDS.filter(id => id !== 'claude').map(id => [
+          id,
+          { enabled: false },
+        ])
+      )
     );
     const { problems, commands } = await executor.probe();
     // This host may have no bubblewrap.

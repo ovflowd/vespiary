@@ -186,6 +186,10 @@ export const DEFAULT_CANCEL_GRACE_MS = 10_000;
 
 export const DEFAULT_AGENT_SOCKET = '/run/vespiary-agent/launch.sock';
 export const AGENT_LINE_MAX_BYTES = 1024 * 1024;
+/** Beside the agent launcher's socket, in the folder no job's unit sees. */
+export const REVIEW_SOCKET_NAME = 'review.sock';
+/** How many paths a launcher names when asked what its user sees. */
+export const LAUNCHER_NAMES_MAX = 64;
 export const AGENT_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
@@ -434,3 +438,11 @@ export const MAX_REF_NAME = 4096;
 export const MAX_CONFLICT_BYTES = 2000000;
 /** Conflict sides may come from either Windows or Unix worktrees. */
 export const CONFLICT_NEWLINE = /\r?\n/;
+
+/** There while the wrapper waits for its turn to run checks, which holds the
+ * job's deadline. */
+export const CHECK_WAIT_FILE = 'check-wait.json';
+
+/** The longest all such waits of one job take, and with them what its deadline
+ * moves: any job of the agent user can write that file. */
+export const CHECK_WAIT_MAX_MS = 20 * MINUTE_MS;

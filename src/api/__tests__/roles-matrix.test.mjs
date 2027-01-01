@@ -224,6 +224,40 @@ const makeTask = async project => {
   return id;
 };
 
+/** How many boards the calls made. */
+let boardMakers = 0;
+
+/**
+ * @param {Place} project - The project
+ * @returns {Promise<string>} A shared board that names it alone
+ */
+const makeBoard = async project => {
+  const named = await d.services.projects.get(project);
+  const board = await d.services.tasks.addBoard(
+    { name: 'Shared', shared: true, projects: [named.id] },
+    // A maker has only so many, and the calls need many.
+    { by: `maker-${(boardMakers += 1)}`, personId: null, scope: null }
+  );
+
+  return board.id;
+};
+
+/** How many goals the calls made. */
+let goalsMade = 0;
+
+/**
+ * @param {Place} project - The project
+ * @returns {Promise<string>} A goal of it
+ */
+const makeGoal = async project => {
+  const { id } = await d.services.tasks.addGoal(
+    { project, title: `Shared goal ${(goalsMade += 1)}` },
+    { by: 'cli', personId: null, steer: true }
+  );
+
+  return id;
+};
+
 /** @type {Map<string, Things>} */
 const shared = new Map();
 
@@ -254,11 +288,35 @@ const things = async place => {
 const thingsFor = async (url, place) => {
   const ids = await things(place);
 
-  if (url.startsWith('/api/v1/tasks/planned/') && !ids.task) {
+  const board = url.startsWith('/api/v1/tasks/boards/');
+
+  if (url.startsWith('/api/v1/tasks/goals/') && !ids.goal) {
+    ids.goal = await makeGoal(place);
+  }
+
+  if ((board || url.startsWith('/api/v1/tasks/planned/')) && !ids.task) {
     ids.task = await makeTask(place);
   }
 
+  if (board && !ids.board) {
+    ids.board = await makeBoard(place);
+  }
+
   return ids;
+};
+
+/**
+ * @param {string} url - A route below `/tasks`
+ * @param {Things} ids - What there is
+ * @returns {string | undefined} The id it names: a board's, a goal's or a
+ * task's
+ */
+const taskThingOf = (url, ids) => {
+  if (url.startsWith('/api/v1/tasks/boards/')) {
+    return ids.board;
+  }
+
+  return url.startsWith('/api/v1/tasks/goals/') ? ids.goal : ids.task;
 };
 
 /**
@@ -275,7 +333,7 @@ const pathOf = (url, place, ids) => {
     jobs: ids.job,
     requests: ids.request,
     projects: place,
-    tasks: ids.task,
+    tasks: taskThingOf(url, ids),
   }[area ?? ''];
 
   return url

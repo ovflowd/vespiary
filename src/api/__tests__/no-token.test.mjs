@@ -6,6 +6,7 @@ import { after, before, describe, it, mock } from 'node:test';
 import { OPERATIONS } from '#api/openapi/operations/index.mjs';
 import { TOOLS } from '#mcp/server.mjs';
 import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call as callTool, connect } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
@@ -84,6 +85,7 @@ const ids = {
   invite: '',
   passkey: 'cred-o',
   old: '',
+  desk: '',
 };
 
 /** @type {string[]} */
@@ -110,6 +112,20 @@ const probes = () => {
     'PATCH /api/v1/people/:id': { path: person, body: { roles: ['owner'] } },
     'DELETE /api/v1/people/:id': { path: person },
     'DELETE /api/v1/people/:id/git/:item': { path: `${person}/git/x0` },
+    'DELETE /api/v1/people/:id/git-links/:item': {
+      path: `${person}/git-links/x0`,
+    },
+    'POST /api/v1/auth/profile/git/links': {
+      path: '/api/v1/auth/profile/git/links',
+      body: { host: 'github.com' },
+    },
+    'POST /api/v1/auth/profile/git/links/finish': {
+      path: '/api/v1/auth/profile/git/links/finish',
+      body: { code: 'x', state: `vgs_${'a'.repeat(43)}` },
+    },
+    'DELETE /api/v1/auth/profile/git/links/:id': {
+      path: '/api/v1/auth/profile/git/links/x0',
+    },
     'POST /api/v1/people/:id/identities': {
       path: `${person}/identities`,
       body: identity,
@@ -170,9 +186,17 @@ const probes = () => {
       body: {},
     },
     'POST /api/v1/auth/setup-code': { path: '/api/v1/auth/setup-code' },
+    'POST /api/v1/tokens/:id/allow': {
+      path: `/api/v1/tokens/${ids.old}/allow`,
+      body: { address: '192.0.2.1' },
+    },
     'POST /api/v1/tokens/:id/convert': {
       path: `/api/v1/tokens/${ids.old}/convert`,
       body: {},
+    },
+    'PATCH /api/v1/tokens/:id': {
+      path: `/api/v1/tokens/${ids.old}`,
+      body: { access: ['jobs:read'] },
     },
     'POST /api/v1/auth/wizard': {
       path: '/api/v1/auth/wizard',
@@ -203,16 +227,17 @@ let host = 0;
  * @param {string} key - The route, as `METHOD /pattern`
  * @param {{ path: string, body?: unknown }} probe - What to send
  * @param {Record<string, string>} headers - Who sends it
+ * @param {string} [from] - One address for several
  * @returns {Promise<{ statusCode: number, body: string }>} The answer
  */
-const send = async (key, { path, body }, headers) => {
+const send = async (key, { path, body }, headers, from) => {
   const [method = ''] = key.split(' ');
   host += 1;
 
   return d.daemon.server.app.inject({
     method: /** @type {any} */ (method),
     url: path,
-    remoteAddress: `10.0.${host >> 8}.${host & 255}`,
+    remoteAddress: from ?? `10.0.${host >> 8}.${host & 255}`,
     headers: {
       ...headers,
       ...(body !== undefined && { 'content-type': 'application/json' }),
@@ -323,7 +348,7 @@ before(async () => {
     by: ids.owner,
   });
   ids.invite = invite.idHash;
-  ({ token } = await tokens.createFor({
+  ({ id: ids.desk, token } = await tokens.createFor({
     personId: ids.owner,
     label: 'desk',
     permissions: [...TOKEN_PERMISSIONS],
@@ -463,6 +488,11 @@ describe('settings that decide who signs in', () => {
     ['PATCH', '/api/v1/settings/dashboard', { sessionTtlHours: 8000 }],
     ['PUT', '/api/v1/settings/instance', { publicUrl: 'https://e.example' }],
     ['PATCH', '/api/v1/settings', { dashboard: origins }],
+    [
+      'PATCH',
+      '/api/v1/settings/instance',
+      { gitLinkApps: { 'git.example.com': 'another-app' } },
+    ],
     ['PATCH', '/api/v1/settings/messaging', { channels }],
     ['PATCH', '/api/v1/messaging/channels/bot', moved],
   ])) {
@@ -475,12 +505,19 @@ describe('settings that decide who signs in', () => {
   }
 
   it('leaves it the other settings', async () => {
+    // From where its person allowed it: these run programs or guard something,
+    // and so many refusals before would hold it.
+    await withStore(d, store =>
+      allowToken(store, String(ids.desk), '127.0.0.1', Date.now())
+    );
+
     for (const [method, path, body] of /** @type {const} */ ([
       ['PATCH', '/api/v1/settings/instance', { name: 'hive' }],
       ['PATCH', '/api/v1/settings/dashboard', { rpName: 'Hive' }],
       ['PATCH', '/api/v1/messaging/channels/bot', { label: 'Bot' }],
     ])) {
-      const response = await send(method, { path, body }, bearer());
+      const probe = { path, body };
+      const response = await send(method, probe, bearer(), '127.0.0.1');
 
       assert.equal(response.statusCode, 200, `${path} ${response.body}`);
     }

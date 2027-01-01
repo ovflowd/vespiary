@@ -14,9 +14,15 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
+import {
+  attestationsUrl,
+  download,
+  verifyProvenance,
+} from './release-provenance.mjs';
 import { checkedNode, compareNodeVersions } from './system-helper-node.mjs';
 
 /** @import { HelperConfig } from './system-helper.mjs' */
+/** @import { SigstoreKeys } from './types.d.ts' */
 
 const execute = promisify(execFile);
 export const RELEASE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*)?$/;
@@ -24,7 +30,7 @@ const PATH = '/usr/local/bin:/usr/bin:/bin';
 const SYSTEM_PATH = '/usr/sbin:/usr/bin:/sbin:/bin';
 const UNIT_DIR = '/etc/systemd/system';
 
-/** Every unit `vespiary install service --systemd-system` writes. */
+/** Every unit `vespiary install service --systemd-system` can write. */
 export const SERVICE_UNITS = Object.freeze([
   'vespiary.service',
   'vespiary.socket',
@@ -34,6 +40,8 @@ export const SERVICE_UNITS = Object.freeze([
   'vespiary.slice',
   'vespiary-memory@.service',
   'vespiary-memory.socket',
+  'vespiary-review@.service',
+  'vespiary-review.socket',
 ]);
 
 /**
@@ -41,34 +49,37 @@ export const SERVICE_UNITS = Object.freeze([
  * @param {string} version - Release
  * @param {string} file - Asset
  * @param {number} limit - Byte limit
- * @returns {Promise<Buffer<ArrayBuffer>>}
- * The complete asset bytes, within the supplied size limit.
+ * @returns {Promise<Buffer<ArrayBuffer>>} The asset
  */
-const asset = async (version, file, limit) => {
-  const response = await fetch(
+const asset = (version, file, limit) =>
+  download(
     `https://github.com/ovflowd/vespiary/releases/download/v${version}/${file}`,
-    { signal: AbortSignal.timeout(120000) }
+    file,
+    limit
   );
-  if (!response.ok || !response.body) {
-    throw new Error(`Cannot fetch ${file} (HTTP ${response.status})`);
-  }
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > limit) {
-      throw new Error('Release asset too large');
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
+
+/**
+ * Refuses a tarball without proof that release.yml built it for its tag.
+ * @param {{ version: string, digest: string }} release - The release and the
+ * tarball's hex SHA-256
+ * @param {Readonly<SigstoreKeys>} [trust] - Sigstore's keys; tests pass their
+ * own
+ */
+const checkProvenance = async (release, trust) => {
+  const listed = await download(
+    attestationsUrl(release.digest),
+    'the build provenance from api.github.com'
+  );
+  await verifyProvenance(release, JSON.parse(listed.toString()), trust);
 };
 
 /**
- * Stages a complete installation before touching the running package.
+ * Stages a complete installation before touching the running package. Nothing
+ * of it is installed without proof that release.yml built it for its tag.
  * @param {string} dir - Private staging area
  * @param {string} version - Exact target
- * @param {{npm:string[],path:string}} [tools] - npm, and the PATH it runs with
+ * @param {{npm:string[],path:string,trust?:SigstoreKeys}} [tools] - npm, the
+ * PATH it runs with, and for tests their own signing keys
  * @returns {Promise<string>} The path of the staged package tree.
  */
 export const stageRelease = async (
@@ -86,6 +97,7 @@ export const stageRelease = async (
   if (!sums.toString().split(/\r?\n/).includes(`${hash}  ${file}`)) {
     throw new Error('Release checksum mismatch');
   }
+  await checkProvenance({ version, digest: hash }, tools.trust);
   const path = join(dir, file);
   await writeFile(path, data, { flag: 'wx' });
   await execute(

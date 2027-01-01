@@ -33,6 +33,7 @@ export const taskRights = (task, project) => {
     person !== null &&
     task.createdBy === `person:${person}` &&
     !task.jobId &&
+    !task.goalStarted &&
     task.stage !== 'done';
 
   return {

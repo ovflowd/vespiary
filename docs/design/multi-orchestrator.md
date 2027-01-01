@@ -1,6 +1,6 @@
 # Several orchestrators
 
-Status: implemented. User documentation lives in
+Status: built in `src/orchestrator` as of 0.3.0. User documentation lives in
 [architecture.md](../architecture.md#several-orchestrators),
 [configuration.md](../configuration.md#orchestrator), [cli.md](../cli.md#orchestrators) and
 [mcp.md](../mcp.md).

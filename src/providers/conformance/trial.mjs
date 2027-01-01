@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
@@ -16,6 +16,8 @@ import { buildGateConfig } from '#security/gate-settings.mjs';
 import { hookEntry } from '#security/hook-entry.mjs';
 
 import { accountCredential } from '../accounts.mjs';
+import { installedAdapter } from '../acp/install.mjs';
+import { adapterProblem, throughAcp } from '../acp/invocation.mjs';
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
 import { writeInvocationFiles } from '../invocation-files.mjs';
 import { adapterRoleProblem } from '../roles.mjs';
@@ -45,6 +47,9 @@ const TOKEN_TTL_MS = 5 * MINUTE_MS;
 /** How much of a failed run's text the log keeps. */
 const LOG_TEXT_CHARS = 2000;
 
+/** A run that fell back proves nothing about the adapter. */
+const FELL_BACK = 'It ran the CLI instead of the ACP adapter.';
+
 /**
  * @typedef {object} Trial
  * @property {ModuleContext} ctx - This node
@@ -60,13 +65,37 @@ const LOG_TEXT_CHARS = 2000;
  */
 
 /**
+ * The adapter a check runs through, if a job of this node would use it.
+ *
+ * @param {ModuleContext} ctx - This node
+ * @param {ProviderAdapter} adapter - The provider
+ * @param {{ version: string, extraArgs: string[] }} cli - Its CLI
+ * @returns {Promise<string>} The adapter's entry point
+ * @throws {VespiaryError} E_INVALID for a provider without an adapter,
+ * E_CONFLICT when jobs here would keep the CLI
+ */
+const findAdapter = async (ctx, adapter, { version, extraArgs }) => {
+  if (adapter.id !== 'claude') {
+    throw invalid(`${adapter.label} has no ACP adapter`);
+  }
+  const entry = await installedAdapter(ctx.paths.home);
+  const problem = adapterProblem({ entry, version, extraArgs });
+  if (problem) {
+    throw conflict(`A job here would not use the adapter: ${problem}`);
+  }
+
+  return /** @type {string} */ (entry);
+};
+
+/**
  * What the checks of a provider run with. Refuses what a job would be refused.
  *
  * @param {ModuleContext} ctx - This node
  * @param {Detector} detector - The caching detector
  * @param {ProviderAdapter} adapter - The provider
- * @param {{ model?: string, accountId?: string }} options - The model and the
- * account to use, else the provider's own and the one a job would get
+ * @param {{ model?: string, accountId?: string, acp?: boolean }} options - The
+ * model and the account to use, else the provider's own and the one a job would
+ * get, and whether to go through the ACP adapter
  * @returns {Promise<Target>} The target
  * @throws {VespiaryError} E_CONFLICT when a job could not run either
  */
@@ -98,6 +127,14 @@ export const findTarget = async (ctx, detector, adapter, options) => {
     );
   }
 
+  let acp;
+  if (options.acp) {
+    acp = await findAdapter(ctx, adapter, {
+      version: detected.version ?? '',
+      extraArgs: /** @type {{ extraArgs: string[] }} */ (settings).extraArgs,
+    });
+  }
+
   const pinned = options.accountId ?? null;
   const ready = await accounts.ready(adapter.id, pinned);
   if (!ready) {
@@ -120,6 +157,7 @@ export const findTarget = async (ctx, detector, adapter, options) => {
     model,
     detected,
     account,
+    ...(acp && { acp }),
   };
 };
 
@@ -157,7 +195,8 @@ const checkGate = async ({ ctx, target, check, files }) => {
 };
 
 /**
- * Builds a turn the way a job or a headless orchestrator does.
+ * Builds a turn the way a job or a headless orchestrator does. Only jobs use
+ * the ACP adapter, so through it every check is a job's run.
  *
  * @param {Trial} trial - The running check
  * @param {string} prompt - The turn's prompt
@@ -166,7 +205,7 @@ const checkGate = async ({ ctx, target, check, files }) => {
  */
 const buildTurn = async (trial, prompt, sessionId) => {
   const { ctx, target, check, cwd, files, token } = trial;
-  const { adapter, ...build } = target;
+  const { adapter, acp, ...build } = target;
   const url =
     ctx.url() ?? localUrl(ctx.config.listen.host, ctx.config.listen.port);
   const gateCommand = await checkGate(trial);
@@ -177,11 +216,17 @@ const buildTurn = async (trial, prompt, sessionId) => {
     gateCommand,
     mcp: { url: `${url}/mcp`, token },
   };
-  if (check.role === 'swarm') {
+  if (check.role === 'swarm' || acp) {
     const promptFile = join(files, 'prompt.md');
     await writeFile(promptFile, prompt, { mode: PRIVATE_FILE_MODE });
+    const run = adapter.buildExec({
+      ...options,
+      mode: check.mode ?? 'rw',
+      sessionId,
+      promptFile,
+    });
 
-    return adapter.buildExec({ ...options, mode: check.mode, promptFile });
+    return acp ? throughAcp(acp, run) : run;
   }
 
   if (!adapter.buildHeadlessTurn) {
@@ -302,16 +347,24 @@ const attempt = async trial => {
   if (check.role === 'swarm') {
     await writeFile(join(cwd, NOTE_FILE), `${marker}\n`);
   }
+  for (const [path, content] of Object.entries(check.plant ?? {})) {
+    const file = join(cwd, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content);
+  }
 
   let calledTool = false;
+  let fellBack = false;
   /**
-   * The provider's parser, which also notes a call of the status tool.
+   * The provider's parser, which also notes a call of the status tool and a
+   * bridge that ran the CLI.
    *
    * @type {LineParser}
    */
   const parseLine = line => {
     const event = target.adapter.parseOutputLine(line);
     calledTool ||= event !== null && callsStatusTool(event);
+    fellBack ||= event?.type === 'fallback';
 
     return event;
   };
@@ -342,6 +395,11 @@ const attempt = async trial => {
     });
     await recordUsage(trial, turn, previous);
     turns.push(turn);
+    if (fellBack) {
+      logFailure(trial, turn);
+
+      return FELL_BACK;
+    }
     if (!turn.completed) {
       logFailure(trial, turn);
 

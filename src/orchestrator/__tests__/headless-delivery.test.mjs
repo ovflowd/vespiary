@@ -449,7 +449,8 @@ describe('durable headless delivery', () => {
         assert.equal(h.tmux.typed.length, attempts);
         assert.equal(h.tmux.state.pane, draft);
       } else {
-        assert.equal(enters(h), restored ? 4 : 3);
+        // A stuck one gets two more, once it has sat for two minutes each.
+        assert.equal(enters(h), restored ? 4 : 5);
         assert.equal(
           alerts(h, 'orchestrator.delivery_uncertain'),
           restored ? 0 : 1

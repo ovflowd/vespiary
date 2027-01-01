@@ -1,16 +1,18 @@
 import { grantsOf, isGrantedEverywhere } from '#access/groups.mjs';
 import { confirmationEnd } from '#access/sensitive.mjs';
+import { lentBoxes } from '#access/tags.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { PERSON_ACTIONS } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
-import { limitTo } from '#services/person-tokens.mjs';
+import { actingAs, lendTo } from '#services/person-tokens.mjs';
 
 import { OAUTH_SCOPE_PREFIX } from './oauth/constants.mjs';
 
 /** @import { Principal } from '#access/groups.mjs' */
+/** @import { Tag } from '#access/tags.mjs' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { ApiToken } from '#services/models.d.ts' */
-/** @import { Permission, Person, Services, TokenIdentity, WebSession } from '#services/types.d.ts' */
+/** @import { ApprovalDecision, Permission, Person, Services, TokenIdentity, WebSession } from '#services/types.d.ts' */
 /** @import { Auth, Rights, Role } from '../types.d.ts' */
 
 /** What each permission lets a person do, for refusals and prompts. */
@@ -80,13 +82,16 @@ export const principalOfToken = ({ id, role, scope }) =>
 
 /**
  * An API token as a caller. A person's acts as them, with what its list leaves
- * of their rights; any other has a role of its own.
+ * of their rights; any other has a role of its own. A narrowed one carries none
+ * of them until the switches of what it calls are applied (`taggedAuth`), so a
+ * place that forgets to apply them refuses.
  *
  * @param {TokenIdentity} token - The token
  * @returns {Auth} The caller
  */
-export const authOfToken = ({ person, permissions = [], ...token }) => {
-  const held = person && limitTo(person, permissions);
+export const authOfToken = ({ person, permissions = [], access, ...token }) => {
+  const held = person && actingAs(person, { permissions, access });
+  const narrowed = Boolean(person && access && !permissions.includes('owner'));
 
   return {
     role: held ? sessionRole(held.roles) : token.role,
@@ -103,6 +108,32 @@ export const authOfToken = ({ person, permissions = [], ...token }) => {
       personPermissions: held.permissions,
       personGroups: held.groups,
     }),
+    ...(narrowed && { boxes: access, holder: person }),
+  };
+};
+
+/**
+ * A narrowed token's caller on a route or tool: with the permissions of the
+ * switches that count there, and no others.
+ *
+ * @param {Auth} auth - The caller
+ * @param {Tag} tag - The tag of what it calls
+ * @returns {Auth} It there; any other caller as it is
+ */
+export const taggedAuth = (auth, tag) => {
+  if (!auth.holder || !auth.boxes) {
+    return auth;
+  }
+
+  const lent = lentBoxes(auth.boxes, tag) ?? [];
+  const held = lendTo(auth.holder, lent);
+
+  return {
+    ...auth,
+    tag,
+    lent,
+    personPermissions: held.permissions,
+    personGroups: held.groups,
   };
 };
 
@@ -160,6 +191,25 @@ export const principalOf = auth => ({
   permissions: auth.personPermissions ?? null,
   groups: auth.personGroups,
 });
+
+/**
+ * Who decides, as the approvals service checks it: an admin as an owner,
+ * anybody else as the person they act as, whose permissions may leave out the
+ * approval's project.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {Pick<ApprovalDecision, 'roles' | 'permissions'>} The roles, groups
+ * and own permissions to decide with
+ */
+export const deciderOf = auth =>
+  auth.role === 'admin'
+    ? { roles: ['owner'], permissions: null }
+    : {
+        ...principalOf(auth),
+        roles: [...(auth.personRoles ?? [])],
+        // Which switches counted, to lend the same when rights are read again.
+        ...(auth.lent && { lent: [...auth.lent] }),
+      };
 
 /**
  * The person a caller reads notices as: a token's holds what its list leaves,

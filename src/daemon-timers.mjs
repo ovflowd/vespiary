@@ -15,14 +15,73 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 /** @import { Shutdown } from './shutdown.mjs' */
 
 /**
- * Marks tasks done while the jobs that say their work landed are still there.
- *
- * @param {ModuleContext} ctx - The module context
- * @returns {Promise<void>}
+ * A lease of its own, not the leader's: an older member that leads the cluster
+ * saves no states.
  */
-const settleTasks = async ({ isLeader, services }) => {
-  if (isLeader()) {
-    await services.tasks.settle();
+const SETTLE_LEASE = 'settle-tasks';
+const SETTLE_LEASE_MS = 30_000;
+
+/** One of its own too: a member from before goals starts none. */
+const GOALS_LEASE = 'advance-goals';
+
+/**
+ * Saves how far tasks are, and marks those done whose work landed while the jobs
+ * that say so are still there. Most turns look only at the tasks whose jobs
+ * changed, and now and then one looks at all.
+ *
+ * @param {Pick<ModuleContext, 'services' | 'nodeId' | 'clock'>} ctx - The
+ * services, this node and its clock
+ * @param {Pick<typeof DEFAULT_INTERVALS, 'settleTasksMs' | 'settleAllTasksMs'>} intervals
+ * - How often a turn comes, and how often it looks at all
+ * @returns {() => Promise<void>} One turn, which does nothing while another node
+ * has the lease
+ */
+export const createSettleTurn = ({ services, nodeId, clock }, intervals) => {
+  let lastTurn = 0;
+  let lastFull = -Infinity;
+
+  return async () => {
+    const { acquired } = await services.leases.acquire(
+      SETTLE_LEASE,
+      nodeId,
+      SETTLE_LEASE_MS
+    );
+
+    if (!acquired) {
+      return;
+    }
+
+    const now = clock.now();
+    // One interval more, for a change that was not yet committed then.
+    const since = lastTurn - intervals.settleTasksMs;
+    const full = now - lastFull >= intervals.settleAllTasksMs;
+    lastTurn = now;
+
+    if (full) {
+      lastFull = now;
+    }
+
+    await services.tasks.settle(full ? {} : { since });
+  };
+};
+
+/**
+ * Starts the next tasks of running goals. One node has the turns; if two had,
+ * each task would still get one job.
+ *
+ * @param {Pick<ModuleContext, 'services' | 'nodeId'>} ctx - The services and
+ * this node
+ * @returns {Promise<void>} Once the turn is over, or at once without the lease
+ */
+export const goalTurn = async ({ services, nodeId }) => {
+  const { acquired } = await services.leases.acquire(
+    GOALS_LEASE,
+    nodeId,
+    SETTLE_LEASE_MS
+  );
+
+  if (acquired) {
+    await services.tasks.advanceGoals();
   }
 };
 
@@ -37,6 +96,12 @@ const settleTasks = async ({ isLeader, services }) => {
 const startPrimaryTimers = (ctx, intervals, periodic) => {
   const { services, log } = ctx;
 
+  periodic(
+    'settle-tasks',
+    intervals.settleTasksMs,
+    createSettleTurn(ctx, intervals)
+  );
+  periodic('task-goals', intervals.settleTasksMs, () => goalTurn(ctx));
   periodic('landing-waits', intervals.landingWaitsMs, async () => {
     if (!ctx.isLeader()) {
       return;
@@ -108,6 +173,7 @@ export const startTimers = (ctx, core) => {
     await services.webSessions.pruneExpired();
     await services.tokens.revokeOrphans();
     await services.tokens.prune();
+    await services.tokenGuard.prune();
     await services.kv.prune(
       usageLeases,
       ctx.clock.now() - USAGE_RECEIPT_TTL_MS
@@ -119,8 +185,11 @@ export const startTimers = (ctx, core) => {
   periodic('request-maintenance', 60_000, async () => {
     await services.requests.closeObsolete();
     await services.requests.checkStale();
-    await settleTasks(ctx);
   });
+  // What tokens did is kept in memory until then: no request writes it.
+  periodic('token-use', intervals.tokenUseMs, () =>
+    services.tokenGuard.flush()
+  );
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
 
   // Not only on the leader: a node that led before still has the files it got.

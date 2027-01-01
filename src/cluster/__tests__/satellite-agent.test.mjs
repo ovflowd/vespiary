@@ -80,6 +80,56 @@ describe('satellite agent', () => {
     });
   }
 
+  it('says so when the primary holds other labels for it', async () => {
+    /** @type {any[]} */
+    const warned = [];
+    const log = /** @type {any} */ ({
+      child: () => log,
+      info: () => {},
+      debug: () => {},
+      warn: (/** @type {any} */ data) => warned.push(data),
+    });
+    /**
+     * @param {string[]} kept - The labels the primary answers with
+     * @returns {Promise<void>}
+     */
+    const joins = async kept => {
+      const ctx = /** @type {ModuleContext} */ (
+        /** @type {unknown} */ ({
+          nodeId: 'nd_sat',
+          log,
+          config: {
+            cluster: { nodeName: 'sat', labels: ['big', 'gpu'], capacity: 2 },
+            executor: { agentUser: null },
+          },
+          services: {},
+        })
+      );
+      const client = /** @type {RemoteQueueClient} */ (
+        /** @type {unknown} */ ({
+          baseUrl: 'https://primary.test',
+          join: async () => ({
+            node: { name: 'sat', labels: kept },
+            primary: { instance: 'in_1' },
+          }),
+        })
+      );
+      await createSatelliteAgent(ctx, { client }).runOnce();
+    };
+
+    await joins(['gpu', 'big']);
+    assert.deepEqual(
+      warned.filter(data => data.kept),
+      []
+    );
+    await joins(['big']);
+
+    assert.deepEqual(
+      warned.filter(data => data.kept),
+      [{ configured: ['big', 'gpu'], kept: ['big'] }]
+    );
+  });
+
   it('heartbeats without its job limit when it cannot work it out', async () => {
     /** @type {any[]} */
     const beats = [];

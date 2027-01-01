@@ -202,6 +202,40 @@ describe('who may loosen the landing approval rule', () => {
     assert.deepEqual(kept.providerOverrides.rules, STRICTER);
   });
 
+  it('asks an owner before a queue with work starts empty under another source', async () => {
+    const source = 'https://git.example.test/acme/queued.git';
+    const same = 'https://git.example.test/acme/queued';
+    const { id } = await d.services.projects.create({
+      name: 'queued',
+      sourceKind: 'git',
+      source,
+    });
+    const url = `/api/v1/projects/${id}`;
+    const key = 'queue:queued';
+    const lane = { key, project: id, base: 'main' };
+    await d.services.kv.set('merge.queue', key, {
+      ...lane,
+      entries: [{ id: 'j_waiting', state: 'needs decision' }],
+    });
+
+    const refused = await send(token, 'PATCH', url, { source: same });
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.match(refused.body.error.message, /merge queue/);
+    const away = await send(token, 'PATCH', url, {
+      source: 'https://git.example.test/acme/elsewhere.git',
+    });
+    assert.equal(away.status, 403, JSON.stringify(away.body));
+    const kept = await d.services.projects.get(id);
+    assert.equal(kept.source, source);
+
+    await d.services.kv.set('merge.queue', key, {
+      ...lane,
+      entries: [{ id: 'j_waiting', state: 'landed' }],
+    });
+    const respelled = await send(token, 'PATCH', url, { source: same });
+    assert.equal(respelled.status, 200, JSON.stringify(respelled.body));
+  });
+
   it('does not let a stricter rule be left behind by way of the repository', async () => {
     const source = 'https://git.example.test/Acme/app.git';
     const same = 'git@git.example.test:acme/app';

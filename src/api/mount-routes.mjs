@@ -30,6 +30,37 @@ const bindContext = (handler, ctx) =>
   };
 
 /**
+ * Has the token guard judge what a full-power token does on a route nothing
+ * else asks about. What the request does is worked out only for one the guard
+ * would refuse: working it out checks the body before the handler does. A
+ * route without an `action` checks its own, in its handler.
+ *
+ * @template C
+ * @param {C} ctx - Holds the services
+ * @param {FastifyRequest} request - The request
+ * @param {NonNullable<RouteSpec<C>['sensitive']>} sensitive - Its lines and
+ * what a request would do
+ * @returns {Promise<void>}
+ */
+const guard = async (ctx, request, { lines, action }) => {
+  const auth = request.auth;
+
+  if (auth?.via !== 'token' || !action) {
+    return;
+  }
+
+  const context = /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx));
+
+  for (const line of lines) {
+    await context.services.tokenGuard.sensitive(auth, {
+      line,
+      /** @returns {ReturnType<typeof action>} What the request does */
+      precise: () => action(ctx, request),
+    });
+  }
+};
+
+/**
  * The check of a route on the list of sensitive actions. It runs at the start
  * of the handler: after the route's guard, once the body is read, and before
  * anything has happened, so the dashboard can still ask for the passkey. A
@@ -43,24 +74,25 @@ const bindContext = (handler, ctx) =>
  * @returns {PreHandler} Asks for a fresh passkey when the request does
  * something on the list
  */
-const confirmation =
-  ({ lines, action }, ctx) =>
-  async request => {
-    // A route anybody may call, such as registering a passkey, has no caller.
-    if (request.auth && !isAsked(request.auth, lines)) {
-      return;
-    }
+const confirmation = (sensitive, ctx) => async request => {
+  const { lines, action } = sensitive;
 
-    const wanted = await action?.(ctx, request);
+  // A route anybody may call, such as registering a passkey, has no caller.
+  if (request.auth && !isAsked(request.auth, lines)) {
+    await guard(ctx, request, sensitive);
+    return;
+  }
 
-    if (wanted) {
-      await assertConfirmed(
-        /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx)),
-        authOf(request),
-        wanted
-      );
-    }
-  };
+  const wanted = await action?.(ctx, request);
+
+  if (wanted) {
+    await assertConfirmed(
+      /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx)),
+      authOf(request),
+      wanted
+    );
+  }
+};
 
 /**
  * A route no token may call, whatever it asks for. The refusal comes before

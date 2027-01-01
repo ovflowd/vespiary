@@ -31,8 +31,13 @@ export interface PendingRequest {
   codeChallenge: string;
   resource: string;
   role: OAuthRole;
-  /** The boxes shown on a personal consent page. */
+  /**
+   * The list shown on a personal consent page: with switches, only `owner`, for
+   * whoever is one.
+   */
   offered?: TokenPermission[];
+  /** The switches shown on it; a page of an older version has none. */
+  boxes?: string[];
   /** The dashboard session that saw the page; only it may answer. */
   sessionKey: string;
   expiresAt: number;
@@ -45,6 +50,8 @@ export interface Grant {
   resource: string;
   /** Absent on older, role-only grants. */
   permissions?: TokenPermission[];
+  /** The switches of the grant; absent on one from before them. */
+  access?: string[];
   /** The person who approved it on the consent page. */
   approvedBy: string;
   /**
@@ -73,6 +80,12 @@ export interface RefreshRecord extends Grant {
   accessTokenId: string;
 }
 
+/** The sign-in an access token came from. */
+export type SignIn = Pick<
+  RefreshRecord,
+  'grantId' | 'clientId' | 'approvedById'
+>;
+
 /** A code or refresh token already used, and the grant it belonged to. */
 export interface UsedRecord {
   grantId: string;
@@ -98,6 +111,7 @@ export interface ClientView {
   grants: {
     role: OAuthRole;
     permissions?: TokenPermission[];
+    access?: string[];
     approvedBy: string;
     createdAt: number;
     expiresAt: number;

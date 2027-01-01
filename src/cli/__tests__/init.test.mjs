@@ -20,6 +20,7 @@ import { createIntegrationsModule } from '#integrations/index.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { openStore } from '#store/index.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
@@ -292,7 +293,7 @@ describe('vespiary init (non-interactive)', () => {
         '--non-interactive',
         '--json',
       ],
-      { env: { ...env, PATH: `${bin}:/usr/bin:/bin` } }
+      { env: { ...env, PATH: `${bin}:${SYSTEM_PATH}` } }
     );
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stderr, /Claude Code terms changed.*dashboard/);
@@ -533,7 +534,7 @@ describe('vespiary init (non-interactive)', () => {
       });
       try {
         const rows = await store.all(
-          "SELECT key FROM kv WHERE namespace = 'private-text'"
+          "SELECT key FROM kv WHERE namespace = 'private-text' ORDER BY key"
         );
         return rows.map(row => row.key);
       } finally {
@@ -543,7 +544,8 @@ describe('vespiary init (non-interactive)', () => {
     const first = await run();
     assert.equal(first.code, 0, first.stderr);
     const none = await marks();
-    assert.deepEqual(none, []);
+    // A database just made needs no rewrite to erase old text.
+    assert.deepEqual(none, ['wiped']);
     const { masterKey } = first.json();
     const store = openStore({
       driver: 'sqlite',
@@ -563,7 +565,7 @@ describe('vespiary init (non-interactive)', () => {
     const key = await readFile(masterKey.file);
     const made = createSecrets(parseMasterKey(key));
     const recorded = await marks();
-    assert.deepEqual(recorded, [`made:${made.keyId}`]);
+    assert.deepEqual(recorded, [`made:${made.keyId}`, 'wiped']);
   });
 
   it('leaves a home the daemon starts from, with the seeded data', async () => {

@@ -225,6 +225,8 @@ const responseOutput = (req, res, options, lifecycle) => {
  * @returns {SseStream} The open stream
  */
 export const openSse = (request, reply, options = {}) => {
+  // A stream stays open for as long as its page, so it is counted by itself.
+  request.countAsStream?.();
   reply.hijack();
 
   const res = reply.raw;

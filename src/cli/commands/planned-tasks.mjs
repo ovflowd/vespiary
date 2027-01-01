@@ -1,7 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 import { TASKS_SHOWN, TASK_SORTS } from '#services/constants.mjs';
 
-import { choice, enc, examples, intArg } from '../arguments.mjs';
+import { choice, collect, enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { fetchProjectNames } from '../jobs.mjs';
 
@@ -75,6 +75,7 @@ const listPlanned = async ctx => {
   const client = await ctx.client();
   const body = await client.get(PATH, {
     project: ctx.opts.project,
+    goal: ctx.opts.goal,
     q: ctx.opts.search,
     state: ctx.opts.state,
     sort: ctx.opts.sort,
@@ -87,12 +88,18 @@ const listPlanned = async ctx => {
 };
 
 /**
+ * @param {string[]} tasks - The values of --waits-for
+ * @returns {string[]} The tasks, without the empty value that names none
+ */
+const needsOf = tasks => tasks.filter(Boolean);
+
+/**
  * @param {CommandContext} ctx - The command context
  * @param {string} title - The new task
  * @returns {Promise<void>}
  */
 const addTask = async (ctx, title) => {
-  const { project, text, issue, person } = ctx.opts;
+  const { project, text, issue, person, goal, waitsFor: needs } = ctx.opts;
   const client = await ctx.client();
   const body = await client.post(PATH, {
     project,
@@ -100,6 +107,8 @@ const addTask = async (ctx, title) => {
     body: text,
     issue,
     person,
+    goal,
+    needs: needs && needsOf(needs),
   });
 
   await printTasks(ctx, body, [body.task]);
@@ -109,7 +118,8 @@ const addTask = async (ctx, title) => {
  * @param {Record<string, any>} opts - The options of `tasks set`
  * @returns {Record<string, unknown>} What they change
  */
-const changes = ({ title, text, issue, person, done, leaveOut, open }) => {
+const changes = ({ goal, waitsFor: needs, ...opts }) => {
+  const { title, text, issue, person, done, leaveOut, open } = opts;
   const stages = [done && 'done', leaveOut && 'dropped', open && 'open'];
   const [stage, extra] = stages.filter(Boolean);
 
@@ -124,6 +134,8 @@ const changes = ({ title, text, issue, person, done, leaveOut, open }) => {
       // An empty value takes it away.
       issue: issue === '' ? null : issue,
       person: person === '' ? null : person,
+      goal: goal === '' ? null : goal,
+      needs: needs && needsOf(needs),
       stage: stage || undefined,
     }).filter(([, value]) => value !== undefined)
   );
@@ -151,16 +163,32 @@ const setTask = async (ctx, id) => {
 };
 
 /**
+ * @param {string | undefined} to - `top`, `up` or `down`
+ * @param {{ before?: string, after?: string }} beside - The options of `move`
+ * @returns {Record<string, string>} Where the task goes
+ */
+const moveOf = (to, { before, after }) => {
+  if ([to, before, after].filter(Boolean).length !== 1) {
+    throw invalid(`say one of ${MOVES.join(', ')}, --before or --after`);
+  }
+
+  if (to) {
+    return { to: choice(MOVES, 'place')(to) };
+  }
+
+  return before ? { before } : { after: /** @type {string} */ (after) };
+};
+
+/**
  * @param {CommandContext} ctx - The command context
  * @param {string} id - The task
- * @param {string} to - `top`, `up` or `down`
+ * @param {string | undefined} to - `top`, `up` or `down`
  * @returns {Promise<void>}
  */
 const moveTask = async (ctx, id, to) => {
+  const where = moveOf(to, ctx.opts);
   const client = await ctx.client();
-  const body = await client.post(`${PATH}/${enc(id)}/move`, {
-    to: choice(MOVES, 'place')(to),
-  });
+  const body = await client.post(`${PATH}/${enc(id)}/move`, where);
 
   await printTasks(ctx, body, [body.task]);
 };
@@ -176,6 +204,7 @@ export const registerPlannedTaskCommands = (io, tasks) => {
   const ls = tasks
     .command('planned')
     .option('--project <name>', 'only tasks of this project')
+    .option('--goal <id>', "only tasks of this goal, or 'none'")
     .option('--search <text>', 'search titles and texts')
     .option(
       '--state <state>',
@@ -200,6 +229,8 @@ export const registerPlannedTaskCommands = (io, tasks) => {
     .option('--text <text>', 'more about it')
     .option('--issue <reference>', 'its issue, such as #12 or an address')
     .option('--person <name>', 'who does it, so Vespiary never starts it')
+    .option('--goal <id>', 'the goal it is part of')
+    .option('--waits-for <task>', 'a task of the goal done first', collect)
     .description('write a task down');
   examples(add, ["vespiary tasks add 'Add a sitemap' --project web"]);
   bind(io, clientOptions(add), addTask);
@@ -211,6 +242,8 @@ export const registerPlannedTaskCommands = (io, tasks) => {
     .option('--text <text>', 'a new text')
     .option('--issue <reference>', "its issue, or '' for none")
     .option('--person <name>', "who does it, or '' for Vespiary")
+    .option('--goal <id>', "its goal, or '' for none")
+    .option('--waits-for <task>', "a task done first, or '' for none", collect)
     .option('--done', 'mark it done')
     .option('--leave-out', 'leave it out')
     .option('--open', 'open it again')
@@ -220,7 +253,9 @@ export const registerPlannedTaskCommands = (io, tasks) => {
   const move = tasks
     .command('move')
     .argument('<id>', 'the task')
-    .argument('<place>', MOVES.join(', '))
+    .argument('[place]', MOVES.join(', '))
+    .option('--before <task>', 'put it before this task of the project')
+    .option('--after <task>', 'put it after this task of the project')
     .description("move a task in its project's list");
   bind(io, clientOptions(move), moveTask);
 };

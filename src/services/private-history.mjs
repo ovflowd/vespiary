@@ -1,8 +1,16 @@
 import { setImmediate } from 'node:timers/promises';
 
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
+import { MIGRATIONS } from '#store/migrations/index.mjs';
+import { sqlList } from '#store/sql.mjs';
 
-import { CHAT_KEY, SEAL_BATCH, SEALED_MARKER } from './constants.mjs';
+import {
+  ACTIVE_STATES,
+  CHAT_KEY,
+  SEAL_BATCH,
+  SEALED_MARKER,
+  WIPE_WAIT_MS,
+} from './constants.mjs';
 import { getValue, getValues, setValue } from './kv.mjs';
 import { HISTORY_KINDS } from './private-history-rows.mjs';
 import { createPrivateTextService, locked, nodeKey } from './private-text.mjs';
@@ -13,6 +21,26 @@ import { createPrivateTextService, locked, nodeKey } from './private-text.mjs';
 
 /** The kv key that is true while no plain text is left in freed space. */
 const WIPED = 'wiped';
+/** The kv key that says since when the rewrite waits for running jobs. */
+const WAITING = 'wipe-waiting-since';
+
+/**
+ * A database that this start or `init` created never held text that a later
+ * rewrite of the file would have to erase: it frees nothing without blanking it.
+ *
+ * @param {ServiceDeps['store']} store - The migrated store
+ * @param {string[]} applied - The migrations just applied
+ * @returns {Promise<void>}
+ */
+export const markNewStore = async (store, applied) => {
+  if (store.driver === 'sqlite' && applied[0] === MIGRATIONS[0]?.id) {
+    await store.run(
+      `INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, 'true', ?)
+       ON CONFLICT (namespace, key) DO NOTHING`,
+      [CHAT_KEY.namespace, WIPED, Date.now()]
+    );
+  }
+};
 
 /**
  * Drops sealed values that a clear, a prune or a rename of an older release
@@ -145,13 +173,47 @@ const rewriteFile = async store => {
 };
 
 /**
+ * The rewrite holds up every write and most reads until it is done, so it waits
+ * for a moment without a running job, but not for ever.
+ *
+ * @param {ServiceDeps} deps - The store, clock and log
+ * @returns {Promise<boolean>} Whether to rewrite now
+ */
+const mayRewrite = async deps => {
+  const { store, clock, log } = deps;
+  const busy = await store.get(
+    `SELECT 1 FROM jobs WHERE state IN ${sqlList(ACTIVE_STATES)} LIMIT 1`,
+    [...ACTIVE_STATES]
+  );
+  if (!busy) {
+    return true;
+  }
+
+  const since = await getValue(deps, CHAT_KEY.namespace, WAITING);
+  if (typeof since === 'number') {
+    return clock.now() - since >= WIPE_WAIT_MS;
+  }
+
+  await setValue(deps, {
+    namespace: CHAT_KEY.namespace,
+    key: WAITING,
+    value: clock.now(),
+  });
+  log.info(
+    'the database file is rewritten once no job runs, to erase old plain text, and after a day in any case'
+  );
+
+  return false;
+};
+
+/**
  * SQLite keeps the bytes of rewritten and deleted rows in freed space: rewrites
  * the file once, and again after old text was sealed. The first time does not
  * depend on that, as what was cleared or pruned before left nothing to seal.
  *
- * @param {ServiceDeps} deps - The store and log
- * @returns {Promise<boolean>} False when the file was being read, to try again
- * soon. Any other failure is logged, and the next start tries again.
+ * @param {ServiceDeps} deps - The store, clock and log
+ * @returns {Promise<boolean>} False when jobs run or the file was being read,
+ * to try again soon. Any other failure is logged, and the next start tries again.
  */
 const wipeFreed = async deps => {
   const { store, log } = deps;
@@ -160,9 +222,18 @@ const wipeFreed = async deps => {
     return true;
   }
 
+  const now = await mayRewrite(deps);
+  if (!now) {
+    return false;
+  }
+
   const left =
     'old private chats are encrypted, but their plain text may still be in the database file';
   try {
+    log.info(
+      'rewriting the database file to erase old plain text: nothing is written and most requests wait until it is done'
+    );
+    const started = performance.now();
     const emptied = await rewriteFile(store);
     if (!emptied) {
       log.warn(`${left}: it is being read, and this is tried again shortly`);
@@ -174,6 +245,16 @@ const wipeFreed = async deps => {
       key: WIPED,
       value: true,
     });
+    // The next rewrite waits anew.
+    await setValue(deps, {
+      namespace: CHAT_KEY.namespace,
+      key: WAITING,
+      value: null,
+    });
+    log.info(
+      { ms: Math.round(performance.now() - started) },
+      'rewrote the database file'
+    );
   } catch (error) {
     log.warn({ err: error }, `${left}: the next start tries again`);
   }
@@ -187,7 +268,7 @@ const wipeFreed = async deps => {
  * transaction, and the warnings given already
  * @returns {Promise<boolean>} Whether all of the history was gone through
  */
-const sealOnce = async (deps, { limit, warned }) => {
+const sweepHistory = async (deps, { limit, warned }) => {
   await dropLeftovers(deps);
   const open = await maySeal(deps, warned);
   if (!open) {
@@ -202,9 +283,8 @@ const sealOnce = async (deps, { limit, warned }) => {
       await setImmediate();
     } while (after !== undefined);
   }
-  const settled = await wipeFreed(deps);
 
-  return settled;
+  return true;
 };
 
 /**
@@ -221,17 +301,25 @@ const sealOnce = async (deps, { limit, warned }) => {
 export const createPrivateChatService = deps => {
   /** @type {Set<string>} */
   const warned = new Set();
+  // Gone through once: a rewrite that still waits does not read it all again.
+  let swept = false;
   let done = false;
 
   return {
     ...createPrivateTextService(deps),
     /**
      * @param {{ batch?: number }} [options] - The rows of one transaction
-     * @returns {Promise<boolean>} Whether all of the history is sealed
+     * @returns {Promise<boolean>} Whether all of the history is sealed and no
+     * rewrite of the file is left to try again
      */
     sealHistory: async ({ batch = SEAL_BATCH } = {}) => {
       if (!done) {
-        done = await sealOnce(deps, { limit: batch, warned });
+        if (!swept) {
+          swept = await sweepHistory(deps, { limit: batch, warned });
+        }
+        if (swept) {
+          done = await wipeFreed(deps);
+        }
       }
 
       return done;

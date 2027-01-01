@@ -1,15 +1,19 @@
 import { conflict } from '#core/errors.mjs';
+import { gaveNoAnswer, git, gitTry } from '#executor/git.mjs';
+import { isContained } from '#executor/landing-rule.mjs';
 import { isIssueWork } from '#services/tasks/words.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 
 import { missingOrConflict } from './errors.mjs';
 import { policyFor } from './policy.mjs';
 import { reviewExpired } from './review-approval.mjs';
+import { includesCommit } from './reviewed-range.mjs';
 import { currentApproval } from './state.mjs';
 
+/** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project, Job } from '#services/types.d.ts' */
-/** @import { Entry, Lane } from './types.d.ts' */
+/** @import { Entry, Lane, StartCheck } from './types.d.ts' */
 /** @typedef {{base:string,net:boolean,reworked:boolean,parent?:string}} Origin */
 
 /**
@@ -231,6 +235,142 @@ export async function standsOn(ctx, lane, review) {
   return landed ? undefined : below;
 }
 
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {string} id - Job
+ * @param {string} head - Its commit
+ * @returns {Promise<string|undefined>} The review that approved it, if a
+ * standing approval would take that, which work of an issue never has */
+async function ownApproval(ctx, p, id, head) {
+  const { jobs } = ctx.services;
+  const own = await jobs.latestReview(id);
+  const outside = await isIssueWork(jobs, id);
+  if (!own || outside) {
+    return;
+  }
+  const row = {
+    id,
+    head,
+    review: own.id,
+    reviewedAt: Number(own.finishedAt),
+  };
+  // A program that asks for a review also writes its prompt.
+  const independent = await jobs.independentReview(row);
+  if (!independent) {
+    return;
+  }
+  const approved = await approvalStands(ctx, p, /** @type {Entry} */ (row), []);
+  return approved ? own.id : undefined;
+}
+
+/** What lands, a squash too, has the changes of a commit once merging it leaves
+ * the target as it is. That the queue landed it once says too little, because
+ * the target may have undone it since.
+ * @param {GitOptions} options - Private repo
+ * @param {string} target - Commit the candidate is built on
+ * @param {string} commit - Below the candidate
+ * @returns {Promise<boolean>} Whether the target has it */
+async function onTarget(options, target, commit) {
+  const contained = await includesCommit(options, target, commit);
+  if (contained) {
+    return true;
+  }
+  const fork = await gitTry(['merge-base', target, commit], options);
+  if (fork === null) {
+    return false;
+  }
+  const range = { base: target, head: commit, fork: fork.trim() };
+  try {
+    const found = await isContained(
+      (args, input) => git(args, { ...options, input }),
+      range
+    );
+    return found;
+  } catch (error) {
+    if (gaveNoAnswer(error)) {
+      throw error;
+    }
+    return false;
+  }
+}
+
+/** A review of work that starts above the target reads from the target, but
+ * only what follows the start lands. This follows the starts of the jobs below
+ * down to the target, while the repo holds them.
+ * @param {ModuleContext} ctx - Leader
+ * @param {GitOptions} options - Private repo with the target and the change
+ * @param {{p:Project,entry:Entry}} work - Entry being built
+ * @returns {Promise<StartCheck|undefined>} The commits from its start down that
+ * the target lacks */
+export async function checkStart(ctx, options, { p, entry }) {
+  const { reviewedBase: from, base } = entry;
+  if (!from || !base) {
+    return;
+  }
+  /** @type {string[]} */
+  const lacking = [];
+  // A set also visits what is added while going through it.
+  const commits = new Set([from]);
+  for (const commit of commits) {
+    const there = await onTarget(options, base, commit);
+    if (there) {
+      continue;
+    }
+    lacking.push(commit);
+    const writers = await ctx.services.jobs.writersOf(p.id, commit);
+    for (const job of writers) {
+      const origin = await originalBase(ctx, job);
+      if (origin) {
+        commits.add(origin.base);
+      }
+    }
+  }
+  return { from, lacking };
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {string} commit - Below a reviewed start
+ * @returns {Promise<boolean>} Whether an approved range ends on it */
+async function reached(ctx, p, commit) {
+  const writers = await ctx.services.jobs.writersOf(p.id, commit);
+  for (const job of writers) {
+    const origin = await originalBase(ctx, job);
+    // A run that added nothing has no range of its own.
+    if (!origin || origin.base === commit) {
+      continue;
+    }
+    const approval = await ownApproval(ctx, p, job.id, commit);
+    if (approval) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Work the queue holds does not come with what stands on it: its changes
+ * would be on the target otherwise. So an approval of it says too little,
+ * whether it failed, was removed, still waits or was undone after it landed.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Current queue
+ * @param {string[]} lacking - Commits the target lacks
+ * @returns {Promise<{commit:string,queued:boolean}|undefined>} The first that
+ * the queue holds or no approved range reaches */
+export async function unreachedStart(ctx, p, lane, lacking) {
+  const heads = new Set(lane.entries.map(entry => entry.head));
+  for (const commit of lacking) {
+    const queued = heads.has(commit);
+    if (queued) {
+      return { commit, queued };
+    }
+    const covered = await reached(ctx, p, commit);
+    if (!covered) {
+      return { commit, queued };
+    }
+  }
+}
+
 /** An approval never covers the work its review stood on. That has to have
  * landed or have an approval of its own that a standing approval would take,
  * which work of an issue never has, and so has what it stood on.
@@ -240,38 +380,16 @@ export async function standsOn(ctx, lane, review) {
  * @param {string} review - Approving review
  * @returns {Promise<string|undefined>} The job below that has neither */
 export async function unapprovedBelow(ctx, p, lane, review) {
-  const { jobs } = ctx.services;
   // Whoever names the branches can make two records stand on each other.
   const seen = new Set();
   let below = await standsOn(ctx, lane, review);
   while (below && !seen.has(below.job)) {
     seen.add(below.job);
-    const own = await jobs.latestReview(below.job);
-    const outside = await isIssueWork(jobs, below.job);
-    if (!own || outside) {
+    const approval = await ownApproval(ctx, p, below.job, below.commit);
+    if (!approval) {
       return below.job;
     }
-    const row = {
-      id: below.job,
-      head: below.commit,
-      review: own.id,
-      reviewedAt: Number(own.finishedAt),
-    };
-    // A program that asks for a review also writes its prompt.
-    const independent = await jobs.independentReview(row);
-    if (!independent) {
-      return below.job;
-    }
-    const approved = await approvalStands(
-      ctx,
-      p,
-      /** @type {Entry} */ (row),
-      []
-    );
-    if (!approved) {
-      return below.job;
-    }
-    below = await standsOn(ctx, lane, own.id);
+    below = await standsOn(ctx, lane, approval);
   }
 }
 

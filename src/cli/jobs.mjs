@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
+import { acpUse } from '#web/lib/acp-use.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { cpuRows } from '#web/lib/job-cpu.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
@@ -296,6 +297,7 @@ export const printJob = (out, job, names) => {
         : job.accountHold,
     ],
     ['reported model', job.metadata?.model],
+    ['ACP adapter', acpUse(job.metadata?.acp)],
     ['effort', job.effort ?? 'CLI default'],
     ...(typeof job.metadata?.fallback?.reason === 'string'
       ? [

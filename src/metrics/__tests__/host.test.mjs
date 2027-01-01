@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { collectHostStats, diskFor } from '../host.mjs';
+import { collectHostStats, diskFor, linuxNetworkStats } from '../host.mjs';
 import { HOST } from './fixtures/host.mjs';
 
 describe('host stats', () => {
@@ -98,6 +101,56 @@ describe('host stats', () => {
     await collectHostStats(info, clock);
 
     assert.equal(probes, 2);
+  });
+
+  it('reads the network counters and gives the bytes per second', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'net-'));
+    const counters = join(root, 'eth0', 'statistics');
+    /**
+     * @param {number} rx - Bytes received
+     * @param {number} tx - Bytes sent
+     */
+    const count = async (rx, tx) => {
+      await writeFile(join(counters, 'rx_bytes'), `${rx}\n`);
+      await writeFile(join(counters, 'tx_bytes'), `${tx}\n`);
+    };
+
+    try {
+      await mkdir(counters, { recursive: true });
+      let now = 1000;
+      const read = linuxNetworkStats({
+        root,
+        names: () => ['eth0', 'gone'],
+        now: () => now,
+      });
+      await count(100, 50);
+      const first = await read();
+      now = 3000;
+      await count(2100, 50);
+      const second = await read();
+
+      // The interface's counters start again, then the clock is set back.
+      now = 5000;
+      await count(10, 2050);
+      const restarted = await read();
+      now = 4000;
+      await count(3010, 4050);
+      const back = await read();
+
+      assert.deepEqual(restarted[0], {
+        iface: 'eth0',
+        rx_sec: 0,
+        tx_sec: 1000,
+      });
+      assert.deepEqual(back[0], { iface: 'eth0', rx_sec: 0, tx_sec: 0 });
+      assert.deepEqual(first[0], { iface: 'eth0', rx_sec: 0, tx_sec: 0 });
+      assert.deepEqual(second, [
+        { iface: 'eth0', rx_sec: 1000, tx_sec: 0 },
+        { iface: 'gone', rx_sec: 0, tx_sec: 0 },
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('finds the filesystem a path lives on', () => {
