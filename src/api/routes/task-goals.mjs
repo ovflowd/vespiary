@@ -31,7 +31,11 @@ import { enqueueActor } from './queue-links.mjs';
  */
 const goalFor = (auth, goal) => {
   if (auth.role !== 'orchestrator') {
-    return goal;
+    const tasks = goal.tasks?.map((/** @type {Record<string, any>} */ task) =>
+      withheld(auth, task)
+    );
+
+    return { ...goal, ...(tasks && { tasks }) };
   }
 
   const tasks = goal.tasks?.map((/** @type {Record<string, any>} */ task) => ({
