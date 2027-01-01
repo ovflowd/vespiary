@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { createPaths } from '#core/paths.mjs';
 import {
   createExecutorHarness,
@@ -137,6 +138,15 @@ describe('a node on which jobs cannot start', () => {
       h
         .eventsOf('alert')
         .some(event => event.data.kind === 'executor.launch_works')
+    );
+    await h.services.settings.update(
+      'providers',
+      Object.fromEntries(
+        PROVIDER_IDS.filter(id => id !== 'claude').map(id => [
+          id,
+          { enabled: false },
+        ])
+      )
     );
     const { problems, commands } = await executor.probe();
     // This host may have no bubblewrap.

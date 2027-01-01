@@ -667,6 +667,10 @@ all of this is true:
   | `.venv`, `venv`                                                                        | `pyvenv.cfg` in it                                                        |
   | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`                   | Nothing else                                                              |
 
+- Neither the folder nor one inside it is a bare Git repository: a `HEAD` file beside `objects` and
+  `refs` folders, or beside a `commondir` file, where a link counts for any of them. Where
+  `commondir` or a link points is not looked up, so a build folder that holds only the objects and
+  refs of a repository whose `HEAD` is outside it can go.
 - Nothing in it is a `.git`, and nothing is mounted in it. `dist`, `build`, `target`, `coverage`
   and `.cache` also hold no `.env*`, `*.db` or `*.sqlite` file.
 
