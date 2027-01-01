@@ -224,6 +224,8 @@ export interface WrapperRun {
   mergeReport?: string[];
   checkProblems?: string[];
   checkDirs?: Record<string, string>;
+  /** How long the job waited for check slots so far. */
+  checkWaitedMs?: number;
   spec: LaunchSpec;
   files: JobFiles;
   /** What the wrapper's files get: group-readable when it runs as the agent user. */

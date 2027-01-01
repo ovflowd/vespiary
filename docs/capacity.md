@@ -111,8 +111,15 @@ which counts in a container and for detached jobs. A `sched_ext` scheduler repla
 kernel and may ignore both, as `scx_lavd` does. There, only CPUs that jobs may not use stay free for
 others, for example with `systemctl set-property vespiary.slice AllowedCPUs=2-31`. As it runs by
 default, `scx_lavd` also ignores CPU limits (`CPUQuota`), so a job can use every core.
+`vespiary doctor` warns about `scx_lavd` while jobs have no `AllowedCPUs`.
 
 The time limit of a check is wall-clock time, so on a busy machine a check can run out of it.
+
+Only a few jobs of a node run their checks at the same time: one for every 8 CPU threads, and at
+least two. The others wait, which counts against neither the time limit of the job nor that of a
+check. A job stops waiting and runs its checks anyway after 10 minutes, or once it has waited 20
+minutes in all. The job log says when it waits. This works on Linux, and needs no setting. It does
+not limit the tests an agent runs during its work.
 
 ## Jobs that do not fit
 
