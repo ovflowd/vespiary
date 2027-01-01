@@ -116,10 +116,23 @@ describe('running failed work again', () => {
     assert.equal(refused.isError, true, refused.text);
   });
 
+  it('leaves a person’s hold alone across all orchestrator controls', async () => {
+    const id = await queued();
+    await d.services.queue.park(id, { by: 'cli' });
+    for (const tool of ['queue_resume', 'job_retry', 'job_run_again']) {
+      const result = await call(clients.orchestrator, tool, { id });
+      assert.equal(result.isError, true, tool);
+    }
+    const status = await post(`/jobs/${id}/run-again`);
+    assert.equal(status, 409);
+    await d.services.queue.cancel(id, { by: 'cli' });
+  });
+
   it('does not count holding back and releasing a job that has not failed', async () => {
     const id = await queued();
     for (let i = 0; i < 4; i++) {
-      await d.services.queue.park(id, { by: 'test' });
+      const hold = await call(clients.orchestrator, 'queue_park', { id });
+      assert.equal(hold.isError, false, hold.text);
       const released = await call(clients.orchestrator, 'job_run_again', {
         id,
       });

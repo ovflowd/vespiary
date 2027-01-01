@@ -25,7 +25,7 @@ import {
   recoverPushes,
   waitForPublication,
 } from './publication.mjs';
-import { recoverReview } from './retry.mjs';
+import { recoverReview, shouldRecoverFix } from './retry.mjs';
 import {
   activeSeries,
   endedByOwner,
@@ -62,7 +62,7 @@ async function advance(ctx) {
   if ((data.retryAt ?? 0) > deps.clock.now()) {
     return;
   }
-  if (failedFix(ctx)) {
+  if (shouldRecoverFix(ctx)) {
     return recoverFix(ctx);
   }
   if (work.state !== 'succeeded') {
@@ -450,19 +450,6 @@ async function retryFix(ctx) {
   delete data.retryAt;
   await deps.queue.retry(work.id, { by: 'review-autopilot' });
   await save(ctx, 'fixing');
-}
-
-/**
- * @param {Context} ctx - Current work
- * @returns {boolean} Whether the continuation ended without a result.
- */
-function failedFix({ work, root }) {
-  return (
-    ['failed', 'cancelled'].includes(work.state) ||
-    (work.id !== root.id &&
-      work.state === 'parked' &&
-      ['attempts', 'target'].includes(String(work.metadata.parkReason)))
-  );
 }
 
 /**

@@ -19,6 +19,14 @@ const tunnel = value =>
   SECTION_SCHEMAS.cluster.safeParse({ tunnel: value }).success;
 
 describe('settings schema', () => {
+  it('accepts whole hours or zero to disable parked retries', () => {
+    const swarm = SECTION_SCHEMAS.swarm;
+    assert.equal(swarm.parse({ parkedRetryHours: 0 }).parkedRetryHours, 0);
+    for (const parkedRetryHours of [-1, 0.5, '6', 721]) {
+      assert.equal(swarm.safeParse({ parkedRetryHours }).success, false);
+    }
+  });
+
   it('checks fallback model controls before trimming', () => {
     for (const spec of ['codex:foo\n', 'codex:\tfoo', 'codex:foo\r']) {
       assert.equal(
@@ -147,6 +155,7 @@ describe('settings schema', () => {
       defaultMode: 'rw',
       jobTimeoutMin: 240,
       stallTimeoutMin: 45,
+      parkedRetryHours: 6,
       review: {
         paused: false,
         enabled: true,

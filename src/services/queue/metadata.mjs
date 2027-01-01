@@ -53,6 +53,11 @@ export const initialMetadata = input => {
   delete metadata.checksLeftOut;
   delete metadata.checkedOutBase;
   delete metadata.agentTries;
+  delete metadata.parkedRetries;
+  delete metadata.retryOffered;
+  delete metadata.retryingParked;
+  delete metadata.parkedUsageLimit;
+  delete metadata.agentHold;
   delete metadata.startAfter;
   return metadata;
 };

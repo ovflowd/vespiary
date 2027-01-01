@@ -261,6 +261,7 @@ const getJob = async (ctx, request) => {
   const job = await visibleJob(ctx.services, auth, id);
   const [shown] = await withVisibleParents(ctx.services, auth, [job]);
 
+  await ctx.services.queue.explainRetries([shown]);
   const resources = await jobResources(ctx, job);
   const catalog = await ctx.services.kv.get('catalog-jobs', id);
   const decorated = await jobWithCi(ctx.services, shown, auth.role === 'admin');

@@ -10354,6 +10354,12 @@
                         "minimum": 0,
                         "maximum": 10080
                       },
+                      "parkedRetryHours": {
+                        "default": 6,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 720
+                      },
                       "review": {
                         "default": {},
                         "type": "object",

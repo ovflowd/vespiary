@@ -318,6 +318,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                                               |
 | `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                                    |
 | `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                                  |
+| `swarm.parkedRetryHours`           | `6`                     | Quiet hours before [reconsidering parked jobs](architecture.md#the-queue), 1 to 720 or `0` to turn it off                          |
 | `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never                        |
 | `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                                          |
 | `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                                        |

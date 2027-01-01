@@ -96,6 +96,7 @@ describe('settings for owners', () => {
       'orchestrator.promptAppend',
       'swarm.defaultMode',
       'swarm.mergeQueue.repair.models',
+      'swarm.parkedRetryHours',
       'swarm.review.autoCleanUp',
       'swarm.review.autoShipWhenTriaged',
       'swarm.review.convergence',

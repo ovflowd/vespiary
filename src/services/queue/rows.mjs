@@ -242,6 +242,10 @@ export const queuedOrder = ({ store }) =>
 export const unparkedMetadata = (row, by) => {
   const {
     parkReason: _parkReason,
+    retryOffered: _retryOffered,
+    retryingParked: _retryingParked,
+    parkedUsageLimit: _parkedUsageLimit,
+    agentHold: _agentHold,
     baseRequeues: _baseRequeues,
     cancelled: _cancelled,
     ...kept
