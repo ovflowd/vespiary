@@ -1198,6 +1198,20 @@ const cases = () => [
     token: true,
   },
   {
+    route: 'PUT /api/v1/providers/:id/acp',
+    path: '/providers/claude/acp',
+    body: { enabled: true },
+    sentence: 'Run Claude Code jobs through the ACP adapter',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/providers/:id/acp/conform',
+    path: '/providers/claude/acp/conform',
+    body: { check: 'answers' },
+    sentence: 'Check the ACP adapter for real with an account’s login',
+    token: true,
+  },
+  {
     route: 'POST /api/v1/models/pull',
     terms: 'ollama',
     body: { runtime: 'ollama', model: 'qwen3:8b' },

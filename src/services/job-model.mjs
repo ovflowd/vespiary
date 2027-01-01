@@ -247,6 +247,7 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
  * rest belongs to the queue. */
 const RESULT_KEYS = [
   'accountId',
+  'acp',
   'baseCommit',
   'checkProblems',
   'checkRuns',

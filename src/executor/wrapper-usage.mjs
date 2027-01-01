@@ -4,6 +4,7 @@ import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { FALLBACK_MAX } from '#providers/acp/constants.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
 import { mainModel, usageSince } from '#providers/usage.mjs';
@@ -183,6 +184,13 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
+    ...(output.adapterFallback && {
+      adapterFallback: scrubText(
+        output.adapterFallback,
+        FALLBACK_MAX,
+        run.env.VESPIARY_TOKEN
+      ),
+    }),
     ...reportedWriters(run, output.usage),
     usage: gateUsage(run, output).map(entry => ({
       ...entry,

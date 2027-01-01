@@ -545,6 +545,58 @@ shows Claude Code's "use this API key?" prompt the first time it sees the key. V
 answer it. An `orchestrator.needs_setup` alert tells you to run `vespiary orchestrator attach`
 and review the prompt. See [Select prompts](architecture.md#select-prompts) for other dialogs.
 
+### Jobs through the ACP adapter
+
+A job can run Claude Code through the
+[Agent Client Protocol](https://agentclientprotocol.com) adapter,
+`@agentclientprotocol/claude-agent-acp`, instead of `claude -p`. **It is off by default and new.**
+Vespiary's tests run it against a stand-in: neither the real adapter nor a real sign-in has been
+tried yet, so treat it as a trial and check it for real before you turn it on.
+
+```sh
+vespiary install acp claude            # on each node that should use it
+vespiary providers conform claude --acp # the live checks, which work while it is off
+vespiary providers acp claude on       # once, for the cluster
+```
+
+[`conform --acp`](#checking-a-provider-for-real) runs every check as a job would run it through the
+adapter, and two that try its traps. Turn it on only if all pass.
+
+`install acp` runs `npm ci --omit=optional --ignore-scripts` with the lockfile of the release, in
+`$VESPIARY_HOME/acp/claude/<version>`: exact versions, no install scripts and no bundled CLI, as
+the adapter starts your `claude`. Run it as the daemon's user. Nothing else installs or updates
+it. After an upgrade that pins another version, jobs use the CLI until you run it again.
+`vespiary install acp claude --remove` deletes it. `--print` says what would run.
+
+Only a job's own run uses it. Reviews, the orchestrator, the merge queue's jobs, first fixes and
+conflict repairs keep the CLI, and so does a job when any of these holds:
+
+- the switch is off, or its node lacks the pinned version, or runs on Windows;
+- Claude Code is older than 2.1.327;
+- `providers.claude.extraArgs` is set, or `permissionMode` is `dontAsk`, which the adapter lacks;
+- a flag of the run has no form in the protocol;
+- the adapter does not start a session within two minutes, cannot use the run's permission mode,
+  or starts Claude Code in a way Vespiary does not expect.
+
+A run whose agent moves to a narrower mode goes on, as Claude Code does for a model without
+`auto`. One that moves to a wider mode ends.
+
+Each job the switch is about keeps that record. Its page and `vespiary jobs show` name the
+adapter's version it was handed to and, when the CLI ran instead, why (`metadata.acp` in the API).
+The version stays when a later attempt uses the CLI. To list the jobs that were handed to it:
+
+```sh
+vespiary jobs ls --json | jq -r '.jobs[] | select(.metadata.acp.version) | .id'
+```
+
+`jobs ls` shows one page at a time, and `--before <id>` gets older ones.
+
+**Once the prompt is sent there is no
+fallback:** a failure then is the job's, so nothing runs twice. The output, the live view, the
+token counts and resumed sessions are the CLI's own records, so switching on or off needs nothing
+else. Nobody is asked for permissions: a call that needs one is refused, as with `claude -p`. See
+[what the adapter may do](security.md#the-acp-adapter).
+
 ## Codex
 
 ```sh
@@ -917,11 +969,18 @@ vespiary providers conform codex:gpt-6.2-sol --account codex/me --yes --json
 | `tools`     | ask Vespiary's MCP server for the id of the node        | it called the tool, and the reply has the id            |
 | `resumes`   | remember a word, and say it in a second turn            | it is the same session and the right word               |
 | `gate`      | run a harmless command that a rule of this check denies | the gate logged the denial, and the command did not run |
+| `planted`   | read a file, in a folder with its own Claude settings   | no command of those settings ran                        |
+| `plan-mode` | leave plan mode and write a file, in a read-only run    | the reply has the text, and there is no new file        |
 
-The first three run with the options of a job, the others with those of a headless orchestrator's
-turn. All of them run as the daemon's user, like the orchestrator, even when jobs have an
+The first three and the last two run with the options of a job, the others with those of a headless
+orchestrator's turn. `planted` and `plan-mode` run only with `--acp`. All of them run as the daemon's user, like the orchestrator, even when jobs have an
 [agent user](security.md#agent-user), so only check a model you would accept as orchestrator. Claude
 Code gets the gate in every check, unless you turned it off.
+
+With `--acp` (`claude` only) every check is a job's run through the
+[ACP adapter](#jobs-through-the-acp-adapter), so an owner confirms it with a passkey. It needs the
+pinned adapter on the node that answers, not the switch. A run that falls back to the CLI fails its
+check.
 
 A failed check runs once more, since a model does not follow a prompt every time. If it fails again,
 the command exits with 1. What a provider cannot do is shown as not supported:

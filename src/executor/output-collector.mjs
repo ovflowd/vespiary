@@ -110,6 +110,8 @@ export const createOutputCollector = parseOutputLine => {
   const collected = newTurn();
   /** @type {ObservedWindow[]} */
   let windows = [];
+  /** @type {string | undefined} */
+  let adapterFallback;
   /** @type {MaskedLog | undefined} */
   let output;
 
@@ -123,6 +125,10 @@ export const createOutputCollector = parseOutputLine => {
     }
 
     if (event) {
+      // Kept for the job, whichever of its turns fell back.
+      if (event.type === 'fallback') {
+        adapterFallback = event.message;
+      }
       usage.add(event.usage);
       applyEvent(collected, event);
       if (event.windows) {
@@ -179,11 +185,12 @@ export const createOutputCollector = parseOutputLine => {
 
     /**
      * Snapshot of the current turn and cumulative job usage.
-     * @returns {{ sessionId: string | null; finalText: string; lastText: string; lastError: string | null; isError: boolean; usage: UsageEntry[]; windows: ObservedWindow[]; }}
+     * @returns {CollectedOutput}
      * Final text prefers the provider's result over its streamed fallback.
      */
     result() {
       return {
+        ...(adapterFallback !== undefined && { adapterFallback }),
         sessionId: collected.sessionId,
         finalText: (collected.resultText ?? collected.streamText).trim(),
         lastText: collected.lastText.trim(),

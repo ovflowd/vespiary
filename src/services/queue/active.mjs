@@ -20,6 +20,7 @@ import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { applyFailure } from './failure.mjs';
 import { nodeNames } from './job-node.mjs';
 import { recordMemory } from './memory.mjs';
+import { runningMetadata } from './metadata.mjs';
 import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import {
@@ -82,8 +83,9 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, limits?: output<typeof launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
- * agent's pid and the branch it works on
+ * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, limits?: output<typeof launchLimits>, pid?: number | null, branch?: string | null, acp?: { version?: string, fallback?: string } }} [info] - The
+ * agent's pid and the branch it works on, and what the job keeps of the ACP
+ * adapter
  * @returns {Promise<Job>} The job
  */
 export const markRunning = async (deps, id, token, info = {}) => {
@@ -106,15 +108,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
          lease_expires_at = ?, updated_at = ?
        WHERE id = ? AND lease_token = ?`,
       [
-        info.usedAccountId === undefined
-          ? row.metadata
-          : toJson({
-              ...fromJson(row.metadata, {}),
-              usedAccountId: info.usedAccountId,
-              usedAccountLabel: info.usedAccountId
-                ? info.usedAccountLabel
-                : undefined,
-            }),
+        runningMetadata(row, info),
         pid,
         branch,
         now,
@@ -333,6 +327,13 @@ export const fail = async (deps, id, token, failure) => {
 
     assertHolder(row, token);
     await startUsage(deps, row, failure.attempt);
+    if (failure.acp) {
+      row.metadata = runningMetadata(row, { acp: failure.acp });
+      await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+        row.metadata,
+        id,
+      ]);
+    }
     const retry = await recordMemory(deps, row, failure.memory);
     const kind = failure.memory?.oom ? 'memory' : failure.kind;
     if (kind) {

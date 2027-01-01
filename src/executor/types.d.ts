@@ -89,6 +89,8 @@ export type ExecJob = LeasedJob & {
   rebaseQueue?: boolean;
   /** Resolved by the primary for satellite jobs. */
   firstFixModel?: string;
+  /** The primary's switch for the ACP adapter, for satellite jobs. */
+  acp?: boolean;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
   /** From the same grant: what its gate may leave out. */
@@ -383,6 +385,8 @@ export interface PreparedJob {
   env: Record<string, string>;
   account: AccountCredential | null;
   workspace: Workspace;
+  /** What the job keeps of the ACP adapter, when its switch is on. */
+  acp?: { version?: string; fallback?: string };
 }
 
 /** The part of a job's executor state other modules may read (metrics): never the lease token or credentials. */

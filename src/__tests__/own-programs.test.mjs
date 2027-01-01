@@ -51,6 +51,7 @@ const STARTS = Object.freeze({
   'metrics/host.mjs': 'the GPU probe with runCommand, the others only read',
   'orchestrator/headless.mjs': 'own',
   'orchestrator/launch.mjs': 'has a umask of its own',
+  'providers/acp/bridge.mjs': 'in a job, or in the turn of a live check',
   'providers/login-install.mjs': 'own',
   'providers/login-terminal.mjs': 'own',
   'security/signer.mjs': 'in a job, or the signer',

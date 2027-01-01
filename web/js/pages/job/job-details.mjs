@@ -28,6 +28,7 @@ import { useResource } from '../../lib/use-resource.mjs';
 import { madeCommits } from './changes.mjs';
 import { JobAccount, loadAccount } from './job-account.mjs';
 import { JobReport } from './job-report.mjs';
+import { RunNotes } from './run-notes.mjs';
 
 /** @import { Project } from '../../components/project-link.mjs' */
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
@@ -229,7 +230,7 @@ const WhereItRuns = ({ job, nodeName, commitRoot }) => {
       >from <${LongValue} value=${job.baseRef} label="base reference"
     /></span>`;
   return html`<${JobResources} job=${job} />
-    ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
+    <${RunNotes} metadata=${job.metadata} />
     <${Entry} term="Mode"
       >${job.mode === 'ro' ? 'Read-only' : 'Read and write'}<//
     >

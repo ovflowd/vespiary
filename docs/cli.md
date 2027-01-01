@@ -293,7 +293,10 @@ The rest are groups of subcommands:
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, `models` for configured or locally installed models, and
   `conform <provider[:model]>`, which [runs a provider for real](providers.md#checking-a-provider-for-real)
-  to check that it works with Vespiary (`--account`, `--yes`), admin only
+  to check that it works with Vespiary (`--account`, `--yes`, and `--acp` for the ACP adapter),
+  admin only.
+  `acp claude [on|off]` reads or switches whether [jobs use the ACP
+  adapter](providers.md#jobs-through-the-acp-adapter)
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
   `members` (who has a role in one), `ci` for [GitHub CI](ci-observe.md), `checks` for
   [how each check does](merge-queue.md), `policy` for the [Git policy](git.md), `import` from a
@@ -953,6 +956,10 @@ For agent, runtime and runner installs, use `--home <dir>` to select the service
 reviewed the terms. Updates reuse current reviews and leave changed terms pending for the
 dashboard on first use. New connections still require their own review. As root, these installs ask
 the running daemon and never open its store, so start it first.
+
+`vespiary install acp claude` installs the pinned
+[ACP adapter](providers.md#jobs-through-the-acp-adapter) into this node's data directory
+(`--home`), `--remove` deletes it and `--print` only says what would run.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

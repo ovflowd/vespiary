@@ -378,7 +378,9 @@ For each job, the executor:
    without the [job's keys](security.md#keys-in-the-output-of-an-agent), counts tokens and writes
    `status.json` when the agent exits. Every ten seconds it saves changed counts to
    `usage.json`, using the matching session log for Codex. The executor replaces the current
-   attempt’s usage with each snapshot and reconciles it with the final report.
+   attempt’s usage with each snapshot and reconciles it with the final report. With the
+   [ACP adapter](providers.md#jobs-through-the-acp-adapter) on, `vespiary acp-run` stands where
+   `claude -p` stands, in the same process tree, and prints the same records.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, writes the [final commits](#final-commits), pushes the
    branch if the project says so, completes or fails the job, and revokes its token. A push that

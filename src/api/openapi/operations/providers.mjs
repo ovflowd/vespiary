@@ -2,7 +2,8 @@ import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
 import { idParams } from '#api/validation.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import { acceptance } from '#integrations/terms.mjs';
-import { conformBody } from '#providers/conformance/routes.mjs';
+import { acpBody } from '#providers/acp/routes.mjs';
+import { acpConformBody, conformBody } from '#providers/conformance/routes.mjs';
 import {
   detectQuery,
   providerListQuery,
@@ -105,6 +106,41 @@ export const PROVIDER_OPERATIONS = [
     roles: ADMIN,
     params: idParams,
     body: conformBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/providers/:id/acp`,
+    id: 'getProviderAcp',
+    tag: 'Providers',
+    summary: 'Read the ACP adapter switch',
+    description:
+      'Only `claude` has an adapter. `enabled` is the switch of the whole cluster, off until an owner turns it on. `version` is the adapter this release pins, and `installed` says whether the node that answers has it.',
+    roles: READ,
+    params: idParams,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/providers/:id/acp`,
+    id: 'setProviderAcp',
+    tag: 'Providers',
+    summary: 'Switch the ACP adapter on or off',
+    description:
+      'Turns running author jobs through the adapter on or off, on every node that has it installed (`vespiary install acp claude`). Turning it on needs a fresh passkey confirmation, as the adapter is outside code that sees the login. Reviews, the orchestrator and the merge queue keep the CLI. Audited as `provider.acp`.',
+    roles: ADMIN,
+    params: idParams,
+    body: acpBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/providers/:id/acp/conform`,
+    id: 'conformProviderAcp',
+    tag: 'Providers',
+    summary: 'Run one conformance check through the ACP adapter',
+    description:
+      'As `POST /providers/:id/conform`, with the run going through the ACP adapter as a job would, and two checks more: `planted` and `plan-mode`. Only `claude` has an adapter. A run that falls back to the CLI fails the check. It works while the switch is off, so the adapter can be checked before jobs use it. Needs a fresh passkey confirmation, as the adapter sees the login. A 409 also when a job of this node would not use the adapter.',
+    roles: ADMIN,
+    params: idParams,
+    body: acpConformBody,
   },
   {
     method: 'GET',

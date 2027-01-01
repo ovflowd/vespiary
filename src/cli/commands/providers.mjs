@@ -2,7 +2,7 @@ import { jobCapacityText } from '#executor/capacity.mjs';
 import { CHECKS } from '#providers/conformance/checks.mjs';
 
 import { ACCOUNT_REF, accountId } from '../accounts.mjs';
-import { enc } from '../arguments.mjs';
+import { choice, enc } from '../arguments.mjs';
 import { CHECK_MARKS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { tell } from '../output.mjs';
@@ -238,10 +238,16 @@ const printCheck = (ctx, { check, ok, detail, ms }) => {
  * @returns {Promise<void>}
  */
 const conform = async (ctx, { provider, model }) => {
-  const turns = CHECKS.flatMap(check => check.prompts('')).length;
+  const { acp } = ctx.opts;
+  const wanted = CHECKS.filter(check => acp || !check.acpOnly);
+  const path = `/providers/${enc(provider)}/${acp ? 'acp/' : ''}conform`;
+  const turns = wanted.flatMap(check => check.prompts('')).length;
   const account = ctx.opts.account ?? 'the account a job would get';
+  const through = acp
+    ? ' through the ACP adapter, outside code that then sees that login'
+    : '';
   await ctx.confirm(
-    `This runs ${provider} up to ${turns} times, and a failed check once more. It spends tokens of ${account}, and the model runs as the daemon's user, so choose one you would trust as orchestrator. Go on?`
+    `This runs ${provider} up to ${turns} times${through}, and a failed check once more. It spends tokens of ${account}, and the model runs as the daemon's user, so choose one you would trust as orchestrator. Go on?`
   );
   const client = await ctx.client();
   let pinned;
@@ -250,15 +256,15 @@ const conform = async (ctx, { provider, model }) => {
   }
 
   const checks = [];
-  for (const { id } of CHECKS) {
+  for (const { id } of wanted) {
     const body = { check: id, model: model ?? undefined, accountId: pinned };
     /** @type {CheckResult} */
-    let result = await client.post(`/providers/${enc(provider)}/conform`, body);
+    let result = await client.post(path, body);
     let attempts = 1;
     printCheck(ctx, result);
     if (result.ok === false) {
       attempts = 2;
-      result = await client.post(`/providers/${enc(provider)}/conform`, body);
+      result = await client.post(path, body);
       printCheck(ctx, result);
     }
 
@@ -290,11 +296,70 @@ const registerConform = (io, providers) => {
       parseProviderSpec
     )
     .option('--account <account>', `use only this account (${ACCOUNT_REF})`)
+    .option('--acp', 'through the ACP adapter, as jobs would run')
     .description(
       'check that a provider works with Vespiary: runs it for real and spends tokens'
     );
 
   bind(io, clientOptions(command, { yes: true }), conform);
+};
+
+/**
+ * Says whether jobs use the ACP adapter, and switches it on or off.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} provider - Whose adapter
+ * @param {string | undefined} state - `on`, `off` or nothing to read it
+ * @returns {Promise<void>}
+ */
+const acp = async (ctx, provider, state) => {
+  const client = await ctx.client();
+  const path = `/providers/${enc(provider)}/acp`;
+  if (state) {
+    await client.put(path, { enabled: state === 'on' });
+  }
+  const answer = await client.get(path);
+
+  ctx.out.result(answer, ({ enabled, version, installed }) => {
+    ctx.out.line(`ACP adapter for jobs: ${enabled ? 'on' : 'off'}`);
+    ctx.out.line(
+      installed
+        ? `version ${version} is installed on the daemon's node`
+        : `version ${version} is not installed on the daemon's node, whose jobs use the CLI (vespiary install acp ${provider})`
+    );
+  });
+};
+
+/**
+ * Registers `vespiary providers acp`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} providers - The `providers` command
+ * @returns {void}
+ */
+const registerAcp = (io, providers) => {
+  const command = providers
+    .command('acp')
+    .argument('<provider>', 'claude')
+    .argument('[state]', 'on or off', choice(['on', 'off'], 'state'))
+    .description(
+      'whether jobs run Claude Code through the ACP adapter; off until turned on'
+    );
+
+  bind(io, clientOptions(command), acp);
+};
+
+/**
+ * Registers what tries a provider out: the conformance checks and the ACP
+ * adapter's switch.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} providers - The `providers` command
+ * @returns {void}
+ */
+const registerTrials = (io, providers) => {
+  registerConform(io, providers);
+  registerAcp(io, providers);
 };
 
 /**
@@ -374,5 +439,5 @@ export const registerProviderCommands = (io, program) => {
     });
   });
 
-  registerConform(io, providers);
+  registerTrials(io, providers);
 };

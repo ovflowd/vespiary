@@ -4,6 +4,7 @@ import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { requestedBranch } from '#git/branches/work-target.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
+import { adapterFallback } from '#providers/acp/record.mjs';
 import { grokChecks } from '#providers/grok/permissions.mjs';
 import { malformedJson, readBlock } from '#src/review/contract.mjs';
 
@@ -13,7 +14,8 @@ import { SETUP_ENV } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 
 /** @import {Settings} from '#config/types.d.ts' */
-/** @import {CollectedOutput, ExecJob, LaunchSpecInput, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
+/** @import {BuildOptions, Invocation} from '#providers/types.d.ts' */
+/** @import {CollectedOutput, ExecJob, ExecutorRuntime, LaunchSpecInput, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
 /** @import {JobStatus} from './wrapper-types.d.ts' */
 
 /** Integration jobs have their own baseline-aware checks after integration. An
@@ -191,11 +193,13 @@ export function gateFor({ commands, optional }, continuation, env, root) {
   return optional ? { ...spec, optional } : spec;
 }
 
-/** Keeps what a job's delivery and its reviewer ask about its gate.
+/** Keeps what a job's delivery and its reviewer ask about its gate, and why it
+ * ran the CLI instead of the ACP adapter.
  * @param {TrackedJob['state']['job']} job - Finished job
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 export function noteGate(job, status, metadata) {
+  Object.assign(metadata, adapterFallback(status));
   metadata.gatePassed = status.gatePassed ?? false;
   if (status.gatePassed !== undefined) {
     metadata.gateChecks = job.jobChecks ? 'jobChecks' : 'checks';
@@ -338,4 +342,30 @@ export function correctedReport(evidence, before, reply) {
     reply.sessionId === before.sessionId &&
     preservesReport(evidence, reply.finalText);
   return same ? evidence.prefix + reply.finalText : before.finalText;
+}
+
+/**
+ * Keep the author's original continuation for the gate and moving bases.
+ * @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob['state']['job']} job - Author
+ * @param {{required:ReturnType<typeof requirements>,workspace:Workspace,options:BuildOptions,reviewExport:boolean}} input - Launch
+ * @param {(opts: BuildOptions) => Invocation} build - The author's invocation
+ * @returns {{resume:string[],completionGate:LaunchSpec['gate']}} Session template and checks */
+export function continuations(
+  runtime,
+  job,
+  { required, workspace, options, reviewExport },
+  build
+) {
+  const checked = required.commands.length + required.prePush.length > 0;
+  const continues = continuesWork(job, workspace);
+  const resume =
+    checked || continues || reviewExport
+      ? build({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' }).args
+      : [];
+  /** @type {LaunchSpec["gate"]} */
+  const completionGate = checked
+    ? gateFor(required, resume, runtime.baseEnv, workspace.root)
+    : undefined;
+  return { resume: continues || reviewExport ? resume : [], completionGate };
 }

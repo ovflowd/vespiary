@@ -164,6 +164,8 @@ export const REACHABLE_ROUTES = Object.freeze([
   'POST /api/v1/runners',
   'PATCH /api/v1/runners/:pool',
   'DELETE /api/v1/runners/:pool',
+  'PUT /api/v1/providers/:id/acp',
+  'POST /api/v1/providers/:id/acp/conform',
   'PUT /api/v1/runners/:pool/secret',
   'POST /api/v1/runners/:pool/pair',
   'POST /api/v1/runners/:pool/login',

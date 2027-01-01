@@ -325,6 +325,7 @@ export const AUDIT_ACTIONS = new Map([
   ['group.update', 'Changed a group'],
   ['group.delete', 'Deleted a group'],
   ['provider.conform', 'Checked for real how a provider works'],
+  ['provider.acp', 'Switched the ACP adapter for jobs'],
 ]);
 
 /** How a row marks that someone approved their own request or work. */

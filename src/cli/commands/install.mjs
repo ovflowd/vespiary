@@ -2,6 +2,7 @@ import { choice } from '../arguments.mjs';
 import { completionScript } from '../completion.mjs';
 import { SHELLS } from '../constants.mjs';
 import { bind } from '../context.mjs';
+import { registerInstallAcp } from './install-acp.mjs';
 import { registerInstallAgents } from './install-agents.mjs';
 import { registerInstallGpu } from './install-gpu.mjs';
 import { registerInstallPostgres } from './install-postgres.mjs';
@@ -26,10 +27,11 @@ export const registerInstallCommands = (io, program) => {
   const install = program
     .command('install')
     .description(
-      'install agent CLIs, a local model runtime, gh and glab, a systemd service, PostgreSQL, GPU access, remote runners, the system update helper or shell completion'
+      'install agent CLIs, an ACP adapter, a local model runtime, gh and glab, a systemd service, PostgreSQL, GPU access, remote runners, the system update helper or shell completion'
     );
 
   registerInstallAgents(io, install);
+  registerInstallAcp(io, install);
   registerInstallRuntime(io, install);
   registerInstallTools(io, install);
   registerInstallService(io, install);

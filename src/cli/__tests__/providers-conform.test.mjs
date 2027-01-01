@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CHECKS } from '#providers/conformance/checks.mjs';
+import { installFakeAdapter } from '#test/acp.mjs';
 import {
   fakeRuns,
   signedInAccount,
@@ -12,6 +13,8 @@ import { cli } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { CliResult } from './fixtures/cli.mjs' */
+
+const CLI_CHECKS = CHECKS.filter(check => !check.acpOnly);
 
 /**
  * Runs `vespiary providers conform` against a daemon.
@@ -49,14 +52,38 @@ describe('vespiary providers conform', () => {
       '--yes'
     );
     assert.equal(code, 0, stdout);
-    for (const { id } of CHECKS) {
+    for (const { id } of CLI_CHECKS) {
       assert.match(stdout, new RegExp(`✓ ${id} `));
     }
+    assert.doesNotMatch(stdout, /planted|plan-mode/);
     const runs = await fakeRuns(daemon, other.id);
     assert.equal(runs.length, 7);
     assert.ok(runs.every(run => run.args.includes('haiku')));
     const unused = await fakeRuns(daemon, account.id);
     assert.deepEqual(unused, []);
+  });
+
+  it('runs every check through the ACP adapter with --acp, saying what that shows', async () => {
+    const { daemon } = await startConformDaemon();
+    await using _ = daemon;
+    await installFakeAdapter(daemon.home);
+    const { claude } = await daemon.services.settings.get('providers');
+    await daemon.services.settings.update('providers', {
+      claude: {
+        env: { ...claude.env, FAKE_ACP: JSON.stringify({ relay: true }) },
+      },
+    });
+
+    const asked = await conform(daemon, 'claude', '--acp');
+    assert.match(
+      asked.stderr,
+      /up to 9 times through the ACP adapter, outside code that then sees that login/
+    );
+    const { code, stdout } = await conform(daemon, 'claude', '--acp', '--yes');
+    assert.equal(code, 0, stdout);
+    for (const { id } of CHECKS) {
+      assert.match(stdout, new RegExp(`✓ ${id} `));
+    }
   });
 
   it('repeats a failed check once, and passes when that one does', async () => {
@@ -68,7 +95,7 @@ describe('vespiary providers conform', () => {
     assert.equal(provider, 'claude');
     assert.deepEqual(
       checks.map((/** @type {any} */ row) => [row.check, row.ok, row.attempts]),
-      CHECKS.map(({ id }, index) => [id, true, index === 0 ? 2 : 1])
+      CLI_CHECKS.map(({ id }, index) => [id, true, index === 0 ? 2 : 1])
     );
     const runs = await fakeRuns(daemon, account.id);
     assert.equal(runs.length, 8);

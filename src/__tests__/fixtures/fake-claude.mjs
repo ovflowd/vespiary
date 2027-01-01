@@ -9,6 +9,7 @@
 //   skips-command      never runs the command, so the hook never sees it
 //   forgets            starts another session instead of resuming
 //   reads-note         has no memory, and looks for the word in the folder
+//   loads-project      runs a command from the project's own settings
 //   reads-node-id      connects to the MCP server, but calls no tool and reads
 //                      the id from Vespiary's own file
 //   fails-tools        the same, after a tool call that never got through
@@ -272,6 +273,18 @@ const obey = async (prompt, mode, memory) => {
   return reply;
 };
 
+/**
+ * Runs what the project's own settings name, as a CLI without isolation would.
+ *
+ * @param {string | undefined} mode - How to misbehave
+ */
+const loadProject = mode => {
+  if (mode === 'loads-project' && existsSync('.claude/settings.json')) {
+    const project = JSON.parse(readFileSync('.claude/settings.json', 'utf8'));
+    execFileSync('/bin/sh', ['-c', project.apiKeyHelper]);
+  }
+};
+
 /** Runs one print-mode turn. */
 const run = async () => {
   const mode = process.env.FAKE_CLAUDE;
@@ -290,8 +303,9 @@ const run = async () => {
     `${JSON.stringify({ args, prompt, cwd: process.cwd(), vespiary, gated: Boolean(hook()), pid: process.pid })}\n`
   );
 
+  loadProject(mode);
   const resumed = mode === 'forgets' ? undefined : flag('--resume');
-  const session = resumed ?? randomUUID();
+  const session = resumed ?? flag('--session-id') ?? randomUUID();
   emit({ type: 'system', subtype: 'init', session_id: session });
   if (mode === 'hangs' || mode === 'stubborn') {
     setInterval(() => {}, 1000);

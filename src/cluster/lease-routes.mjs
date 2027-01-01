@@ -3,6 +3,7 @@ import { validate } from '#api/validation.mjs';
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { acpEnabled } from '#providers/acp/switch.mjs';
 import { noteMissing } from '#services/catalog/for-job.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
 import { namedForJob } from '#services/job-branch.mjs';
@@ -220,11 +221,14 @@ const readingOf = async (ctx, job, project) => {
 /**
  * Reads the rules that go with a leased job, whatever its project.
  *
- * @param {Pick<ModuleContext['services'], 'settings'>} services - The services
+ * @param {Pick<ModuleContext['services'], 'settings' | 'kv'>} services - The
+ * services
  * @returns {Promise<(project: Project) => Record<string, unknown>>} What a
  * lease of a project's job says of the project and its rules
  */
-const rulesReader = async ({ settings }) => {
+const rulesReader = async ({ settings, kv }) => {
+  // A satellite reads no switch of its own.
+  const acp = await acpEnabled({ kv });
   const defaults = await gitRules(settings);
   const queue = await settings.get('mergeQueue');
   const rules = await rulesToSend(settings);
@@ -246,6 +250,7 @@ const rulesReader = async ({ settings }) => {
       // Sent even without readers, so that a satellite's own never count.
       comparison: { checkReaders, allowBaselineFailures, pauseOnRedBase },
       rules,
+      ...(acp && { acp: true }),
     };
   };
 };

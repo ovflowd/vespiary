@@ -3042,6 +3042,33 @@ satellites get the signing configuration for their own commits.
 Integrations → Git → Commit signing, beside the commit profiles that use it.
 [deployment/bare-metal.md](deployment/bare-metal.md#commit-signing) has the setup.
 
+### The ACP adapter
+
+[Jobs through the ACP adapter](providers.md#jobs-through-the-acp-adapter) is off until an owner
+turns it on, which takes a passkey, and installed only by `vespiary install acp claude`. Its live
+checks (`vespiary providers conform claude --acp`) hand it an account's login too, and take a
+passkey as well. Every job keeps the version it was handed to, so you can list the jobs that a
+release ran in if it turns out to be bad.
+
+**What you trust.** The adapter and Anthropic's Agent SDK, which it uses, are outside code. They
+run as the job's user, with the job's environment: they see the account's login and the job's
+token, and can do what the job can do. The releases are frequent and Vespiary moves only with its
+own. The [lockfile](../src/providers/acp/claude-adapter/package-lock.json) names each package and
+its hash, and no install script runs. With an [agent user](#agent-user), jobs can only read the
+installed files. Without one, they run as the daemon's user and can change them, as they can change
+anything of that user.
+
+**What keeps a job as isolated as with the CLI.** The adapter is built for an editor whose user
+trusts the folder, and builds Claude Code's command line itself. So Vespiary gives it a program of
+its own as Claude Code, which starts the real CLI only for a session with the user's settings
+alone, strict MCP, Vespiary's settings file with the gate and its MCP file, no folder the run does
+not have and no permission bypass the run does not have. It sets the permission mode to the run's,
+and refuses the CLI's other commands, such as `auth status`, which the adapter runs in the
+checkout. The MCP token stays in its file. A mode the agent widens during a run ends the run, and a
+request for permission is always refused. The live checks `planted` and `plan-mode` try both with the
+real adapter. None of this protects against an adapter that means
+harm, which needs no command line to read what the job can read.
+
 ## Supply chain
 
 What CI enforces on every change, from the workflows in `.github/workflows` (their test,

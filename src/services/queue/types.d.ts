@@ -77,6 +77,8 @@ export interface JobFailure {
   gateFailureSummary?: string;
   retryable?: boolean;
   exitCode?: number | null;
+  /** The ACP adapter's version, and why the CLI ran instead of it. */
+  acp?: { version?: string; fallback?: string };
   /**
    * Its account hit a usage limit: requeued from `availableAt` without using
    * up an attempt.

@@ -158,6 +158,39 @@ const registerGitSign = (io, program) => {
 };
 
 /**
+ * Registers the bridge that stands in for `claude -p` in a job that runs
+ * through the ACP adapter.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerAcpRun = (io, program) => {
+  const command = program
+    .command('acp-run', { hidden: true })
+    .option('--start-timeout <ms>', 'how long a session may take', Number)
+    .passThroughOptions()
+    .allowUnknownOption()
+    .argument('<adapter>')
+    .argument('<command>')
+    .argument('[args...]')
+    .description("runs a job's Claude Code turn through the ACP adapter");
+
+  command.action(async (adapter, cli, args, options) => {
+    const { runBridge } = await import('#providers/acp/bridge.mjs');
+    const code = await runBridge({
+      adapter,
+      command: cli,
+      args,
+      env: io.env,
+      startTimeoutMs: options.startTimeout,
+    });
+
+    exitWith(code);
+  });
+};
+
+/**
  * Registers entry points for hooks and launchers, hidden from help. Their
  * modules load lazily so ordinary commands start fast.
  *
@@ -181,4 +214,5 @@ export const registerInternalCommands = (io, program) => {
   bind(io, execWrapperCommand, execWrapper);
   registerSign(io, program);
   registerGitSign(io, program);
+  registerAcpRun(io, program);
 };
