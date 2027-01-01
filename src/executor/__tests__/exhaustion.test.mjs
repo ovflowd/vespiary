@@ -39,6 +39,21 @@ const alerts = kind =>
   t.eventsOf('alert').filter(event => event.data.kind === kind);
 
 describe('provider exhaustion alerts', () => {
+  it('never lists the queue, also while a limited provider has no queued job', async context => {
+    const accounts = t.services.accounts;
+    const { id } = await accounts.create({
+      provider: 'claude',
+      label: 'a',
+      authKind: 'cli_login',
+    });
+    const list = context.mock.method(t.services.queue, 'list');
+    const until = t.clock.now() + HOUR;
+    await accounts.setCooldown(id, { until, error: 'x' });
+    await watchExhaustion(runtime());
+    await watchExhaustion(runtime());
+    assert.equal(list.mock.callCount(), 0);
+  });
+
   it('raises one alert while every account of a needed provider is limited, and one when it comes back', async () => {
     const project = await createProject(t.services);
     const accounts = t.services.accounts;

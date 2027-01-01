@@ -51,8 +51,12 @@ export const watchExhaustion = async runtime => {
   const saved = stored ?? {};
   /** @type {Record<string, number>} */
   const next = {};
-  const queued = await services.queue.list({ state: 'queued' });
-  const needed = new Set(queued.map(job => job.provider));
+  /** @type {Set<string>} */
+  let needed = new Set();
+
+  if (exhausted.some(({ provider }) => !(provider in saved))) {
+    needed = await services.queue.queuedProviders();
+  }
 
   for (const { provider, until } of exhausted) {
     if (provider in saved) {

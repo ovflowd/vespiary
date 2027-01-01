@@ -28,6 +28,20 @@ export const list = async (deps, query = {}) => {
 };
 
 /**
+ * The providers of the queued jobs, without working out why each one waits.
+ *
+ * @param {QueueDeps} deps - The store
+ * @returns {Promise<Set<string>>} Their names
+ */
+export const queuedProviders = async ({ store }) => {
+  const rows = await store.all(
+    "SELECT DISTINCT provider FROM jobs WHERE state = 'queued'"
+  );
+
+  return new Set(rows.map(row => String(row.provider)));
+};
+
+/**
  * The queue view: jobs a node holds first, then queued jobs in scheduling
  * order, then parked ones; queued jobs except stopped reviews carry their 1-based position. With
  * `projectIds` it is the queue of those projects alone, positions included,

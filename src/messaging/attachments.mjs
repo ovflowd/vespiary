@@ -2,8 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { fileTypeFromBuffer } from 'file-type';
-
 import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 
@@ -134,6 +132,8 @@ const detectText = (buffer, attachment, allowed) => {
  * @returns {Promise<Detected>} The type, or why it was refused
  */
 const detect = async (buffer, attachment, allowed) => {
+  // Loaded here: every `vespiary` command would pay for it otherwise.
+  const { fileTypeFromBuffer } = await import('file-type');
   const found = await fileTypeFromBuffer(buffer);
 
   if (!found) {

@@ -237,9 +237,7 @@ const begin = (runtime, forward) => {
 const look = async runtime => {
   const { ctx, held } = runtime;
 
-  await ctx.services.forwards.dropEnded();
-
-  const forwards = await ctx.services.forwards.list();
+  const forwards = await ctx.services.forwards.dropEnded();
   const wanted = new Map(forwards.map(forward => [forward.id, forward]));
 
   for (const [id, item] of held) {
