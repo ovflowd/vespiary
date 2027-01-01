@@ -9,7 +9,6 @@ import { openStore } from '#store/index.mjs';
 import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
-import { withStore } from '#test/sessions.mjs';
 import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
@@ -30,6 +29,8 @@ let dana = '';
 let olga = '';
 /** @type {Caller} */
 let session;
+/** @type {Parameters<typeof openStore>[0]} */
+let database;
 let commits = 0;
 
 /** @param {Record<string,string>} headers - Who calls
@@ -47,6 +48,17 @@ const callerOf = headers => async (method, path, body) => {
   return { status: response.status, body: text ? JSON.parse(text) : null };
 };
 
+/** @param {string} tokenId - Allowed from here, in whichever database runs */
+const allow = async tokenId => {
+  const store = openStore(database);
+
+  try {
+    await allowToken(store, tokenId);
+  } finally {
+    await store.close();
+  }
+};
+
 /** @param {readonly TokenPermission[]} permissions - Its list
  * @param {string} [personId] - Whose
  * @returns {Promise<{ id: string, api: Caller }>} A new token */
@@ -56,7 +68,7 @@ const token = async (permissions, personId = dana) => {
     label: 'phone',
     permissions: [...permissions],
   });
-  await withStore(d, store => allowToken(store, made.id));
+  await allow(made.id);
   const api = callerOf({ authorization: `Bearer ${made.token}` });
   return { id: made.id, api };
 };
@@ -176,6 +188,9 @@ const start = async (driver, resources) => {
   }
   d = await startTestDaemon({ modules: routeModules(), env });
   resources.defer(() => d.stop());
+  database = env
+    ? { driver: 'postgres', url: env.VESPIARY_STORE_URL }
+    : { driver: 'sqlite', path: d.daemon.ctx.paths.db };
   const made = await d.services.projects.create({
     name: 'app',
     sourceKind: 'git',
@@ -458,7 +473,7 @@ const gains = () => {
       label: 'old',
       role: 'admin',
     });
-    await withStore(d, store => allowToken(store, role.id));
+    await allow(role.id);
     const client = callerOf({ authorization: `Bearer ${signedIn.token}` });
     const clientJob = await job();
     const waits = await waiting(clientJob);
