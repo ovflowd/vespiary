@@ -8,7 +8,7 @@ import { repositoryOf } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { compareVersions, lineOf } from '#updates/versions.mjs';
 
-import { leaveOutAloneWords } from './check-steps.mjs';
+import { leaveOutAloneWords } from './check-step-leave.mjs';
 import { assertReachable } from './landing-approvers.mjs';
 import { ownSwitch } from './orchestrator-switch.mjs';
 
@@ -295,12 +295,14 @@ const assertRepository = async (deps, current, next, write) => {
  * such as a seed.
  * @param {{ providerOverrides?: Record<string, any> }} data - What is written
  * @param {Project | null} current - The project, none for a new one
- * @param {{ before: Rules, after: Rules, project: { id: string | null, name: string }, confirm?: ConfirmLoosening }} write - The write */
-const assertLeftOutAlone = async (data, current, { confirm, ...change }) => {
+ * @param {{ before: Rules, after: Rules, project: { id: string | null, name: string }, queue: Parameters<typeof leaveOutAloneWords>[3], confirm?: ConfirmLoosening }} write - The write, with the queue's defaults */
+const assertLeftOutAlone = async (data, current, write) => {
+  const { confirm, queue, ...change } = write;
   const words = leaveOutAloneWords(
     change.project.name,
     current?.providerOverrides,
-    data.providerOverrides
+    data.providerOverrides,
+    queue
   );
   if (words) {
     await askOwner(confirm, {
@@ -343,11 +345,13 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
     ownRule: current !== null,
     confirm,
   });
+  const queue = await deps.settings.get('mergeQueue');
   await assertLeftOutAlone(data, current, {
     before: applied,
     after: rules,
     project,
     confirm,
+    queue,
   });
 
   const kind = current?.sourceKind ?? data.sourceKind;

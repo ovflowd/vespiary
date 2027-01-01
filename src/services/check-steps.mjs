@@ -7,18 +7,16 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { z } from 'zod';
 
-import { listed as oneList, shown } from '#access/sensitive.mjs';
 import {
   landPolicy,
   resolveQueue,
   storedPolicy,
 } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
-import { scrubText } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
-import { commandText } from '#web/lib/policy-draft.mjs';
 
+import { moveStop } from './check-plan-records.mjs';
 import { validGlob } from './check-step-globs.mjs';
 
 /** @import { Project, ServiceDeps, Services, SettingsService } from './types.d.ts' */
@@ -169,47 +167,21 @@ export async function assertCheckSteps(settings, previous, next) {
   }
 }
 
-/** @param {unknown} stored - A project's `checkSteps`
- * @returns {string[]} The steps that work may land without, unseen. A leave is
- * for a name and a command, so a step that gets another of either asks again */
-const leftOutAlone = stored => {
-  const list = checkStepsSchema.safeParse(stored).data;
-  return list && !list.checkAll
-    ? list.steps
-        .filter(value => value.skipAlone && value.run !== 'always')
-        .map(value => JSON.stringify([value.name, value.command]))
-    : [];
-};
-
-/** @param {string} key - A step, as `leftOutAlone` gives it
- * @returns {string} Its name and all of its command: what a prompt cuts, its
- * reader has not seen */
-const inFull = key => {
-  const [name, command] = JSON.parse(key);
-  const [called, text] = [name, commandText(command)].map(value =>
-    scrubText(value, Infinity).replaceAll(/[“”\p{C}]/gu, '\ufffd')
-  );
-  return called === text ? `“${text}”` : `“${called}” (“${text}”)`;
-};
-
 /**
- * Letting a check be left out of work that lands without a person loosens how
- * work lands, so a write that does it is confirmed with these words.
- *
- * @param {string} project - Its name
- * @param {Record<string, any>|undefined} before - Its overrides, none for a new
- * project
- * @param {Record<string, any>|undefined} after - The ones to store
- * @returns {string|undefined} What the write newly allows, nothing if nothing
+ * @param {QueueDefaults} defaults - The queue's defaults
+ * @param {Record<string, any>|undefined} overrides - A project's
+ * @returns {string[][]} The checks its queue runs, none if nobody can read
+ * its settings
  */
-export function leaveOutAloneWords(project, before, after) {
-  const had = new Set(leftOutAlone(before?.checkSteps));
-  const gained = leftOutAlone(after?.checkSteps).filter(key => !had.has(key));
-  if (!gained.length) {
-    return undefined;
+export function queuedChecks(defaults, overrides) {
+  try {
+    return resolveQueue(defaults, {
+      land: storedPolicy(overrides?.land),
+      mergeQueue: storedPolicy(overrides?.mergeQueue),
+    }).checks;
+  } catch {
+    return [];
   }
-  const names = gained.map(inFull);
-  return `let the ${names.length > 1 ? 'checks' : 'check'} ${oneList(names)} be left out of work that lands without a person in the project ${shown(project)}`;
 }
 
 /**
@@ -226,16 +198,9 @@ function withoutGoneLeaves(defaults, overrides) {
   if (!overrides || !steps?.some(value => value.skipAlone)) {
     return overrides;
   }
-  let run = new Set();
-  try {
-    const { checks } = resolveQueue(defaults, {
-      land: storedPolicy(overrides.land),
-      mergeQueue: storedPolicy(overrides.mergeQueue),
-    });
-    run = new Set(checks.map(command => JSON.stringify(command)));
-  } catch {
-    // Settings that nobody can read keep no leave.
-  }
+  // Settings that nobody can read keep no leave.
+  const checks = queuedChecks(defaults, overrides);
+  const run = new Set(checks.map(command => JSON.stringify(command)));
   const gone = steps.map(
     value => value.skipAlone && !run.has(JSON.stringify(value.command))
   );
@@ -278,6 +243,12 @@ export async function dropGoneLeaves({ store, tx }, defaults) {
         'UPDATE projects SET provider_overrides = ?, revision = revision + 1 WHERE id = ?',
         [toJson(next), row.id]
       );
+      // Taking a leave is no new list to try the plans on.
+      const marks = [stored, next].map(overrides =>
+        listMark({ providerOverrides: overrides ?? {} })
+      );
+      const deps = /** @type {ServiceDeps} */ ({ store, tx });
+      await moveStop(deps, String(row.id), marks);
       await tx.changed('project');
     }
   }

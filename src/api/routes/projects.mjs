@@ -269,6 +269,7 @@ const updateProject = async (ctx, request) => {
     revision: expectedVersion(request),
     check: confirmedChange(ctx, auth),
     confirmLoosening: projectLoosening(ctx, auth),
+    restartsPlans: auth.via === 'web',
   });
 
   await audit(ctx.services, request, {
@@ -341,6 +342,7 @@ const setCheckSteps = async (ctx, request) => {
       revision: current.revision,
       check: confirmedChange(ctx, auth),
       confirmLoosening: ownerLoosening(ctx, auth),
+      restartsPlans: auth.via === 'web',
     }
   );
   await audit(ctx.services, request, {

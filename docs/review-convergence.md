@@ -268,7 +268,8 @@ passing test, so without a reader Vespiary cannot learn its flaky tests.
 
 The daily clean-up takes at most 5 of one kind in a job of their own, after critical and high
 follow-ups. It is the same one clean-up a day, and at most four such jobs start by themselves in 30
-days. Pausing reviews or `swarm.review.autoCleanUp: false` stops them, queued ones included. The job
+days. Pausing reviews or `swarm.review.autoCleanUp: false` stops them, queued ones included. A pause
+also holds what the agent of such a job queues. The job
 reads the test names, which are data of your project. Agents can neither queue these follow-ups nor
 run such a job again. You can, from **Follow-ups** or the job, and you can dismiss a test for good.
 
@@ -287,7 +288,9 @@ check them in the change you approve.
 
 A satellite can report what it likes, so only results from members of the cluster count. Where only
 satellites run the checks, Vespiary learns nothing to repair. While a member of another release may
-lead, it neither notes tests nor queues such a job by itself.
+lead, it neither notes tests nor queues such a job, also not when you ask: the answer names the
+member. Jobs queued earlier still run. Do not add a member of 0.2.x that can lead: it reads the
+noted tests as ordinary follow-ups and can repair and land them without asking.
 
 ### Commands
 

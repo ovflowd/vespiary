@@ -1162,10 +1162,13 @@ a person, which is stricter than for your own approval.
 afterwards. A reviewer's word chooses among what the settings and the history allow, and can be
 wrong. Without a person only steps with `skipAlone` are left out. Allowing that for a step takes an
 owner's passkey on the dashboard, which shows the check's whole command and the project: tokens,
-chat, a seed file and the CLI on the server can't, and can only take it away. The leave is for a
-name and a command, and ends when the queue stops running that command. A full-power token and that
-CLI can still change a step that is allowed already, such as to `after-landing` or to fewer `when`
-files, and they can change what any check runs: its command, or the `whole` of one with `selects`.
+chat, a seed file and the CLI on the server can't, and can only take it away. The leave is for the
+whole step and ends when the queue stops running its command. So they can't change a step that stays
+allowed, take a pattern out of `everything` beside one, or stop a check with `selects` from running
+`whole`. A list that wrong choices stopped stays stopped after their writes. A member of the cluster
+on an older release does not ask. A full-power token and that CLI can still change what any check
+runs: its command (a replaced one loses the leave), its `whole`, the setup command and which GitHub
+checks are required.
 In a job's own run its author's word chooses, among steps with `skipAlone`, and the queue checks
 the work again.
 

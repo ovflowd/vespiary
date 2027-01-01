@@ -317,7 +317,7 @@ async function followed({ services }, p) {
         kind: 'checks.follow-off',
         projectId: p.id,
         alertTitle: 'Every check runs again',
-        text: `Two checks that were left out in ${p.name} would have failed. The merge queue runs every check again until the list of check steps changes.`,
+        text: `Two checks that were left out in ${p.name} would have failed. The merge queue runs every check again until an owner changes the list of check steps on the dashboard.`,
       },
     });
   }

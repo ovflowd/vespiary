@@ -106,7 +106,10 @@ vespiary projects checks demo --without-you 'npm test=no'
 
 With `=yes` the command says where on the dashboard to do it. A check loses the leave when you
 choose another time for it. **Check everything** keeps it for later, so going back from there asks
-for the passkey again. The leave is for a step with this name and this command. A check whose
+for the passkey again. The leave is for the whole step: changing anything of a step that keeps it,
+such as when it runs, asks like giving it, and so does taking a pattern out of `everything` while a
+step is allowed. Where no person looks, a step with `selects` runs its `whole` command, so a write
+that stops a command from running whole asks too. A check whose
 command leaves `checks` loses it, also when the defaults of all projects drop the command. Only an
 owner can change what a project checks.
 
@@ -211,8 +214,8 @@ candidate. These always run every check:
 
 - a batch of more than one job;
 - work of a queue that stopped following plans: two left-out checks in the last 20
-  landings were wrong. An alert says so, and it holds until the list of steps
-  changes;
+  landings were wrong. An alert says so, and it holds until an owner changes the
+  list of steps on the dashboard;
 - work for which no plan could be made. Without a reviewer's plan, such as after
   an agent repaired the work, only `after-landing` steps are left out. The same
   holds for a landing with earlier work that its reviewer did not read, such as a

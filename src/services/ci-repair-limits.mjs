@@ -127,17 +127,24 @@ export async function isRepairPaused(deps, project, branch) {
   return lane?.paused === true && !lane.stoppedItself;
 }
 
-/** Pause also holds what an orchestrator continues of a repair of tests.
- * Turning the clean-up off holds such a repair too, while ordinary clean-ups
+/** @param {Row} row - Job
+ * @returns {boolean} Whether the agent of a job queued it */
+const byAgent = row => String(row.created_by).startsWith('job:');
+
+/** Pause also holds what an orchestrator continues of a repair of tests, and
+ * what the agent of a repair that Vespiary started queues. Turning the clean-up off holds such a repair too, while ordinary clean-ups
  * that are queued still run.
  * @param {QueueDeps} deps - Queue
  * @param {Row} row - Queued job
- * @param {{followups?:boolean,testRepair?:boolean}} metadata - Of the job
+ * @param {{followups?:boolean,testRepair?:boolean,selfStarted?:boolean}} metadata - Of the job
  * @returns {Promise<'review autopilot is paused'|'clean-up is off'|null|undefined>}
  * Why a clean-up has to wait, undefined for other work */
-async function cleanUpHold(deps, row, { followups, testRepair }) {
+async function cleanUpHold(deps, row, metadata) {
+  const { followups, testRepair, selfStarted } = metadata;
   const own = row.created_by === KEEPER;
-  const theirs = testRepair && byOrchestrator(row.created_by);
+  const theirs =
+    testRepair &&
+    (byOrchestrator(row.created_by) || (selfStarted && byAgent(row)));
   if (!(own && (followups || testRepair)) && !theirs) {
     return;
   }
@@ -159,7 +166,9 @@ export async function repairHold(deps, row) {
     return waits;
   }
   const { ciRepair, ciEntry, ciBranch } = metadata;
-  if (!(ciRepair || ciEntry) || !AUTOMATIC.has(row.created_by)) {
+  // Only a repair passes its mark on to what its agent queues.
+  const started = AUTOMATIC.has(row.created_by) || byAgent(row);
+  if (!(ciRepair || ciEntry) || !started) {
     return null;
   }
   let project;

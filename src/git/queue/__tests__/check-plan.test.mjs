@@ -768,12 +768,17 @@ for (const driver of DRIVERS) {
     assert.equal(told.length, 1);
     const current = await projects.get(repo.p.id);
     const list = /** @type {any} */ (current.providerOverrides.checkSteps);
-    repo.p = await projects.update(repo.p.id, {
-      providerOverrides: {
-        ...current.providerOverrides,
-        checkSteps: { ...list, everything: ['nothing'] },
+    // As an owner on the dashboard writes it.
+    repo.p = await projects.update(
+      repo.p.id,
+      {
+        providerOverrides: {
+          ...current.providerOverrides,
+          checkSteps: { ...list, everything: ['nothing'] },
+        },
       },
-    });
+      { restartsPlans: true }
+    );
     await activateGrant(repo);
     const second = await submit(repo, 'b');
     const next = await settled(repo, second);

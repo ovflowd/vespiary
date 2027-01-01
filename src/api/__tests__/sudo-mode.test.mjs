@@ -15,6 +15,7 @@ import { proposeChecks } from '#git/check-proposal.mjs';
 import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 import { localItem } from '#services/check-results.mjs';
+import { listMark } from '#services/check-steps.mjs';
 import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
@@ -2014,6 +2015,48 @@ describe('sudo mode: actions on the list', () => {
       approveLanding(job)
     );
     asks(answer);
+  });
+
+  it('restarts stopped plans only for an owner on the dashboard', async () => {
+    const { services } = d.daemon.ctx;
+    const off = async () => {
+      const plans = await services.kv.get('checks.plans', ids.listed);
+      const project = await services.projects.get(ids.listed);
+      return plans.off.mark === listMark(project);
+    };
+    const path = `/projects/${ids.listed}`;
+    const project = await services.projects.get(ids.listed);
+    await services.kv.set('checks.plans', ids.listed, {
+      list: [],
+      wrong: [],
+      off: { mark: listMark(project), at: 1 },
+    });
+
+    const other = {
+      ...listing(false),
+      checkSteps: {
+        .../** @type {any} */ (listing(false).checkSteps),
+        everything: ['a/**'],
+      },
+    };
+    const local = await bySocket('PATCH', path, { providerOverrides: other });
+    assert.equal(local.status, 200, local.body);
+    const still = await off();
+    assert.equal(still, true);
+
+    await confirm(browser, olive.passkey);
+    const owner = await inBrowser(browser)('PATCH', path, {
+      providerOverrides: other,
+    });
+    assert.equal(owner.status, 200, JSON.stringify(owner.body));
+    const same = await off();
+    assert.equal(same, true, 'the same list');
+    const changed = await inBrowser(browser)('PUT', `${path}/check-steps`, {
+      runs: { [NPM_TEST_ID]: 'after-landing' },
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    const restarted = await off();
+    assert.equal(restarted, false);
   });
 
   it('lands a whole selection that was confirmed when it was sent', async t => {

@@ -857,6 +857,28 @@ describe('doctor runtime checks', () => {
     assert.match(orchestrators[0]?.detail ?? '', /satellite never runs/);
   });
 
+  /** @param {string[]} problems - What the probe found
+   * @returns {any} The executor check */
+  const executorOf = problems =>
+    runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
+      channels: null,
+      accounts: [],
+      executor: {
+        running: true,
+        ready: true,
+        probe: { problems, commands: [], isolated: true },
+      },
+    }).find(check => check.id === 'executor');
+
+  it('warns of a ready executor whose job start did not go well', () => {
+    assert.equal(executorOf([]).status, 'ok');
+    assert.equal(executorOf(['Unsafe hook path']).status, 'warn');
+    assert.equal(
+      executorOf(['Unsafe hook path']).detail,
+      'ready, but see job start'
+    );
+  });
+
   it('fails an executor that leases no jobs, with the reason', () => {
     const checks = runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
       channels: null,

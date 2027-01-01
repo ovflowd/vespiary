@@ -77,6 +77,19 @@ export const edit = (deps, project, change) =>
     return result;
   });
 
+/** Only an owner on the dashboard has the plans tried again, so another write
+ * of the list takes their stop along.
+ * @param {ServiceDeps} deps - Inside the write
+ * @param {string} project - Project id
+ * @param {string[]} marks - Which list it had and which it has now
+ * @returns {Promise<void>} */
+export const moveStop = (deps, project, [from, to]) =>
+  edit(deps, project, plans => {
+    if (plans.off?.mark === from) {
+      plans.off.mark = to;
+    }
+  });
+
 /** @param {PlanRecord} record - A plan
  * @returns {boolean} Whether something is still to be learned from it */
 export const isOpen = record => record.left.some(item => !item.end);
