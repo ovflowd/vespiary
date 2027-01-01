@@ -58,6 +58,8 @@ const checkSeam = async group => {
   }
   await expect(start.borderInlineEndWidth).toBe('0px');
   await expect(end.borderInlineStartWidth).toBe('1px');
+  await expect(end.borderInlineStartColor).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(end.borderInlineStartColor).not.toBe(end.borderInlineEndColor);
   await expect(rtl ? first.left : first.right).toBe(
     rtl ? second.right : second.left
   );
@@ -67,8 +69,14 @@ const checkSeam = async group => {
 /** @type {StoryObj<typeof SplitButton>} */
 export const Variants = {
   render: args =>
-    html`<div class="row">
-      <${Example} ...${args} variant="primary" />
+    html`<div class="row control-row top-actions">
+      <${Example}
+        ...${args}
+        variant="primary"
+        label="Add task"
+        menuLabel="Task options"
+        children=${html`<${Icon} name="plus" />Add task`}
+      />
       <${Example} ...${args} variant="secondary" label="Run" children="Run" />
       <${Example}
         ...${args}
@@ -89,6 +97,13 @@ export const Busy = {
   args: { onClick: () => new Promise(() => {}) },
   render: args =>
     html`<div class="row control-row" data-size="small">
+      <${Example}
+        ...${args}
+        variant="primary"
+        label="Save"
+        menuLabel="Save options"
+        children="Save"
+      />
       <${Example} ...${args} />
       <${Example}
         ...${args}
@@ -130,6 +145,16 @@ export const DisabledHalves = {
         label="Run"
         children="Run"
       />
+      <${Example}
+        ...${args}
+        small
+        variant="primary"
+        disabled
+        menuDisabled
+        label="Save"
+        menuLabel="Save options"
+        children="Save"
+      />
     </div>`,
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('button', { name: 'Use' })).toBeDisabled();
@@ -140,6 +165,13 @@ export const DisabledHalves = {
     await expect(
       canvas.getByRole('button', { name: 'Run options' })
     ).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await expect(
+      canvas.getByRole('button', { name: 'Save options' })
+    ).toBeDisabled();
+    for (const group of canvas.getAllByRole('group')) {
+      await checkSeam(group);
+    }
   },
 };
 
@@ -149,6 +181,7 @@ export const DisabledHalves = {
  * @param {HTMLElement} half - Focused button
  */
 const checkFocus = async (group, half) => {
+  await checkSeam(group);
   await expect(half).toHaveFocus();
   await expect(half.matches(':focus-visible')).toBe(true);
   await expect(getComputedStyle(half).outlineStyle).toBe('none');
@@ -160,6 +193,8 @@ const checkFocus = async (group, half) => {
 
 /** @type {StoryObj<typeof SplitButton>} */
 export const FocusOnAction = {
+  args: { variant: 'primary' },
+  render: args => html`<div class="card"><${Example} ...${args} /></div>`,
   play: async ({ canvas }) => {
     await userEvent.tab();
     await checkFocus(
@@ -171,6 +206,7 @@ export const FocusOnAction = {
 
 /** @type {StoryObj<typeof SplitButton>} */
 export const FocusOnToggle = {
+  render: args => html`<div class="card"><${Example} ...${args} /></div>`,
   play: async ({ canvas }) => {
     await userEvent.tab();
     await userEvent.tab();

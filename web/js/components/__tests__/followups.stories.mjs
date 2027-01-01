@@ -1031,12 +1031,11 @@ export const SelectedPage = {
     if (window.matchMedia('(min-width: 900px)').matches) {
       const primary = controls.getByRole('button', { name });
       await expect(primary).toBeVisible();
-      const gap =
-        menu.getBoundingClientRect().left -
-        primary.getBoundingClientRect().right;
-      await expect(gap).toBeGreaterThanOrEqual(
-        Number.parseFloat(getComputedStyle(bar).columnGap)
+      await expect(menu.getBoundingClientRect().left).toBe(
+        primary.getBoundingClientRect().right
       );
+      await expect(getComputedStyle(primary).borderInlineEndWidth).toBe('0px');
+      await expect(getComputedStyle(menu).borderInlineStartWidth).toBe('1px');
     } else if (window.matchMedia('(max-width: 600px)').matches) {
       await expect(controls.queryByRole('button', { name })).toBeNull();
     }
