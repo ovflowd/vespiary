@@ -721,11 +721,13 @@ not confirmed, or a busy screen that stopped changing while no tokens are spent.
 screens, select prompts and usage limits keep their own alerts. The alert waits while someone types,
 and ends once the orchestrator can be woken again, or stops.
 
-The last resort is a restart that continues the conversation. It happens only when the box holds
-text Vespiary can prove it typed, three attempts to send or delete it failed, 15 minutes have passed
-without tokens being spent, no terminal is attached and `restartMinIntervalSec` allows it. All it can
-lose is that text, and a person's message among it is queued again first. A queued message deleted from the input is the one case in
-which it is typed a second time.
+The last resort is a restart that continues the conversation (one that may hold
+[outside issue text](security.md#issue-text-from-outside-vespiary) is replaced by a new one). It
+happens only when the box holds text Vespiary can prove it typed, three attempts to send or delete it
+failed, 15 minutes have passed without tokens being spent, no terminal is attached and
+`restartMinIntervalSec` allows it. All it can lose is that text, and a person's message among it is
+queued again first. A queued message deleted from the input is the one case in which it is typed a
+second time.
 
 ### Select prompts
 

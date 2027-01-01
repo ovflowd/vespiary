@@ -6,6 +6,10 @@ import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
 import { cutStart } from '#core/text.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
+import {
+  hasReadOutside,
+  mayHoldOutside,
+} from '#services/issues/outside-session.mjs';
 
 import { oldest } from '../conversation-since.mjs';
 import { launchTarget } from '../instances.mjs';
@@ -57,21 +61,68 @@ export const startTarget = (settings, build) => ({
 });
 
 /**
- * When the conversation a session starts with began. A continued one may be
- * that of the turns made without a terminal.
+ * The conversation a start goes on with, or the new one it begins. One that may
+ * hold outside issue text is left behind. A continued one may be that of the
+ * turns made without a terminal.
+ *
+ * Once an orchestrator has read such text, a new conversation stays `unproven`
+ * until the CLI is seen working in it: before that, its last one may still be
+ * an older one.
  *
  * @param {OrchestratorRuntime} runtime - The shared runtime
  * @param {string} provider - The provider
- * @param {{ continued: boolean, started: any }} start - Whether it continues
- * the last one, and the record of the last start
- * @returns {Promise<number|undefined>} The time, none if unknown
+ * @param {{ resumable: boolean, started: any }} start - Whether the last one
+ * can be continued, and the record of the last start
+ * @returns {Promise<{ continued: boolean, since: number | undefined,
+ * unproven?: true }>} The conversation, with when it began if known
  */
-export const conversationSince = async (runtime, provider, start) => {
-  if (!start.continued) {
-    return runtime.clock.now();
+export const conversationFor = async (
+  runtime,
+  provider,
+  { resumable, started }
+) => {
+  const { kv } = runtime.services;
+  const key = headlessSessionKey(runtime, provider);
+
+  if (resumable) {
+    const turns = await runtime.kvGet(key);
+    const since = oldest(...[started, turns].filter(Boolean));
+    const held = await mayHoldOutside(kv.get, runtime.id, since);
+
+    if (!held) {
+      return { continued: true, since };
+    }
+
+    await runtime.kvDelete(key);
   }
-  const turns = await runtime.kvGet(headlessSessionKey(runtime, provider));
-  return oldest(...[start.started, turns].filter(Boolean));
+
+  const read = await hasReadOutside(kv.get, runtime.id);
+
+  return {
+    continued: false,
+    since: runtime.clock.now(),
+    ...(read && { unproven: true }),
+  };
+};
+
+/**
+ * Notes that the session's new conversation exists once the CLI is seen working
+ * in it, so a later start can continue it.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @param {Session} session - The running session
+ * @param {boolean[]} working - Signs that it works
+ * @returns {Promise<void>}
+ */
+export const proveConversation = async (runtime, session, working) => {
+  if (!session.unproven || !working.includes(true)) {
+    return;
+  }
+
+  const started = await lastStart(runtime, session.provider);
+  const { unproven: _unproven, ...proven } = started ?? {};
+  await runtime.kvSet(`started:${runtime.nodeId}:${session.provider}`, proven);
+  delete session.unproven;
 };
 
 /**

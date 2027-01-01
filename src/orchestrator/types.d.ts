@@ -107,6 +107,8 @@ export interface Session extends Omit<OrchestratorSpec, 'id' | 'enabled'> {
   reason: string;
   /** When the conversation in its terminal began, if known. */
   since?: number;
+  /** A new conversation, not yet seen at work, that a start cannot continue. */
+  unproven?: true;
   /** The model its provider's settings gave, when none was chosen. */
   defaultModel?: string;
   /** The level its provider's settings gave, when none was chosen. */
@@ -364,6 +366,8 @@ export interface LastTurn {
 export interface SavedSession {
   id: string;
   accountId: string | null;
+  /** When its conversation began, if known. */
+  since?: number;
   /** The session's totals when its last turn ended (providers with `sessionUsage`). */
   usage?: UsageEntry[];
 }

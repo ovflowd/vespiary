@@ -355,6 +355,13 @@ export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
  */
 export const OUTSIDE_REQUESTS_NAMESPACE = 'issue.outside-requests';
 
+/** When each orchestrator last read such text, keyed by orchestrator id. */
+export const OUTSIDE_READS_NAMESPACE = 'issue.outside-reads';
+
+/** When the conversation each orchestrator has now began, keyed by its id. */
+export const ORCHESTRATOR_CONVERSATIONS_NAMESPACE =
+  'orchestrator.conversations';
+
 /** What each source of a job was for when the job was queued. */
 export const JOB_SOURCE_BASES_NAMESPACE = 'job.source-bases';
 

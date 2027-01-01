@@ -2996,12 +2996,36 @@ decide [what the orchestrator may approve](merge-queue.md#standing-approvals) an
 as their own. A standing or automatic approval does not look at who wrote a text or a task.
 
 Vespiary notes all this when the job is queued and again when it is given the text, so an edit in
-between counts. When an orchestrator looks up outside text (`issue_lookup`) or is shown the title of
-an outside issue it linked (`job_link_issue`), every job that an orchestrator queues is held until
-the request it did that for is closed, whichever request the job names, if any: an agent that read
-the text could leave the request out. Vespiary follows the
-text it hands out itself, not text that gets into a job another way, such as one queued after that
-request is closed.
+between counts.
+
+An orchestrator that looked up outside text (`issue_lookup`), or was shown the title of an outside
+issue it linked (`job_link_issue`), may still have it in mind after it answered. So two holds apply
+to new jobs:
+
+- **Its conversation.** Every job it queues is held for as long as that conversation lasts, whether
+  it queues it with `queue_enqueue`, `job_create_followup`, `job_split`, `followups_clean_up`,
+  `job_rerun`, `job_run_again` or the API. A bug it files (`followups_add`) waits for a person, as
+  the daemon would otherwise queue a fix by itself.
+- **The request.** While the request it looked the text up for is open, every job that any
+  orchestrator queues is held, whichever request the job names, if any.
+
+The conversation's hold survives a daemon restart that adopts the running terminal session. A
+compaction does not end it, since a summary can carry the text on, and Vespiary does not see one.
+It ends with the conversation: whenever Vespiary would start the session again after a read (a
+restart by hand or by the guard, a session that ended, a headless orchestrator after a daemon
+restart), it begins a new conversation instead of continuing the old one. Until the new one of a
+terminal session is seen working, the next start begins another, since the CLI's last conversation
+may still be an older one.
+
+Some things this does not cover:
+
+- Vespiary does not see what is typed into the terminal. After a `/clear` there the hold stays until
+  a restart; an older conversation brought back there with `/resume` is not held.
+- It follows the text it hands out through those two tools, not text that gets into a job another
+  way: one the orchestrator wrote into a memory or its board and reads again in a new conversation,
+  one it reads in the output of a held job, or a memory that a later job is given.
+- `job_retry`, `queue_resume` and a `job_run_again` that resumes or retries in place queue a job
+  that was there before, with its own prompt, so they add no hold.
 
 ## Commit signing
 

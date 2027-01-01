@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { ISSUE_REQUESTS_NAMESPACE } from '#services/constants.mjs';
+import { noteConversation } from '#services/issues/outside-session.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -301,12 +302,16 @@ it('holds the work of a request under which outside text was looked up', async (
   );
   await services.requests.close(request.id, { by: 'cli' });
   const after = await marked('job_create_followup', followUp);
+  clock.advance(1);
+  await noteConversation(services.kv.set, 'main', clock.now());
+  const renewed = await marked('job_create_followup', followUp);
 
   assert.equal(source.metadata.issueTask, undefined);
   assert.deepEqual([followed, parted], ['held', 'held']);
   assert.equal(unnamed.metadata.issueTask, 'held');
   assert.equal(theirs.metadata.issueTask, undefined);
-  assert.equal(after, undefined);
+  assert.equal(after, 'held');
+  assert.equal(renewed, undefined);
 });
 
 it('holds the work of a request under which an outside issue was linked', async () => {

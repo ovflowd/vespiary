@@ -12,6 +12,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { OUTSIDE_REQUESTS_NAMESPACE } from '../constants.mjs';
+import { sessionMayHoldOutside } from '../issues/outside-session.mjs';
 import { getValue } from '../kv.mjs';
 import { lineageSources } from '../queue/self-started.mjs';
 
@@ -65,23 +66,30 @@ const marksOf = async ({ store }, ids) => {
 };
 
 /**
- * An agent that read such text can name another request, or none, so an
- * orchestrator's jobs are all held while a request under which it was read is
- * open.
+ * An agent that read such text can name another request, or none, and can close
+ * the one it read it under first. So an orchestrator's jobs are held while its
+ * conversation may hold the text, and every orchestrator's while a request
+ * under which one read it is open.
  *
  * @param {QueueDeps} deps - Transaction
  * @param {Starter} actor - Who queues a job
  * @returns {Promise<boolean>} Whether outside issue text may have reached it
  */
 const readOutside = async (deps, { principal, issueRequestId }) => {
-  if (orchestratorOfScope(principal)) {
+  const orchestrator = orchestratorOfScope(principal);
+
+  if (orchestrator) {
+    const kept = await sessionMayHoldOutside(
+      getValue.bind(null, deps),
+      orchestrator
+    );
     const open = await deps.store.get(
       `SELECT 1 AS found FROM kv JOIN requests r ON r.id = kv.key
        WHERE kv.namespace = ? AND r.status = 'open' LIMIT 1`,
       [OUTSIDE_REQUESTS_NAMESPACE]
     );
 
-    if (open) {
+    if (kept || open) {
       return true;
     }
   }

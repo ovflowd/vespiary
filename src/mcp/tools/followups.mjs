@@ -6,7 +6,9 @@ import { followupId, scopeFor } from '#api/routes/followups.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { onOneLine, quoteLines } from '#core/text.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
+import { sessionMayHoldOutside } from '#services/issues/outside-session.mjs';
 import { policy } from '#services/queue/relations.mjs';
 import { BATCH } from '#services/review/followup-jobs.mjs';
 import {
@@ -99,6 +101,15 @@ async function filingRule(call, { project, job }, id) {
   );
   if (tainted) {
     return OUTSIDE;
+  }
+  // The daemon queues what it takes itself, past the hold on an orchestrator
+  // that may word the bug after outside issue text.
+  const orchestrator = orchestratorOfScope(auth.scope);
+  if (orchestrator) {
+    const read = await sessionMayHoldOutside(services.kv.get, orchestrator);
+    if (read) {
+      return OUTSIDE;
+    }
   }
   if (auth.role === 'agent') {
     // A job can have read anything, so it gets no further than its own spawns:
