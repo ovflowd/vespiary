@@ -1539,6 +1539,8 @@ The gate checks each Bash, Monitor and PowerShell command, file read and file ed
     - `vespiary providers conform`, which spends an account's tokens
     - what lets something in or loosens a rule: a new node, the setup code, how chat answers
       approvals, standing approvals, the Git policy, and what a node does and its shared files allow
+    - what runs on a machine: updates, runner pools, orchestrators, model downloads, the ACP adapter,
+      and a node's jobs, labels and limits
   - edits of agent, SSH, sudo, systemd or git configuration files, and of the orchestrator's
     `CLAUDE.md` and `AGENTS.md`
 - **Your own rules**: `security.gate.extraDeny` and `extraAsk` add regular expressions. Those of the
