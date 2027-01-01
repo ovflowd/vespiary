@@ -850,6 +850,10 @@ chat under **Integrations**, add repositories on **Projects** and invite people 
 
 ## People and passkeys
 
+People shows nine cards per page. Search by name or alias across all pages.
+Open **⋯** for the full description, roles and available account actions.
+Select a name to open the full profile. **All people** returns to the same search and page.
+
 Owners can open **Manage groups** for [permission groups](messaging.md#groups). **New group** starts
 with read access or copies a built-in group, after you review the permissions that carry over.
 Changes apply to all members at once. Remove everyone from a group before you delete it.
@@ -862,10 +866,10 @@ Whoever has `manage` for every project opens this page too, to add and remove pe
 [roles](messaging.md#choosing-roles). Passkeys, invites, chat identities and names are an owner's.
 
 **Chat accounts** cannot be typed in: [each person links their own](messaging.md#people-and-identities).
-**Link** or **Link code** on your own card makes a code to send to the bot from that account. An
-owner also sees it on the card of somebody who has no passkey, and can remove any linked account.
+**Link** or **Link code** in your profile makes a code to send to the bot from that account. An
+owner also sees it in the profile of somebody who has no passkey, and can remove any linked account.
 
-- **More devices of yours:** Add a passkey here, on your own card, registers one on this device.
+- **More devices of yours:** Add a passkey here, in your profile, registers one on this device.
 - **Someone else, or your other device:** Invite a person picks someone listed, or adds someone new
   with a name and roles, and makes a link that adds one passkey for them, once, within 1 hour to 7
   days. It is shown once. `vespiary people invite <name>` does the same, `--role` adds them first.
@@ -882,7 +886,7 @@ owner also sees it on the card of somebody who has no passkey, and can remove an
 Git hosts_, and a sign-in there shows that the account is theirs
 ([linked Git accounts](security.md#linked-git-accounts)). What that account writes in an issue then
 counts as theirs ([issue text](security.md#issue-text-from-outside-vespiary)). An owner sees them on
-each person's card and can remove one.
+each person's profile and can remove one.
 
 Each chat identity shows with its platform's mark.
 

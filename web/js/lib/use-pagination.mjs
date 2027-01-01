@@ -10,7 +10,7 @@ import { writePreference } from './storage.mjs';
  * @param {number|undefined} total - Matching rows
  * @param {string} [prefix] - Query key prefix
  * @param {string} [label] - Accessible name of the pager
- * @param {number} [preset] - Rows per page of a table that starts with fewer
+ * @param {number | {fixed:number}} [preset] - Initial or fixed rows per page
  * @returns {{ offset: number; size: number; anchor: any; footer: any }} The page offset, page size, focus anchor, and pagination controls.
  */
 export const usePagination = (
@@ -20,10 +20,14 @@ export const usePagination = (
   preset = undefined
 ) => {
   const { path, query } = location.value;
-  const { page, size } = readPage(query, prefix, preset);
+  const fixed = typeof preset === 'object';
+  const settings = readPage(query, prefix, fixed ? undefined : preset);
+  const page = settings.page;
+  const size = fixed ? preset.fixed : settings.size;
   // A size saved over a table's own start keeps the selector that undoes it.
   const resized =
-    query.has(`${prefix}rows`) || (preset !== undefined && size !== preset);
+    !fixed &&
+    (query.has(`${prefix}rows`) || (preset !== undefined && size !== preset));
   const current =
     total === undefined
       ? page
@@ -61,6 +65,7 @@ export const usePagination = (
     footer:
       total !== undefined && !onePage(total, size, resized)
         ? html`<${Pagination}
+            fixed=${fixed}
             resized=${resized}
             page=${current}
             size=${size}
