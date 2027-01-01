@@ -39,7 +39,7 @@ const Questions = ({ asked, disabled, onAnswer }) =>
     ({ id, name, minutes, held }) =>
       html`<div
         key=${id}
-        class="stack break-anywhere"
+        class="notice stack break-anywhere"
         role="group"
         aria-label=${name}
       >

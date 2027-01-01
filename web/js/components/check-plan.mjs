@@ -49,7 +49,9 @@ const leftLine = ({ name, how, files, sure, text, stopped, proof }, followed) =>
     stopped > 0 && `It stopped ${plural(stopped, 'change')} before`,
     proof && proofText(proof),
   ]
-    .filter(Boolean)
+    .filter(part => typeof part === 'string' && part !== '')
+    // A reason can end its own sentence.
+    .map(part => String(part).replace(/\.$/, ''))
     .join('. ');
 
 /** @param {string[]} lines - All of them
