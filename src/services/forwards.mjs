@@ -119,16 +119,14 @@ const isLive = ({ label, revoked, expires_at: expiresAt }, now) =>
   (expiresAt === null || Number(expiresAt) > now);
 
 /**
- * Every connection whose token still works.
+ * The connections of rows whose token still works.
  *
- * @param {ServiceDeps} deps - The store and the clock
- * @returns {Promise<Forward[]>} The connections, without their private keys
+ * @param {Row[]} rows - Every connection's row
+ * @param {number} now - The current time
+ * @returns {Forward[]} The connections, without their private keys
  */
-const list = async deps => {
-  const rows = await readRows(deps);
-  const now = deps.clock.now();
-
-  return rows
+const liveForwards = (rows, now) =>
+  rows
     .filter(row => isLive(row, now))
     .map(row => {
       const { privateKey: _sealed, ...forward } = fromJson(row.value, null);
@@ -140,13 +138,24 @@ const list = async deps => {
         nodeId: fromJson(row.node, null),
       };
     });
+
+/**
+ * Every connection whose token still works.
+ *
+ * @param {ServiceDeps} deps - The store and the clock
+ * @returns {Promise<Forward[]>} The connections, without their private keys
+ */
+const list = async deps => {
+  const rows = await readRows(deps);
+
+  return liveForwards(rows, deps.clock.now());
 };
 
 /**
  * Deletes the connections of tokens that ended, and with them their keys.
  *
  * @param {ServiceDeps} deps - The store and the clock
- * @returns {Promise<void>}
+ * @returns {Promise<Forward[]>} The connections left
  */
 const dropEnded = async deps => {
   const rows = await readRows(deps);
@@ -155,6 +164,8 @@ const dropEnded = async deps => {
   for (const row of rows.filter(item => !isLive(item, now))) {
     await drop(deps, row.key);
   }
+
+  return liveForwards(rows, now);
 };
 
 /**

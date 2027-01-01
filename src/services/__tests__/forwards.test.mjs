@@ -114,7 +114,8 @@ for (const driver of DRIVERS) {
       );
       const before = await kept();
       assert.equal(before.length, 3);
-      await s.services.forwards.dropEnded();
+      const left = await s.services.forwards.dropEnded();
+      assert.deepEqual(left, listed);
       const after = await kept();
       assert.deepEqual(after, [live.id]);
       await assert.rejects(s.services.forwards.privateKey(unused.id), {
