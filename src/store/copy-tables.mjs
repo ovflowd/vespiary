@@ -78,7 +78,7 @@ export const TABLES = [
     'id name owner_id shared membership projects filter columns layout revision created_at updated_at',
     { json: ['projects', 'filter', 'columns'] }
   ),
-  table('board_cards', 'board_id task_id column_id'),
+  table('board_cards', 'board_id task_id column_id added'),
   table(
     'check_history',
     'project_id item run test kind name folder job_id node sha branch event landed at duration_ms result failures'

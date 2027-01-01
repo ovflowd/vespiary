@@ -201,6 +201,12 @@ export const REST_ROUTES = {
     needs: 'steer@P',
     path: (_, ids) => `/api/v1/tasks/boards/${ids.board}/tasks/${ids.task}`,
   },
+  'POST /api/v1/tasks/boards/:id/tasks/:taskId/move': {
+    needs: 'steer@P',
+    path: (_, ids) =>
+      `/api/v1/tasks/boards/${ids.board}/tasks/${ids.task}/move`,
+    body: () => ({ column: 'x0' }),
+  },
   'GET /api/v1/tasks/planned': 'read',
   'POST /api/v1/tasks/planned': {
     needs: 'request@P',

@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 import { TASK_SORTS } from '#services/constants.mjs';
-import { boardCandidates } from '#services/tasks/board-tasks.mjs';
+import { boardCandidates, boardPlace } from '#services/tasks/board-tasks.mjs';
 import {
   assertUnchanged,
   boardInput,
@@ -395,6 +395,26 @@ const takeTask = async (ctx, request) => {
 };
 
 /**
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} Whether the card is in the column
+ */
+const moveCard = async (ctx, request) => {
+  const { id, taskId } = validate(boardCardParams, request.params, 'params');
+  const { auth, viewer, board } = await writing(ctx, authOf(request), id);
+  const column = validate(boardPlace, request.body, 'body').column;
+  await projectOfTask(ctx, auth, taskId);
+  await ctx.services.tasks.placeCard({ board, viewer }, { taskId, column });
+  await audit(ctx.services, request, {
+    action: 'task.card-move',
+    target: board.id,
+    data: { taskId, column },
+  });
+
+  return { moved: true };
+};
+
+/**
  * Mounts the boards of tasks.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
@@ -445,6 +465,12 @@ export const registerTaskBoardRoutes = async (app, ctx) => {
       url: `${board}/tasks/:taskId`,
       preHandler: writes,
       handler: takeTask,
+    },
+    {
+      method: 'POST',
+      url: `${board}/tasks/:taskId/move`,
+      preHandler: writes,
+      handler: moveCard,
     },
   ]);
 };

@@ -151,16 +151,32 @@ const setTask = async (ctx, id) => {
 };
 
 /**
+ * @param {string | undefined} to - `top`, `up` or `down`
+ * @param {{ before?: string, after?: string }} beside - The options of `move`
+ * @returns {Record<string, string>} Where the task goes
+ */
+const moveOf = (to, { before, after }) => {
+  if ([to, before, after].filter(Boolean).length !== 1) {
+    throw invalid(`say one of ${MOVES.join(', ')}, --before or --after`);
+  }
+
+  if (to) {
+    return { to: choice(MOVES, 'place')(to) };
+  }
+
+  return before ? { before } : { after: /** @type {string} */ (after) };
+};
+
+/**
  * @param {CommandContext} ctx - The command context
  * @param {string} id - The task
- * @param {string} to - `top`, `up` or `down`
+ * @param {string | undefined} to - `top`, `up` or `down`
  * @returns {Promise<void>}
  */
 const moveTask = async (ctx, id, to) => {
+  const where = moveOf(to, ctx.opts);
   const client = await ctx.client();
-  const body = await client.post(`${PATH}/${enc(id)}/move`, {
-    to: choice(MOVES, 'place')(to),
-  });
+  const body = await client.post(`${PATH}/${enc(id)}/move`, where);
 
   await printTasks(ctx, body, [body.task]);
 };
@@ -220,7 +236,9 @@ export const registerPlannedTaskCommands = (io, tasks) => {
   const move = tasks
     .command('move')
     .argument('<id>', 'the task')
-    .argument('<place>', MOVES.join(', '))
+    .argument('[place]', MOVES.join(', '))
+    .option('--before <task>', 'put it before this task of the project')
+    .option('--after <task>', 'put it after this task of the project')
     .description("move a task in its project's list");
   bind(io, clientOptions(move), moveTask);
 };

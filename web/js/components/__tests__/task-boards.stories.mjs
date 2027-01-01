@@ -1,4 +1,11 @@
-import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import {
+  expect,
+  fireEvent,
+  spyOn,
+  userEvent,
+  waitFor,
+  within,
+} from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html, render } from '../../lib/html.mjs';
@@ -122,6 +129,8 @@ const daemon = {
   sent: /** @type {{ method: string, path: string, body: any }[]} */ ([]),
   /** The queries the tasks of a board were read with. */
   read: /** @type {string[]} */ ([]),
+  /** Changes are answered once this resolves. */
+  held: /** @type {Promise<unknown>} */ (Promise.resolve()),
   events: new EventTarget(),
 };
 
@@ -201,6 +210,65 @@ const written = (path, method, body) => {
 };
 
 /**
+ * @param {string} id - A task
+ * @param {Record<string, unknown>} fields - What changes of it
+ */
+const change = (id, fields) => {
+  daemon.tasks = daemon.tasks.map(item =>
+    item.id === id ? { ...item, ...fields } : item
+  );
+};
+
+/**
+ * @param {string} id - A task
+ * @param {{ before?: string, after?: string }} where - The task it goes beside
+ */
+const reorder = (id, { before, after }) => {
+  const moved = daemon.tasks.find(item => item.id === id);
+  const rest = daemon.tasks.filter(item => item.id !== id);
+  const at = rest.findIndex(item => item.id === (before ?? after));
+  daemon.tasks = rest.toSpliced(before ? at : at + 1, 0, moved);
+};
+
+/**
+ * @param {string} path - A request that moves, starts or closes one card
+ * @param {string} method - Its method
+ * @param {any} body - What it sent
+ * @returns {Response | null} The answer, or null for any other request
+ */
+const moved = (path, method, body) => {
+  const [, id = '', action] =
+    /\/(?:planned|tasks)\/(tk_[^/]+)(?:\/(move|start))?$/.exec(path) ?? [];
+
+  if (!id) {
+    return null;
+  }
+
+  if (action === 'start' && method === 'GET') {
+    const { title, revision } = /** @type {any} */ (
+      daemon.tasks.find(item => item.id === id)
+    );
+    const preview = { title, body: '', revision, startable: true };
+
+    return Response.json({ preview });
+  }
+
+  if (action === 'start') {
+    change(id, { columnId: 'bc_doing', state: 'queued', startable: false });
+  } else if (action === 'move' && body.column) {
+    change(id, { columnId: body.column });
+  } else if (action === 'move') {
+    reorder(id, body);
+  } else if (method === 'PATCH') {
+    change(id, { columnId: 'bc_shipped', stage: 'done', state: 'done' });
+  } else {
+    return null;
+  }
+
+  return Response.json({});
+};
+
+/**
  * @param {URL} url - The request
  * @param {string} method - Its method
  * @param {any} body - What it sent
@@ -211,6 +279,12 @@ const answer = (url, method, body) => {
 
   if (method !== 'GET') {
     daemon.sent.push({ method, path, body });
+  }
+
+  const card = moved(path, method, body);
+
+  if (card) {
+    return card;
   }
 
   if (path === '/boards' && method === 'GET') {
@@ -285,6 +359,7 @@ const open =
     Object.assign(
       daemon,
       { boards: BOARDS, tasks: TASKS, picked: [], sent: [], read: [], events },
+      { held: Promise.resolve() },
       state
     );
     connectLive();
@@ -313,11 +388,18 @@ const open =
         return real(input, init);
       }
 
-      return answer(
+      const method = init?.method ?? 'GET';
+      const found = answer(
         url,
-        init?.method ?? 'GET',
+        method,
         init?.body ? JSON.parse(String(init.body)) : undefined
       );
+
+      if (method !== 'GET') {
+        await daemon.held;
+      }
+
+      return found;
     };
 
     return () => {
@@ -781,5 +863,405 @@ export const OnlyReading = {
         canvas.queryByRole('button', { name })
       ).not.toBeInTheDocument();
     }
+  },
+};
+
+/** A board with two columns work moves nothing into. */
+const WITH_SOMEDAY = [
+  board('bd_release', 'Release 2.0', {
+    columns: COLUMNS.toSpliced(1, 0, {
+      id: 'bc_someday',
+      name: 'Someday',
+      states: [],
+    }),
+  }),
+];
+
+/** Two cards of one project that change places, and one of another. */
+const TO_MOVE = [
+  TASKS[0],
+  task('Keep the sort order after a reload', 'bc_later'),
+  ...TASKS.slice(1),
+];
+
+const DARK = 'Add a dark mode to the settings page';
+
+/**
+ * @param {Record<string, unknown>} [state] - What else the daemon has
+ * @returns {ReturnType<typeof open>} Opens the board with cards to move
+ */
+const moving = (state = {}) =>
+  open('?board=bd_release', {
+    boards: WITH_SOMEDAY,
+    tasks: TO_MOVE,
+    ...state,
+  });
+
+/**
+ * @param {ReturnType<typeof within>} canvas - The page
+ * @param {string} [title] - A card
+ * @returns {Promise<HTMLElement>} Its handle
+ */
+const handle = (canvas, title = DARK) =>
+  canvas.findByRole('button', { name: `Move ${title}` });
+
+/**
+ * Drags a card's handle onto an element and lets go.
+ *
+ * @param {HTMLElement} grip - The handle
+ * @param {HTMLElement} target - Where it is dropped
+ * @returns {boolean} Whether the target takes it
+ */
+const drag = (grip, target) => {
+  const dataTransfer = new DataTransfer();
+  fireEvent.dragStart(grip, { dataTransfer });
+  const taken = !fireEvent.dragOver(target, { dataTransfer });
+
+  if (taken) {
+    fireEvent.drop(target, { dataTransfer });
+  }
+
+  fireEvent.dragEnd(grip, { dataTransfer });
+
+  return taken;
+};
+
+/** @returns {[string, string, any][]} What the daemon was told */
+const told = () =>
+  daemon.sent.map(({ method, path, body }) => [method, path, body]);
+
+const DARK_PATH = `/planned/${TASKS[0].id}`;
+
+/**
+ * Between columns work moves nothing into, a drag places the card and asks
+ * nothing. A column that holds another state takes none.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const DragToPlace = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    const blocked = canvas.getByRole('region', { name: 'Blocked' });
+    await expect(drag(grip, blocked)).toBe(false);
+    const someday = canvas.getByRole('region', { name: 'Someday' });
+    await expect(drag(grip, someday)).toBe(true);
+    await waitFor(() =>
+      expect(within(someday).getByRole('button', { name: DARK })).toBeVisible()
+    );
+    await expect(canvas.queryByRole('dialog')).not.toBeInTheDocument();
+    await expect(told()).toEqual([
+      [
+        'POST',
+        `/boards/bd_release/tasks/${TASKS[0].id}/move`,
+        { column: 'bc_someday' },
+      ],
+    ]);
+  },
+};
+
+/**
+ * Onto a column of work a drag only asks. A second drop meanwhile asks no
+ * second time, and one Start is sent.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const DragToStart = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const doing = await canvas.findByRole('region', { name: 'Doing' });
+    const grip = await handle(canvas);
+    drag(grip, doing);
+    let dialog = await canvas.findByRole('dialog', {
+      name: 'Start this task?',
+    });
+    await expect(daemon.sent).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    await expect(daemon.sent).toEqual([]);
+
+    const again = await handle(canvas);
+    drag(again, doing);
+    drag(again, doing);
+    dialog = await canvas.findByRole('dialog', {
+      name: 'Start this task?',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Start' })
+    );
+    await waitFor(() =>
+      expect(within(doing).getByRole('button', { name: DARK })).toBeVisible()
+    );
+    await expect(told()).toEqual([
+      ['POST', `${DARK_PATH}/start`, { revision: 1 }],
+    ]);
+    // At work now, so it has no handle.
+    await expect(
+      canvas.queryByRole('button', { name: `Move ${DARK}` })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * Onto the finished work, folded away, a drag asks before it closes the task.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const DragToDone = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const shipped = await canvas.findByRole('region', { name: 'Shipped' });
+    const grip = await handle(canvas);
+    drag(grip, shipped);
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Mark this task as done?',
+    });
+    await expect(daemon.sent).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Mark as done' })
+    );
+    await waitFor(() =>
+      expect(told()).toEqual([
+        ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
+      ])
+    );
+  },
+};
+
+/**
+ * Dropped on a card of its column and project, a card takes that place. On a
+ * card of another project nothing happens.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const DragToReorder = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    const later = canvas.getByRole('region', { name: 'Later' });
+    const [, second, other] = within(later).getAllByRole('listitem');
+    await expect(drag(grip, /** @type {HTMLElement} */ (other))).toBe(false);
+    await expect(drag(grip, /** @type {HTMLElement} */ (second))).toBe(true);
+    await waitFor(() =>
+      expect(told()).toEqual([
+        ['POST', `${DARK_PATH}/move`, { after: TO_MOVE[1].id }],
+      ])
+    );
+  },
+};
+
+/**
+ * The arrow keys on the handle move the card, keep the handle focused, and ask
+ * where a drag would.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const ArrowKeys = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const first = await handle(canvas);
+    first.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(daemon.sent).toHaveLength(1));
+    const grip = await handle(canvas);
+    await waitFor(() => expect(grip).toHaveFocus());
+
+    await userEvent.keyboard('{ArrowRight}');
+    const someday = canvas.getByRole('region', { name: 'Someday' });
+    await waitFor(() =>
+      expect(
+        within(someday).getByRole('button', { name: `Move ${DARK}` })
+      ).toHaveFocus()
+    );
+
+    await userEvent.keyboard('{ArrowRight}');
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Start this task?',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(told()).toEqual([
+      ['POST', `${DARK_PATH}/move`, { after: TO_MOVE[1].id }],
+      [
+        'POST',
+        `/boards/bd_release/tasks/${TASKS[0].id}/move`,
+        { column: 'bc_someday' },
+      ],
+    ]);
+  },
+};
+
+/**
+ * A move that asks nothing is sent once: a key that repeats sends nothing, and
+ * neither does a second drop while the first is on its way.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const OneMoveAtATime = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    fireEvent.keyDown(grip, { key: 'ArrowDown', repeat: true });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await expect(daemon.sent).toEqual([]);
+
+    const answered = Promise.withResolvers();
+    daemon.held = answered.promise;
+    const someday = canvas.getByRole('region', { name: 'Someday' });
+    drag(grip, someday);
+    drag(grip, someday);
+    answered.resolve(undefined);
+    await waitFor(() =>
+      expect(within(someday).getByRole('button', { name: DARK })).toBeVisible()
+    );
+    await expect(daemon.sent).toHaveLength(1);
+  },
+};
+
+/**
+ * A column that holds only work further on takes no card: a start queues it,
+ * which would not put it there.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const NoStartFurtherOn = {
+  beforeEach: moving({
+    boards: [
+      board('bd_release', 'Release 2.0', {
+        columns: COLUMNS.toSpliced(1, 1, {
+          id: 'bc_review',
+          name: 'Review',
+          states: ['review', 'landing'],
+        }),
+      }),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    const review = canvas.getByRole('region', { name: 'Review' });
+    await expect(drag(grip, review)).toBe(false);
+    await userEvent.click(grip);
+    await expect(
+      canvas.getByRole('button', { name: 'Move to Shipped' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Move to Review' })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * Pressed or tapped, the handle lists every move, which the keyboard reaches
+ * too.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const MoveToMenu = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await userEvent.click(grip);
+    const menu = canvas.getByRole('group', { name: `Move ${DARK}` });
+    await expect(
+      within(menu)
+        .getAllByRole('button')
+        .map(entry => entry.textContent.trim())
+    ).toEqual([
+      'Move to Someday',
+      'Move to Doing',
+      'Move to Shipped',
+      'Move down',
+    ]);
+    // In the open menu the arrows go along the entries and move nothing.
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(
+      within(menu).getByRole('button', { name: 'Move to Someday' })
+    ).toHaveFocus();
+    await expect(daemon.sent).toEqual([]);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(told()).toEqual([
+        [
+          'POST',
+          `/boards/bd_release/tasks/${TASKS[0].id}/move`,
+          { column: 'bc_someday' },
+        ],
+      ])
+    );
+  },
+};
+
+/**
+ * A card at work, needing somebody or done has no handle, and a task a person
+ * does is not offered a Start.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const NoHandle = {
+  beforeEach: moving({
+    tasks: [
+      task(DARK, 'bc_later', { personId: 'person_other', startable: false }),
+      ...TASKS.slice(2),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await expect(
+      canvas.getAllByRole('button', { name: /^Move / })
+    ).toHaveLength(1);
+    const doing = canvas.getByRole('region', { name: 'Doing' });
+    await expect(drag(grip, doing)).toBe(false);
+    await userEvent.click(grip);
+    await expect(
+      canvas.queryByRole('button', { name: 'Move to Doing' })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * Who may not change anything gets no handle.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const NoHandleForAReader = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
+  beforeEach: moving({
+    boards: [board('bd_release', 'Release 2.0', { editable: false })],
+  }),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: DARK });
+    await expect(
+      canvas.queryByRole('button', { name: /^Move / })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * On a phone the columns start on the first screen: Project and Sort are
+ * behind Filters, as above the table.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const FoldedFilters = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('region', { name: 'Doing' });
+    const sort = canvas.getByRole('combobox', { name: 'Sort', hidden: true });
+
+    if (!matchMedia('(max-width: 600px)').matches) {
+      await expect(sort).toBeVisible();
+
+      return;
+    }
+
+    await expect(
+      canvas.getByRole('searchbox', { name: 'Search tasks' })
+    ).toBeVisible();
+    await expect(sort).not.toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Filters' }));
+    await expect(sort).toBeVisible();
   },
 };

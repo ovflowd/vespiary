@@ -8,7 +8,7 @@ import {
   whereClause,
 } from '#store/sql.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { SqlCondition } from '../types.d.ts' */
 /** @import { PlannedTask, TaskDeps, TaskProgress, TaskQuery } from './types.d.ts' */
 
@@ -154,14 +154,14 @@ export const stateCounts = async ({ store }, query) => {
  * The first tasks of every column, in one query.
  *
  * @param {TaskDeps} deps - The store
- * @param {{ place: string, conditions: SqlCondition[], sort?: TaskQuery['sort'], limit: number }}
- * columns - The column of a row as SQL written in code, the tasks asked for,
- * their order and how many a column shows
+ * @param {{ place: string, placeParams?: SqlValue[], conditions: SqlCondition[], sort?: TaskQuery['sort'], limit: number }}
+ * columns - The column of a row as SQL written in code and what is bound to it,
+ * the tasks asked for, their order and how many a column shows
  * @returns {Promise<Row[]>} The tasks, those of one column in their order
  */
 export const headsOf = async (
   { store },
-  { place, conditions, sort = 'order', limit }
+  { place, placeParams = [], conditions, sort = 'order', limit }
 ) => {
   const { where, params } = whereClause(conditions);
 
@@ -173,7 +173,7 @@ export const headsOf = async (
        FROM tasks ${where}
      ) AS ranked JOIN tasks ON tasks.id = ranked.card
      WHERE ranked.place <= ? ORDER BY ranked.place`,
-    [...params, limit]
+    [...placeParams, ...params, limit]
   );
 };
 

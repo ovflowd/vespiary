@@ -278,7 +278,7 @@ const moveTask = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'task.move',
     target: id,
-    data: { to: input.to },
+    data: input,
   });
 
   return shown(ctx, id);

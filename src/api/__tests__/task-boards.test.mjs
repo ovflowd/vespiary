@@ -547,4 +547,58 @@ describe('boards of tasks', () => {
     );
     assert.equal(put.status, 409);
   });
+
+  it('moves a card for who may change the board, and starts nothing', async () => {
+    const board = await made('steerer', {
+      name: 'Moves',
+      shared: true,
+      projects: ['alpha'],
+      columns: [
+        { name: 'Now' },
+        { name: 'Later' },
+        { name: 'Busy', states: ['running'] },
+      ],
+    });
+    const [, later, busy] = board.columns;
+    const task = await written('Move me');
+    const url = `${BOARDS}/${board.id}/tasks/${task.id}/move`;
+
+    for (const who of [
+      'reader',
+      'requester',
+      'admin',
+      'observer',
+      'orchestrator',
+    ]) {
+      const refused = await request(who, 'POST', url, { column: later.id });
+      assert.equal(refused.status, 403, who);
+    }
+
+    const working = await request('steerer', 'POST', url, { column: busy.id });
+    assert.equal(working.status, 409);
+    const unread = await written('Elsewhere', { project: 'bravo' });
+    const hidden = await request(
+      'steerer',
+      'POST',
+      `${BOARDS}/${board.id}/tasks/${unread.id}/move`,
+      { column: later.id }
+    );
+    assert.equal(hidden.status, 404);
+
+    const moved = await request('steerer', 'POST', url, { column: later.id });
+    const answer = await expectJson(moved, 200);
+    assert.deepEqual(answer, { moved: true });
+    const page = await read('reader', `/${board.id}/tasks?view=board`);
+    assert.deepEqual(byColumn(page).Later, ['Move me']);
+    const shown = await request('cli', 'GET', `${TASKS}/${task.id}`);
+    const now = await expectJson(shown, 200);
+    assert.deepEqual(
+      [now.task.state, now.task.revision, now.task.jobCount],
+      ['todo', task.revision, 0]
+    );
+
+    await saved(task.id, 'running');
+    const late = await request('steerer', 'POST', url, { column: later.id });
+    assert.equal(late.status, 409);
+  });
 });

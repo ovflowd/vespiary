@@ -192,6 +192,50 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('moves a task beside another of its project', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const other = await repository(t, 'other');
+      const tasks = t.services.tasks;
+      const first = await add(t, project, 'first');
+      const second = await add(t, project, 'second');
+      const third = await add(t, project, 'third');
+      const elsewhere = await add(t, other, 'elsewhere');
+
+      /** @returns {Promise<string[]>} The titles of the project as listed */
+      const titles = async () => {
+        const page = await tasks.list({ scope: null, project: project.id });
+
+        return page.tasks.map(task => task.title);
+      };
+
+      await tasks.move(third.id, { before: second.id });
+      const before = await titles();
+      await tasks.move(first.id, { after: second.id });
+      const after = await titles();
+      assert.deepEqual(before, ['first', 'third', 'second']);
+      assert.deepEqual(after, ['third', 'second', 'first']);
+
+      for (const where of [
+        { before: elsewhere.id },
+        { after: first.id },
+        { before: 'tk_none' },
+      ]) {
+        await assert.rejects(tasks.move(first.id, where), {
+          code: 'E_CONFLICT',
+        });
+      }
+
+      for (const where of [{}, { to: 'top', before: second.id }]) {
+        await assert.rejects(tasks.move(first.id, /** @type {any} */ (where)), {
+          code: 'E_INVALID',
+        });
+      }
+
+      const kept = await titles();
+      assert.deepEqual(kept, ['third', 'second', 'first']);
+    });
+
     it('puts a task that is opened again at the end of the list', async () => {
       await using t = await open(driver);
       const project = await repository(t, 'demo');

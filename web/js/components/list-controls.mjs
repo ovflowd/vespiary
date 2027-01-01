@@ -45,10 +45,10 @@ const SHORT_ROW = 3;
  * it, each field applies as it changes.
  *
  * @param
- * {{ label?: string, active?: number, onSubmit?: () => void, summary?: Markup, children: Markup }}
+ * {{ label?: string, active?: number, onSubmit?: () => void, summary?: Markup, folds?: boolean, children: Markup }}
  * props - The accessible name of the row, how many filters besides the search
- * narrow the list, the submit handler, what to show at its end (a count), and
- * the fields
+ * narrow the list, the submit handler, what to show at its end (a count),
+ * whether a short row folds too, and the fields
  * @returns {Markup} The filter row
  */
 export const FilterBar = ({
@@ -56,10 +56,12 @@ export const FilterBar = ({
   active = 0,
   onSubmit,
   summary,
+  folds,
   children,
 }) => {
   const end = summary ? html`<span class="spacer"></span>${summary}` : null;
-  const fold = toChildArray(children).length > SHORT_ROW ? 'true' : undefined;
+  const long = toChildArray(children).length > SHORT_ROW;
+  const fold = folds || long ? 'true' : undefined;
   const content = html`${fold ? html`<${FilterToggle} active=${active} />` : null}${children}${end}`;
   if (!onSubmit) {
     return html`<div

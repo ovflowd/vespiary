@@ -77,6 +77,7 @@ export const AUDIT_ACTIONS = new Map([
   ['task.board-remove', 'Deleted a task board'],
   ['task.card-add', 'Added a task to a board'],
   ['task.card-remove', 'Took a task off a board'],
+  ['task.card-move', 'Moved a card on a board'],
   ['task.start', 'Started a task'],
   ['task.link', 'Linked a job to a task'],
   ['task.unlink', 'Unlinked a job from a task'],

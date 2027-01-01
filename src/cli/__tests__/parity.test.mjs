@@ -759,6 +759,8 @@ async function plannedTaskRoutes() {
   await run(['tasks', 'planned'], { check: true });
   await run(['tasks', 'set', id, '--title', 'Parity again'], { check: true });
   await run(['tasks', 'move', id, 'top'], { check: true });
+  const other = await json(['tasks', 'add', 'Beside', '--project', 'demo']);
+  await run(['tasks', 'move', id, '--after', other.task.id], { check: true });
   await run(['tasks', 'show', id], { check: true });
   await run(['tasks', 'start', id], { interactive: true, stdin: 'n' });
   const refused = await run(['tasks', 'start', id, '--revision', '3']);
@@ -803,6 +805,7 @@ async function taskBoardRoutes(id) {
     ['candidates', made.board.id],
     ['put', made.board.id, id],
     ['show', made.board.id, '--by-column'],
+    ['move', made.board.id, id, 'Later'],
     ['take', made.board.id, id],
     ['rm', made.board.id],
   ]) {

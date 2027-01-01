@@ -306,7 +306,8 @@ The page opens on **Planned**, with the [tasks somebody wrote down](tasks.md). *
 one and **From issues** [adds open issues](tasks.md#tasks-from-issues). Choose a title to read or
 change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
 jobs](tasks.md#jobs-of-a-task). The menu links a job, marks the task done, moves it or leaves it
-out. You see only what you [may do](tasks.md#who-may-do-what).
+out. On a board, [drag a card or use its handle](tasks.md#moving-cards); on a phone the other
+filters fold behind **Filters**. You see only what you [may do](tasks.md#who-may-do-what).
 
 Switch between [**Table** and **Board**](tasks.md#table-and-board), which the browser remembers,
 filter by project, search titles and texts, and sort. A job's page names its task. **New board**

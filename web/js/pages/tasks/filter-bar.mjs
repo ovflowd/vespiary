@@ -29,6 +29,7 @@ export const filterBy = key => value => setQuery({ [key]: value, page: null });
  */
 export const TaskFilterBar = ({ filters, projects, board }) =>
   html`<${FilterBar}
+    folds=${filters.state === 'planned'}
     active=${[filters.project, ...['show', 'column', 'sort'].map(name => location.value.query.get(name))].filter(Boolean).length}
   >
     <${SelectField}

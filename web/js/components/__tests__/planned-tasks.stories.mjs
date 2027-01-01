@@ -1,4 +1,11 @@
-import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import {
+  expect,
+  fireEvent,
+  spyOn,
+  userEvent,
+  waitFor,
+  within,
+} from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html, render } from '../../lib/html.mjs';
@@ -665,6 +672,48 @@ export const Board = {
     );
     await expect(within(done).queryByRole('listitem')).not.toBeInTheDocument();
     await expect(canvas.queryByRole('table')).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * Without a board of one's own the cards drag too: To do onto In progress asks
+ * to Start, and onto Done to mark it done. Nothing is sent before the answer.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const DragOnBoard = {
+  beforeEach: open('?view=board'),
+  play: async ({ canvas }) => {
+    const name = `Move ${TASKS[0].title}`;
+    /**
+     * @param {string} column - Where the first card is dropped
+     * @returns {Promise<void>} Once dragged there
+     */
+    const drop = async column => {
+      const grip = await canvas.findByRole('button', { name });
+      const target = canvas.getByRole('region', { name: column });
+      const dataTransfer = new DataTransfer();
+      fireEvent.dragStart(grip, { dataTransfer });
+      fireEvent.dragOver(target, { dataTransfer });
+      fireEvent.drop(target, { dataTransfer });
+      fireEvent.dragEnd(grip, { dataTransfer });
+    };
+
+    await drop('Done');
+    const closing = await canvas.findByRole('dialog', {
+      name: 'Mark this task as done?',
+    });
+    await expect(daemon.sent).toEqual([]);
+    await answerWith(closing, 'Cancel');
+    await waitFor(() =>
+      expect(canvas.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+
+    await drop('In progress');
+    const dialog = await startDialog(canvas);
+    await expect(daemon.sent).toEqual([]);
+    await answerWith(dialog, 'Start');
+    await expectStarted([1]);
   },
 };
 

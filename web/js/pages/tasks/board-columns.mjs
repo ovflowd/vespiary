@@ -9,6 +9,7 @@ import { setQuery } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { boardView } from './board-data.mjs';
 import { Column, TaskCard } from './board.mjs';
+import { useCardMoves } from './card-moves.mjs';
 import { BOARD_LIMIT, COLUMN_STEP, TASK_EVENTS } from './states.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -116,12 +117,12 @@ const MoreCards = ({ column, shown }) => {
 };
 
 /**
- * @param {{ board: any, column: any, filters: TaskFilters, first: any[], cards: CardsOfBoard }}
- * props - The board, the column, the project and search, its first cards, and
- * what they can do
+ * @param {{ board: any, column: any, filters: TaskFilters, first: any[], cards: CardsOfBoard, moves: ReturnType<typeof useCardMoves> }}
+ * props - The board, the column, the project and search, its first cards, what
+ * they can do, and how they move
  * @returns {Markup} The column
  */
-const BoardColumn = ({ board, column, filters, first, cards }) => {
+const BoardColumn = ({ board, column, filters, first, cards, moves }) => {
   const [open, setOpen] = useState(false);
   const closed = isClosed(column);
   const shown = useColumn({ board, column, filters, first });
@@ -147,6 +148,7 @@ const BoardColumn = ({ board, column, filters, first, cards }) => {
     total=${total}
     class=${closed && !open ? 'folded' : undefined}
     toggle=${toggle}
+    drop=${moves.column(column, reload)}
   >
     <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
     ${
@@ -159,6 +161,7 @@ const BoardColumn = ({ board, column, filters, first, cards }) => {
               key=${task.id}
               task=${task}
               said=${saidBy(column, task)}
+              move=${moves.card(task, column, shown.tasks, reload)}
               project=${cards.projects.find(item => item.id === task.projectId)}
               onOpen=${() => cards.onOpen(task)}
               onJobs=${() => cards.onJobs(task)}
@@ -179,8 +182,16 @@ const BoardColumn = ({ board, column, filters, first, cards }) => {
  * props - The board, its tasks, the project and search, and what cards can do
  * @returns {Markup} The columns
  */
-export const BoardColumns = ({ board, data, filters, cards }) =>
-  html`<div class="task-board made">
+export const BoardColumns = ({ board, data, filters, cards }) => {
+  const moves = useCardMoves({
+    columns: data.columns,
+    projects: cards.projects,
+    ordered: boardView(board).sort === 'order',
+    boardId: board.id,
+    place: board.editable,
+  });
+
+  return html`<div class="task-board made">
     ${data.columns.map(
       (/** @type {any} */ column) =>
         html`<${BoardColumn}
@@ -190,6 +201,8 @@ export const BoardColumns = ({ board, data, filters, cards }) =>
           filters=${filters}
           first=${data.tasks.filter((/** @type {any} */ task) => task.columnId === column.id)}
           cards=${cards}
+          moves=${moves}
         />`
     )}
   </div>`;
+};

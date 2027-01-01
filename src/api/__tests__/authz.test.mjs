@@ -246,6 +246,7 @@ const ACTIONS = {
   'GET /api/v1/tasks/boards/:id/candidates': 'request',
   'POST /api/v1/tasks/boards/:id/tasks': 'request',
   'DELETE /api/v1/tasks/boards/:id/tasks/:taskId': 'request',
+  'POST /api/v1/tasks/boards/:id/tasks/:taskId/move': 'request',
   // The dashboard chat: a session's own thread, refused to every token.
   'GET /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/messages': 'ask',

@@ -5,6 +5,7 @@ import { bindOperations } from '#core/operations.mjs';
 import {
   boardTasks,
   candidatesFor,
+  placeCard,
   putOnBoard,
   takeOffBoard,
 } from './board-tasks.mjs';
@@ -37,7 +38,7 @@ import { add, move, update } from './write.mjs';
  * addBoard: typeof addBoard, updateBoard: typeof updateBoard, removeBoard:
  * typeof removeBoard, boardTasks: typeof boardTasks, boardCandidates: typeof
  * candidatesFor, putOnBoard: typeof putOnBoard, takeOffBoard: typeof
- * takeOffBoard }>} The service
+ * takeOffBoard, placeCard: typeof placeCard }>} The service
  */
 export const createTasksService = deps =>
   bindOperations(deps, {
@@ -65,4 +66,5 @@ export const createTasksService = deps =>
     boardCandidates: candidatesFor,
     putOnBoard,
     takeOffBoard,
+    placeCard,
   });

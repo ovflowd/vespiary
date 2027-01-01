@@ -109,7 +109,7 @@ work just landed stays under **In progress**, marked **Done**, and moves to **Do
 minute. On a narrow screen, swipe sideways.
 
 **Sort** orders by project order, last change or title. In project order, a task's menu moves it to
-the top, and in the table also up or down. You cannot drag cards.
+the top, and in the table also up or down. On a board you can also [move cards](#moving-cards).
 
 ```sh
 vespiary tasks planned --state needs-you --sort updated
@@ -147,9 +147,9 @@ column. Done and left-out tasks show only in a column that holds them, and a col
 stays folded. A new board has the columns of the list of all tasks. A column shows 25 cards, more on
 demand, and beyond 100 in the table.
 
-The order is the project's, grouped by project, on every board. A board that leaves tasks of a
-project out offers only **Move to top**, as a step up or down could pass a task it does not show.
-You cannot drag cards.
+The order is the project's, grouped by project, on every board. In the table, a board that leaves
+tasks of a project out offers only **Move to top**, as a step up or down could pass a task it does
+not show.
 
 **Private and shared.** A board is yours alone unless you share it. A shared board names its
 projects, and only who can read every one of them sees it, its name included. Sharing or changing it
@@ -159,6 +159,39 @@ are always cut to what you may read. Deleting a board deletes no task. One perso
 A board made with the command on the server belongs to that command, so share it to see it on the
 dashboard. An orchestrator reads shared boards without their names, titles or texts, and a board's
 word filter is not applied for it.
+
+## Moving cards
+
+On a board, with or without a name, only a task that nobody started moves by hand. Work moves the
+others, so a card at work, or one that needs you, has no handle. A card's handle moves it in three
+ways:
+
+- **Drag** it to another column, or onto a card of the same project to take its place.
+- **Arrow keys** on the handle: up and down change the order, left and right go to the next column
+  that takes the card.
+- **Move to**: press or tap the handle and choose from the list. This is the way on a phone.
+
+| Where to                     | What happens                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| A column that holds no state | The card stays there. Nothing else changes                                      |
+| A column that holds done     | You are asked, then it is marked done                                           |
+| A column of work under way   | You are asked **Start this task?**, and it [starts](#starting-a-task) like that |
+| Another card of its project  | It takes that card's place in the project's order                               |
+
+A column of work under way holds queued or running. A column that holds only in review, landing,
+needs you or left out takes no card. Nothing is started or closed without the question. A move is
+offered only with the [permission](#who-may-do-what) for it, and the order changes only while
+**Sort** is on project order.
+
+A card put in a column of a board of your own stays there for as long as no column holds its state,
+and returns there when its task goes back to **To do**. Other boards are not affected. Moving a card
+does not add it: a board changed to **only those added by hand** shows only what was added.
+
+```sh
+vespiary tasks boards move <board> <task> <column>
+vespiary tasks move <task> --before <other-task>
+vespiary tasks move <task> --after <other-task>
+```
 
 ## Starting a task
 
@@ -205,6 +238,7 @@ landing](merge-queue.md), the task shows **Needs you** until somebody approves.
 | Change, order, assign, close or reopen any  | Steer                      |
 | Start, link a job or unlink one             | Steer and change the queue |
 | Make or change a board of your own          | Post requests              |
+| Move a card between columns of it           | Post requests              |
 | Share a board, or change a shared one       | Steer, in each project     |
 
 Only people write and start tasks: on the dashboard, with a token of their own, or with the command on

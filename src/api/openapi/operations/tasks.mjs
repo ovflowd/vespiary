@@ -6,7 +6,7 @@ import {
 } from '#api/routes/task-boards.mjs';
 import { taskJobParams } from '#api/routes/task-links.mjs';
 import { idParams } from '#api/validation.mjs';
-import { boardCandidates } from '#services/tasks/board-tasks.mjs';
+import { boardCandidates, boardPlace } from '#services/tasks/board-tasks.mjs';
 import { boardInput, boardPatch } from '#services/tasks/boards.mjs';
 import { issueSearch, taskImport } from '#services/tasks/import.mjs';
 import { jobCandidates, taskJob } from '#services/tasks/links.mjs';
@@ -86,7 +86,7 @@ export const TASK_OPERATIONS = [
     id: 'moveTask',
     tag: 'Tasks',
     summary: 'Move a task in its project’s list',
-    description: `\`to\` is \`top\`, \`up\` or \`down\`. It takes the right to steer work in the project.`,
+    description: `Names one of \`to\` (\`top\`, \`up\` or \`down\`), \`before\` or \`after\`, the last two the id of another open task of the same project. It takes the right to steer work in the project.`,
     roles: ADMIN,
     person: 'may `steer` in the project',
     personOnly: true,
@@ -305,5 +305,20 @@ export const TASK_OPERATIONS = [
     personOnly: true,
     projects: 'scoped',
     params: boardCardParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/tasks/boards/:id/tasks/:taskId/move`,
+    id: 'moveTaskBoardCard',
+    tag: 'Tasks',
+    summary: 'Put a card in a column',
+    description:
+      'Puts a task of the board that nobody started in a column that holds no state; work places the others. It starts and closes nothing. It takes what changing the board takes.',
+    roles: ADMIN,
+    action: 'request',
+    personOnly: true,
+    projects: 'scoped',
+    params: boardCardParams,
+    body: boardPlace,
   },
 ];

@@ -344,29 +344,30 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 Work somebody wrote down: a list per project, in order, that a person starts one task at a time.
 
-| Route                                    | Who         | What                                        |
-| ---------------------------------------- | ----------- | ------------------------------------------- |
-| `GET /tasks/planned`                     | read        | List the tasks written down                 |
-| `GET /tasks/planned/:id`                 | read        | Read one task                               |
-| `POST /tasks/planned`                    | may request | Write a task down                           |
-| `PATCH /tasks/planned/:id`               | may request | Change a task, or close or reopen it        |
-| `POST /tasks/planned/:id/move`           | admin       | Move a task in its project’s list           |
-| `GET /tasks/planned/:id/start`           | admin       | Read what Start would queue                 |
-| `POST /tasks/planned/:id/start`          | admin       | Start a task                                |
-| `GET /tasks/planned/:id/jobs`            | admin       | List the jobs that can be linked to a task  |
-| `POST /tasks/planned/:id/jobs`           | admin       | Link a job to a task                        |
-| `DELETE /tasks/planned/:id/jobs/:jobId`  | admin       | Unlink a job from a task                    |
-| `GET /tasks/planned/issues`              | may request | List the open issues of a project           |
-| `POST /tasks/planned/issues`             | may request | Add an open issue as a task                 |
-| `GET /tasks/boards`                      | read        | List the boards of tasks                    |
-| `POST /tasks/boards`                     | may request | Make a board                                |
-| `GET /tasks/boards/:id`                  | read        | Read one board                              |
-| `PATCH /tasks/boards/:id`                | may request | Change a board                              |
-| `DELETE /tasks/boards/:id`               | may request | Delete a board                              |
-| `GET /tasks/boards/:id/tasks`            | read        | List the tasks of a board                   |
-| `GET /tasks/boards/:id/candidates`       | may request | List the tasks that can be added to a board |
-| `POST /tasks/boards/:id/tasks`           | may request | Add a task to a board                       |
-| `DELETE /tasks/boards/:id/tasks/:taskId` | may request | Take a task off a board                     |
+| Route                                       | Who         | What                                        |
+| ------------------------------------------- | ----------- | ------------------------------------------- |
+| `GET /tasks/planned`                        | read        | List the tasks written down                 |
+| `GET /tasks/planned/:id`                    | read        | Read one task                               |
+| `POST /tasks/planned`                       | may request | Write a task down                           |
+| `PATCH /tasks/planned/:id`                  | may request | Change a task, or close or reopen it        |
+| `POST /tasks/planned/:id/move`              | admin       | Move a task in its project’s list           |
+| `GET /tasks/planned/:id/start`              | admin       | Read what Start would queue                 |
+| `POST /tasks/planned/:id/start`             | admin       | Start a task                                |
+| `GET /tasks/planned/:id/jobs`               | admin       | List the jobs that can be linked to a task  |
+| `POST /tasks/planned/:id/jobs`              | admin       | Link a job to a task                        |
+| `DELETE /tasks/planned/:id/jobs/:jobId`     | admin       | Unlink a job from a task                    |
+| `GET /tasks/planned/issues`                 | may request | List the open issues of a project           |
+| `POST /tasks/planned/issues`                | may request | Add an open issue as a task                 |
+| `GET /tasks/boards`                         | read        | List the boards of tasks                    |
+| `POST /tasks/boards`                        | may request | Make a board                                |
+| `GET /tasks/boards/:id`                     | read        | Read one board                              |
+| `PATCH /tasks/boards/:id`                   | may request | Change a board                              |
+| `DELETE /tasks/boards/:id`                  | may request | Delete a board                              |
+| `GET /tasks/boards/:id/tasks`               | read        | List the tasks of a board                   |
+| `GET /tasks/boards/:id/candidates`          | may request | List the tasks that can be added to a board |
+| `POST /tasks/boards/:id/tasks`              | may request | Add a task to a board                       |
+| `DELETE /tasks/boards/:id/tasks/:taskId`    | may request | Take a task off a board                     |
+| `POST /tasks/boards/:id/tasks/:taskId/move` | may request | Put a card in a column                      |
 
 ### Requests
 

@@ -46,7 +46,18 @@ export const taskPatch = z
   })
   .refine(patch => Object.keys(patch).length > 1, 'Nothing to change');
 
-export const taskMove = z.strictObject({ to: z.enum(['top', 'up', 'down']) });
+const neighbour = z.string().min(1).max(64);
+
+export const taskMove = z
+  .strictObject({
+    to: z.enum(['top', 'up', 'down']).optional(),
+    before: neighbour.optional(),
+    after: neighbour.optional(),
+  })
+  .refine(
+    move => Object.values(move).filter(Boolean).length === 1,
+    'Say one of to, before or after'
+  );
 
 export const taskStart = z.strictObject({ revision });
 
@@ -462,6 +473,36 @@ export const update = async (deps, { id, input }, writer) => {
 };
 
 /**
+ * @param {string[]} order - The open tasks of a project
+ * @param {string} id - One of them
+ * @param {z.output<typeof taskMove>} move - Where it goes
+ * @returns {string[]} The tasks with it there
+ * @throws `E_CONFLICT` when the task named beside it is none of the others
+ */
+const reordered = (order, id, { to, before, after }) => {
+  const at = order.indexOf(id);
+  const rest = order.toSpliced(at, 1);
+
+  if (to) {
+    const target = {
+      top: 0,
+      up: Math.max(0, at - 1),
+      down: Math.min(order.length - 1, at + 1),
+    };
+
+    return rest.toSpliced(target[to], 0, id);
+  }
+
+  const beside = rest.indexOf(/** @type {string} */ (before ?? after));
+
+  if (beside === -1) {
+    throw conflict('A task moves beside another open task of its project');
+  }
+
+  return rest.toSpliced(before ? beside : beside + 1, 0, id);
+};
+
+/**
  * Moves an open task within its project's list.
  *
  * @param {TaskDeps} deps - The store
@@ -470,7 +511,7 @@ export const update = async (deps, { id, input }, writer) => {
  * @returns {Promise<PlannedTask>} The task
  */
 export const move = async (deps, id, input) => {
-  const { to } = parseInput(taskMove, input, 'move');
+  const where = parseInput(taskMove, input, 'move');
   const { projectId } = await findTask(deps, id);
 
   return deps.tx.run(async () => {
@@ -480,20 +521,13 @@ export const move = async (deps, id, input) => {
        ORDER BY rank, id`,
       [projectId]
     );
-    const order = rows.map(row => String(row.id));
-    const at = order.indexOf(id);
+    const known = rows.map(row => String(row.id));
 
-    if (at === -1) {
+    if (!known.includes(id)) {
       throw conflict('Only open tasks have a place in the order');
     }
 
-    const target = {
-      top: 0,
-      up: Math.max(0, at - 1),
-      down: Math.min(order.length - 1, at + 1),
-    };
-    order.splice(at, 1);
-    order.splice(target[to], 0, id);
+    const order = reordered(known, id, where);
     const ranks = new Map(rows.map(row => [String(row.id), Number(row.rank)]));
 
     for (const [index, task] of order.entries()) {

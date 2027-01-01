@@ -5799,7 +5799,7 @@
           "Tasks"
         ],
         "summary": "Move a task in its project’s list",
-        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`to` is `top`, `up` or `down`. It takes the right to steer work in the project.",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nNames one of `to` (`top`, `up` or `down`), `before` or `after`, the last two the id of another open task of the same project. It takes the right to steer work in the project.",
         "parameters": [
           {
             "name": "id",
@@ -5826,11 +5826,18 @@
                       "up",
                       "down"
                     ]
+                  },
+                  "before": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "after": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   }
                 },
-                "required": [
-                  "to"
-                ],
                 "additionalProperties": false
               }
             }
@@ -6899,6 +6906,77 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/boards/{id}/tasks/{taskId}/move": {
+      "post": {
+        "operationId": "moveTaskBoardCard",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Put a card in a column",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nPuts a task of the board that nobody started in a column that holds no state; work places the others. It starts and closes nothing. It takes what changing the board takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "column"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
