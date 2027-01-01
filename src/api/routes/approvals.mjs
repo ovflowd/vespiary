@@ -3,13 +3,12 @@ import { z } from 'zod';
 import { askerOf } from '#access/principal.mjs';
 import { approvalAction, isConfirmed } from '#access/sensitive.mjs';
 import { REF_ALPHABET } from '#core/constants.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { mayDecide } from '#services/approval-decision.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_SHORT_REF_LENGTH,
-  SYSTEM_UPDATE_KIND,
 } from '#services/constants.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
@@ -40,7 +39,7 @@ import {
   answerDecision,
   landsMany,
 } from './approval-batch.mjs';
-import { viewLanding, viewMay } from './approval-view.mjs';
+import { viewEach } from './approval-view.mjs';
 import { optionAction } from './landing-action.mjs';
 import {
   readRules,
@@ -110,12 +109,7 @@ const listApprovals = async (ctx, request) => {
     ...query,
     projectIds,
   });
-  const approvals = [];
-  for (const approval of found) {
-    const viewed = await viewLanding(ctx, auth, approval);
-    const offered = await viewMay(ctx, auth, viewed);
-    approvals.push(offered);
-  }
+  const approvals = await viewEach(ctx, auth, found);
 
   return {
     approvals: viewApprovals(approvals, query.view),
@@ -133,9 +127,9 @@ const getApproval = async (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
   const auth = authOf(request);
   const approval = await visibleApproval(ctx.services, auth, ref);
-  const viewed = await viewLanding(ctx, auth, approval);
+  const [viewed] = await viewEach(ctx, auth, [approval]);
 
-  return viewMay(ctx, auth, viewed);
+  return viewed;
 };
 
 /**
@@ -177,14 +171,21 @@ const requestApproval = async (ctx, request, reply) => {
     Math.max(0, approval.expiresAt - clock.now()) + 1000
   );
 
-  return services.approvals.waitFor(approval.id, remainingMs);
+  const answer = await services.approvals.waitFor(approval.id, remainingMs);
+
+  if (answer.state === 'approved') {
+    const { ok, reason } = services.approvals.answerStands(answer);
+
+    if (!ok) {
+      throw forbidden(String(reason));
+    }
+  }
+
+  return answer;
 };
 
 /**
  * What approving a request does that is on the list of sensitive actions.
- * One's own system upgrade needs a confirmation newer than the request, so
- * that asking for it and approving it are two decisions. So do the open findings
- * of a review: a passkey from before says nothing about them.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -198,19 +199,11 @@ const approves = async (ctx, request) => {
   const scope = await ctx.services.approvals.scopeOf(pending);
   // Whoever may give it needs the passkey an owner would: accepting the open
   // findings of a review is a landing.
-  const action = approvalAction(pending, {
+  return approvalAction(pending, {
     approve: true,
     reviewChoice,
     owner: mayDecide(deciderOf(auth), pending, scope),
   });
-  const own =
-    pending.kind === SYSTEM_UPDATE_KIND &&
-    auth.personId &&
-    pending.requesterPersonId === auth.personId;
-
-  return action && (own || reviewChoice === 'land')
-    ? { ...action, since: pending.createdAt }
-    : action;
 };
 
 /**
@@ -251,17 +244,17 @@ const decide = action =>
       request.body,
       'body'
     );
-    const { createdAt } = pending;
-    const passkey =
-      action === 'approve' &&
-      isConfirmed(auth, ctx.clock.now(), createdAt) &&
-      confirm === pending.ref;
+    const now = ctx.clock.now();
+    const named = confirm === pending.ref;
+    const passkey = action === 'approve' && named && isConfirmed(auth, now);
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
       pending.id,
       {
         reviewChoice,
         passkeyConfirmed: passkey,
+        freshPasskey: isConfirmed(auth, now),
+        named,
         approve: action === 'approve',
         by: auth.actor,
         principal: askerOf(auth),
@@ -420,7 +413,7 @@ const ROUTES = [
     method: 'POST',
     url: '/approvals/:ref/choose',
     preHandler: requireAction('steer'),
-    sensitive: { lines: ['landing', 'commands'], action: chooses },
+    sensitive: { lines: ['landing', 'commands', 'approvals'], action: chooses },
     handler: choose,
   },
   {

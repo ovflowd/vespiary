@@ -1,4 +1,5 @@
 import { grantsOf, isGrantedEverywhere } from '#access/groups.mjs';
+import { confirmationEnd } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { PERSON_ACTIONS } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
@@ -8,6 +9,7 @@ import { OAUTH_SCOPE_PREFIX } from './oauth/constants.mjs';
 
 /** @import { Principal } from '#access/groups.mjs' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { ApiToken } from '#services/models.d.ts' */
 /** @import { Permission, Person, Services, TokenIdentity, WebSession } from '#services/types.d.ts' */
 /** @import { Auth, Rights, Role } from '../types.d.ts' */
 
@@ -39,9 +41,11 @@ const sessionRole = roles => (roles.includes('owner') ? 'admin' : 'observer');
  *
  * @param {WebSession & { key?: string }} session - The session, with its
  * passkey's person, and its key when it was read from its cookie
+ * @param {number} [minutes] - The confirmation window now; without it nothing
+ * counts as confirmed, as for a stream that only reads
  * @returns {Auth} The caller, as its person's roles make it
  */
-export const authOfSession = session => ({
+export const authOfSession = (session, minutes) => ({
   role: sessionRole(session.personRoles),
   actor: `passkey:${session.userLabel ?? session.credentialId ?? 'unknown'}`,
   via: 'web',
@@ -49,6 +53,9 @@ export const authOfSession = session => ({
   sessionKey: session.key,
   principal: session.personId ?? undefined,
   authenticatedAt: session.createdAt,
+  confirmationMinutes: minutes,
+  confirmedUntil:
+    minutes === undefined ? undefined : confirmationEnd(session, minutes),
   credentialId: session.credentialId,
   confirmedWith: session.confirmedWith,
   personId: session.personId,
@@ -63,10 +70,10 @@ export const authOfSession = session => ({
  * their scope: a client that signed in gets another token every hour, the
  * orchestrator each time Vespiary starts.
  *
- * @param {Pick<TokenIdentity, 'id' | 'role' | 'scope'>} token - The token
+ * @param {Pick<ApiToken, 'id' | 'role' | 'scope'>} token - The token
  * @returns {string} Its scope or its id
  */
-const principalOfToken = ({ id, role, scope }) =>
+export const principalOfToken = ({ id, role, scope }) =>
   scope && (role === 'orchestrator' || scope.startsWith(OAUTH_SCOPE_PREFIX))
     ? scope
     : id;

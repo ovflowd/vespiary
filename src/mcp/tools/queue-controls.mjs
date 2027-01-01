@@ -5,6 +5,7 @@ import {
   assertMayChangeJob,
   QUEUE_RUNNERS,
   checkAccount,
+  counted,
   mutationResult,
 } from '#api/routes/queue-again.mjs';
 import { rerunActor } from '#api/routes/queue-links.mjs';
@@ -107,11 +108,13 @@ export const queueControlTools = [
     async run(args, call) {
       await assertMayChangeJob(call.ctx, call, args.id);
       checkAccount(call, choice(args));
-      const { mode, job, approvalRef } = await runAgain(
-        call.services,
-        args.id,
-        { actor: call.actor, keepAccount: false, ...choice(args) },
-        input => enqueueRerun(call, input)
+      const { mode, job, approvalRef } = await counted(call, args.id, () =>
+        runAgain(
+          call.services,
+          args.id,
+          { actor: call.actor, keepAccount: false, ...choice(args) },
+          input => enqueueRerun(call, input)
+        )
       );
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.run-again', job.id, {
@@ -143,10 +146,8 @@ export const queueControlTools = [
     async run(args, call) {
       await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       checkAccount(call, choice(args));
-      const job = await call.services.queue.resume(
-        args.id,
-        call.actor,
-        choice(args)
+      const job = await counted(call, args.id, () =>
+        call.services.queue.resume(args.id, call.actor, choice(args))
       );
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.resume', job.id);
@@ -173,10 +174,8 @@ export const queueControlTools = [
     async run(args, call) {
       await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       checkAccount(call, choice(args));
-      const job = await call.services.queue.retry(
-        args.id,
-        call.actor,
-        choice(args)
+      const job = await counted(call, args.id, () =>
+        call.services.queue.retry(args.id, call.actor, choice(args))
       );
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.retry', job.id);
@@ -211,7 +210,9 @@ export const queueControlTools = [
         ...choice(args),
       });
 
-      const { job, approvalRef } = await enqueueRerun(call, input);
+      const { job, approvalRef } = await counted(call, args.id, () =>
+        enqueueRerun(call, input)
+      );
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.rerun', job.id, {
         rerunOf: args.id,

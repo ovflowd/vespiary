@@ -23,6 +23,10 @@ export interface PoolStatus {
    * connected), `draining`, `drained`, `failed`, `down` or `unknown`.
    */
   state: string;
+  /** Somebody started it, and no look since says that it is stopped. */
+  doubted?: boolean;
+  /** A restore kept its credential: nothing uses it until it is started. */
+  held?: boolean;
   unit?: string;
   activeState?: string;
   busy?: number;

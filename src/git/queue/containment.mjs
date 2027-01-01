@@ -1,5 +1,7 @@
+import { MINUTE_MS } from '#core/constants.mjs';
 import { git } from '#executor/git.mjs';
 
+/** @import {Entry} from './merge.mjs' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @typedef {{files:number,contained:number}} Coverage */
 
@@ -34,3 +36,23 @@ export async function coverage(options, { base, head, tip }) {
   ).length;
   return { files: paths.length, contained };
 }
+
+/** How often to compare work with the same target when Git gives no answer. */
+const COMPARISONS = 3;
+
+/** A Git that was killed once answers the next time. One that takes too long
+ * may do so each time, and the work must not wait for it for ever. Passes can
+ * follow each other fast, so a fault of a minute counts once.
+ * @param {Entry} entry - Reviewed work, being compared since `comparedAt`
+ * @param {string} tip - Protected branch
+ * @returns {boolean} Whether to go on without an answer */
+export const givesUp = (entry, tip) => {
+  const now = Number(entry.comparedAt);
+  const last = entry.stopped?.tip === tip ? entry.stopped : undefined;
+  if (last && now - last.at < MINUTE_MS) {
+    return false;
+  }
+  const times = (last?.times ?? 0) + 1;
+  entry.stopped = { tip, times, at: now };
+  return times >= COMPARISONS;
+};

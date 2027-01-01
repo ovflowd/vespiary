@@ -1,12 +1,15 @@
+import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
+import { minimalEnv } from '#core/process.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
 import { scrubError } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 import {
   changedFiles,
   filePatch,
-  plainGitDir,
+  PLAIN_ENV,
   probePlain,
   runPlain,
 } from '#git/range-diff.mjs';
@@ -14,9 +17,14 @@ import { SECRET_MAX_BYTES } from '#services/constants.mjs';
 import { sha } from '#services/review/verdict.mjs';
 import { createSourceGit } from '#sources/git.mjs';
 
-import { HARDENED_GIT } from './constants.mjs';
+import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
+import { PermanentJobError } from './errors.mjs';
+import { gitEnv } from './git.mjs';
+import { removeTree } from './remove-tree.mjs';
+import { DRAFT, keepUp } from './verified-repo.mjs';
 
 /** @import { ChangedFile, FilePatch, Range } from '#git/range-diff.mjs' */
+/** @import { Copy } from './verified-repo.mjs' */
 /** @import { Job, Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
@@ -64,6 +72,9 @@ const MERGED =
   'This job merged another branch, so changes from that branch are listed too.';
 
 const git = createSourceGit();
+
+/** One update at a time of each project's copy. */
+const copies = createKeyedLocks();
 
 /**
  * Where a job's own changes start. A fix of review autopilot shows its round
@@ -147,6 +158,65 @@ const objectsOf = async ({ paths }, project) => {
 };
 
 /**
+ * The repository the Changes tab reads: a person decides by what it shows, so
+ * it is one of the daemon's, where each id is that of its content.
+ *
+ * @param {ChangesContext} ctx - The paths
+ * @param {Project} project - The project
+ * @param {object} read - What to read
+ * @param {string} read.from - The objects folder that jobs can write
+ * @param {string} read.target - The job's target
+ * @param {AsyncDisposableStack} read.stack - Removes a copy made for this read
+ * @returns {(commits: string[]) => Promise<string>} Brings commits, and says
+ * which git directory has them
+ */
+const checkedCopy = ({ paths }, project, { from, target, stack }) => {
+  const env = { ...gitEnv(minimalEnv(process.env)), ...PLAIN_ENV };
+  /** @type {Copy} */
+  const copy = {
+    dir: join(paths.home, 'diffs', `${project.id}.checked`),
+    from,
+    env,
+    format: target,
+    // A job can make Git wait for ever, with a named pipe where an object
+    // should be, so the lock of this project is not held for long.
+    timeoutMs: GIT_TIMEOUTS.default,
+  };
+  /**
+   * @param {string[]} commits - What it has to have
+   * @returns {Promise<string>} The git directory that has them
+   */
+  const bring = async commits => {
+    const done = await copies.run(copy.dir, () => keepUp(copy, commits));
+    if (done) {
+      return copy.dir;
+    }
+    // History is cut there: a copy for this read alone, so that no cut stays.
+    const draft = await mkdtemp(join(paths.home, 'diffs', DRAFT));
+    stack.defer(() => removeTree(draft));
+    copy.dir = join(draft, 'copy');
+    // A host has all history of its branches.
+    copy.whole = project.sourceKind === 'path' ? [target] : [];
+
+    return bring(commits);
+  };
+
+  return async commits => {
+    try {
+      const dir = await bring(commits);
+
+      return dir;
+    } catch (error) {
+      // Changed objects are the state of this node, not a fault of the
+      // request.
+      throw error instanceof PermanentJobError
+        ? conflict(error.message)
+        : error;
+    }
+  };
+};
+
+/**
  * What to compare for a job. A fix that merged a newer target has that
  * target's changes after the commit it continued, so it is compared with the
  * target instead: other people's files must not show as the job's. Neither
@@ -155,21 +225,27 @@ const objectsOf = async ({ paths }, project) => {
  * @param {ChangesContext} ctx - The services and paths
  * @param {Job} job - The job
  * @param {RecordedCommits} commits - Its commits
+ * @param {AsyncDisposableStack} stack - Removes what is made for this read
  * @returns {Promise<{ plain: string, range: Range }>} The diff repository and
  * the range
  */
-const openRange = async (ctx, job, { target, start, head }) => {
+const openRange = async (ctx, job, { target, start, head, fix }, stack) => {
   if (head.length === SHA256_LENGTH) {
     throw conflict('Changes in a SHA-256 repository cannot be shown yet.');
   }
 
   const project = await ctx.services.projects.get(String(job.projectId));
-  const objects = await objectsOf(ctx, project);
+  const from = await objectsOf(ctx, project);
   const deps = { git, paths: ctx.paths };
-  const plain = await plainGitDir(deps, project.id, objects);
+  const extra = sha.safeParse(fix).success ? [String(fix)] : [];
+  const commits = [target, start, head, ...extra];
+  const copy = checkedCopy(ctx, project, { from, target, stack });
+  let plain = await copy(commits);
   // Fails in a shallow repository and without common history.
   const shared = await probePlain(deps, plain, ['merge-base', target, head]);
   const fork = shared?.trim() || target;
+  // All of them again: a full copy is made anew, and would hold the fork alone.
+  plain = await copy([...commits, fork]);
   // Prints nothing when `start` contains it, and fails when git cannot tell.
   const missing = await runPlain(deps, plain, [
     'rev-list',
@@ -326,7 +402,8 @@ export const jobChanges = async (ctx, job) => {
   const mask = await ctx.services.secrets.masker();
 
   return readAt(ctx, job, async () => {
-    const { plain, range } = await openRange(ctx, job, recorded);
+    await using stack = new AsyncDisposableStack();
+    const { plain, range } = await openRange(ctx, job, recorded, stack);
     const merged = await mergedOthers(ctx, plain, recorded);
     const commits = await listCommits(ctx, plain, recorded);
     const files = await changedFiles({ git, paths: ctx.paths }, plain, range);
@@ -365,7 +442,8 @@ export const jobFileDiff = async (ctx, job, path) => {
 
   return readAt(ctx, job, async () => {
     const deps = { git, paths: ctx.paths };
-    const { plain, range } = await openRange(ctx, job, recorded);
+    await using stack = new AsyncDisposableStack();
+    const { plain, range } = await openRange(ctx, job, recorded, stack);
     const files = await changedFiles(deps, plain, range);
     const file = files.find(item => mask(item.path) === path);
 
@@ -376,6 +454,7 @@ export const jobFileDiff = async (ctx, job, path) => {
     const { binary, truncated, patch } = await filePatch(deps, plain, range, {
       ...file,
       mask,
+      asText: true,
     });
     const { status, oldPath } = file;
 

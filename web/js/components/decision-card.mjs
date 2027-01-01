@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import { landingRisk } from '../lib/approval-risk.mjs';
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { mayChoose, optionLabel } from '../lib/decision-options.mjs';
 import { html } from '../lib/html.mjs';
@@ -10,6 +11,7 @@ import { toastError } from '../lib/toast.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { ApprovalRow } from './approval-card.mjs';
+import { RiskLine } from './approval-risk.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { ChannelProposal } from './channels/channel-proposal.mjs';
 import { ChecksProposal } from './checks-proposal.mjs';
@@ -317,8 +319,10 @@ export const DecisionCard = ({
       body=${body}
       answerable=${answerable}
     />`;
+  const risk = landingRisk(approval);
   return html`<${ApprovalRow}
       approval=${approval}
+      risk=${risk}
       check=${check}
       title=${approval.summary}
       actions=${html`<${RowActions}
@@ -334,6 +338,7 @@ export const DecisionCard = ({
       onToggle=${toggle}
       aside=${aside}
     >
+      <${RiskLine} risk=${risk} />
       <${Asked} approval=${approval} quoted=${quoted} waiting=${waiting} /> <//
     >${dialog}`;
 };

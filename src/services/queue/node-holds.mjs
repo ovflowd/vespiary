@@ -9,6 +9,7 @@ import { schedulingMetadata } from './metadata.mjs';
 import { noRefusalTarget } from './refusal-targets.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { Runs } from './review-failover.mjs' */
 /** @import { Account, LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
 
 /**
@@ -153,6 +154,7 @@ const unavailableReason = (
  * @property {Account[]} accounts - This installation's accounts
  * @property {string[]} fallbacks - Provider order
  * @property {number} now - Snapshot time
+ * @property {Runs} [runs] - Asks all nodes, as the lease does for a review
  * @property {string} [only] - Name of the node a job has to wait for although
  * there are others
  */
@@ -166,7 +168,7 @@ const unavailableReason = (
  * @returns {Promise<string|null>} Why this node leaves the job queued
  */
 const refusal = async (deps, row, { id: nodeId, role }, policy) => {
-  const { offerOf, hookedOn, fallbacks, now } = policy;
+  const { offerOf, hookedOn, fallbacks, now, runs } = policy;
   const offer = await offerOf(nodeId);
   if (!offer) {
     return null;
@@ -185,6 +187,7 @@ const refusal = async (deps, row, { id: nodeId, role }, policy) => {
     reasons: new Map(Object.entries(offer.unavailable)),
     skip: [],
     now,
+    runs,
   });
   if (decision === null) {
     const waits = await lacksModel(deps, row);

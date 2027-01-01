@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs, {
+  chmod,
   lstat,
   mkdir,
   readdir,
@@ -16,7 +17,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { UNFINISHED } from '#executor/checkouts.mjs';
 import { stateFile } from '#executor/state.mjs';
+import { holdAfter } from '#test/hold-after.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { swapFolders } from '#test/swapped-folders.mjs';
 
@@ -267,6 +270,23 @@ describe('janitor', () => {
       ...options,
     });
 
+  it('takes the words of deleted jobs out of the search index', async () => {
+    await t.store.run(
+      'INSERT INTO job_search (job_id, title) VALUES (NULL, NULL)'
+    );
+    const count = 'SELECT COUNT(*) AS n FROM job_search WHERE job_id IS NULL';
+    await run({ full: true });
+    const dry = await t.store.get(count);
+    assert.equal(dry?.n, 1);
+    // Merging needs room.
+    await run({ full: true, apply: true, deps: deps({ usedPct: 95 }) });
+    const full = await t.store.get(count);
+    assert.equal(full?.n, 1);
+    await run({ full: true, apply: true });
+    const cleaned = await t.store.get(count);
+    assert.equal(cleaned?.n, 0);
+  });
+
   it('dry run reports what it would do and changes nothing', async () => {
     const report = await run();
     assert.equal(report.apply, false);
@@ -345,6 +365,55 @@ describe('janitor', () => {
       true
     );
     assert.equal(report.lastFullAt, now);
+  });
+
+  it('keeps the worktree of a job that starts again while it is looked at', async () => {
+    const dir = t.paths.worktree('demo', jobs.clean);
+    const real = createCommandRunner('git', GIT_ENV);
+    let again = false;
+    const report = await run({
+      apply: true,
+      deps: deps({
+        git: async (args, options) => {
+          const result = await real(args, options);
+          // The last question about the folder.
+          if (args.includes('for-each-ref') && options?.cwd === dir) {
+            again = true;
+            await t.store.run(
+              "UPDATE jobs SET state = 'running' WHERE id = ?",
+              [jobs.clean]
+            );
+          }
+          return result;
+        },
+      }),
+    });
+    assert.ok(again);
+    const left = await exists(dir);
+    assert.ok(left);
+    assert.equal(actionFor(report, dir)?.note, 'kept: its job started again');
+  });
+
+  it('leaves a cut off start alone whose job starts again meanwhile', async context => {
+    const dir = t.paths.worktree('demo', jobs.clean);
+    const list = join(repo, '.git', `new-${jobs.clean}`);
+    await mkdir(list);
+    await chmod(dir, UNFINISHED);
+    await age(dir, now - 3 * DAY);
+    const started = holdAfter(
+      context,
+      t.store,
+      (sql, params) => sql.includes('FROM jobs') && params.includes(jobs.clean),
+      () =>
+        t.store.run("UPDATE jobs SET state = 'running' WHERE id = ?", [
+          jobs.clean,
+        ])
+    );
+    const report = await run({ apply: true });
+    await started;
+    assert.equal(actionFor(report, dir)?.note, 'kept: its job started again');
+    const left = await exists(list);
+    assert.ok(left);
   });
 
   it('gzips idle job logs, deletes logs past retention, removes idle scratch and keeps results', async () => {
@@ -578,13 +647,13 @@ describe('janitor', () => {
     assert.ok(left, 'the executor readiness probe is not a deleted job');
   });
 
-  it('never takes a job its satellite store does not know for a deleted one', async () => {
+  it('never takes a job the store does not know for a deleted one, as on a satellite', async () => {
     const remote = 'j_ran_here_for_the_primary';
     const dirs = t.paths.job(remote);
     await mkdir(dirs.dir, { recursive: true });
     await writeFile(dirs.result, 'kept\n');
     await age(dirs.dir, now - 2 * DAY);
-    const report = await run({ apply: true, satellite: true });
+    const report = await run({ apply: true });
     assert.equal(actionFor(report, dirs.dir), undefined);
     const kept = await readFile(dirs.result, 'utf8');
     assert.equal(kept, 'kept\n');

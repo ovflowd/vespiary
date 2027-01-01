@@ -295,6 +295,42 @@
     "docs/assets/screenshots/landing-settings-phone-light.png": {
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/node-24-colors.txt": {
+      "source": "Vespiary: output of its own small tests on Node.js 24",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/node-26-colors.txt": {
+      "source": "Vespiary: output of its own small tests on Node.js 26",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/playwright-1.66-colors.txt": {
+      "source": "Vespiary: output of its own small tests with Playwright 1.66",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-4-colors-errors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 4.1",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-4-colors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 4.1",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-5-colors-errors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 5.1",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-5-colors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 5.1",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-5-projects-errors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 5.1",
+      "license": "BUSL-1.1"
+    },
+    "src/__tests__/fixtures/seen/vitest-5-projects.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 5.1",
+      "license": "BUSL-1.1"
     }
   },
   "mitCredits": {

@@ -3,7 +3,7 @@ import { sqlList } from '#store/sql.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
+/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,ran:boolean,nothing:boolean,dismissed:boolean,updatedAt:number}} Work */
 
 /** Reporters kept per record. Only one that still has a future matters. */
 const REPORTERS = 20;
@@ -178,6 +178,32 @@ export function pullLanded(row) {
   );
 }
 
+/** @param {Row} row - Job
+ * @returns {boolean} False for one that never got past the queue */
+const hasRun = ({ state, attempts, started_at }) =>
+  state === 'succeeded' || Number(attempts) > 0 || started_at !== null;
+
+/** In a git project a round that changed nothing still records the commit it
+ * started from.
+ * @param {Row} row - Round
+ * @returns {boolean} Whether it ended without a change of its own */
+const leftNothing = ({ state, metadata }) => {
+  const { commit, baseCommit, committed } = fromJson(metadata, {});
+  return (
+    ['succeeded', 'failed', 'cancelled'].includes(state) &&
+    (commit ? committed === false && commit === baseCommit : !committed)
+  );
+};
+
+/** @param {Row} root - Work item
+ * @param {Row[]} members - Its rounds
+ * @returns {Pick<Work,'ran'|'nothing'>} Whether any of them ran, and whether it
+ * finished with nothing to land */
+const roundsOf = (root, members) => ({
+  ran: members.some(hasRun),
+  nothing: root.state === 'succeeded' && members.every(leftNothing),
+});
+
 /** Find out what became of work items, by the job ID of their first round.
  * Deleted jobs are left out: nothing is known about them.
  * @param {ServiceDeps} deps - Services
@@ -190,7 +216,7 @@ export async function workStates(deps, roots) {
   }
   const list = sqlList(roots);
   const rows = await deps.store.all(
-    `SELECT id, project_id, review_root, title, state, review_status, review_data, base_ref, metadata, updated_at FROM jobs
+    `SELECT id, project_id, review_root, title, state, attempts, started_at, review_status, review_data, base_ref, metadata, updated_at FROM jobs
      WHERE kind='agent' AND (id IN ${list} OR review_root IN ${list})`,
     [...roots, ...roots]
   );
@@ -238,6 +264,7 @@ export async function workStates(deps, roots) {
       dismissed: !canLand && rootData.dismissed === true,
       updatedAt: Number(root.updated_at),
       followups: fromJson(root.metadata, {}).followups === true,
+      ...roundsOf(root, members),
     });
   }
   return works;

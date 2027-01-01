@@ -10,13 +10,14 @@ import {
   JOB_ERROR_MAX,
   MAX_BASE_REQUEUES,
   MAX_CONNECTION_REQUEUES,
+  MAX_DISK_REQUEUES,
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { rejectModel, targetKey } from './fallbacks.mjs';
 import { schedulingMetadata, unfinishedWork } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
-import { jobSubject } from './rows.mjs';
+import { jobSubject, revokeJobTokens } from './rows.mjs';
 
 /** @import {CheckRun} from '#executor/check-report.mjs' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -34,6 +35,7 @@ import { jobSubject } from './rows.mjs';
  * @property {boolean} [connectionLost] - Its node went away or restarted
  * @property {boolean} [memoryRetry] - A free retry after OOM
  * @property {boolean} [memoryFailure] - A confirmed OOM
+ * @property {boolean} [diskFull] - Its node's disk was full
  * @property {boolean} retryable - Whether another attempt may succeed
  * @property {number | null} [exitCode] - The agent's exit code
  * @property {JobFailure['usageLimited']} [usageLimited] - Its account hit a
@@ -86,8 +88,8 @@ const failureOutcome = (
 
 /**
  * Classify why a job went back to the queue.
- * @param {{usageLimited?: JobFailure['usageLimited'],modelRejected:boolean,connectionLosses:number,memoryRetry?:boolean}} reason - Failure flags
- * @returns {'memory' | 'connection' | 'usage_limit' | 'model_rejected' |
+ * @param {{usageLimited?: JobFailure['usageLimited'],modelRejected:boolean,connectionLosses:number,memoryRetry?:boolean,diskRetry?:boolean}} reason - Failure flags
+ * @returns {'memory' | 'connection' | 'disk' | 'usage_limit' | 'model_rejected' |
  * 'retry'} The most specific cause.
  */
 const requeueReason = reason => {
@@ -100,6 +102,9 @@ const requeueReason = reason => {
   if (reason.connectionLosses) {
     return 'connection';
   }
+  if (reason.diskRetry) {
+    return 'disk';
+  }
   return reason.memoryRetry ? 'memory' : 'retry';
 };
 
@@ -109,7 +114,7 @@ const requeueReason = reason => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], credentialWait?:boolean, baseRetry:boolean, connectionLosses:number, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], credentialWait?:boolean, baseRetry:boolean, connectionLosses:number, diskRetry:boolean, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -148,11 +153,13 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     : (boundReset(usageLimited?.availableAt ?? null, now) ??
       (failure.baseRetry || failure.modelRejected || failure.memoryRetry
         ? now
-        : now + backoffMs(attempts + connectionLosses)));
+        : now +
+          backoffMs(attempts + connectionLosses + Number(failure.diskRetry))));
   const metadata = retryMetadata(row, failure.baseRetry, usageLimited, {
     availableAt,
     now,
     connectionLosses,
+    diskRetry: failure.diskRetry,
   });
 
   return {
@@ -178,14 +185,14 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @param {Row} row - Current job
  * @param {boolean} baseRetry - Rechecking retained work
  * @param {JobFailure['usageLimited']} usageLimited - Provider cooldown
- * @param {{availableAt:number,now:number,connectionLosses:number}} retry - Next lease, current time and free retries after a lost connection
+ * @param {{availableAt:number,now:number,connectionLosses:number,diskRetry:boolean}} retry - Next lease, current time, free retries after a lost connection and whether a full disk gives this one
  * @returns {Row} The metadata to store with the requeued job.
  */
 function retryMetadata(
   row,
   baseRetry,
   usageLimited,
-  { availableAt, now, connectionLosses }
+  { availableAt, now, connectionLosses, diskRetry }
 ) {
   const metadata = schedulingMetadata(row);
   delete metadata.usageLimitUntil;
@@ -197,6 +204,9 @@ function retryMetadata(
   }
   if (connectionLosses) {
     metadata.lostOn = [...(metadata.lostOn ?? []), row.lease_node];
+  }
+  if (diskRetry) {
+    metadata.diskRequeues = (metadata.diskRequeues ?? 0) + 1;
   }
   if (usageLimited) {
     if (availableAt > now) {
@@ -297,7 +307,7 @@ const freeLosses = (row, { connectionLost, retryable }) => {
  * @param {Row} row - Current job
  * @param {Failure} failure - Runner outcome
  * @returns {{ attempts: number, baseRetry: boolean, connectionLosses: number,
- * usageLimited: { availableAt: number } | undefined, retryable: boolean }} The
+ * diskRetry: boolean, usageLimited: { availableAt: number } | undefined, retryable: boolean }} The
  * counters and verdict for this failure.
  */
 function retryBudget(row, failure) {
@@ -311,12 +321,21 @@ function retryBudget(row, failure) {
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
   const connectionLosses = freeLosses(row, failure);
+  const diskRetry =
+    Boolean(failure.diskFull && retryable) &&
+    (metadata.diskRequeues ?? 0) < MAX_DISK_REQUEUES;
+  const free = baseRetry || connectionLosses || diskRetry;
   const attempts =
     Number(row.attempts) +
-    Number(
-      !baseRetry && !connectionLosses && spendsAttempt(failure, usageLimited)
-    );
-  return { attempts, baseRetry, connectionLosses, usageLimited, retryable };
+    Number(!free && spendsAttempt(failure, usageLimited));
+  return {
+    attempts,
+    baseRetry,
+    connectionLosses,
+    diskRetry,
+    usageLimited,
+    retryable,
+  };
 }
 
 /** @param {QueueDeps} deps - Queue storage
@@ -378,8 +397,9 @@ const publishFailure = async (
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const { attempts, baseRetry, connectionLosses, usageLimited, retryable } =
-    retryBudget(row, failure);
+  const budget = retryBudget(row, failure);
+  const { attempts, baseRetry, connectionLosses, usageLimited } = budget;
+  const { retryable, diskRetry } = budget;
   let error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected = rejectedModel(failure, usageLimited);
   const stopped = await reviewStopped(deps, row.kind, row.id);
@@ -405,6 +425,7 @@ export const applyFailure = async (deps, row, failure) => {
     modelRejected,
     baseRetry,
     connectionLosses,
+    diskRetry,
     credentialWait: failure.credentialWait,
     memoryRetry: failure.memoryRetry,
     parkReason,
@@ -422,6 +443,7 @@ export const applyFailure = async (deps, row, failure) => {
   if (result.changes === 0) {
     throw conflict(`job ${row.id} lease lost`);
   }
+  await revokeJobTokens(deps, row.id);
 
   if (outcome !== 'requeued') {
     await closeObsolete(deps, row.id);

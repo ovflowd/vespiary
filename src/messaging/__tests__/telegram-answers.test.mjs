@@ -5,6 +5,7 @@ import { json } from 'node:stream/consumers';
 import { it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createProven } from '#test/proven.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -94,7 +95,7 @@ it('takes from Telegram only the words and the bare answers of the sender', asyn
   const daemon = await startTestDaemon({ modules: [messaging] });
   t.after(() => daemon.stop());
   const { services } = daemon;
-  await services.people.create({
+  await createProven(services, {
     name: 'Alice',
     roles: ['owner'],
     identities: { telegram: [String(ALICE.id)] },

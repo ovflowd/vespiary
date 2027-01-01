@@ -1,13 +1,13 @@
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { SecretOnce } from '../buttons/secret-once.mjs';
 import { Modal } from '../dialog.mjs';
 import { PersonForm } from '../forms/person-form.mjs';
-import { Time } from '../ui/time.mjs';
 import { InviteForm, InviteLink } from './invites.mjs';
+import { LinkCodeDialog } from './link-code.mjs';
 import { PasskeyForm } from './passkeys.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { LinkCode } from './link-code.mjs' */
 
 /**
  * Inviting someone (a listed person, or someone new), the new invite link,
@@ -98,59 +98,23 @@ export const AccessDialogs = props =>
     <${LinkDialog} ...${props} />
     <${PasskeyDialog} ...${props} />`;
 
-/** @typedef {{ person: any, code: string, expiresAt: number }} LinkCode */
-/**
- * The message a person sends to link their chat account.
- *
- * @param {{ linkCode: LinkCode | null }} props - The created link code
- * @returns {Markup} The instructions, or nothing
- */
-const LinkCodeBody = ({ linkCode }) => {
-  if (!linkCode) {
-    return null;
-  }
-
-  return html`<p>
-      Ask ${linkCode.person.name} to send this in a private message to the bot
-      from the chat account to link:
-    </p>
-    <${SecretOnce} value=${`/link ${linkCode.code}`} note="" />
-    <p class="muted small">
-      Works once, until <${Time} at=${linkCode.expiresAt} />.
-    </p>`;
-};
-
 /**
  * The add, edit and link-code dialogs of the people panel.
  *
  * @param
- * {{ adding: boolean, editing: any, linkCode: LinkCode | null, platforms: string[] | null, chatSetup?: string, close: () => void, saved: () => void }}
- * props - Which dialog is open and with what, the platforms with a chat
- * channel (null when unknown), where to set one up, a close handler, and what
- * to do after a save
+ * {{ adding: boolean, editing: any, linkCode: LinkCode | null, close: () => void, saved: () => void }}
+ * props - Which dialog is open and with what, a close handler, and what to do
+ * after a save
  * @returns {Markup} The dialogs
  */
-export const PeopleDialogs = ({
-  adding,
-  editing,
-  linkCode,
-  platforms,
-  chatSetup,
-  close,
-  saved,
-}) =>
+export const PeopleDialogs = ({ adding, editing, linkCode, close, saved }) =>
   html`<${Modal}
       open=${adding}
       title="Add a person"
       onClose=${close}
       wide=${true}
     >
-      <${PersonForm}
-        platforms=${platforms}
-        chatSetup=${chatSetup}
-        onDone=${saved}
-        onCancel=${close}
-      />
+      <${PersonForm} onDone=${saved} onCancel=${close} />
     <//>
     <${Modal}
       open=${Boolean(editing)}
@@ -158,18 +122,6 @@ export const PeopleDialogs = ({
       onClose=${close}
       wide=${true}
     >
-      <${PersonForm}
-        person=${editing}
-        platforms=${platforms}
-        chatSetup=${chatSetup}
-        onDone=${saved}
-        onCancel=${close}
-      />
+      <${PersonForm} person=${editing} onDone=${saved} onCancel=${close} />
     <//>
-    <${Modal}
-      open=${Boolean(linkCode)}
-      title=${`Link code for ${linkCode?.person.name ?? ''}`}
-      onClose=${saved}
-    >
-      <${LinkCodeBody} linkCode=${linkCode} />
-    <//>`;
+    <${LinkCodeDialog} linkCode=${linkCode} onClose=${saved} />`;

@@ -1,0 +1,12 @@
+
+ RUN  v5.1.2 /work/shop
+
+ ❯ load/b.test.mjs (1 test | 1 failed) 4ms
+   × y 3ms
+ ❯ load/a.test.mjs (0 test)
+
+ Test Files  2 failed (2)
+      Tests  1 failed (1)
+   Start at  06:00:00
+   Duration  207ms (transform 41%, import 25%, worker 20%, tests 13%, environment 1%)
+

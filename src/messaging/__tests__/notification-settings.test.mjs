@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { deliverySchema } from '#services/notifications.mjs';
+import { StoreAway } from '#store/errors.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { deliveryFilter, deliveryStatus } from '../notification-delivery.mjs';
 import { createHarness } from './fixtures/harness.mjs';
@@ -24,6 +26,33 @@ it('routes a private channel test only to the signed-in person', async () => {
     assert.match(mine[0].text, /Test notification/);
     assert.deepEqual(others, []);
     assert.deepEqual(h.sent(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+it('follows a saved setting although the database is away when it hears of it', async t => {
+  const h = await createHarness({});
+  try {
+    const { settings } = h.services;
+    const { reactions } = h.hub.messagingSettings().approvals;
+    t.mock.method(
+      settings,
+      'get',
+      async () => {
+        throw new StoreAway(new Error('read ECONNRESET'));
+      },
+      { times: 1 }
+    );
+
+    await settings.update('messaging', {
+      approvals: { reactions: !reactions },
+    });
+
+    await waitUntil(
+      () => h.hub.messagingSettings().approvals.reactions !== reactions,
+      { what: 'the hub to have the setting' }
+    );
   } finally {
     await h.stop();
   }

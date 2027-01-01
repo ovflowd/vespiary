@@ -21,6 +21,18 @@ export const syncDir = async dir => {
   }
 };
 
+/** The temp file `writeFileAtomic` writes first. */
+const TEMP_NAME = /^\.(.+)\.[\da-f]{12}\.tmp$/;
+
+/**
+ * The file that a folder entry is, or was going to be: a stop in the middle of
+ * `writeFileAtomic` leaves its temp file.
+ *
+ * @param {string} name - The entry's name
+ * @returns {string} The name of the file it was written for
+ */
+export const writtenFor = name => TEMP_NAME.exec(name)?.[1] ?? name;
+
 /**
  * Writes to a sibling temp file, fsyncs it, renames it over the target, then
  * fsyncs the directory so the rename survives a power cut.

@@ -1,0 +1,25 @@
+▶ cart
+  ✔ adds (0.703937ms)
+no end of the line
+  ▶ totals
+    ✔ waits for the bank (31003.877227ms)
+    ﹣ comes later (0.313378ms) # SKIP
+    ﹣ comes on Linux (0.175722ms) # not here (5ms)
+    ✔ has a plan (0.152095ms) # TODO
+  ✔ totals (31010.683195ms)
+✔ cart (31012.488361ms)
+✔ ℹ tests 3 (0.173707ms)
+✔ ✖ failing tests: (0.217622ms)
+✔ two
+lines (0.171613ms)
+to stderr
+✔ adds (1.265167ms)
+ℹ took a while
+ℹ tests 9
+ℹ suites 2
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 2
+ℹ todo 1
+ℹ duration_ms 31112.048089

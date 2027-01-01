@@ -27,26 +27,36 @@ const accountDetail = (text, secret) =>
     : scrubText(redactUrl(text), ACCOUNT_ERROR_MAX, secret);
 
 /**
- * Maps an `accounts` row; the secret shows only whether it is set and its
+ * Maps `accounts` rows; the secret shows only whether it is set and its
  * fingerprint.
  *
  * @param {AccountsDeps} deps - The secrets service
- * @param {Row} row - The row
- * @returns {Promise<Account>} The account
+ * @param {Row[]} rows - The rows
+ * @returns {Promise<Account[]>} The accounts, in the same order
  */
-export const toAccount = async ({ secretsService, secrets, clock }, row) => {
-  /** @type {Account['secret']} */
-  let secretState = { set: false };
+export const toAccounts = async (deps, rows) => {
+  const values = await deps.secretsService.revealAll(
+    rows.flatMap(row => row.secret_id ?? [])
+  );
 
-  let value = null;
-  if (row.secret_id) {
-    try {
-      value = await secretsService.reveal(row.secret_id);
-      secretState = { set: true, fingerprint: secrets.fingerprint(value) };
-    } catch {
-      // A dangling secret id reads as no secret.
-    }
-  }
+  // A dangling secret id reads as no secret.
+  return rows.map(row => toAccount(deps, row, values.get(row.secret_id)));
+};
+
+/**
+ * Maps an `accounts` row.
+ *
+ * @param {AccountsDeps} deps - The master key and clock
+ * @param {Row} row - The row
+ * @param {string} [value] - Its credential
+ * @returns {Account} The account
+ */
+const toAccount = ({ secrets, clock }, row, value) => {
+  /** @type {Account['secret']} */
+  const secretState =
+    value === undefined
+      ? { set: false }
+      : { set: true, fingerprint: secrets.fingerprint(value) };
 
   // A usage limit says nothing about the account once it has reset.
   const reset =
@@ -61,7 +71,7 @@ export const toAccount = async ({ secretsService, secrets, clock }, row) => {
     lastError =
       row.secret_id && !secretState.set
         ? 'Credential check failed'
-        : accountDetail(row.last_error, value);
+        : accountDetail(row.last_error, value ?? null);
   }
 
   return {
@@ -108,22 +118,27 @@ const lockedCredential = async ({ store, secretsService }, id) => {
 };
 
 /**
- * Record an error, optionally with a usage reset.
+ * Record an error, optionally with a usage reset. An error of a credential that
+ * was replaced since says nothing about the new one: the locked row tells.
  * @param {AccountsDeps} deps - Services
  * @param {string} id - Account id
  * @param {string|null} error - Message or null to clear
- * @param {{until?:number,failure?:AccountFailure}} [known] - Usage reset, and what kind of error it is if the message alone does not tell
+ * @param {{until?:number,failure?:AccountFailure,held?:string|null}} [known] - Usage reset, what kind of error it is if the message alone does not tell, and the fingerprint of the credential the run held, null for none
  * @returns {Promise<void>}
  */
 const recordError = (
   deps,
   id,
   error,
-  { until, failure = classifyFailure(error ?? '') } = {}
+  { until, held, failure = classifyFailure(error ?? '') } = {}
 ) =>
   deps.tx.run(async () => {
     const secret = await lockedCredential(deps, id);
-    if (secret === undefined) {
+    if (
+      secret === undefined ||
+      (held !== undefined &&
+        held !== (secret.value && deps.secrets.fingerprint(secret.value)))
+    ) {
       return;
     }
     const detail = error === null ? null : accountDetail(error, secret.value);
@@ -145,20 +160,21 @@ const recordError = (
  * @param {AccountsDeps} deps - Services
  * @param {string} id - Account id
  * @param {string|null} error - Message or null to clear
- * @param {AccountFailure} [failure] - What kind of error it is, unless the message tells
+ * @param {{failure?:AccountFailure,held?:string|null}} [known] - What kind of error it is, unless the message tells, and the fingerprint of the credential that failed
  * @returns {Promise<void>}
  */
-export const setError = (deps, id, error, failure) =>
-  recordError(deps, id, error, { failure });
+export const setError = (deps, id, error, { failure, held } = {}) =>
+  recordError(deps, id, error, { failure, held });
 
 /**
  * @param {AccountsDeps} deps - Services
  * @param {string} id - Account id
- * @param {{until:number,error:string}} cooldown - Usage reset and reason
+ * @param {{until:number,error:string,held?:string|null}} cooldown - Usage reset, reason and the fingerprint of the credential that hit it
  * @returns {Promise<void>}
  */
-export const setCooldown = (deps, id, { until, error }) =>
+export const setCooldown = (deps, id, { until, error, held }) =>
   recordError(deps, id, error, {
+    held,
     until: boundReset(until, deps.clock.now()) ?? undefined,
     failure: 'limit',
   });

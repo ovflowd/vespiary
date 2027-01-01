@@ -181,6 +181,7 @@ export const RunnersPanel = () => {
   };
 
   return html`<div class="stack">
+    <${DoctorCard} />
     <${SectionHeader}
       description="Self-hosted runner pools on your nodes. Each slot runs as its own user. Jobs that act on a runner session's requests wait for your approval."
     >
@@ -198,22 +199,23 @@ export const RunnersPanel = () => {
     >
       ${anchor}${bulk.bar}
       <div class="stack">
-        ${items.map(
-          pool =>
-            html`<${SelectablePool}
-              key=${pool.name}
-              check=${bulk.check(pool)}
-              pool=${pool}
-              node=${nodes?.find(node => node.id === pool.nodeId)?.name}
-              kind=${kindOf(kinds, pool.kind)}
-              reload=${runners.reload}
-              configure=${() => navigate(integrationPath({ group: 'ci', ref: pool.id }))}
-            />`
-        )}
+        ${items.map(pool => {
+          const page = integrationPath({ group: 'ci', ref: pool.id });
+
+          return html`<${SelectablePool}
+            key=${pool.name}
+            check=${bulk.check(pool)}
+            pool=${pool}
+            node=${nodes?.find(node => node.id === pool.nodeId)?.name}
+            kind=${kindOf(kinds, pool.kind)}
+            reload=${runners.reload}
+            page=${page}
+            configure=${() => navigate(`${page}?tab=settings`)}
+          />`;
+        })}
       </div>
       ${footer}
     <//>
-    <${DoctorCard} />
     <${AddPool} open=${adding} kinds=${kinds} onClose=${close} />
   </div>`;
 };

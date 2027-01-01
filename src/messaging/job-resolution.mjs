@@ -1,7 +1,7 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { truncate } from '#core/text.mjs';
 import { seesProject } from '#services/read-scope.mjs';
 
+import { lineExcerpt } from './approval-text.mjs';
 import {
   jobProjectScope,
   mayChangeJobs,
@@ -19,10 +19,10 @@ import { shortId } from './format.mjs';
  * Renders a job as one list line.
  *
  * @param {Job} job - The job
- * @returns {string} "- `id` title _(state, pN)_"
+ * @returns {string} "- `id` `title` _(state, pN)_"
  */
 export const jobLine = job =>
-  `- \`${shortId(job.id)}\` ${truncate(job.title, 70)} _(${job.state}, p${job.priority})_`;
+  `- \`${shortId(job.id)}\` ${lineExcerpt(job.title, 70)} _(${job.state}, p${job.priority})_`;
 
 /**
  * Finds the jobs whose id ends or starts with `wanted` (with or without the

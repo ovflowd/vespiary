@@ -302,7 +302,7 @@ it('renews what an attempt that was cut off left', async t => {
   const first = await h.review('j_review', commit, h.base);
   const dir = join(h.paths.job('j_review').dir, 'history.git');
   await rename(join(dir, 'HEAD'), join(dir, 'gone'));
-  const draft = join(h.repo, '.git', 'history-cut');
+  const draft = join(h.paths.job('j_review').dir, 'history-cut');
   await mkdir(join(draft, 'objects'), { recursive: true });
 
   const again = await h.review('j_review', commit, h.base);
@@ -312,7 +312,7 @@ it('renews what an attempt that was cut off left', async t => {
   await assert.rejects(stat(draft), { code: 'ENOENT' });
 });
 
-it('stays closed to jobs while it is copied to another file system', async t => {
+it('stays closed to jobs until it is finished', async t => {
   const h = await setup(t);
   const { commit } = await h.work('j_work', root =>
     writeFile(join(root, 'new.txt'), 'new\n')
@@ -328,11 +328,8 @@ it('stays closed to jobs while it is copied to another file system', async t => 
     fs,
     'rename',
     async (/** @type {string} */ from, /** @type {string} */ to) => {
-      if (to === target && from.startsWith(h.repo)) {
-        throw Object.assign(new Error('other device'), { code: 'EXDEV' });
-      }
       if (to === target) {
-        const { mode } = await stat(dirname(from));
+        const { mode } = await stat(from);
         modes.push(mode & 0o777);
         await assert.rejects(stat(target), { code: 'ENOENT' });
       }

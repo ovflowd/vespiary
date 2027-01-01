@@ -5,6 +5,8 @@
 }
 .merge-lane > .merge-head {
   display: grid;
+  /* A long branch name is cut short: it never widens the header. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--lane-inset);
   padding: var(--lane-inset);
 }
@@ -30,7 +32,9 @@
   align-items: center;
   gap: 0.4rem 0.65rem;
 }
+/* A long branch takes its own line and leaves the project's name whole. */
 .merge-name > h2 {
+  flex-wrap: wrap;
   min-width: 0;
 }
 .merge-grant {
@@ -66,6 +70,12 @@
 .merge-note > .icon {
   flex: none;
   margin-block-start: 0.15em;
+}
+/* A name is part of the sentence, so its full stop stays with it. */
+.merge-note .user-link,
+.merge-note .user-link > .truncate {
+  display: inline;
+  white-space: normal;
 }
 .merge-note[data-tone='warn'] > .icon,
 .merge-note[data-tone='warn'] strong {

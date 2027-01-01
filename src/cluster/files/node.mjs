@@ -23,8 +23,10 @@ const NOTHING_SHARED = Object.freeze({
 
 /**
  * What no root may hold or lead into: the Vespiary home, the config file,
- * and a SQLite store kept outside the home, whose files only SQLite may open
- * in the daemon (a descriptor of the share's on one would drop its locks).
+ * a SQLite store kept outside the home, whose files only SQLite may open
+ * in the daemon (a descriptor of the share's on one would drop its locks),
+ * and where Claude Code and Codex keep their sessions, the orchestrator's
+ * with the private chats it read.
  *
  * @param {Pick<ModuleContext, 'config' | 'paths'>} ctx - The node's config
  * and paths
@@ -37,6 +39,8 @@ export const protectedPathsOf = ctx => {
     ctx.paths.home,
     configFile,
     ...(store.driver === 'sqlite' ? sqliteFiles(store.url) : []),
+    join(homedir(), '.claude', 'projects'),
+    join(homedir(), '.codex', 'sessions'),
   ].filter(Boolean);
 };
 

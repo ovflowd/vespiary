@@ -143,8 +143,9 @@ function repositoryBody(response, suffix, method, ci) {
 /** @param {Context['services']} services - Primary
  * @param {Project} project - Configured repository
  * @param {string} suffix - Repository endpoint
- * @param {Awaited<ReturnType<typeof hostRequest>>} response - GitHub reply */
-async function observeBranch(services, project, suffix, response) {
+ * @param {{response:Awaited<ReturnType<typeof hostRequest>>,askedAt:number}} answer
+ * - GitHub reply and when it was asked for */
+async function observeBranch(services, project, suffix, { response, askedAt }) {
   if (
     /^\/branches\/[^/]+$/.test(suffix) &&
     [200, 404].includes(response.status)
@@ -156,8 +157,23 @@ async function observeBranch(services, project, suffix, response) {
       sha:
         response.status === 404 ? null : (response.body?.commit?.sha ?? null),
       maxMinutes: policy.ownershipMaxAgeMinutes,
+      askedAt,
     });
   }
+}
+
+/** Ask the owner for the access that GitHub just refused.
+ * @param {Context} ctx - Primary
+ * @param {GitAccountRecord} account - Whose request it was
+ * @param {{suffix:string,method:string}} request - What was refused
+ * @returns {ReturnType<typeof requestPermission>} The stored request */
+function askFor({ services, clock }, account, { suffix, method }) {
+  return requestPermission(services.git, account.id, {
+    group: capabilityOf(suffix),
+    access: method === 'GET' ? 'read' : 'write',
+    now: clock.now(),
+    revision: account.connectionRevision ?? 0,
+  });
 }
 
 /**
@@ -209,6 +225,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
       await checkLimit(ctx, account.id);
     }
     await checkCurrent?.();
+    const askedAt = ctx.clock.now();
     const response = await hostRequest(
       fetch,
       `${target.apiUrl}/repos/${path}${suffix}`,
@@ -222,14 +239,10 @@ export const githubRepository = async (ctx, project, pulls = false) => {
       account.connection &&
       permissionDenied(response)
     ) {
-      await requestPermission(services.git, account.id, {
-        group: capabilityOf(suffix),
-        access: method === 'GET' ? 'read' : 'write',
-        now: ctx.clock.now(),
-        revision: account.connectionRevision ?? 0,
-      });
+      await askFor(ctx, account, { suffix, method });
     }
-    await observeBranch(services, project, suffix, response);
+    const answer = { response, askedAt };
+    await observeBranch(services, project, suffix, answer);
     return repositoryBody(response, suffix, method, ci);
   };
   const auth = { account, token, expiresAt };

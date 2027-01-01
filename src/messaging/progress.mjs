@@ -1,13 +1,13 @@
 import { recipientsFor } from '#access/index.mjs';
 import { trimOldest } from '#core/collections.mjs';
-import { cutText, truncate } from '#core/text.mjs';
 import { publicEventData } from '#services/logs/redaction.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 
+import { alertBody } from './alert-body.mjs';
 import { announceApproval, announceOutcome } from './approval-notices.mjs';
+import { lineExcerpt } from './approval-text.mjs';
 import {
-  ALERT_CHARS,
   ALERT_LEVELS,
   ANNOUNCED_KEPT,
   CHAT_WAIT_MS,
@@ -20,11 +20,13 @@ import {
   UNANSWERED_GAP_MS,
   UNANSWERED_SHOWN,
 } from './constants.mjs';
+import { shortId } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { createLineWriter, groupLine, short } from './progress-lines.mjs';
+import { gaveUpNotice, isLanding } from './quiet-defaults.mjs';
 import { humanRequest } from './request-notices.mjs';
 import { wanted } from './schedule.mjs';
-import { marked, openPage, todo } from './style.mjs';
+import { marked, oneLine } from './style.mjs';
 import { createLane } from './task-runners.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
@@ -80,57 +82,6 @@ const presetsWhere = sends =>
 const levelOf = ({ hub }) =>
   PROGRESS_LEVELS[hub.messagingSettings().progress.level];
 
-/**
- * The chat text of an alert: its title with the subject, unless the producer
- * wrote a broadcast text of its own.
- *
- * @param {Record<string, any>} data - The alert event's public data
- * @returns {string} The text, clipped for chat
- */
-const alertText = data =>
-  cutText(
-    String(
-      data.alertTitle &&
-        data.kind !== 'security' &&
-        !(data.broadcast && data.text)
-        ? [data.subjectTitle, data.alertTitle].filter(Boolean).join(' · ')
-        : (data.text ?? data.kind ?? 'alert')
-    ),
-    ALERT_CHARS
-  );
-
-// Not inside a link or a path, where the whole id is needed.
-const JOB_ID = /(?<![/\w-])j_[a-z0-9]{20,30}(?![/\w-])/gi;
-
-/**
- * What happened, the job it is about, and for an error what to do. Full job
- * ids become the short ones chat uses everywhere.
- *
- * @param {HubDeps} deps - Settings
- * @param {VespiaryEvent} event - The `alert` event
- * @param {Record<string, any>} data - Its public data
- * @param {string} category - Chat category
- * @returns {Promise<string>} The body
- */
-const alertBody = async (deps, event, data, category) => {
-  const text = alertText(data).replaceAll(JOB_ID, id => short(id));
-  const jobId =
-    data.jobId ?? (event.subjectKind === 'job' ? event.subjectId : null);
-  const lines = [text];
-  if (
-    typeof jobId === 'string' &&
-    jobId.startsWith('j_') &&
-    !text.includes(short(jobId))
-  ) {
-    lines.push(`Job ${short(jobId)}`);
-  }
-  if (category === 'errors') {
-    const { publicUrl } = await deps.services.settings.get('instance');
-    lines.push(todo(openPage(publicUrl, '/#/alerts', 'Alerts')));
-  }
-  return lines.join('\n');
-};
-
 /** @param {string} source - Producer
  * @param {number} level - Severity index
  * @returns {'questions'|'usage'|'errors'|'warnings'|'info'} Chat category
@@ -171,17 +122,19 @@ const onAlert = async (deps, event) => {
   if (data.notifyChat === false) {
     return;
   }
-  const { name, alertLevel, source, category, presets, enabled } = alertPolicy(
-    deps,
-    data
-  );
+  const { name, alertLevel, source, category, presets, enabled, quietDefault } =
+    alertPolicy(deps, data);
   if (!enabled && !deps.hub.messagingSettings().notifications) {
     return;
   }
 
   const project = await alertProject(deps.services, event);
   const projectId = project?.id;
-  const text = await alertBody(deps, event, data, category);
+  const { title, text } = await alertBody(deps.services, event, {
+    data,
+    category,
+    project,
+  });
   const { cause, base } = data.details ?? {};
   const kind = classify(
     String(data.kind ?? 'Alert'),
@@ -208,9 +161,11 @@ const onAlert = async (deps, event) => {
           : undefined,
       category,
       presets,
+      quietDefault,
       requestId: source === 'request.blocker' ? data.requestId : undefined,
       alertEventId: event.id,
       groupText: `${['Critical alert', 'Warning', 'Notice'][alertLevel]}${kind === 'alert' ? '' : ` (${kind})`}. Details are under Alerts on the dashboard.`,
+      title,
       text,
       to: alertLevel === 0 && !project ? ['role:owner'] : [],
       ownerOnly: !project,
@@ -250,15 +205,19 @@ const handle = async (deps, state, event) => {
   return progressLine(deps, state, event);
 };
 
-/** @param {string} type - Event name
+/** @param {VespiaryEvent} event - Job or system event
  * @param {number} level - Legacy threshold
  * @returns {'finished'|'failed'|'errors'|'progress'} Chat category
  */
-const lineCategory = (type, level) => {
+const lineCategory = ({ type, data }, level) => {
   if (type === 'job.succeeded') {
     return 'finished';
   }
-  if (type === 'job.failed' || type === 'job.parked') {
+  // Somebody held it: nothing failed.
+  if (
+    type === 'job.failed' ||
+    (type === 'job.parked' && data.reason !== 'held')
+  ) {
     return 'failed';
   }
   return level === 0 ? 'errors' : 'progress';
@@ -275,14 +234,16 @@ const progressLine = async (deps, state, event) => {
     // Only event types handled by the line writer reach this point.
     const groupText = groupLine(event);
     const settings = deps.hub.messagingSettings();
-    const category = lineCategory(event.type, described[0]);
+    const category = lineCategory(event, described[0]);
     const presets = presetsWhere(
       preset =>
         preset !== 'attention' && described[0] <= PROGRESS_LEVELS[preset]
     );
     const enabled = presets.includes(settings.progress.level);
-    if (settings.notifications) {
-      const notice = { category, presets };
+    const { level } = settings.progress;
+    const { own, atOnce } = await gaveUpNotice(deps.services, event, level);
+    if (settings.notifications || atOnce) {
+      const notice = { category, presets, ...own };
       if (wanted(deps.hub, notice)) {
         await enqueueInternal(
           deps.services,
@@ -363,7 +324,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     .map(request => ({
       id: request.id,
       personId: writerOf(request),
-      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${senderById(request.fromLabel, short)})_`,
+      line: `- ${short(request.id)} ${lineExcerpt(request.title, REQUEST_TITLE_CHARS)} _(${oneLine(senderById(request.fromLabel, shortId))})_`,
     }));
 };
 
@@ -380,7 +341,7 @@ const waitingText = waiting => {
       : [];
 
   return [
-    `**${waiting.length}** request(s) waiting for an answer for 30 min or more:`,
+    `**${waiting.length}** ${waiting.length === 1 ? 'request' : 'requests'} waiting for an answer for 30 min or more:`,
     ...waiting.slice(0, UNANSWERED_SHOWN).map(request => request.line),
     ...more,
   ].join('\n');
@@ -567,7 +528,7 @@ export const createProgressReporter = deps => {
 
 /** @param {HubDeps} deps - Current preset
  * @param {Record<string,any>} data - Alert properties
- * @returns {{name:string,alertLevel:number,source:string,category:ReturnType<typeof alertCategory>,presets:Level[],enabled:boolean}} Default routing
+ * @returns {{name:string,alertLevel:number,source:string,category:ReturnType<typeof alertCategory>,presets:Level[],enabled:boolean,quietDefault?:'daily'}} Default routing
  */
 const alertPolicy = (deps, data) => {
   const name = String(data.level ?? 'warn');
@@ -583,6 +544,10 @@ const alertPolicy = (deps, data) => {
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
   const { level } = deps.hub.messagingSettings().progress;
-  const enabled = presets.includes(level);
-  return { name, alertLevel, source, category, presets, enabled };
+  const quietDefault =
+    level === 'attention' && isLanding(data)
+      ? /** @type {const} */ ('daily')
+      : undefined;
+  const enabled = presets.includes(level) || Boolean(quietDefault);
+  return { name, alertLevel, source, category, presets, enabled, quietDefault };
 };

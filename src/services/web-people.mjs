@@ -90,6 +90,9 @@ export const inviteFor = (deps, input) =>
  */
 export const addFirstPasskey = (deps, input) =>
   deps.tx.run(async () => {
+    // Before the setup row, as `createSetupCode` does.
+    await lockPeople(deps);
+
     const closed = await completeSetup(deps);
 
     if (!closed) {

@@ -76,9 +76,11 @@ export const fastForward = async (options, target, authorize) => {
     ],
     options
   );
-  const old = await git(['rev-parse', 'refs/heads/base'], options);
-  const pushed = await git(['rev-parse', 'refs/heads/topic'], options);
-  if (old.trim() !== expected || pushed.trim() !== head) {
+  const fetched = await git(
+    ['rev-parse', 'refs/heads/base', 'refs/heads/topic'],
+    options
+  );
+  if (fetched !== `${expected}\n${head}\n`) {
     return null;
   }
   await verifyTarget(options, target);

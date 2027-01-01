@@ -30,7 +30,11 @@ export interface RelyingParty {
 export interface SessionCookie {
   request: FastifyRequest;
   sessionId: string;
+  /** What the page sends beside the cookie, and in addresses it loads. */
+  keys: { key: string; view: string };
   ttlMs: number;
+  /** `dashboard.origins`, for a request that sends no `Origin`. */
+  origins?: string[];
 }
 
 export interface PublicSite {
@@ -74,7 +78,8 @@ export interface FailureThrottleOptions {
 export interface FailureThrottle {
   /** Throws E_RATE_LIMITED while the client, or all together, hit the cap. */
   check(key: string): void;
-  fail(key: string): void;
+  /** Counts a failure. What it returns takes it back. */
+  fail(key: string): () => void;
   reset(): void;
 }
 

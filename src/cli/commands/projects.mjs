@@ -5,6 +5,7 @@ import { enc, list } from '../arguments.mjs';
 import { PROJECT_KEYS } from '../constants.mjs';
 import { bind, clientOptions, optionPath } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
+import { checksOfProject } from './project-checks.mjs';
 import { registerGitBrowseCommands } from './project-git.mjs';
 import { registerImportCommands } from './project-import.mjs';
 import { registerProjectSourceCommands } from './project-sources.mjs';
@@ -182,6 +183,7 @@ const setProject = async (ctx, name, keyArg, raw) => {
     const current = await client.get(`/projects/${enc(name)}`);
 
     body = {
+      expectedVersion: current.version,
       sync: syncWith(current.sync ?? {}, key.slice(SYNC_PREFIX.length), raw),
     };
   }
@@ -326,6 +328,8 @@ const registerPolicy = (io, projects) => {
       let saved;
       if (project) {
         saved = await client.patch(`/projects/${enc(name)}`, {
+          // All overrides are sent back, so only for the version read.
+          expectedVersion: project.version,
           providerOverrides: { ...project.providerOverrides, gitPolicy: value },
         });
       } else {
@@ -397,19 +401,45 @@ export const registerProjectCommands = (io, program) => {
 /** @param {Io} io - Streams
  * @param {Command} projects - Parent */
 function registerCi(io, projects) {
+  const checks = projects
+    .command('checks')
+    .argument('<name>', 'project name')
+    .description(
+      'show how the checks of a project do, and what may be left out'
+    )
+    .option('--everything', 'run every check before landing')
+    .option('--leave-out', 'leave out what a change does not need')
+    .option(
+      '--set <check=when...>',
+      'when one check runs: always, when-it-matters or after-landing'
+    )
+    .option(
+      '--without-you <check=yes|no...>',
+      'whether one check may be left out of work that lands without you; yes only on the dashboard'
+    );
+  bind(io, clientOptions(checks), checksOfProject);
   const ci = projects
     .command('ci')
     .argument('<name>', 'project name')
-    .description('show CI, refresh or queue a fix')
+    .description('show CI, refresh, queue a fix or leave red steps')
     .option('--refresh', 'refresh CI')
     .option('--job <id>', 'refresh a published job')
-    .option('--fix <sha>', 'queue a fix for this failing commit');
+    .option('--fix <sha>', 'queue a fix for this failing commit')
+    .option(
+      '--leave <id...>',
+      'stop repairs and messages for these red steps until they pass'
+    );
   bind(io, clientOptions(ci), async (ctx, name) => {
     const client = await ctx.client();
     const path = `/projects/${enc(name)}`;
-    const { refresh, fix, job } = ctx.opts;
-    if (fix && (refresh || job)) {
-      throw invalid('Choose --fix or --refresh');
+    const { refresh, fix, job, leave } = ctx.opts;
+    if ([refresh || job, fix, leave].filter(Boolean).length > 1) {
+      throw invalid('Choose one of --fix, --refresh and --leave');
+    }
+    if (leave) {
+      const left = await client.post(`${path}/ci/leave`, { steps: leave });
+      ctx.out.result(left);
+      return;
     }
     if (fix || refresh || job) {
       const response = await client.post(

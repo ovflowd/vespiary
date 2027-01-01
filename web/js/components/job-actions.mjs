@@ -230,12 +230,31 @@ const rerunMessage = (mode, next) => {
   return `${messages.get(mode) ?? 'Job queued again.'}${note}`;
 };
 
+/** How an approval ended that leaves its job waiting. */
+const ENDED_WAITS = new Map([
+  ['denied', 'was denied'],
+  ['expired', 'expired'],
+  ['cancelled', 'was withdrawn'],
+]);
+
 /**
- * @param {any} job - Job that may wait for a runner approval
- * @returns {boolean | undefined} Whether the job has a runner approval hold that has yet to be released.
+ * @param {{kind:string,ref?:string,state?:string}} wait - One answer
+ * @returns {string} What the job waits for, or how that ended
  */
-const isHeld = job =>
-  job.metadata?.runnerHold && !job.metadata.runnerHold.released;
+const waitLine = ({ kind, ref, state }) => {
+  const label = kind === 'runner' ? 'runner approval' : 'approval';
+  const name = ref ? `${label} ${ref}` : label;
+  const ended = ENDED_WAITS.get(state ?? '');
+  return ended
+    ? `${name[0]?.toUpperCase()}${name.slice(1)} ${ended}.`
+    : `Waiting for ${name}.`;
+};
+
+/**
+ * @param {any} job - Job that may wait for somebody's answer
+ * @returns {boolean} Whether it does
+ */
+const isHeld = job => Boolean(job.waits?.length);
 
 /** Why a job cannot run again now.
  * @param {any} job - The job
@@ -247,8 +266,13 @@ const againDenied = (job, project) => {
   if (denied) {
     return denied;
   }
-  if (isHeld(job) && !isAdmin()) {
-    return 'Waiting for runner approval.';
+  const waits = job.waits ?? [];
+  // An admin may run a job without a runner approval, and no other wait.
+  if (
+    waits.length &&
+    (!isAdmin() || waits.some((/** @type {any} */ w) => w.kind !== 'runner'))
+  ) {
+    return waits.map(waitLine).join(' ');
   }
   // Without an attempt left this asks for a copy, which the server refuses.
   return job.createdBy === 'review-triage' &&

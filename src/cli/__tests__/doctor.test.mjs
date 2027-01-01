@@ -9,10 +9,15 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
+import { StoreAway } from '#store/errors.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+/** @import { Check } from '../types.d.ts' */
+/** @import { TestDaemon } from '#test/types.d.ts' */
+import { withStore } from '#test/sessions.mjs';
 
 import {
   agentCheck,
@@ -21,15 +26,17 @@ import {
   reportedAgentChecks,
 } from '../doctor/agents.mjs';
 import { resolveEnvironment } from '../doctor/daemon-environment.mjs';
-import { daemonChecks, storeFilesCheck } from '../doctor/daemon.mjs';
-import { gateCheck, nodeVersionOk } from '../doctor/environment.mjs';
+import {
+  daemonChecks,
+  searchIndexCheck,
+  storeFilesCheck,
+} from '../doctor/daemon.mjs';
+import { gateCheck } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
+import { reportFailure } from '../index.mjs';
 import { parseSse } from '../sse.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
-
-/** @import { Check } from '../types.d.ts' */
-/** @import { TestDaemon } from '#test/types.d.ts' */
 
 const listen = { host: '127.0.0.1', port: 7700 };
 /**
@@ -132,13 +139,6 @@ describe('doctor checks', () => {
     await assert.rejects(readFile(marker), { code: 'ENOENT' });
   });
 
-  it('compares Node versions against the minimum', () => {
-    assert.equal(nodeVersionOk('24.12.0'), true);
-    assert.equal(nodeVersionOk('24.11.9'), false);
-    assert.equal(nodeVersionOk('26.0.0'), true);
-    assert.equal(nodeVersionOk('22.20.0'), false);
-  });
-
   it('accepts localhost without origins and HTTPS origins covered by the rpId', () => {
     assert.equal(webauthnCheck(settings(null, []), listen).status, 'ok');
     const covered = webauthnCheck(
@@ -147,9 +147,20 @@ describe('doctor checks', () => {
         ['https://hive.example.com', 'https://example.com'],
         'https://hive.example.com'
       ),
-      listen
+      { ...listen, trustProxy: 'loopback' }
     );
     assert.equal(covered.status, 'ok');
+  });
+
+  it('warns of an HTTPS proxy that listen.trustProxy does not name', () => {
+    for (const trustProxy of [undefined, false, []]) {
+      const unnamed = webauthnCheck(
+        settings(null, ['https://hive.example.com']),
+        { ...listen, trustProxy }
+      );
+      assert.equal(unnamed.status, 'warn');
+      assert.match(unnamed.detail, /listen\.trustProxy/);
+    }
   });
 
   it('fails what browsers refuse', () => {
@@ -215,6 +226,21 @@ describe("the store's files in doctor", () => {
     assert.match(String(deleted?.detail), /lost unless it stops cleanly/);
   });
 
+  it('says what a PostgreSQL without pg_trgm lacks, and nothing else', () => {
+    const slow = searchIndexCheck({
+      store: { driver: 'postgres', files: null, searchIndex: false },
+    });
+    assert.equal(slow?.status, 'warn');
+    assert.match(
+      String(slow?.detail),
+      /CREATE EXTENSION IF NOT EXISTS pg_trgm.*GRANT USAGE/
+    );
+
+    for (const store of [{ searchIndex: true }, {}, undefined]) {
+      assert.equal(searchIndexCheck({ store }), null);
+    }
+  });
+
   it('has no check where the daemon cannot tell', () => {
     assert.equal(
       storeFilesCheck({ store: { driver: 'postgres', files: null } }),
@@ -244,6 +270,41 @@ describe("the store's files in doctor", () => {
     assert.match(String(store?.detail), /only through the daemon/);
     assert.deepEqual(content, bytes);
     assert.deepEqual(files, ['vespiary.db']);
+  });
+
+  it('says why a PostgreSQL store cannot be reached, as other commands do', async () => {
+    // Two addresses, for which the driver gives an error without a message.
+    const url = 'postgres://localhost:1/vespiary';
+    const state = await daemonChecks(
+      async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      /** @type {any} */ ({ store: { driver: 'postgres', url } })
+    );
+    const store = state.checks.find(check => check.id === 'store');
+    assert.equal(store?.status, 'fail');
+    assert.match(String(store?.detail), /ECONNREFUSED/);
+    assert.equal(state.checks.length, 2);
+
+    const stderr = new PassThrough({ encoding: 'utf8' });
+    const away = new StoreAway(new Error('connect ECONNREFUSED'));
+    reportFailure(/** @type {any} */ ({ stdout: stderr, stderr }), away);
+    assert.match(String(stderr.read()), /ECONNREFUSED/);
+  });
+
+  it('warns of a database that others on the way can read', async () => {
+    const url = 'postgres://u:hush@db.invalid/vespiary';
+    const { checks } = await daemonChecks(
+      async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      /** @type {any} */ ({ store: { driver: 'postgres', url } })
+    );
+    const check = checks.find(({ id }) => id === 'store-connection');
+
+    assert.equal(check?.status, 'warn');
+    assert.match(String(check?.detail), /not encrypted/);
+    assert.doesNotMatch(JSON.stringify(checks), /hush/);
   });
 });
 
@@ -321,7 +382,7 @@ describe('vespiary doctor', () => {
     assert.doesNotMatch(check.detail, /private content/);
   });
 
-  it('warns about tokens that belong to nobody', async () => {
+  it('warns about tokens that no longer work', async () => {
     const { people, tokens } = d.services;
     const owner = await people.create({ name: 'Otis', roles: ['owner'] });
     await tokens.createFor({
@@ -345,7 +406,15 @@ describe('vespiary doctor', () => {
 
     for (const label of ['', 'graphs']) {
       if (label) {
-        await tokens.create({ label, role: 'observer', ownerId: 'cli' });
+        const { id } = await tokens.create({
+          label,
+          role: 'observer',
+          ownerId: 'cli',
+        });
+        // As the upgrade to 0.3.0 marks them.
+        await withStore(d, store =>
+          store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [id])
+        );
       }
 
       const result = await cli(['doctor', '--json'], { env });
@@ -360,7 +429,7 @@ describe('vespiary doctor', () => {
     assert.equal(checks[1]?.status, 'warn');
     assert.match(
       checks[1].detail,
-      /^1 with a role .* 0\.3\.0: graphs\. .* sign in instead/
+      /^1 with a role and no person no longer work: graphs\. .* sign in instead/
     );
   });
 
@@ -598,6 +667,29 @@ describe('doctor runtime checks', () => {
         ['accounts', 'skip'],
       ]
     );
+  });
+
+  /**
+   * @param {string[]} problems - What the daemon's probe found
+   * @returns {any} The job start check
+   */
+  const jobStart = problems =>
+    runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
+      channels: null,
+      accounts: [],
+      executor: {
+        running: true,
+        ready: true,
+        probe: { problems, commands: ['claude'], isolated: true },
+      },
+    }).find(check => check.id === 'job-start');
+
+  it('shows what the daemon found when it tried a job', () => {
+    const problem = 'the agent user cannot start a job: EROFS';
+    assert.equal(jobStart([problem]).status, 'fail');
+    assert.equal(jobStart([problem]).detail, problem);
+    assert.equal(jobStart([]).status, 'ok');
+    assert.match(jobStart([]).detail, /finds claude$/);
   });
 
   it('checks each enabled orchestrator on its own', () => {

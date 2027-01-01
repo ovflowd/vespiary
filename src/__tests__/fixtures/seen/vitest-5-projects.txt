@@ -1,0 +1,17 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/work/shop[39m
+
+ [31m❯[39m [30m[46m one [49m[39m red/mail.test.mjs [2m([22m[2m3 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[32m 6[2mms[22m[39m
+[31m   [31m×[31m sends[39m[32m 4[2mms[22m[39m
+[31m   [31m×[31m twice[39m[32m 0[2mms[22m[39m
+[31m   [31m×[31m twice[39m[32m 0[2mms[22m[39m
+ [31m❯[39m [30m[46m two [49m[39m red/mail.test.mjs [2m([22m[2m3 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[32m 7[2mms[22m[39m
+[31m   [31m×[31m sends[39m[32m 5[2mms[22m[39m
+[31m   [31m×[31m twice[39m[32m 1[2mms[22m[39m
+[31m   [31m×[31m twice[39m[32m 0[2mms[22m[39m
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[31m6 failed[39m[22m[90m (6)[39m
+[2m   Start at [22m 06:00:01
+[2m   Duration [22m 241ms[2m (import 32%, transform 31%, tests 23%, worker 13%)[22m
+

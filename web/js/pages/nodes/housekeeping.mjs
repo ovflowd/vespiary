@@ -93,18 +93,29 @@ const JanitorReport = ({ report }) =>
   </div>`;
 
 /**
+ * What a real run does, for the question before it.
+ *
+ * @param {boolean} waits - Whether the node's files wait for an answer about
+ * its database
+ * @returns {string} The text
+ */
+export const cleanUpText = waits =>
+  `${waits ? 'This also keeps the current database, which does not know the old files on this node. Files from the dashboard chat that it does not know go after the chat’s retention time. ' : ''}Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Unused shared and project memories are archived, not deleted. Data, keys, job results and dirty worktrees are never touched.`;
+
+/**
  * Runs the janitor on a node, asking first when it is a real run.
  *
  * @param {any} node - The node
- * @param {{ apply: boolean, full: boolean }} options - Whether to delete
- * anything, and whether to clean everything past its retention
+ * @param {{ apply: boolean, full: boolean, waits: boolean }} options - Whether
+ * to delete anything, whether to clean everything past its retention, and
+ * whether the node's files wait for an answer
  * @returns {Promise<any>} The new report, or null when the user backed out
  */
-const runJanitor = async (node, { apply, full }) => {
+const runJanitor = async (node, { apply, full, waits }) => {
   if (apply) {
     const ok = await confirmAction({
       title: `Clean up ${node.name} now?`,
-      body: 'Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Unused shared and project memories are archived, not deleted. Data, keys, job results and dirty worktrees are never touched.',
+      body: cleanUpText(waits),
       confirmLabel: 'Clean up',
       danger: true,
     });
@@ -127,12 +138,12 @@ const runJanitor = async (node, { apply, full }) => {
 /**
  * The Full pass option and the two runs, or why they cannot run from here.
  *
- * @param {{ node: any, blocked: string | null, onReport: (report: any) => void }}
- * props - The node, why it cannot run from here, and what to do with a new
- * report
+ * @param {{ node: any, blocked: string | null, waits: boolean, onReport: (report: any) => void }}
+ * props - The node, why it cannot run from here, whether its files wait for an
+ * answer, and what to do with a new report
  * @returns {Markup} The controls, or the reason
  */
-const JanitorControls = ({ node, blocked, onReport }) => {
+const JanitorControls = ({ node, blocked, waits, onReport }) => {
   const [full, setFull] = useState(false);
 
   if (blocked) {
@@ -141,7 +152,7 @@ const JanitorControls = ({ node, blocked, onReport }) => {
 
   /** @param {boolean} apply - Whether to delete anything */
   const run = async apply => {
-    const next = await runJanitor(node, { apply, full });
+    const next = await runJanitor(node, { apply, full, waits });
     if (next) {
       onReport(next);
     }
@@ -181,6 +192,12 @@ const ReportAndRuns = ({ node, blocked }) => {
   );
   const [fresh, setFresh] = useState(/** @type {any} */ (null));
   const report = fresh ?? stored.data?.report ?? null;
+  /** @param {any} next - The report of a pass that just ran */
+  const onReport = next => {
+    setFresh(next);
+    // A real pass may have answered what the files waited for.
+    void stored.reload();
+  };
 
   /** @type {Markup} */
   let body = html`<p class="muted small">
@@ -195,7 +212,12 @@ const ReportAndRuns = ({ node, blocked }) => {
   return html`<div class="card-flow">
     <${ErrorNotice} error=${stored.error} retry=${stored.reload} />
     ${stored.error ? null : body}
-    <${JanitorControls} node=${node} blocked=${blocked} onReport=${setFresh} />
+    <${JanitorControls}
+      node=${node}
+      blocked=${blocked}
+      waits=${Boolean(stored.data?.waits)}
+      onReport=${onReport}
+    />
   </div>`;
 };
 

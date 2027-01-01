@@ -4,10 +4,12 @@ import { fromJson } from '#store/columns.mjs';
 import { assignments, forUpdate } from '#store/sql.mjs';
 
 import { matchingReport } from './followup-match.mjs';
-import { followupOutcomes, refOf } from './followup-rules.mjs';
+import { followupOutcomes, LEARNED, refOf } from './followup-rules.mjs';
 import { reportersOf } from './followup-work.mjs';
 
 /** @import {Context} from './followup-filing.mjs' */
+/** @import {Change} from './followup-upkeep.mjs' */
+/** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Round} from './prompts.mjs' */
 /** @import {Work} from './followup-work.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -96,6 +98,28 @@ async function recordOutcome(
   ]);
 }
 
+/** Save one decision, unless the record changed since it was read.
+ * @param {ServiceDeps} deps - Transaction
+ * @param {Row} row - Record as judged
+ * @param {Change} change - Decision
+ * @returns {Promise<boolean>} False when the record changed in between. */
+export async function saveDecision({ store, clock }, row, change) {
+  const { set, params } = assignments({ checked_at: clock.now(), ...change });
+  const result = await store.run(
+    `UPDATE review_followups SET ${set} WHERE id=? AND issue_url IS NULL AND seen_at=?
+     AND COALESCE(dismissed_at,0)=? AND COALESCE(job_id,'')=? AND review_outcomes=?`,
+    [
+      ...params,
+      row.id,
+      row.seen_at,
+      row.dismissed_at ?? 0,
+      row.job_id ?? '',
+      row.review_outcomes,
+    ]
+  );
+  return result.changes > 0;
+}
+
 /** Resolve an outcome against the same cards this work could have been shown.
  * @param {Context} ctx - Locked work item
  * @param {string} source - Repository digest
@@ -103,8 +127,9 @@ async function recordOutcome(
  * @returns {Promise<Row[]>} Cards the reference could name */
 function outcomeCards({ deps: { store }, root }, source, ref) {
   return store.all(
+    // Only numbers say whether a test is repaired, so no review closes it.
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0
-     AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
+     AND f.reason<>'${LEARNED}' AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
        WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.source_digest=f.source_digest AND a.fingerprint LIKE ?))
      AND ((f.landed=1 AND f.private_context=0) OR f.job_id=? OR
        ',' || f.works || ',' LIKE ?) ${forUpdate(store)}`,

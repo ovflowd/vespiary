@@ -96,6 +96,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if and (eq $mode "satellite") (or (not .Values.cluster.primaryUrl) (not .Values.cluster.nodeToken.existingSecret)) -}}
 {{- fail "cluster.mode satellite needs cluster.primaryUrl and cluster.nodeToken.existingSecret" -}}
 {{- end -}}
+{{- if and (.Values.postgresql).enabled (include "vespiary.hasStore" .) -}}
+{{- fail "postgresql.enabled brings its own database: leave store.url and store.existingSecret empty" -}}
+{{- end -}}
+{{- if and (.Values.postgresql).enabled (ne $mode "standalone") -}}
+{{- fail "postgresql.enabled is for one standalone pod: members share a database of their own, in store.existingSecret" -}}
+{{- end -}}
 {{- if and .Values.store.url (not (regexMatch "^postgres(ql)?://" .Values.store.url)) -}}
 {{- fail "store.url must be a postgres:// URL; leave it empty for SQLite" -}}
 {{- end -}}

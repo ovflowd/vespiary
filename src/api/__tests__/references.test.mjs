@@ -27,7 +27,7 @@ it('enqueues issue links and denies reference metadata outside the dashboard ses
     roles: ['observer'],
     permissions: { actions: [], projects: ['unrelated'] },
   });
-  const { cookie } = await testSession(services, {
+  const { headers: signed } = await testSession(services, {
     credentialId: 'cred-reader',
     personId: reader.id,
     userLabel: 'Reader',
@@ -59,7 +59,7 @@ it('enqueues issue links and denies reference metadata outside the dashboard ses
   const blocked = await server.app.inject({
     method: 'GET',
     url,
-    headers: { cookie },
+    headers: signed,
   });
   assert.equal(blocked.statusCode, 200, blocked.body);
   assert.deepEqual(blocked.json(), { item: null });

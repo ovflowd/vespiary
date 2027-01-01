@@ -33,6 +33,9 @@ export const queryList = z
  * Text a job's title, prompt, id or branch contains, as `?q`; blank searches
  * nothing.
  */
+/** `GET /executor`: `probe` also tries what a job needs on the node. */
+export const executorQuery = z.object({ probe: queryFlag.optional() });
+
 export const jobSearchQuery = z.string().trim().max(MAX_JOB_SEARCH).optional();
 
 /** `?since` and `?limit` for the time series of samples. */

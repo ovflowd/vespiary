@@ -12,6 +12,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Different people who have to approve the same tested commit.',
   'landing.countOwnApprovals':
     'Off: whoever queued or wrote the work does not approve it, unless nobody else can.',
+  'landing.orchestratorApproves':
+    'Reviewed work lands without a person once GitHub’s required checks pass. No effect if 2 or more approvals are needed, or if the branch requires no checks. Another job on this machine can influence this review.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
   'mergeQueue.firstFixModel':
@@ -24,6 +26,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Approve every landing, once per window (Standing), or until revoked (Automatic). Save first, then activate with an owner passkey.',
   'mergeQueue.requiredChecks':
     'Enter exact GitHub check or status names, one at a time. These are additional checks. Both grants always require GitHub branch protection or ruleset checks.',
+  'mergeQueue.localRepairModel':
+    'Off when empty. Enter ollama:model or mlx:model to have it try a conflict first. While Review each repair is on, a local model is skipped, because Vespiary cannot tell which model it is.',
   'mergeQueue.parkStoppedConflicts':
     'Off, the queue starts one fix job by itself when it cannot repair a conflict. The fix gets its own review.',
   'mergeQueue.batchSize':
@@ -54,6 +58,10 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'gitPolicy.prePush':
     'These commands run as the isolated agent user before Vespiary pushes.',
   'gitPolicy.repoPrePush': 'The hook runs as the isolated agent user.',
+  'gitPolicy.hookNetwork':
+    'For the commands before a push and the repository’s hook. A command with its own “Network access” keeps that. A satellite’s own setting limits it too.',
+  'gitPolicy.hookHosts':
+    'Exact host names, for “Listed hosts only”. Only programs that use the HTTP proxy reach them.',
   'instance.publicUrl':
     "The dashboard's public address, used in invite links and chat messages.",
   'instance.issueBase':
@@ -97,13 +105,14 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'swarm.review.autoShipWhenTriaged':
     'What is left becomes follow-ups. When this is off, an owner decides.',
   'swarm.maxConcurrentJobs':
-    'Per node. A node can override it with its own capacity.',
+    "Per node. A node's gear on the Nodes page can set another.",
   'swarm.review.paused':
     'Pause all review loops, including projects with their own review settings.',
   'swarm.review.provider':
     'Provider for read-only review jobs. Leave empty to use the swarm provider.',
   'swarm.review.maxRounds': 'Initial review round limit (1–20).',
-  'swarm.review.autoExtend': 'Allow extra rounds while blockers converge.',
+  'swarm.review.autoExtend':
+    'Vespiary asks only when the fixes get nowhere or the most rounds are used. Off asks at every limit.',
   'swarm.review.autoExtendRounds':
     'Extra rounds per automatic extension (1–8).',
   'swarm.review.maxTotalRounds':
@@ -115,12 +124,16 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'dashboard.origins':
     'Every origin the dashboard is opened from, like https://vespiary.example.com. Leave empty for loopback only.',
   'dashboard.sessionTtlHours': 'Sessions expire after this long without use.',
+  'dashboard.confirmationMinutes':
+    'One passkey confirmation covers every sensitive action in that browser this long, at most 60. Longer means a taken-over or unattended session can act longer.',
   'messaging.approvals.timeoutSec':
     'An approval nobody answers in time counts as no.',
   'messaging.progress.dailyBrief':
     'HH:MM in the instance time zone. Under Needs attention only, the overview also needs a Daily brief rule. Leave empty to turn it off and keep daily digests at 11:00.',
   'messaging.approvals.inDm':
     'Approvals arrive as direct messages. When this is off, answer them in the group or on the Approvals page.',
+  'messaging.approvals.inDmKinds':
+    'A no counts for every kind. What is left out can still be approved in the group or on the Approvals page.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',
   'messaging.rateLimit.perHour': 'Outgoing messages per hour per channel.',
   'messaging.web.enabled':
@@ -172,7 +185,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   mergeQueue:
     'How reviewed work lands, for every project that sets nothing else.',
   landing:
-    'Who has to approve a landing, for every project that sets nothing else. Loosening this asks for your passkey.',
+    'Who has to approve a landing, for every project that sets nothing else. Only an owner can loosen this, with their passkey.',
   instance: 'Name, public address and time zone.',
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',
@@ -220,6 +233,7 @@ const LABELS = /** @type {Record<string, string>} */ ({
   providers: 'Agents',
   allowRules: 'Allowed commands',
   mergeQueue: 'Merge queue',
+  ciRepair: 'CI repair',
   landing: 'Landing approvals',
   fallbackRows: 'Fallbacks',
   queueReviewedWork: 'Add reviewed work automatically',

@@ -16,7 +16,7 @@ import { bind, clientOptions } from '../context.mjs';
 import { formatBytes } from '../format.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, Io } from '../types.d.ts' */
+/** @import { Client, CommandContext, Io } from '../types.d.ts' */
 
 /**
  * @typedef {object} SavedBackup
@@ -165,7 +165,87 @@ export const saveBackup = async (client, path, { force }) => {
 };
 
 /**
- * Registers `vespiary backup <file>`.
+ * Says to save the key, once: it is printed to a terminal the first time, and
+ * only named where the output may go to a log.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {Client} client - The daemon
+ * @returns {Promise<void>}
+ */
+const remindKey = async (ctx, client) => {
+  // The backup is saved by now: a daemon that cannot tell, as an older one,
+  // does not fail the command.
+  const status = await client.get('/backups/status').catch(() => null);
+  const key = status?.key;
+
+  if (!key || key.shownAt !== null) {
+    return;
+  }
+
+  if (!ctx.interactive || ctx.out.json) {
+    ctx.out.warn(
+      'save the key of your backups, without it they are lost: vespiary backup-key show'
+    );
+
+    return;
+  }
+
+  const shown = await client.post('/backups/key/show');
+  ctx.out.line(
+    `The key of your backups, shown once. Save it away from the backups: without it they are lost.\n\n  ${shown.key}\n\nTo read it again: vespiary backup-key show`
+  );
+};
+
+/**
+ * Registers `vespiary backup-key`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerKeyCommands = (io, program) => {
+  const group = program
+    .command('backup-key')
+    .description('the key that backups are encrypted with');
+  const show = clientOptions(
+    group.command('show').description('print the key, to save it')
+  );
+  const change = clientOptions(
+    group
+      .command('change')
+      .description(
+        'make a new key; backups made before open only with the old one'
+      ),
+    { yes: true }
+  );
+
+  examples(show, ['vespiary backup-key show']);
+  examples(change, ['vespiary backup-key change']);
+
+  bind(io, show, async ctx => {
+    const client = await ctx.client();
+    const shown = await client.post('/backups/key/show');
+
+    ctx.out.result(shown, data => ctx.out.line(data.key));
+  });
+
+  bind(io, change, async ctx => {
+    await ctx.confirm(
+      'Make a new backup key? Backups made until now open only with the old key: keep it as long as you keep them.'
+    );
+    const client = await ctx.client();
+    const made = await client.post('/backups/key/change');
+
+    ctx.out.result(made, data =>
+      ctx.out.success(
+        `the backup key is changed (id ${data.id}). Save it: vespiary backup-key show`
+      )
+    );
+  });
+};
+
+/**
+ * Registers `vespiary backup <file>` and `vespiary backup-key`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} program - The root command
@@ -177,12 +257,12 @@ export const registerBackupCommand = (io, program) => {
     .argument('<file>', 'where to write the copy (mode 0600)')
     .option('--force', 'replace the file if it exists')
     .description(
-      "copy the SQLite store through the daemon's own connection, the only safe way while it runs"
+      "copy the database through the daemon's own connection into one encrypted file, the only safe way while it runs"
     );
 
   examples(command, [
-    'vespiary backup ~/vespiary-backup.db',
-    'vespiary backup /var/backups/vespiary.db --force',
+    'vespiary backup ~/vespiary-backup.vbak',
+    'vespiary backup /var/backups/vespiary.vbak --force',
   ]);
 
   bind(io, clientOptions(command), async (ctx, file) => {
@@ -196,5 +276,8 @@ export const registerBackupCommand = (io, program) => {
         `saved ${data.path} (${formatBytes(data.size)}, sha256 ${data.sha256})`
       )
     );
+    await remindKey(ctx, client);
   });
+
+  registerKeyCommands(io, program);
 };

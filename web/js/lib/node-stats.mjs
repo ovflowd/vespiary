@@ -148,10 +148,17 @@ export const jobLimitText = node => {
   if (source === 'settings' && capacity.settings === 0) {
     return 'Paused in the settings';
   }
+  if (source === 'dashboard' && capacity.dashboard === 0) {
+    return 'Paused in its settings';
+  }
   const slots = runnerSlots
     ? `, less ${plural(runnerSlots, 'runner slot')}`
     : '';
-  const from = source === 'node' ? 'set on this node' : 'set for all nodes';
+  const from =
+    {
+      dashboard: 'set in its settings',
+      node: 'set on this node',
+    }[/** @type {string} */ (source)] ?? 'set for all nodes';
 
   return `${limit}, ${from}${slots}`;
 };

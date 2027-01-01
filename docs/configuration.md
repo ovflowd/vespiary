@@ -25,6 +25,7 @@ store:
   driver: sqlite # sqlite or postgres; inferred from url
   url: null # sqlite: file path (default vespiary.db); postgres: postgres://...
   synchronous: FULL # sqlite only: FULL or NORMAL (see below)
+  cache: true # keep rows of the dashboard's pages in memory
 cluster:
   mode: standalone # standalone, member or satellite
   nodeName: node-a # default: the host name
@@ -55,11 +56,23 @@ seed: {} # see Seed below
 
 - `store.synchronous` sets SQLite's `PRAGMA synchronous`. `FULL` fsyncs the write-ahead log
   on every commit. `NORMAL` fsyncs only at checkpoints: a crash of the daemon loses nothing, a
-  power cut or OS crash can lose the last commits, and the database is never corrupted. The
-  daemon runs SQLite on its main thread, so on a slow disk each fsync stalls it; a satellite
-  then misses its tunnel pings and drops. Use `NORMAL` there. Restart the daemon after a change.
+  power cut or OS crash can lose the last commits, and the database is never corrupted. SQLite
+  runs on threads of its own, so a slow fsync does not stall the daemon, but each write waits
+  for it: on a slow disk, use `NORMAL`. Restart the daemon after a change.
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
-  password.
+  password. A PostgreSQL on the same machine needs none:
+  `postgres:///vespiary?host=/var/run/postgresql&user=vespiary` logs in as the system user
+  ([Database](deployment/bare-metal.md#database)). The daemon does not start with the password
+  `change-me`.
+- Changing `store` alone does not take the data along: `vespiary store move`
+  [copies it and switches](deployment/bare-metal.md#moving-between-sqlite-and-postgresql).
+- For a PostgreSQL on another machine, end `store.url` with `?sslmode=verify-full`, and add
+  `&sslrootcert=/path/ca.pem` when its certificate comes from an authority of your own. Without
+  `sslmode` the connection is not encrypted. Where you trust the network between them, say so with
+  `sslmode=disable`, or with `sslmode=no-verify` for encryption without a check. If you cannot
+  change the URL, set `PGSSLMODE` to the same word. `vespiary init` refuses a new installation that
+  says neither. An existing one gets a warning in the daemon's log and in `vespiary doctor`, and a
+  later version will refuse to start.
 - Without `cluster.nodeName`, a new node uses the hostname before the first dot. The default
   allows ASCII letters, digits, dashes, underscores, dots and spaces. Other characters become
   dashes. Vespiary trims separators and keeps whole segments up to 64 characters, cutting a
@@ -106,6 +119,7 @@ take `env:NAME` or `file:/path`.
 | `VESPIARY_LOG_LEVEL`       | `logLevel`                                                                       |
 | `VESPIARY_STORE_DRIVER`    | `store.driver`                                                                   |
 | `VESPIARY_STORE_URL`       | `store.url`                                                                      |
+| `VESPIARY_STORE_CACHE`     | `store.cache` (`true` or `false`)                                                |
 | `VESPIARY_CLUSTER_MODE`    | `cluster.mode`                                                                   |
 | `VESPIARY_NODE_NAME`       | `cluster.nodeName`                                                               |
 | `VESPIARY_PRIMARY_URL`     | `cluster.primaryUrl`                                                             |
@@ -144,6 +158,23 @@ missing recipients and retire the original entry and marker together.
 Every member of a cluster needs the same key. Generate one with `openssl rand -base64 32` and give
 it to each node with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.
 
+The text of [private chats](security.md#private-chats) is encrypted with the key too. The first node
+records the id of the key, and each node compares its own at every start. A node with another key
+starts and raises an alert. It writes new chats in plain text, shows the older ones as unreadable and
+holds back their unsent answers. Put the original key back and restart it: what it wrote in plain
+text is encrypted after that start. A key that Vespiary made, at a start or with `vespiary init`, on
+a database that already had private chats is not recorded as theirs, also not at later starts.
+
+If the key is lost, the encrypted chats are lost with it, like the stored secrets. To accept a new
+key, stop every node and run this on the database, with the id of the new key, which the alert names
+as `this one`:
+
+```sql
+DELETE FROM kv WHERE namespace = 'private-text' AND key = 'key-id';
+INSERT INTO kv (namespace, key, value, updated_at)
+VALUES ('private-text', 'key-id', '"<key id>"', 0);
+```
+
 ### Seed
 
 For new accounts, local models or channels, first apply the file with
@@ -180,6 +211,10 @@ seed:
     - { provider: claude, label: team, authKind: api_key, secret: env:ANTHROPIC_API_KEY }
     - { provider: codex, label: me, authKind: cli_login }
 ```
+
+A seed writes chat ids only for people with no passkey, as unproven ones, and their first passkey
+removes them: [each person links their own](messaging.md#people-and-identities). Importing over
+somebody who can sign in leaves their accounts as they are.
 
 For [custom job branches](git.md#job-branch-names), an owner can add
 `providerOverrides: { jobBranchPatterns: ["feat/ui-*", "fix/api-*"] }` to a project in
@@ -258,45 +293,48 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### swarm
 
-| Key                                | Default                 | Meaning                                                                                                           |
-| ---------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `swarm.spawn.parkOnFailure`        | `false`                 | Park queued parents when a sub-job fails                                                                          |
-| `swarm.spawn.enabled`              | `true`                  | Allow related jobs                                                                                                |
-| `swarm.spawn.requireApproval`      | `true`                  | Hold worker spawns for approval                                                                                   |
-| `swarm.spawn.maxDepth`             | `3`                     | Maximum generations of spawned work                                                                               |
-| `swarm.spawn.maxPerJob`            | `5`                     | Sub-jobs and follow-ups per job                                                                                   |
-| `swarm.spawn.maxPerProject`        | `100`                   | Project budget per rolling day                                                                                    |
-| `swarm.spawn.perMinute`            | `10`                    | Project rate limit                                                                                                |
-| `swarm.provider`                   | `codex`                 | Default provider for jobs; a job may name another                                                                 |
-| `swarm.fallbacks`                  | `[]`                    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`              |
-| `swarm.model`                      | `null`                  | Default model for jobs                                                                                            |
-| `swarm.memory.maxTotal`            | `75%`                   | Node's job pool, as a percentage of RAM or an absolute size in `M` or `G`                                         |
-| `swarm.memory.reserveForHost`      | `10%`                   | RAM left available for the host, in percent, `M` or `G`                                                           |
-| `swarm.memory.auto`                | `true`                  | Use recent job memory peaks for admission                                                                         |
-| `swarm.memory.pressureAvg10`       | `5`                     | Treat scarce memory as pressure at this memory PSI some avg10 percentage                                          |
-| `swarm.memory.loadPerCpu`          | `1.5`                   | Stop admitting above this one-minute host load per host logical CPU                                               |
-| `swarm.maxConcurrentJobs`          | `3`                     | Jobs at once per node; `cluster.capacity` overrides it on one node                                                |
-| `swarm.memoryTokens`               | `1500`                  | Context budget per job or direct message, zero disables injection                                                 |
-| `swarm.memoryEmbeddingModel`       | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                              |
-| `swarm.memorySuggestionModels`     | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs) |
-| `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                              |
-| `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
-| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                 |
-| `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never       |
-| `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                         |
-| `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
-| `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                     |
-| `swarm.review.maxRounds`           | `7`                     | Initial review limit (1–20), also configurable per project                                                        |
-| `swarm.review.autoExtend`          | `true`                  | Extend converging reviews automatically                                                                           |
-| `swarm.review.autoExtendRounds`    | `3`                     | Rounds per extension (1–8)                                                                                        |
-| `swarm.review.maxTotalRounds`      | `12`                    | Ceiling for unattended reviews (1–20), including the initial rounds                                               |
-| `swarm.review.convergence`         | `converge`              | Use the [daemon release policy](review-convergence.md), or `strict` to retain reviewer verdicts                   |
-| `swarm.review.softLimit`           | `4`                     | Review round that triggers independent triage if blockers remain                                                  |
-| `swarm.review.autoShipWhenTriaged` | `false`                 | Approve the reviewed commit when independent triage recommends shipping with follow-ups                           |
-| `swarm.review.autoCleanUp`         | `false`                 | Once a day per project, queue one job that [cleans up follow-ups](review-convergence.md#who-acts-on-them)         |
-| `swarm.effort`                     | unset                   | Effort for swarm jobs, before the provider's `defaultEffort`                                                      |
-| `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings  |
-| `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                              |
+| Key                                | Default                 | Meaning                                                                                                                            |
+| ---------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `swarm.spawn.parkOnFailure`        | `false`                 | Park queued parents when a sub-job fails                                                                                           |
+| `swarm.spawn.enabled`              | `true`                  | Allow related jobs                                                                                                                 |
+| `swarm.spawn.requireApproval`      | `true`                  | Hold worker spawns for approval, and [bugs jobs file](review-convergence.md#bugs-noticed-outside-a-review) from the daily clean-up |
+| `swarm.spawn.maxDepth`             | `3`                     | Maximum generations of spawned work                                                                                                |
+| `swarm.spawn.maxPerJob`            | `5`                     | Sub-jobs and follow-ups per job                                                                                                    |
+| `swarm.spawn.maxPerProject`        | `100`                   | Project budget per rolling day                                                                                                     |
+| `swarm.spawn.perMinute`            | `10`                    | Project rate limit                                                                                                                 |
+| `swarm.provider`                   | `codex`                 | Default provider for jobs; a job may name another                                                                                  |
+| `swarm.fallbacks`                  | `[]`                    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`                               |
+| `swarm.model`                      | `null`                  | Default model for jobs                                                                                                             |
+| `swarm.memory.maxTotal`            | `75%`                   | Node's job pool, as a percentage of RAM or an absolute size in `M` or `G`                                                          |
+| `swarm.memory.reserveForHost`      | `10%`                   | RAM left available for the host, in percent, `M` or `G`                                                                            |
+| `swarm.memory.auto`                | `true`                  | Use recent job memory peaks for admission                                                                                          |
+| `swarm.memory.pressureAvg10`       | `5`                     | Treat scarce memory as pressure at this memory PSI some avg10 percentage                                                           |
+| `swarm.memory.loadPerCpu`          | `1.5`                   | Stop admitting above this one-minute host load per host logical CPU                                                                |
+| `swarm.maxConcurrentJobs`          | `3`                     | Jobs at once per node; `cluster.capacity` overrides it on one node                                                                 |
+| `swarm.memoryTokens`               | `1500`                  | Context budget per job or direct message, zero disables injection                                                                  |
+| `swarm.memoryEmbeddingModel`       | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                                               |
+| `swarm.memorySuggestionModels`     | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs)                  |
+| `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                                               |
+| `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                                    |
+| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                                  |
+| `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never                        |
+| `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                                          |
+| `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                                        |
+| `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                                      |
+| `swarm.review.maxRounds`           | `7`                     | Initial review limit (1–20), also configurable per project                                                                         |
+| `swarm.review.autoExtend`          | `true`                  | [Give more rounds without asking](review-autopilot.md#automatic-extensions), also configurable per project                         |
+| `swarm.review.autoExtendRounds`    | `3`                     | Rounds per extension (1–8), also configurable per project                                                                          |
+| `swarm.review.maxTotalRounds`      | `12`                    | Ceiling for unattended reviews (1–20), including the initial rounds, also configurable per project                                 |
+| `swarm.review.convergence`         | `converge`              | Use the [daemon release policy](review-convergence.md), or `strict` to retain reviewer verdicts                                    |
+| `swarm.review.softLimit`           | `4`                     | Review round that triggers independent triage if blockers remain                                                                   |
+| `swarm.review.autoShipWhenTriaged` | `false`                 | Approve the reviewed commit when independent triage recommends shipping with follow-ups                                            |
+| `swarm.review.autoCleanUp`         | `true`                  | Once a day per project, queue one job that [cleans up follow-ups](review-convergence.md#who-acts-on-them)                          |
+| `swarm.effort`                     | unset                   | Effort for swarm jobs, before the provider's `defaultEffort`                                                                       |
+| `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings                   |
+| `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                                               |
+
+A clean-up that nobody asked for needs a person's approval to change [agent instructions,
+pipelines, hooks, ownership or what the checks run](merge-queue.md#work-that-vespiary-started-by-itself).
 
 ### providers
 
@@ -349,6 +387,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.notifications.reminderMinutes` | `0` (off)                                                                       | Minutes before repeating a pending decision (1–43200). `0` is off.                       |
 | `messaging.approvals.timeoutSec`          | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
 | `messaging.approvals.inDm`                | `true`                                                                          | Accept approval answers in direct messages, where approvals arrive                       |
+| `messaging.approvals.inDmKinds`           | all                                                                             | [Kinds](messaging.md#what-a-private-chat-may-approve) a direct message may approve       |
 | `messaging.approvals.reactions`           | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
 | `messaging.attachments.maxBytes`          | `15728640`                                                                      | Largest file accepted from chat (15 MiB)                                                 |
 | `messaging.attachments.types`             | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                     |
@@ -404,6 +443,7 @@ the daily brief on this channel.
 | `dashboard.paneStreamsPerPrincipal` | `3`        | Maximum live consoles per person, API token or local socket principal                                    |
 | `dashboard.paneStreamsTotal`        | `20`       | Maximum live consoles on this server                                                                     |
 | `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after its passkey was last used at the latest    |
+| `dashboard.confirmationMinutes`     | `10`       | Minutes one passkey confirmation covers [sensitive actions](security.md#sensitive-actions), 1 to 60      |
 
 With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
 Passkeys then also need that origin to be on Vespiary's own port, so a tunnel or local proxy on
@@ -453,7 +493,8 @@ This setting has no effect on a `path` project or a file remote.
 See [Git policy](git.md) for project overrides and current limitations.
 
 The project override `providerOverrides.ci` accepts `observe` and `notify` (both default on) and
-`workflows` (an empty list means all). See [Observe GitHub CI](ci-observe.md).
+`workflows` (an empty list means all). `providerOverrides.ciRepair` with `enabled` (default off, owners
+only) lets Vespiary repair red steps by itself. See [Observe GitHub CI](ci-observe.md).
 
 - `gitPolicy.delivery` defaults to branch only. `gitPolicy.rules` run in order before
   `gitPolicy.fallback`. Configure `gitPolicy.pullRequest.base`, `gitPolicy.pullRequest.draft`,
@@ -469,7 +510,9 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
   `gitPolicy.landing.requeueOnMovedBase`, `gitPolicy.landing.maxRetries` and `gitPolicy.pullRequest.autoMerge`.
 - `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
   Pre-push hooks require Bubblewrap with user namespaces. Each gets an empty home and scratch
-  directory. Only configured commands can opt into network access with `network: true`.
+  directory and no network. `gitPolicy.hookNetwork` (`none`, `allowlist` or `all`, default `none`)
+  and `gitPolicy.hookHosts` set [what they reach](git.md#network-for-hooks); a command's own
+  `network` wins over it.
   `gitPolicy.repoPrePush` defaults off. Pre-push hooks hold
   [on satellites](cluster.md#rules-from-the-primary) too. Landing hooks are inactive.
 
@@ -514,13 +557,18 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
   `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.
   Without it, jobs run `mergeQueue.checks`.
+- A project's `providerOverrides.checkSteps` (not set by default) says
+  [when each check is needed](merge-queue.md#say-when-each-check-is-needed). There is
+  no instance default.
 - Batches use `mergeQueue.batchSize` (1 to 16, default 1, which turns them off) and
   `mergeQueue.batchWaitSeconds` (0 to 3600, default 60).
 - Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which
-  turns it off). It always needs a separate review of the repaired commit.
+  turns it off; a new installation starts with 2). It always needs a separate review of the repaired
+  commit.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
   `mergeQueue.queueFixOnFailure`, which starts at most `mergeQueue.maxRepairAttempts` fix jobs for
-  the same work. A target that moved allows five rebuilds for each retry of `maxRetries`.
+  the same work, and no more than two when a check failed it. A target that moved allows five
+  rebuilds for each retry of `maxRetries`.
   Conflicts that repair cannot resolve get a fix job unless `mergeQueue.parkStoppedConflicts`
   is on. Set `mergeQueue.staleDays` to retire approvals after
   1 to 3650 days (default 30).
@@ -528,7 +576,8 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   entries retire (0 keeps them), and `mergeQueue.historyDays` (1 to 3650, default 30), after which
   finished entries leave the queue record.
 - Conflict repair includes `mergeQueue.conflicts` (on by default), `mergeQueue.repairModels`
-  (cheap defaults when empty), `mergeQueue.maxRepairAttempts` (default 4) and
+  (cheap defaults when empty), `mergeQueue.localRepairModel` (off; a local model that tries
+  first, see [repairs](merge-queue.md)), `mergeQueue.maxRepairAttempts` (default 4) and
   `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
   (on by default) lets either grant land a verified repair; turn it off to decide on
   each repaired candidate. `mergeQueue.regenerate` lists commands that rebuild conflicted
@@ -538,14 +587,17 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
 ### landing
 
-Who has to approve a landing. A project's own values are in `providerOverrides.rules`. Only an owner
-changes them; loosening one, or giving a project a value of its own, takes a passkey on the dashboard
-([merge queue](merge-queue.md#authorize-landing)).
+Who has to approve a landing. A project's own values are in `providerOverrides.rules`, and its own
+value of `orchestratorApproves` is set on the project's **Landing approvals** card. Only an owner
+loosens the values of all projects. An owner, or whoever manages the project, changes a project's own
+values, stricter or looser. Loosening one, or giving a project a value of its own, takes a passkey on
+the dashboard ([merge queue](merge-queue.md#authorize-landing)).
 
-| Key                         | Default | Meaning                                                           |
-| --------------------------- | ------- | ----------------------------------------------------------------- |
-| `landing.minApprovals`      | `1`     | 1–5: how many different people approve a tested commit.           |
-| `landing.countOwnApprovals` | `false` | Whether approvals of people who had a part in the work count too. |
+| Key                            | Default | Meaning                                                                                                              |
+| ------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| `landing.minApprovals`         | `1`     | 1–5: how many different people approve a tested commit.                                                              |
+| `landing.countOwnApprovals`    | `false` | Whether approvals of people who had a part in the work count too.                                                    |
+| `landing.orchestratorApproves` | `false` | Whether reviewed work [lands without a person](merge-queue.md#allow-the-orchestrator-to-approve) once checks passed. |
 
 A new installation starts with `landing.countOwnApprovals` on.
 
@@ -575,6 +627,7 @@ the satellite's own.
 | `janitor.memoryUnusedDays`       | `90`         | Days a shared or project [memory](memories.md#cleanup) may go unused before archiving  |
 | `janitor.diskPressurePct`        | `75`         | Disk use, in percent, where the pressure level starts                                  |
 | `janitor.diskCriticalPct`        | `90`         | Disk use, in percent, where the critical level starts; must be above `diskPressurePct` |
+| `janitor.minFreeGb`              | `5`          | Free space below which a node starts no jobs ([disk space](#disk-space)); `0` for none |
 | `janitor.docker.enabled`         | `false`      | Also prune Docker: stopped containers, unused images, build cache                      |
 | `janitor.docker.buildCacheMaxGb` | `10`         | Build cache kept, in GB; at most 3 under pressure and none at critical                 |
 
@@ -589,16 +642,70 @@ The fuller the disk, the sooner the janitor cleans up. With the defaults:
 The worktree hours, the normal log retention and the normal build cache come from settings. The
 compression times and the caps under pressure and at critical are fixed.
 
+Results of checks are kept for 90 days, and of those that count towards a step's history the last 24
+commits of each branch.
+Both numbers are fixed.
+
+#### Disk space
+
+Under pressure, a worktree that has to stay, for example one with uncommitted changes, still gives
+up what an install or a build brings back. That needs the worktree to be idle for 2 hours, at
+critical for 15 minutes, or for its `worktreeIdleHours` if that is shorter. A folder goes only when
+all of this is true:
+
+- Git ignores the folder itself, and neither the index nor `HEAD` has a file in it.
+- Its name and what is beside or in it say what made it:
+
+  | Folder                                                                                 | Only with                                                                 |
+  | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+  | `node_modules`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.angular` | `package.json` beside it                                                  |
+  | `.cache`, `coverage`                                                                   | `package.json` beside it (`coverage`: also a Python project file)         |
+  | `dist`, `build`                                                                        | A project file beside it, such as `package.json`                          |
+  | `target`                                                                               | `Cargo.toml`, `pom.xml` or `build.sbt` beside it, or `CACHEDIR.TAG` in it |
+  | `.gradle`                                                                              | A Gradle file beside it                                                   |
+  | `.venv`, `venv`                                                                        | `pyvenv.cfg` in it                                                        |
+  | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`                   | Nothing else                                                              |
+
+- Nothing in it is a `.git`, and nothing is mounted in it. `dist`, `build`, `target`, `coverage`
+  and `.cache` also hold no `.env*`, `*.db` or `*.sqlite` file.
+
+Every other file stays, ignored or not, and links are never followed. The setup command of the job
+runs again on its next attempt. Worktrees stay whole while their job runs or is queued and, on a
+node that has the database, while the merge queue holds the job, an approval about it is open or it
+waits for one. A satellite cannot tell the last three. A locked worktree stays whole too.
+
+A node starts no jobs while its disk has less free than `janitor.minFreeGb`, or than what is left at
+`diskCriticalPct` if that is less (10 % with the defaults). It raises one alert, asks the janitor
+for a pass at once, shows **Disk almost full** as what holds it, and goes on by itself once a
+quarter more than that is free. A job that ends or fails to start with less than 1 GiB free is
+reported as stopped by the full disk. It goes back to the queue without using up an attempt, three
+times at most.
+
 It removes worktrees with `git worktree remove`, never with `--force`, so a worktree with
 uncommitted changes, or whose commit is on no branch, tag or remote, stays. With an agent user, so
 do the worktrees of a project whose repository [is not closed to agents](security.md#agent-user),
 and the report says what to change. Named Docker volumes are never pruned.
 
-On the leader and on member nodes, a job folder (`jobs/<id>/`: prompt, result, status and logs)
-whose job the store does not know is taken for a job deleted from the history and removed on the
-next full pass. That includes jobs newer than a restored database backup, or every job after a
-store reset: copy `jobs/` aside before restoring an older backup if you want to keep those
-results. Satellites, whose store knows none of their jobs, only drop logs after the retention.
+On the leader and on member nodes, the folder of a job (`jobs/<id>/`: prompt, result, status and
+logs) is removed on the next full pass after the job was deleted from the history. The database keeps
+a record of each deletion, so a node that was off meanwhile removes the folder when it is back. The
+folder of a job that the database merely does not know stays, and only what goes for any finished job
+goes: logs after the retention, and idle scratch folders and clean worktrees. Those are jobs newer
+than a restored backup, jobs of another database and jobs deleted before Vespiary recorded it. Delete
+such a folder yourself when you no longer need it. Satellites, whose store knows none of their jobs,
+keep the folders too.
+
+If the database knows none of the jobs with a folder here when Vespiary starts, for example after
+`store.url` changed, it raises an alert, and scheduled passes on that node delete no files until
+somebody who may clean up answers. Without any job folder, files from the dashboard chat count the
+same way. Jobs that were still running are stopped, and their unfinished changes are kept.
+
+- To go back, stop Vespiary and restore the store settings or the database file.
+- To keep the database, run `vespiary janitor run --apply` on that node, or choose **Clean up now**
+  under Housekeeping on its Nodes page. A dry run first lists what the janitor would remove,
+  except the files named below. The old job folders stay. If the database does not know them, files
+  queued for a node are deleted soon after, and chat files after another
+  `messaging.web.retentionDays`.
 
 A worktree with a submodule checked out stays too, since something in there could be uncommitted,
 and Vespiary cannot look without running Git in a folder that the job controls. `vespiary janitor

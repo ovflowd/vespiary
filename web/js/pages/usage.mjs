@@ -18,6 +18,7 @@ import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { USAGE_GROUPS } from '../lib/constants.mjs';
 import {
+  clock,
   compact,
   duration,
   num,
@@ -32,6 +33,9 @@ import { href, jobPath, location, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 
 /** @import { Markup, ResourceOptions } from '../types.d.ts' */
+
+/** The server may answer a slow page from memory; it is said from this age. */
+const AS_OF_AFTER_MS = 30_000;
 
 const RANGES = [
   { value: '24h', label: 'Last 24 hours' },
@@ -96,6 +100,17 @@ const Totals = ({ totals }) => {
   <//>`;
 };
 
+/**
+ * Says from when numbers are that are no longer new.
+ *
+ * @param {{ at?: number }} props - `asOf` of GET /usage
+ * @returns {Markup} The line, or nothing for new numbers
+ */
+const AsOf = ({ at }) =>
+  at && Date.now() - at > AS_OF_AFTER_MS
+    ? html`<p class="muted small">As of ${clock(at)}</p>`
+    : null;
+
 /** Many times all other tokens, so it flattens their lines. */
 const CACHE = 'Cache read';
 
@@ -135,6 +150,7 @@ const PerDay = ({ since }) => {
   }
   return html`<${Card} title="Per day">
     <${ErrorNotice} error=${daily.error} />
+    <${AsOf} at=${daily.data?.asOf} />
     ${
       days.length < 2
         ? html`<p class="muted small">
@@ -323,6 +339,7 @@ export const UsagePage = () => {
     <//>
     <div class="stack">
       <${ErrorNotice} error=${grouped.error} retry=${grouped.reload} />
+      <${AsOf} at=${grouped.data?.asOf} />
       <${Totals} totals=${grouped.data?.totals} />
       <${Limits} />
       <${PerDay} since=${since} />

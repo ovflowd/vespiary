@@ -4,7 +4,13 @@ import { describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { cluster, landed, SATELLITE } from '../../__tests__/lending-lab.mjs';
+import {
+  cluster,
+  landed,
+  SATELLITE,
+  untilAsked,
+} from '../../__tests__/lending-lab.mjs';
+import { control } from '../control.mjs';
 import { submitAll } from './queue-lab.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
@@ -72,15 +78,21 @@ describe('a node with the key that takes no jobs', () => {
     });
     await idle(t, repo, { drained: true });
     const id = await conflicting(repo, 'file');
-    const { entry } = await repo.drain(id, {
-      verdict: 'APPROVED',
-      answers: [['target\nwork\n']],
-    });
-    assert.equal(entry.state, 'landed', entry.reason);
+    const waiting = await untilAsked(repo, id, ['target\nwork\n']);
     assert.ok(seen.built.length > 0);
     assert.ok(seen.built.every(([, node]) => node === t.nodeId));
     const rows = await lentRows();
     assert.deepEqual(rows, [], 'no other node got a signature');
+    const { base: expected, candidate } = waiting;
+    const yes = /** @type {const} */ ({
+      action: 'approve',
+      id,
+      expected,
+      candidate,
+    });
+    await control(repo.ctx, yes, 'person:operator', true);
+    const { entry } = await repo.drain(id);
+    assert.equal(entry.state, 'landed', entry.reason);
   });
 
   for (const [drained, why] of /** @type {const} */ ([

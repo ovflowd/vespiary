@@ -23,6 +23,7 @@ import { DAY_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { processExists } from '#core/proc.mjs';
 import { runCommand } from '#core/process.mjs';
+import { createSecrets, parseMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { startDaemon } from '#src/daemon.mjs';
@@ -342,10 +343,15 @@ describe('daemon', () => {
     const text = `This master key does not open every stored secret. Put the original key back at ${file} and restart. If it is lost or already there, enter the credentials that stopped working again.`;
     const lost = await start(({ secrets }) => secrets.update(ids[0], 'again'));
     const partly = await start(({ secrets }) => secrets.remove(ids[0]));
+    const theirs = createSecrets(parseMasterKey(original)).keyId;
     for (const open of [lost, partly]) {
-      assert.deepEqual(
-        open.map(alert => alert.data.text),
-        [text]
+      const [master, chat, ...rest] = open.map(alert => alert.data);
+      assert.deepEqual(rest, []);
+      assert.equal(master?.text, text);
+      assert.equal(chat?.kind, 'chat_key');
+      assert.match(
+        String(chat?.text),
+        new RegExp(`not the one for private chats \\(theirs: ${theirs},`)
       );
     }
     await writeFile(file, original);
@@ -396,6 +402,32 @@ describe('daemon', () => {
       },
       { what: 'the hourly sweep' }
     );
+  });
+
+  it('seals the private chats of before, on a timer', async t => {
+    // The first pass comes once the row below is in: a store of its own takes
+    // the start of a thread before it can write it.
+    await using test = await startTestDaemon({
+      intervals: { sealChatsMs: 2000 },
+    });
+    const { url } = test.daemon.config.store;
+    const store = openStore({ driver: 'sqlite', url });
+    t.after(() => store.close());
+    await store.run(
+      `INSERT INTO requests (id, title, text, source, chat_kind, from_label, status, created_at, updated_at)
+       VALUES ('r_old', 'Private chat', 'of before', 'chat', 'dm', 'Ana', 'closed', 1, 1)`
+    );
+    await waitUntil(
+      async () => {
+        const row = await store.get(
+          "SELECT text_sealed FROM requests WHERE id = 'r_old'"
+        );
+        return row?.text_sealed !== null;
+      },
+      { what: 'the sealing pass' }
+    );
+    const request = await test.services.requests.get('r_old');
+    assert.equal(request.text, 'of before');
   });
 
   it('applies the seed and mounts module routes under /api/v1 and at the root', async () => {
@@ -479,7 +511,7 @@ describe('daemon', () => {
       const { id } = await people.create({ name, roles: ['owner'] });
       const made = await api.create({
         label: name,
-        role: 'admin',
+        role: 'node',
         ownerId: id,
       });
       tokens.push(made.token);
@@ -519,11 +551,8 @@ describe('daemon', () => {
         const results = [];
 
         for (const token of tokens) {
-          const response = await fetch(`${second.url}/api/v1/tokens`, {
-            headers: { authorization: `Bearer ${token}` },
-          });
-          await response.body?.cancel();
-          results.push(response.status === 200);
+          const identity = await second.ctx.services.tokens.verify(token);
+          results.push(identity !== null);
         }
 
         return results;

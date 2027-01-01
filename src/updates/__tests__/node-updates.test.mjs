@@ -4,6 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { cli as runCli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
+import { ageSessions } from '#test/sessions.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { SYSTEM_NODE_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
@@ -515,8 +516,11 @@ describe('Node.js updates', () => {
     assert.equal(deps.started.length, 0, 'the helper waits for the approval');
 
     const path = `/approvals/${approval.ref}/approve`;
+    // Once the confirmation from before has ended, the session cannot.
+    await ageSessions(daemon, 11 * 60_000);
     const stale = await post(path, { confirm: approval.ref });
     assert.equal(stale.status, 403);
+    assert.equal(stale.body.error.code, 'E_CONFIRM');
     const fresh = await ownerPost(daemon, owner.id);
     const unconfirmed = await fresh(path);
     assert.equal(unconfirmed.status, 403);

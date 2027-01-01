@@ -6,7 +6,7 @@ change.
 
 ## Setup
 
-You need Node.js 24.12 or later, for `node:sqlite`.
+You need Node.js 26.13 or later, for `node:sqlite`.
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
@@ -29,8 +29,12 @@ HEAD and `origin/main`, falling back to local `main` when that is not there.
 For a pending merge the comparison includes the merge parent alongside HEAD.
 Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
-read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
+read the whole source tree are listed in `scripts/node-es-modules.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
+While working, `npm run test:quick` or `npm run gate -- --quick` leaves out the slow tests of
+`test/slow-files.json` that are not near your change and says how many, also for shared setup,
+programs, scripts and packages. It is not the full check: run the changed gate before finishing, and
+never put the quick one into `mergeQueue.checks`.
 Documents, style sheets, workflow files and type files run what names them (the `ASSETS`
 table there), and a style sheet every story. Shared setup, preview dependencies, package or
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
@@ -156,7 +160,7 @@ mark's source before adding one. The marks are vendored, not the package: list a
 refuses a brand Simple Icons removed or one its data lists under another license, and copies its
 license and disclaimer. Never draw a logo by hand.
 
-Phone numbers are formatted and checked with libphonenumber-js, vendored the same way: `node
+Phone numbers are formatted with libphonenumber-js, vendored the same way: `node
 scripts/vendor-libphonenumber.mjs <version>` takes its prebuilt bundle with the smallest metadata
 as it is, wraps it as a module with types for what the dashboard imports, and copies its MIT
 license and the Apache 2.0 license of the Google metadata it carries. A test checks the files
@@ -171,9 +175,12 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
-The full gate covers all four layouts. CI splits these into eight jobs and runs six Node
-shards per version. Only Node 24 collects coverage, and checks it after merging its six raw
-reports.
+The full gate covers all four layouts. CI splits these into eight jobs and the Node
+tests into 14. `scripts/shard.mjs` deals the files out so that all take about as long. It
+knows the slow ones from `test/slow-files.json` and, for the stories, from
+`test/slow-stories.json`; each run on GitHub prints those it had ("Slow test file"; Vitest prints
+the time of every story file), so correct the lists when the shards drift apart. The job "Node 26"
+checks the coverage after merging the raw reports of the shards.
 The aggregate checks keep their original names.
 Storybook defaults to two workers and a 4096 MiB
 Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.
@@ -217,6 +224,9 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
   needs a good reason in the pull request and a line in [docs/security.md](docs/security.md).
 - Keep SQL in `src/store/` and `src/services/`. Routes, MCP tools, chat commands and the CLI go
   through the services.
+- A page asks the database as often for 50 rows as for 10, and reads no table whole that grows with
+  every job. Add a new page to the list in `src/api/__tests__/page-queries.test.mjs`, which checks
+  both.
 - A new route needs an operation in `src/api/openapi/operations`, with the zod schemas it validates
   with and the roles its guard lets through, then `node --run docs:api` for the
   [API reference](docs/contributing/documentation.md#generated-from-the-code). Tests fail until
@@ -235,6 +245,8 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
   check every action is pinned by SHA, permissions are minimal and chart values match templates.
 - Dependabot does not bump `node_version` in `deploy/coder/vm-azure/main.tf`. Change it whenever
   you change the Dockerfile's Node.js version.
+- Dependabot bumps the PostgreSQL image of the Compose files only. Change `postgresql.image` in the
+  chart's values with it; a test compares them.
 
 ## Changesets
 

@@ -283,11 +283,9 @@ describe('security, signer, janitor and MCP', () => {
       instances: 1,
     });
 
-    await d.services.runners.recordStatus(
-      pool.id,
-      { state: 'running', busy: 0 },
-      [{ n: 1, status: { state: 'running' } }]
-    );
+    await d.services.runners.recordStatus(pool, { state: 'running', busy: 0 }, [
+      { n: 1, status: { state: 'running' } },
+    ]);
 
     const refused = await cli(
       ['config', 'set', 'runners.codex.enabled', 'false'],
@@ -307,11 +305,9 @@ describe('security, signer, janitor and MCP', () => {
     ]);
 
     assert.equal(forced.value, false);
-    await d.services.runners.recordStatus(
-      pool.id,
-      { state: 'stopped', busy: 0 },
-      [{ n: 1, status: { state: 'stopped' } }]
-    );
+    await d.services.runners.recordStatus(pool, { state: 'stopped', busy: 0 }, [
+      { n: 1, status: { state: 'stopped' } },
+    ]);
     await d.services.runners.removePool(pool.id);
   });
 

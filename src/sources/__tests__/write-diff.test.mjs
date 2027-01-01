@@ -3,7 +3,6 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import {
   createFakeRemote,
@@ -13,6 +12,7 @@ import {
 } from '#test/remote.mjs';
 import { acknowledge } from '#test/terms.mjs';
 
+import { webHeaders } from '../../api/auth/__tests__/session-case.mjs';
 import { MAX_DIFF_INPUT_BYTES, MAX_PATCH_BYTES } from '../constants.mjs';
 import { fingerprintOf } from '../credentials.mjs';
 import { parseNumstat } from '../diff.mjs';
@@ -58,7 +58,7 @@ const sessionOf = async (name, person) => {
     ttlMs: 3_600_000,
   });
 
-  return { cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}` };
+  return webHeaders(d.services, session.sessionId);
 };
 
 /**

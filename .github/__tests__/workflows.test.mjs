@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -98,7 +98,10 @@ describe('GitHub workflows', () => {
       'storybook.yml is missing'
     );
     const storybook = await readYaml('.github/workflows/storybook.yml');
-    assert.deepEqual(storybook.on.push.branches, ['main']);
+    assert.deepEqual(storybook.on.push.branches, [
+      'main',
+      '[0-9]+.[0-9]+.[0-9]+',
+    ]);
     assert.ok('pull_request' in storybook.on);
     const runs = jobsOf(storybook).flatMap(([, job]) =>
       (job.steps ?? []).map((/** @type {any} */ step) => step.run)
@@ -106,7 +109,7 @@ describe('GitHub workflows', () => {
     assert.ok(runs.includes('node --run storybook:build'));
     assert.ok(
       runs.includes(
-        'node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"'
+        'node --run test:storybook -- --project "storybook-$PROJECT*" --shard "$SHARD/2"'
       )
     );
     assert.deepEqual(storybook.jobs.shard.strategy.matrix.project, [
@@ -116,6 +119,16 @@ describe('GitHub workflows', () => {
       'dark-large',
     ]);
     assert.deepEqual(storybook.jobs.shard.strategy.matrix.shard, [1, 2]);
+    // Each project of the stories belongs to one of them.
+    const { default: config } =
+      await import('../../.storybook/vitest.config.mjs');
+    for (const { test } of /** @type {any[]} */ (config.test?.projects ?? [])) {
+      const jobs = storybook.jobs.shard.strategy.matrix.project.filter(
+        (/** @type {string} */ project) =>
+          matchesGlob(test.name, `storybook-${project}*`)
+      );
+      assert.equal(jobs.length, 1, test.name);
+    }
     assert.equal(storybook.jobs.stories.needs, 'shard');
     assert.equal(
       storybook.jobs.stories.name,
@@ -290,9 +303,14 @@ describe('GitHub workflows', () => {
     const raw = await readText('package.json');
     const { scripts } = JSON.parse(raw);
     const [coverage, options] = scripts['test:ci'].split(' node --test ');
+    const { shard: shards } = ci.jobs.test.strategy.matrix;
+    assert.deepEqual(
+      shards,
+      Array.from({ length: 14 }, (_, i) => i + 1)
+    );
     assert.equal(
       scripts['test:ci:shard'],
-      `node --test --test-shard="$SHARD/6" ${options}`
+      `node scripts/shard.mjs "$SHARD/${shards.length}" ${options}`
     );
     // The shards trim their coverage, so it fits in memory in one go, which
     // takes an eighth of the time.
@@ -300,13 +318,12 @@ describe('GitHub workflows', () => {
       scripts['test:ci:report'],
       coverage.replace('c8 --merge-async ', 'c8 report ')
     );
-    assert.deepEqual(ci.jobs.test.strategy.matrix.shard, [1, 2, 3, 4, 5, 6]);
     assert.equal(ci.jobs.coverage.needs, 'test');
     // Branch protection names both. Each fails unless every shard passed.
-    assert.equal(ci.jobs.coverage.name, 'Node 24');
-    assert.equal(ci.jobs['latest-node'].name, 'Node 26');
-    assert.equal(ci.jobs['latest-node'].needs, 'test');
-    for (const name of ['coverage', 'latest-node']) {
+    assert.equal(ci.jobs.coverage.name, 'Node 26');
+    assert.equal(ci.jobs['node-24'].name, 'Node 24');
+    assert.equal(ci.jobs['node-24'].needs, 'test');
+    for (const name of ['coverage', 'node-24']) {
       const job = ci.jobs[name];
       assert.equal(job.if, 'always()');
       assert.ok(
@@ -317,21 +334,19 @@ describe('GitHub workflows', () => {
         )
       );
     }
-    // One version collects coverage, without what the report ignores.
+    // The shards collect coverage, without what the report ignores.
     const [test, pack, upload] = ci.jobs.test.steps.slice(-3);
     assert.equal(
       test.env.NODE_V8_COVERAGE,
-      "${{ matrix.node == '24' && format('{0}/coverage/tmp', github.workspace) || '' }}"
+      '${{ github.workspace }}/coverage/tmp'
     );
     assert.match(pack.run, /^node scripts\/trim-coverage\.mjs coverage\/tmp\n/);
-    assert.equal(pack.if, "matrix.node == '24'");
-    assert.equal(upload.if, pack.if);
-    // The report needs every shard of the version that collects coverage.
+    assert.equal(upload.with.name, 'raw-${{ matrix.shard }}');
+    // The report needs every shard.
     const merge = ci.jobs.coverage.steps.find((/** @type {any} */ step) =>
       step.run?.includes('test:ci:report')
     );
-    const { shard } = ci.jobs.test.strategy.matrix;
-    assert.ok(merge.run.includes(`for shard in ${shard.join(' ')}; do`));
+    assert.ok(merge.run.includes(`for shard in ${shards.join(' ')}; do`));
     for (const [job, script] of [
       ['test', 'test:ci:shard'],
       ['coverage', 'test:ci:report'],
@@ -345,9 +360,12 @@ describe('GitHub workflows', () => {
     }
   });
 
-  it('tests on Node 24 and 26 with the PostgreSQL image of the Compose file, which Dependabot bumps', async () => {
+  it('tests on Node 26 with the PostgreSQL image of the Compose file, which Dependabot bumps', async () => {
     const ci = await readYaml('.github/workflows/ci.yml');
-    assert.deepEqual(ci.jobs.test.strategy.matrix.node, ['24', '26']);
+    const node = ci.jobs.test.steps.find((/** @type {any} */ step) =>
+      step.uses?.startsWith('actions/setup-node@')
+    );
+    assert.equal(node.with['node-version'], '26');
     assert.equal(
       ci.jobs.test.services,
       undefined,
@@ -396,8 +414,15 @@ describe('GitHub workflows', () => {
     assert.doesNotMatch(script, /\bsudo\b|\bdocker\b/);
     assert.match(script, /MIN_GIT_VERSION/);
     const { shard } = job.strategy.matrix;
-    assert.deepEqual(shard, [1, 2, 3]);
-    assert.ok(script.includes(`--test-shard="$SHARD/${shard.length}"`));
+    assert.deepEqual(shard, [1, 2, 3, 4, 5, 6, 7]);
+    assert.ok(
+      script.includes(`node scripts/shard.mjs "$SHARD/${shard.length}" `)
+    );
+    // As everywhere: a home of its own for each file, and no wait for the disk.
+    assert.match(
+      script,
+      /--import \.\/src\/__tests__\/fixtures\/machine\.mjs /
+    );
     assert.match(script, /^bwrap --unshare-user /m);
     for (const area of ['git', 'executor', 'janitor', 'sources']) {
       assert.ok(script.includes(`"src/${area}/**/*.test.mjs"`), area);

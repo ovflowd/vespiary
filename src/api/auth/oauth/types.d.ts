@@ -57,6 +57,11 @@ export interface Grant {
 }
 
 export interface CodeRecord extends Grant {
+  /**
+   * The grant its tokens start, set when the code is stored: absent only on a
+   * code an older version stored, which is refused.
+   */
+  grantId?: string;
   redirectUri: string;
   codeChallenge: string;
 }

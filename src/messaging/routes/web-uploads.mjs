@@ -1,10 +1,16 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { validate } from '#api/validation.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
+import { uploadName } from '#services/web-chat-uploads.mjs';
 
-import { discardFile, storeAttachment } from '../attachments.mjs';
+import {
+  checkAttachment,
+  discardFile,
+  writeAttachment,
+} from '../attachments.mjs';
 import { webUploadDir } from '../web-chat.mjs';
 import { webUploadParams } from './schemas.mjs';
 import {
@@ -153,7 +159,8 @@ const putUpload = async (ctx, request, reply) => {
 
   const body = request.body;
   const settings = ctx.hub().messagingSettings().attachments;
-  const stored = await storeAttachment(
+  const dir = webUploadDir(ctx.paths);
+  const checked = await checkAttachment(
     {
       kind: 'file',
       mime: null,
@@ -169,16 +176,18 @@ const putUpload = async (ctx, request, reply) => {
     {
       maxBytes: settings.maxBytes,
       types: settings.types,
-      dir: webUploadDir(ctx.paths),
+      dir,
       at: ctx.clock.now(),
     }
   );
 
-  if (!stored.ok) {
-    throw invalid(stored.reason);
+  if (!checked.ok) {
+    throw invalid(checked.reason);
   }
 
-  const { file } = stored;
+  const { buffer } = checked;
+  const name = uploadName(person.id, checked.file.name);
+  const file = { ...checked.file, name, path: join(dir, name) };
   const upload = await ctx.services.webChat.addUpload({
     personId: person.id,
     kind: INLINE_TYPES.has(file.mime) ? 'image' : 'file',
@@ -187,6 +196,13 @@ const putUpload = async (ctx, request, reply) => {
     size: file.size,
     original: file.original,
   });
+
+  try {
+    await writeAttachment(file, buffer);
+  } catch (error) {
+    await ctx.services.webChat.removeUpload(person.id, upload.id);
+    throw error;
+  }
 
   reply.status(201);
 

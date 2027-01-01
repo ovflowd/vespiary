@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { askerOf } from '#access/principal.mjs';
 import { quoted } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
 import {
@@ -167,15 +168,23 @@ const routes = [
           data: { action: input.action },
         });
         let details = {};
+        const auth = authOf(request);
+        // Not a session: whoever installs in person approves it too.
+        const requesterId = auth.via === 'token' ? askerOf(auth) : undefined;
         /**
          * Commit local changes, approvals and their history together.
          * @returns {Promise<{ ok: boolean, bundle?: string }>}
          * Bundle preparation includes the packed index.
          */
         const apply = async () => {
-          const result = await changeCatalog(ctx.services, input, state => {
-            details = transition(input, state);
-          });
+          const result = await changeCatalog(
+            ctx.services,
+            input,
+            state => {
+              details = transition(input, state);
+            },
+            requesterId
+          );
           if (receipt) {
             await recordTerms(ctx.services, receipt, target);
           }

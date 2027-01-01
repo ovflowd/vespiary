@@ -14,6 +14,7 @@ import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
+import { GIT_TIMEOUTS } from '#executor/constants.mjs';
 import { commitAlone } from '#executor/workspace-context.mjs';
 
 import {
@@ -172,9 +173,10 @@ const commitSnapshot = async (git, repoDir, pull) => {
   await git.run(['symbolic-ref', 'HEAD', `refs/heads/${SOURCE_BRANCH}`], at);
   // The snapshot holds what the remote holds: neither a `.gitignore` from the
   // remote nor the daemon user's global excludes may leave a file out.
+  // Each file of a first snapshot is flushed to the disk, which takes long.
   await git.run(
     ['-c', 'core.excludesFile=/dev/null', 'add', '--all', '--force', '--', '.'],
-    at
+    { ...at, timeoutMs: GIT_TIMEOUTS.clone }
   );
   const head = await git.probe(['rev-parse', '--verify', 'HEAD'], at);
   const status = await git.run(

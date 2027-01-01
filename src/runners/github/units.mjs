@@ -77,7 +77,7 @@ export const renderCiUnit = manifest => {
     'ProtectKernelModules=yes',
     'ProtectControlGroups=yes',
     'LockPersonality=yes',
-    `InaccessiblePaths=-${manifest.vespiaryHome} -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml -${layout.root}/config -${layout.root}/orders`,
+    `InaccessiblePaths=-${manifest.vespiaryHome} -/run/vespiary-agent -/run/vespiary-signer -/run/postgresql -/etc/vespiary/bootstrap.yaml -${layout.root}/config -${layout.root}/orders`,
     '',
   ].join('\n');
 };

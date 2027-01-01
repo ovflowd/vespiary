@@ -21,14 +21,16 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
 import { agentStreams } from './agent-streams.mjs';
-import { checkFolders, checkParent } from './check-environment.mjs';
+import { addCheckFolders } from './check-environment.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
+import { giveWay } from './give-way.mjs';
 import { fixEnvironment, jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { jobCommand } from './job-sandbox.mjs';
+import { withLastWords } from './last-words.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { maskResultFile } from './result-file.mjs';
 import { tendLogin } from './review-account.mjs';
@@ -314,28 +316,6 @@ const openLog = ({ files, mask, mode }, collector, stack) => {
 };
 
 /**
- * Reviews have their own sandbox and temporary home.
- * @param {LaunchSpec} spec - The launch
- * @returns {number | boolean | { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | null}
- * A truthy result when check or setup execution needs dedicated directories.
- */
-const needsCheckFolders = spec =>
-  spec.gate ||
-  spec.checks?.length ||
-  (spec.setup && !spec.review && !spec.setup.reviewInstall);
-
-/**
- * @param {WrapperRun} run - The launch, which gets the folders
- * @param {AsyncDisposableStack} stack - Removes them with the run
- */
-const addCheckFolders = async (run, stack) => {
-  if (needsCheckFolders(run.spec)) {
-    const parent = await checkParent(run.files.dir);
-    run.checkDirs = await checkFolders(parent, stack);
-  }
-};
-
-/**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
  *
@@ -403,7 +383,8 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  return { exit, setupError, gateFailureSummary, reason: supervisor.reason };
+  const reason = await supervisor.settled();
+  return { exit, setupError, gateFailureSummary, reason };
 };
 
 /**
@@ -453,21 +434,15 @@ const startRun = async options => {
 };
 
 /**
- * `vespiary exec-wrapper --job <id>`: runs one job's agent detached from the
- * daemon. Runs the project's setup command first when the launch asks for it,
- * streams the agent's stdout into `output.jsonl`, parses usage, session and
- * result from it with the provider's parser, and finally writes `status.json`
- * atomically. The daemon only ever reads these files, so it can restart at any
- * time.
+ * One job from its launch file to its status.
  *
  * @param {{ jobId: string, home: string, env?: NodeJS.ProcessEnv,
- * statusKey?: string }} options - The job, Vespiary's home, the agent env, and
- * the key of the status. Only this process and the daemon have it: it goes into
- * no file and no environment of the job
- * @returns {Promise<number>} The agent's exit code (1 when it could not run)
+ * statusKey?: string }} options - As for the wrapper
+ * @returns {Promise<number>} The agent's exit code
  */
-export const runExecWrapper = async options => {
+const wrapJob = async options => {
   const startedAt = Date.now();
+  giveWay();
   const run = await startRun(options);
   const { files, mode } = run;
   const { ended, output } = await collectJobOutput(run, runChildren);
@@ -491,6 +466,9 @@ export const runExecWrapper = async options => {
   const outcome = describeExit(run, ended, output);
   recordGate(run, ended, output, outcome);
   outcome.checkRuns = run.checkRuns;
+  if (run.leftOut?.length) {
+    outcome.checksLeftOut = run.leftOut;
+  }
   if (run.mergeReport) {
     outcome.mergeReport = run.mergeReport;
     outcome.checkProblems = run.checkProblems;
@@ -519,3 +497,19 @@ export const runExecWrapper = async options => {
   }
   return ended.exit.code ?? 1;
 };
+
+/**
+ * `vespiary exec-wrapper --job <id>`: runs one job's agent detached from the
+ * daemon. Runs the project's setup command first when the launch asks for it,
+ * streams the agent's stdout into `output.jsonl`, parses usage, session and
+ * result from it with the provider's parser, and finally writes `status.json`
+ * atomically. The daemon only ever reads these files, so it can restart at any
+ * time.
+ *
+ * @param {{ jobId: string, home: string, env?: NodeJS.ProcessEnv,
+ * statusKey?: string }} options - The job, Vespiary's home, the agent env, and
+ * the key of the status. Only this process and the daemon have it: it goes into
+ * no file and no environment of the job
+ * @returns {Promise<number>} The agent's exit code (1 when it could not run)
+ */
+export const runExecWrapper = withLastWords(wrapJob);

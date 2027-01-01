@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import { hasErrorCode } from '#core/errors.mjs';
-import { runsAgents } from '#services/nodes.mjs';
+import { dashboardJobs, runsAgents } from '#services/nodes.mjs';
+
+import { ownLimits } from './node-limits.mjs';
 
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -16,17 +18,19 @@ const count = z.number().int().min(0).max(1000);
  */
 const jobCapacitySchema = z.object({
   limit: count.nullable(),
-  source: z.enum(['capabilities', 'node', 'settings']),
+  source: z.enum(['capabilities', 'dashboard', 'node', 'settings']),
   node: count.nullable(),
   settings: count.nullable(),
+  dashboard: count.optional(),
   runnerSlots: count,
 });
 
 /**
  * How many jobs a node runs at once, and where the number comes from: none
- * without the `agents` capability, else its own `cluster.capacity` when its
- * config sets one, else `swarm.maxConcurrentJobs` of the settings it reads,
- * less the runner slots running on it, which share its capacity.
+ * without the `agents` capability, else what the dashboard set for this node,
+ * else its own `cluster.capacity` when its config sets one, else
+ * `swarm.maxConcurrentJobs` of the settings it reads, less the runner slots
+ * running on it, which share its capacity.
  *
  * @param {object} input - What decides it
  * @param {boolean} input.agents - The node has the `agents` capability
@@ -34,20 +38,29 @@ const jobCapacitySchema = z.object({
  * @param {number | null} input.settings - `swarm.maxConcurrentJobs` of the
  * settings it reads, or null when unknown here
  * @param {number} [input.runnerSlots] - Runner slots running on it
+ * @param {number} [input.dashboard] - What the dashboard set for this node
  * @returns {JobCapacity} The limit and where it comes from
  */
-export const jobCapacity = ({ agents, node, settings, runnerSlots = 0 }) => {
-  const parts = { node, settings, runnerSlots };
+export const jobCapacity = ({
+  agents,
+  node,
+  settings,
+  runnerSlots = 0,
+  dashboard,
+}) => {
+  const set = dashboard === undefined ? {} : { dashboard };
+  const parts = { node, settings, runnerSlots, ...set };
 
   if (!agents) {
     return { limit: 0, source: 'capabilities', ...parts };
   }
 
-  const total = node ?? settings;
+  const total = dashboard ?? node ?? settings;
+  const own = node === null ? 'settings' : 'node';
 
   return {
     limit: total === null ? null : Math.max(total - runnerSlots, 0),
-    source: node === null ? 'settings' : 'node',
+    source: dashboard === undefined ? own : 'dashboard',
     ...parts,
   };
 };
@@ -57,10 +70,13 @@ export const jobCapacity = ({ agents, node, settings, runnerSlots = 0 }) => {
  * login rule counts it: 0 without `agents`, null when unknown.
  *
  * @param {JobCapacity} capacity - The node's capacity
- * @returns {number | null} `cluster.capacity`, else `swarm.maxConcurrentJobs`
+ * @returns {number | null} The dashboard's number for the node, else
+ * `cluster.capacity`, else `swarm.maxConcurrentJobs`
  */
 export const jobTotal = capacity =>
-  capacity.source === 'capabilities' ? 0 : (capacity.node ?? capacity.settings);
+  capacity.source === 'capabilities'
+    ? 0
+    : (capacity.dashboard ?? capacity.node ?? capacity.settings);
 
 /**
  * Whether this node's row says it runs agents. A node not registered yet
@@ -96,12 +112,14 @@ export const ownJobCapacity = async ctx => {
   const agents = await agentsEnabled(ctx);
   const swarm = await ctx.services.settings.get('swarm');
   const runnerSlots = await ctx.services.runners.slotsInUse(ctx.nodeId);
+  const { set } = await ownLimits(ctx);
 
   return jobCapacity({
     agents,
     node: ctx.config.cluster.capacity,
     settings: swarm.maxConcurrentJobs,
     runnerSlots,
+    dashboard: set.jobs,
   });
 };
 
@@ -134,6 +152,7 @@ export const viewedJobCapacity = (node, known) => {
     node: node.capacity,
     settings: known.settings,
     runnerSlots: known.runnerSlots,
+    dashboard: dashboardJobs(node),
   });
 };
 
@@ -167,6 +186,10 @@ const jobCapacitySource = capacity => {
     return 'no agents capability';
   }
 
+  if (capacity.source === 'dashboard') {
+    return `set in the dashboard${lessSlots(capacity, capacity.dashboard ?? null)}`;
+  }
+
   return capacity.source === 'node'
     ? `cluster.capacity${lessSlots(capacity, capacity.node)}`
     : `swarm.maxConcurrentJobs${lessSlots(capacity, capacity.settings)}`;
@@ -187,7 +210,10 @@ export const jobCapacityText = capacity => {
   }
 
   const paused =
-    capacity.source === 'settings' && capacity.settings === 0 ? ', paused' : '';
+    (capacity.source === 'settings' && capacity.settings === 0) ||
+    (capacity.source === 'dashboard' && capacity.dashboard === 0)
+      ? ', paused'
+      : '';
 
   return `${capacity.limit} (${jobCapacitySource(capacity)}${paused})`;
 };

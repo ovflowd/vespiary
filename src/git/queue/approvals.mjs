@@ -11,14 +11,14 @@ import {
 } from '#services/landing-rules.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
+import { ORCHESTRATOR } from './constants.mjs';
 import { givenOn, ofThisVersion } from './entry-approvals.mjs';
-import { grantCovers } from './grant-cover.mjs';
 import { replaced } from './range-approval.mjs';
+import { isTokenProof, tokenStands } from './token-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Person, Approval as Request } from '#services/types.d.ts' */
 /** @import { Approval, Entry, Lane } from './types.d.ts' */
-/** @import { Policy } from './grant-cover.mjs' */
 /** @typedef {{denied?:string,own?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} Judged */
@@ -204,12 +204,38 @@ export const mayApprove = async (ctx, lane, entry, actor) => {
     : right;
 };
 
+/** @param {Pick<Lane,'entries'>} lane - Current queue
+ * @param {Entry} entry - Its work
+ * @returns {Entry[]} The work and what it continues or repairs */
+export const partsOf = (lane, entry) => {
+  // A removed round is never linked to the next one, but shares its series.
+  const earlier = lane.entries.filter(
+    row => row.series && row.series === entry.series && row.id < entry.id
+  );
+  return [entry, ...replaced(lane, entry), ...earlier];
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Owned} lane - Queue of the entry
+ * @param {Entry} entry - Tested work
+ * @param {Approval} approval - One of its approvals
+ * @returns {Promise<boolean>} Whether the passkey or token it was given with still holds it */
+const proofStands = async (ctx, lane, entry, approval) => {
+  if (isTokenProof(approval.passkey)) {
+    const parts = partsOf(lane, entry);
+    const stands = await tokenStands(ctx, lane, parts, approval);
+    return stands;
+  }
+  const stands = await passkeyStands(ctx, approval);
+  return stands;
+};
+
 /** Every approval that counts now, checked again each time.
  * @param {ModuleContext} ctx - Daemon
  * @param {Owned} lane - Queue of the entry
  * @param {Entry} entry - Tested work
  * @param {Approval[]} [held] - Which of its approvals to judge
- * @returns {Promise<{kept:Approval[],lost:boolean}>} Those that count, and whether one stopped because its giver lost the right or the passkey */
+ * @returns {Promise<{kept:Approval[],lost:boolean}>} Those that count, and whether one stopped because its giver lost the right, the passkey or the token */
 export const countedApprovals = async (
   ctx,
   lane,
@@ -221,7 +247,7 @@ export const countedApprovals = async (
   let lost = false;
   for (const approval of held) {
     const right = await landingRight(ctx, lane, entry, approval.by);
-    const keyed = await passkeyStands(ctx, approval);
+    const keyed = await proofStands(ctx, lane, entry, approval);
     if (!right.denied && keyed) {
       kept.push(approval);
     } else {
@@ -249,32 +275,6 @@ const answerOf = request => {
     held: denied || other || request.dismissed === true,
     no: denied || (decision && other),
   };
-};
-
-/** @param {ModuleContext} ctx - Daemon
- * @param {string} jobId - Work
- * @returns {Promise<Request[]>} Every answered request about it, so none drops out behind newer ones */
-const answersTo = async ({ services }, jobId) => {
-  const query = { jobId, state: /** @type {const} */ ('decided'), limit: 200 };
-  let page = await services.approvals.list(query);
-  const all = [...page];
-  while (page.length === query.limit) {
-    const before = page.at(-1)?.id;
-    page = await services.approvals.list({ ...query, before });
-    all.push(...page);
-  }
-  return all;
-};
-
-/** @param {Judged} lane - Current queue
- * @param {Entry} entry - Its work
- * @returns {Entry[]} The work and what it continues or repairs */
-const partsOf = (lane, entry) => {
-  // A removed round is never linked to the next one, but shares its series.
-  const earlier = lane.entries.filter(
-    row => row.series && row.series === entry.series && row.id < entry.id
-  );
-  return [entry, ...replaced(lane, entry), ...earlier];
 };
 
 /** @param {Judged} lane - Current queue
@@ -313,17 +313,19 @@ const roundsOf = (lane, entry) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Queue of the request
  * @param {Entry} entry - Its work
- * @returns {Promise<{all:string[],vetoes:string[]}>} Everyone, who each stop a
- * standing approval, and the people who said no, who stop every approval */
+ * @returns {Promise<{all:string[],vetoes:string[],latest:Record<string,number>}>}
+ * Everyone, who each stop a standing approval, the people who said no, who stop
+ * every approval, and when each of everyone last answered so */
 export const turnedDownBy = async (ctx, lane, entry) => {
-  /** @type {Set<string>} */
-  const all = new Set();
+  /** @type {Map<string,number>} */
+  const latest = new Map();
   /** @type {Set<string>} */
   const vetoes = new Set();
   const { parts, liftedAt } = roundsOf(lane, entry);
+  const ids = [...parts].map(({ id }) => id);
+  const answers = await ctx.services.approvals.answersTo(ids);
   for (const part of parts) {
-    const answered = await answersTo(ctx, part.id);
-    for (const request of answered) {
+    for (const request of answers.filter(({ jobId }) => jobId === part.id)) {
       const { deciderPersonId, decidedBy, decidedAt } = request;
       const by = deciderPersonId
         ? `person:${deciderPersonId}`
@@ -334,14 +336,18 @@ export const turnedDownBy = async (ctx, lane, entry) => {
         decisionDetail(request).landing?.base === lane.base &&
         Number(decidedAt) > liftedAt(part, by)
       ) {
-        all.add(by);
+        latest.set(by, Math.max(latest.get(by) ?? 0, Number(decidedAt)));
         if (no && by.startsWith('person:')) {
           vetoes.add(by);
         }
       }
     }
   }
-  return { all: [...all], vetoes: [...vetoes] };
+  return {
+    all: [...latest.keys()],
+    vetoes: [...vetoes],
+    latest: Object.fromEntries(latest),
+  };
 };
 
 /** A standing approval ends with the rule it was given under, the right of its
@@ -373,61 +379,6 @@ export const grantState = async (ctx, lane) => {
     : 'rules';
 };
 
-/** Every approval of an entry as it stands now, and what is still missing.
- * @param {ModuleContext} ctx - Daemon
- * @param {Judged} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @param {Policy} policy - Queue requirements
- * @returns {Promise<{ kept: Approval[]; people: string[]; covers: string | undefined; granted: string | undefined; turned: string[]; vetoes: string[]; count: number; needed: number; }>} The counted approvals, who gave them and what is missing.
- */
-export const tally = async (ctx, lane, entry, policy) => {
-  const { kept } = await countedApprovals(ctx, lane, entry);
-  let covers = grantCovers(lane, entry, ctx.clock.now(), policy);
-  if (covers) {
-    const state = await grantState(ctx, lane);
-    if (state !== 'stands') {
-      covers = undefined;
-    }
-  }
-  const { all: turned, vetoes } = await turnedDownBy(ctx, lane, entry);
-  const granted = turned.length ? undefined : covers;
-  // Read last, so a rule raised in this moment already holds the landing.
-  const { minApprovals } = await rulesFor(ctx, lane);
-  const people = kept.map(({ by }) => by);
-  const count = new Set(granted ? [...people, granted] : people).size;
-
-  return {
-    kept,
-    people,
-    covers,
-    granted,
-    turned,
-    vetoes,
-    count,
-    needed: minApprovals,
-  };
-};
-
-/** Who allows an entry to land: the last of enough people, else whoever's
- * standing approval completes the number.
- * @param {ModuleContext} ctx - Daemon
- * @param {Judged} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @param {Policy} policy - Queue requirements
- * @returns {Promise<string|undefined>} Nobody if it needs a decision */
-export const approver = async (ctx, lane, entry, policy) => {
-  const { people, granted, vetoes, count, needed } = await tally(
-    ctx,
-    lane,
-    entry,
-    policy
-  );
-  if (vetoes.length || count < needed) {
-    return;
-  }
-  return people.length >= needed ? people.at(-1) : granted;
-};
-
 /** Mark an entry that enough people approved.
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Current queue
@@ -454,10 +405,13 @@ export const settle = async (ctx, lane, entry) => {
  * @returns {Promise<string[]>} Their names */
 export const namesOf = async ({ services }, actors) => {
   const people = await services.people.list();
-  return actors.map(
-    actor =>
-      people.find(({ id }) => actor === `person:${id}`)?.name ?? String(actor)
-  );
+  return actors.map(actor => {
+    if (actor === ORCHESTRATOR) {
+      return 'the orchestrator';
+    }
+    const found = people.find(({ id }) => actor === `person:${id}`);
+    return found?.name ?? String(actor);
+  });
 };
 
 /** A passkey id is nobody's business but the queue's.

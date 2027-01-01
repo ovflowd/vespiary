@@ -19,6 +19,7 @@ import { guardList } from '../checkout-list.mjs';
 import {
   GIT_TIMEOUTS,
   JAIL_GIT_DEFAULTS as DEFAULTS,
+  DURABLE_WRITES_ARGS as DURABLE,
   SANDBOX_PROBE_STDERR_MAX,
 } from '../constants.mjs';
 import { gitConflict } from '../git-said.mjs';
@@ -392,7 +393,7 @@ export const jailed = async (args, options) => {
   try {
     const timeoutMs = options.timeoutMs ?? GIT_TIMEOUTS.default;
     const plain = command === 'config' || command === 'maintenance';
-    const git = ['git', ...(plain ? [] : DEFAULTS), ...args];
+    const git = ['git', ...(plain ? DURABLE : DEFAULTS), ...args];
     const argv = found.argv ?? git;
     const env = { ...BASE_ENV, ...variables, ...found.env };
     if (isSeparate(command, at, more.place)) {

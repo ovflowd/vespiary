@@ -1,0 +1,13 @@
+
+ RUN  v5.1.2 /work/shop
+
+ ❯ hook/a.test.mjs (2 tests | 1 failed) 4ms
+   ❯ s (1)
+     ✓ x 1ms
+   × y 0ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  06:00:00
+   Duration  120ms (transform 52%, import 26%, tests 13%, worker 10%)
+

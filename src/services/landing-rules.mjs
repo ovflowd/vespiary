@@ -7,7 +7,9 @@ import { repositoryOf } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { compareVersions, lineOf } from '#updates/versions.mjs';
 
-import { landingApprovers } from './landing-approvers.mjs';
+import { leaveOutAloneWords } from './check-steps.mjs';
+import { assertReachable } from './landing-approvers.mjs';
+import { ownSwitch } from './orchestrator-switch.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { projectRules } from '#config/sections/landing.mjs' */
@@ -38,8 +40,14 @@ const looser = {
   minApprovals: (a, b) => a < b,
   /** @type {(a: boolean, b: boolean) => boolean} */
   countOwnApprovals: (a, b) => a && !b,
+  /** @type {(a: boolean, b: boolean) => boolean} */
+  orchestratorApproves: (a, b) => a && !b,
 };
-const STRICTEST = { minApprovals: 5, countOwnApprovals: false };
+const STRICTEST = {
+  minApprovals: 5,
+  countOwnApprovals: false,
+  orchestratorApproves: false,
+};
 const KEYS = /** @type {(keyof Rules)[]} */ (Object.keys(looser));
 
 /** @param {keyof Rules} key - A rule
@@ -60,8 +68,8 @@ export const loosensDefaults = (before, after) =>
  * later, so setting any but the strictest counts as loosening. It outlives a
  * looser one too, so removing a value equal to the default counts as well.
  * @param {Rules} defaults - Rules of all projects
- * @param {OwnRules} [before] - What the project set
- * @param {OwnRules} [after] - What it would set
+ * @param {Partial<Rules>} [before] - What the project set
+ * @param {Partial<Rules>} [after] - What it would set
  * @returns {boolean} Whether the project's values loosen the rules.
  */
 export const loosensProject = (defaults, before = {}, after = {}) =>
@@ -105,14 +113,10 @@ export const olderMembers = nodes =>
 /** A release before this rule would land on one approval, so the number can
  * only go up once every member that may lead keeps to it.
  * @param {ServiceDeps} deps - The store
- * @param {number} wanted - The new minimum */
-const assertEnough = async (deps, wanted) => {
-  const people = await landingApprovers(deps);
-  if (wanted > Math.max(1, people.length)) {
-    throw invalid(
-      `Only ${people.length} ${people.length === 1 ? 'person' : 'people'} can approve landings, so ${wanted} approvals can never be reached`
-    );
-  }
+ * @param {number} wanted - The new minimum
+ * @param {LandingChange['project']} project - The one project, if it is for one */
+const assertEnough = async (deps, wanted, project) => {
+  await assertReachable(deps, wanted, project);
   const nodes = await deps.store.all(
     'SELECT name, role, version FROM nodes ORDER BY name'
   );
@@ -130,8 +134,8 @@ const assertEnough = async (deps, wanted) => {
  * @param {Rules} rules - As they would be
  * @returns {string} The rules as a phrase.
  */
-const inWords = ({ minApprovals, countOwnApprovals }) =>
-  `${minApprovals} ${minApprovals === 1 ? 'approval' : 'approvals'} needed, approvals of people who had a part ${countOwnApprovals ? 'count' : 'do not count'}`;
+const inWords = ({ minApprovals, countOwnApprovals, orchestratorApproves }) =>
+  `${minApprovals} ${minApprovals === 1 ? 'approval' : 'approvals'} needed, approvals of people who had a part ${countOwnApprovals ? 'count' : 'do not count'}${orchestratorApproves ? ', the orchestrator may approve' : ''}`;
 
 /** Only a caller that can ask an owner for their passkey passes `confirm`.
  * @param {((change: LandingChange & {sentence: string}) => Promise<void>) | undefined} confirm - Asks
@@ -155,7 +159,7 @@ export const assertRuleChange = async (
 ) => {
   const { before, after, project } = change;
   if (after.minApprovals > before.minApprovals) {
-    await assertEnough(deps, after.minApprovals);
+    await assertEnough(deps, after.minApprovals, project);
   }
   if (!loosens) {
     return;
@@ -167,17 +171,31 @@ export const assertRuleChange = async (
   await askOwner(confirm, { ...change, sentence });
 };
 
+/** @param {Rules} defaults - Rules of all projects
+ * @param {Record<string, any>|undefined} overrides - A project's overrides
+ * @param {boolean} [own] - Its own switch for the orchestrator
+ * @returns {Rules} What applies to the project, the switch included */
+const appliesTo = (defaults, overrides, own) => ({
+  ...resolveRules(defaults, overrides),
+  orchestratorApproves: own ?? defaults.orchestratorApproves,
+});
+
 /** A project's own rule goes with it, so taking the project away is for
- * owners, like taking the rule back.
+ * owners, like taking the rule back. A switch that is off goes too.
  *
  * @param {Rules} defaults - Rules of all projects
- * @param {{ name: string, providerOverrides: Record<string, any> }} project - The project
- * @param {{ what: string, confirm?: ConfirmLoosening }} write - How it goes */
-const assertTakenAway = async (defaults, project, { what, confirm }) => {
-  const { name, providerOverrides } = project;
-  if (loosensProject(defaults, providerOverrides.rules)) {
+ * @param {{ id: string, name: string, providerOverrides: Record<string, any> }} project - The project
+ * @param {{ deps: ServiceDeps, what: string, confirm?: ConfirmLoosening }} write - How it goes */
+const assertTakenAway = async (defaults, project, write) => {
+  const { id, name, providerOverrides } = project;
+  const { deps, what, confirm } = write;
+  const own = await ownSwitch(deps, id);
+  const before = appliesTo(defaults, providerOverrides, own);
+  const switchedOn =
+    defaults.orchestratorApproves && !before.orchestratorApproves;
+  if (switchedOn || loosensProject(defaults, providerOverrides.rules)) {
     await askOwner(confirm, {
-      before: resolveRules(defaults, providerOverrides),
+      before,
       after: defaults,
       project: { id: null, name },
       sentence: `${what}, which has a landing approval rule of its own`,
@@ -185,8 +203,8 @@ const assertTakenAway = async (defaults, project, { what, confirm }) => {
   }
 };
 
-/** Two projects on one repository push to the same branches, so a new one there
- * may not ask for less than another without an owner.
+/** Two projects on one repository push to the same branches, so none there may
+ * come to ask for less than another without an owner.
  *
  * @param {ServiceDeps} deps - The store, inside the write
  * @param {{ id: string | null, name: string, source: string, rules: Rules }} project - As it would be
@@ -201,11 +219,13 @@ const assertBeside = async (deps, project, { defaults, confirm }) => {
     if (other.id === id || repositoryOf(String(other.source)) !== repository) {
       continue;
     }
-    const theirs = resolveRules(
+    const own = await ownSwitch(deps, String(other.id));
+    const theirs = appliesTo(
       defaults,
       /** @type {Record<string, any>} */ (
         fromJson(other.provider_overrides, {})
-      )
+      ),
+      own
     );
     if (loosensDefaults(theirs, rules)) {
       await askOwner(confirm, {
@@ -229,9 +249,30 @@ const assertRepository = async (deps, current, next, write) => {
   const { defaults, confirm } = write;
   if (current && repositoryOf(current.source) !== repositoryOf(next.source)) {
     const what = `Move the project ${current.name} to another repository`;
-    await assertTakenAway(defaults, current, { what, confirm });
+    await assertTakenAway(defaults, current, { deps, what, confirm });
   }
   await assertBeside(deps, { ...next, id: current?.id ?? null }, write);
+};
+
+/** Letting a check be left out of work that lands without a person is
+ * confirmed as a loosening, here also for writers that ask nothing themselves,
+ * such as a seed.
+ * @param {{ providerOverrides?: Record<string, any> }} data - What is written
+ * @param {Project | null} current - The project, none for a new one
+ * @param {{ before: Rules, after: Rules, project: { id: string | null, name: string }, confirm?: ConfirmLoosening }} write - The write */
+const assertLeftOutAlone = async (data, current, { confirm, ...change }) => {
+  const words = leaveOutAloneWords(
+    change.project.name,
+    current?.providerOverrides,
+    data.providerOverrides
+  );
+  if (words) {
+    await askOwner(confirm, {
+      ...change,
+      ownRule: current !== null,
+      sentence: words.replace(/^./, start => start.toUpperCase()),
+    });
+  }
 };
 
 /**
@@ -249,25 +290,41 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
   const before = current?.providerOverrides;
   const after = data.providerOverrides ?? before;
   const project = current ?? { id: null, name: String(data.name) };
+  // A write of the project never changes its switch, and a new one has none.
+  const own = await ownSwitch(deps, String(current?.id));
+  const applied = appliesTo(defaults, before, own);
+  const rules = appliesTo(defaults, after, own);
 
   await assertRuleChange(deps, {
-    before: resolveRules(defaults, before),
-    after: resolveRules(defaults, after),
+    before: applied,
+    after: rules,
     project,
     loosens: loosensProject(
       defaults,
       /** @type {OwnRules | undefined} */ (before?.rules),
       /** @type {OwnRules | undefined} */ (after?.rules)
     ),
+    ownRule: current !== null,
+    confirm,
+  });
+  await assertLeftOutAlone(data, current, {
+    before: applied,
+    after: rules,
+    project,
     confirm,
   });
 
   const kind = current?.sourceKind ?? data.sourceKind;
-  if (kind === 'git' && data.source && data.source !== current?.source) {
-    const { name } = project;
-    const rules = resolveRules(defaults, after);
+  if (kind !== 'git') {
+    return;
+  }
+  const { name } = project;
+  if (data.source && data.source !== current?.source) {
     const next = { name, source: data.source, rules };
     await assertRepository(deps, current, next, { defaults, confirm });
+  } else if (current && loosensDefaults(applied, rules)) {
+    const next = { id: current.id, name, source: current.source, rules };
+    await assertBeside(deps, next, { defaults, confirm });
   }
 };
 
@@ -282,5 +339,43 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
 export const assertProjectRemoval = async (deps, project, confirm) => {
   const defaults = await deps.settings.get('landing');
   const what = `Delete the project ${project.name}`;
-  await assertTakenAway(defaults, project, { what, confirm });
+  await assertTakenAway(defaults, project, { deps, what, confirm });
+};
+
+/**
+ * Turning the orchestrator on for a project lets waiting work land, so that
+ * takes a passkey. Turning it off only tightens.
+ *
+ * @param {ServiceDeps & { settings: SettingsService }} deps - Project services, inside the write
+ * @param {Project} project - The project
+ * @param {boolean | null} next - Its own value, null to follow the default
+ * @param {ConfirmLoosening} [confirm] - Asks an owner for their passkey
+ * @returns {Promise<void>}
+ */
+export const assertSwitchChange = async (deps, project, next, confirm) => {
+  const defaults = await deps.settings.get('landing');
+  const own = await ownSwitch(deps, project.id);
+  const overrides = project.providerOverrides;
+  const before = appliesTo(defaults, overrides, own);
+  const after = appliesTo(defaults, overrides, next ?? undefined);
+  // A value of its own stays on when the default is turned off later.
+  const pinned = next === true && own !== true;
+  // An "off" of its own holds when the default is turned on later, so taking
+  // it away is for owners, like any own value.
+  const unpinned = next === null && own === false;
+
+  await assertRuleChange(deps, {
+    before,
+    after,
+    project,
+    ownRule: true,
+    loosens: pinned || unpinned || loosensDefaults(before, after),
+    confirm,
+  });
+
+  if (project.sourceKind === 'git' && loosensDefaults(before, after)) {
+    const { id, name, source } = project;
+    const beside = { id, name, source, rules: after };
+    await assertBeside(deps, beside, { defaults, confirm });
+  }
 };

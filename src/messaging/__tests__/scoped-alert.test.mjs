@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { inboxOf } from '#services/notifications.mjs';
+import { proveAccounts } from '#test/proven.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { OUTBOX_NAMESPACE } from '../constants.mjs';
@@ -90,6 +91,7 @@ for (const platform of /** @type {const} */ (['telegram', 'discord'])) {
         permissions: { actions: ['ask', 'request'], projects: [project.id] },
         identities: { [platform]: ['456'] },
       });
+      await proveAccounts(services, allowed.id, h.store);
       await services.people.update('Bob', {
         permissions: { actions: ['ask', 'approve'], projects: [] },
         identities: { [platform]: ['789'] },

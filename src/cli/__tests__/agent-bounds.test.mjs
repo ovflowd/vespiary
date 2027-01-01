@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  chmod,
   mkdir,
   readFile,
   readdir,
@@ -17,6 +18,7 @@ import * as constants from '../constants.mjs';
 
 // An install as root, into a directory of its own.
 const temp = await tempDirectory('agent-bounds-');
+const uid = process.getuid?.() ?? 0;
 const root = temp.path;
 after(async () => {
   mock.restoreAll();
@@ -44,28 +46,35 @@ const CLOSED =
  *
  * @param {Record<string, string>} [commands] - What stands in for commands
  * @param {{host: string, port: number}} [listen] - Daemon address
+ * @param {string} [home] - The data directory
  * @returns {Promise<string[]>} The hints
  */
 const install = async (
-  commands = {},
-  listen = { host: '127.0.0.1', port: 7700 }
+  { setpriv = OPEN, enters = '0', ...commands } = {},
+  listen = { host: '127.0.0.1', port: 7700 },
+  home = '/srv/vespiary'
 ) => {
   const bin = await fakeBin(root, {
-    getent:
-      'case "$2" in vespiary-agent) echo "$2:x:990:990::/nonexistent:/bin/false" ;; *) echo "$2:x:980:980::/srv/vespiary:/bin/sh" ;; esac',
+    getent: `case "$1 $2" in
+"passwd vespiary-agent") echo "$2:x:990:990::/nonexistent:/bin/false" ;;
+passwd*) echo "$2:x:${uid}:980::/srv/vespiary:/bin/sh" ;;
+*) echo "$2:x:980:" ;;
+esac`,
     systemctl: `case "$*" in
 show*) echo loaded ;;
 daemon-reload) ls "${units}" > "${root}/reloaded" ;;
 "is-active user@990.service") test -e "${root}/active" ;;
 esac`,
     crontab: 'echo "no crontab for vespiary-agent" >&2; exit 1',
-    setpriv: OPEN,
+    // The install tries the folders whose mode keeps the agent user out, such
+    // as a private home above this checkout.
+    setpriv: `case "$*" in *" test -x "*) exit ${enters} ;; esac\n${setpriv}`,
     ...commands,
   });
   const { hints } = await installService({
     scope: 'system',
     user: 'vespiary',
-    home: '/srv/vespiary',
+    home,
     listen,
     env: { PATH: `${bin}:/usr/bin:/bin` },
     resolvConf: join(etc, 'resolv.conf'),
@@ -182,6 +191,29 @@ describe('what the agent user starts outside its unit', () => {
     assert.ok(hints.some(hint => hint.includes('from cron and at')));
     const unit = await read('systemd/system/vespiary.service');
     assert.match(unit, /^\[Unit\]/);
+  });
+
+  it('gets the command that lets it in, and no units, where a folder keeps it out', async () => {
+    const closed = join(root, 'people');
+    const home = join(closed, '.local', 'share', 'vespiary');
+    await mkdir(home, { recursive: true });
+    // Its group writes it: the daemon's group is to pass through only.
+    await chmod(closed, 0o770);
+    const listen = { host: '127.0.0.1', port: 7700 };
+
+    await assert.rejects(
+      install({ enters: '1' }, listen, home),
+      error =>
+        error instanceof Error &&
+        error.message.includes('vespiary-agent cannot pass through') &&
+        /chgrp vespiary .*people.* && chmod g=x .*people/.test(error.message)
+    );
+    const files = await readdir(units);
+    assert.deepEqual(files, []);
+    // An access list can let the agent user in where the mode does not.
+    await install({}, listen, home);
+    const unit = await read('systemd/system/vespiary-agent@.service');
+    assert.match(unit, /^User=vespiary-agent$/m);
   });
 
   it('gets nothing from an install that is refused for its nameserver', async () => {

@@ -60,14 +60,18 @@ it('pins the push activity and invalidates on a later not-found response', async
     expiresAt: null,
   };
   const protection = { type: /** @type {const} */ ('github'), api };
-  const observer = watchPush(t.services, project.id, 'j_test', {
-    pushProject: { ...project, protection },
-    transport: account,
-    identity: null,
-    signing: null,
-    notes: [],
-    tools: null,
-  });
+  const observer = watchPush(
+    t.services,
+    { projectId: project.id, jobId: 'j_test', now: t.clock.now },
+    {
+      pushProject: { ...project, protection },
+      transport: account,
+      identity: null,
+      signing: null,
+      notes: [],
+      tools: null,
+    }
+  );
   assert.ok(observer);
   const started = Date.now();
   const fake = createFakeHost({

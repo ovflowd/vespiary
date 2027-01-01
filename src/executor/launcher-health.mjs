@@ -3,12 +3,34 @@
  * ready, and not again while it is: the launcher can go away in between, or
  * after it answered and before the node was ready. A launch finds that out.
  */
+import { hookEntry } from '#security/hook-entry.mjs';
+
 import { requestAgent } from './isolation.mjs';
 
 /** @import { AgentReply, AgentRequest, ExecutorRuntime } from './types.d.ts' */
 
 /** A launch that got no answer from a launcher that gives none at all. */
 export class LauncherAway extends Error {}
+
+/** A launch that how this node is set up stops, whatever the job. */
+export class LaunchBlocked extends LauncherAway {}
+
+/**
+ * The hook links Claude jobs need, set up as for a launch.
+ *
+ * @param {string} home - Vespiary's home
+ * @throws {LaunchBlocked} When a folder on the way is not safe
+ */
+export const assertHooks = home => {
+  try {
+    hookEntry(home);
+  } catch (error) {
+    throw new LaunchBlocked(
+      `${/** @type {Error} */ (error).message}. Make root or the daemon's user its owner, and take write access from its group and others (chmod go-w)`,
+      { cause: error }
+    );
+  }
+};
 
 /**
  * Asks the launcher who it runs as, and stops leasing where it gives no
@@ -64,6 +86,10 @@ export const askToLaunch = async (runtime, request, beforeStart) => {
     });
     return reply;
   } catch (error) {
+    const { cause } = /** @type {Error} */ (error);
+    if (cause instanceof LaunchBlocked) {
+      throw cause;
+    }
     if (answered) {
       throw error;
     }

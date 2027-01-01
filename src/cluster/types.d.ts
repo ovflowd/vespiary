@@ -17,6 +17,7 @@ import type {
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { ForwardView } from './forward-types.d.ts';
+import type { RecordBatch, UsageRecorder } from './record-types.d.ts';
 import type { TUNNEL_OPS } from './tunnel/protocol.mjs';
 import type {
   ClientTimings,
@@ -160,6 +161,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  /** Ids of projects whose clone the node found damaged: it takes none. */
+  heldProjects?: string[];
   signedOut?: string[];
   unavailable?: Record<string, string>;
   /** Most jobs of a provider the node runs at once (local models) */
@@ -176,6 +179,8 @@ export interface RemoteQueueClient {
   info(): Promise<PrimaryInfo>;
   /** Registers (or re-registers) this node and binds the token to its id. */
   join(info: JoinInfo): Promise<{ node: NodeInfo; primary: PrimaryInfo }>;
+  /** What this node keeps of the primary, given the digest it has. */
+  copy(have?: string): Promise<unknown>;
   /** Node liveness for the primary's registry, with the latest host stats. */
   nodeHeartbeat(update?: { stats?: Record<string, unknown> }): Promise<{
     draining: boolean;
@@ -185,6 +190,8 @@ export interface RemoteQueueClient {
     rules?: unknown;
     /** What it says of the accounts reported; older primaries omit it. */
     accounts?: unknown;
+    /** What its dashboard set for this node; older primaries omit it. */
+    limits?: unknown;
   }>;
   /** Sends the updates report; returns the pending request and a check. */
   smokeLease(): Promise<{ smoke: boolean }>;
@@ -230,8 +237,10 @@ export interface RemoteQueueClient {
   gitPublications(id: string, leaseToken: string): Promise<unknown>;
   /** Revokes the git tokens the primary minted for a job. */
   gitRelease(id: string, leaseToken: string): Promise<{ revoked: number }>;
-  usage: { record(input: unknown): Promise<string> };
-  samples: { record(input: unknown): Promise<string> };
+  /** Collects usage and samples into numbered batches. */
+  records: RecordBatch;
+  usage: UsageRecorder;
+  samples: RecordBatch['samples'];
 }
 
 /** `asleep`: silent, but runs nothing that needs it to be up (files only). */

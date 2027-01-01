@@ -20,6 +20,7 @@ import { control } from '#git/queue/control.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { processProject } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import {
   cleanupExecutors,
   createExecutorHarness,
@@ -111,7 +112,7 @@ async function fixture(t, policy, names, setupCommand) {
     );
     const evidence = { baseCommit: base, pushed: true, mergeBranch: name };
     await finish('Done', { ...evidence, commit: head });
-    await services.queue.enqueue(
+    const queued = await services.queue.enqueue(
       {
         project: p.id,
         title: 'review',
@@ -121,6 +122,7 @@ async function fixture(t, policy, names, setupCommand) {
       },
       { by: 'person:operator' }
     );
+    await asDaemonReview(h.store, queued.id);
     await finish('APPROVED', { baseCommit: head });
     await control(ctx, { action: 'add', id: job.id }, 'owner', true);
     ids.push(job.id);
@@ -165,7 +167,7 @@ async function fixture(t, policy, names, setupCommand) {
 }
 
 it('integrates, checks and lands a batch with a real executor', async t => {
-  const { source, until } = await fixture(
+  const { source, until, store } = await fixture(
     t,
     {
       batchSize: 3,
@@ -180,6 +182,14 @@ it('integrates, checks and lands a batch with a real executor', async t => {
     git(source, ['log', '--reverse', '--format=%s', 'main']).split('\n'),
     ['init', 'target', 'a', 'b', 'c']
   );
+  // Each check job says what it tested, and the primary keeps that.
+  const checks = await store.all(
+    "SELECT metadata FROM jobs WHERE created_by='merge-queue' AND title LIKE 'Check %'"
+  );
+  assert.ok(checks.length);
+  for (const { metadata } of checks) {
+    assert.match(JSON.parse(metadata).testedContent, /^[a-f0-9]{64}$/);
+  }
 });
 
 it('starts an integration queued before the upgrade at its base', async t => {

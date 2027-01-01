@@ -11,6 +11,30 @@ import {
 } from '../decisions.mjs';
 import { nudgeText } from '../messages.mjs';
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
+/** @import { TestServices } from '#test/types.d.ts' */
+
+/** @param {TestServices} t - Services
+ * @returns {OrchestratorRuntime} What detection reads of a runtime */
+const speaker = t =>
+  /** @type {OrchestratorRuntime} */ (
+    /** @type {unknown} */ ({
+      id: 'main',
+      identity: { actor: 'token:orchestrator' },
+      services: t.services,
+      clock: t.clock,
+      log: console,
+      kvGet: (/** @type {string} */ key) =>
+        t.services.kv.get('orchestrator', key),
+      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
+        t.services.kv.set('orchestrator', key, value),
+    })
+  );
+
+/** @param {TestServices} t - Services
+ * @returns {ReturnType<TestServices['services']['requests']['list']>} Questions
+ * of the orchestrator that wait for a person */
+const asked = t =>
+  t.services.requests.list({ status: 'open', waitingOn: 'human' });
 
 it('detects an unresolved decision at the end of the assistant turn', () => {
   for (const text of [
@@ -96,82 +120,67 @@ it('includes the chosen option and note in the orchestrator wake', () => {
   assert.match(wake, /"choice":"Tuesday","note":"After the freeze\."/u);
 });
 
-it('files a missed question once per completed turn and records its origin', async () => {
+it('asks a missed question as a request, once while it waits', async () => {
   await using t = await createTestServices();
-  const identity = { actor: 'token:orchestrator' };
-  const runtime = /** @type {OrchestratorRuntime} */ (
-    /** @type {unknown} */ ({
-      id: 'main',
-      identity,
-      services: t.services,
-      log: console,
-      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
-        t.services.kv.set('orchestrator', key, value),
-    })
-  );
+  const { requests, approvals } = t.services;
+  const runtime = speaker(t);
   const reply = {
     text: 'Extend the usage refresh review cap by one round?',
     turn: 'turn-1',
   };
   await detectDecision(runtime, reply);
-  const [first] = await t.services.approvals.pending();
+  const [first] = await asked(t);
   assert.ok(first);
-  assert.equal(first.detail.detected, true);
-  assert.equal(first.detail.context, reply.text);
-
-  await t.services.approvals.cancel(first.ref, { by: 'Owner' });
-  await detectDecision(runtime, reply);
-  const pending = await t.services.approvals.pending();
-  assert.deepEqual(pending, []);
-
+  assert.equal(first.kind, 'question');
+  assert.equal(first.text, reply.text);
   await detectDecision(runtime, { ...reply, turn: 'turn-2' });
-  const [second] = await t.services.approvals.pending();
-  assert.notEqual(second?.ref, first.ref);
+  const waiting = await asked(t);
+  assert.equal(waiting.length, 1);
+  const open = await approvals.pending();
+  assert.deepEqual(open, []);
+
+  await requests.reply(first.id, 'Yes', { by: 'Owner', agentOnly: false });
+  const answered = await requests.get(first.id);
+  assert.equal(answered.waitingOn, 'agent');
+  await requests.close(first.id, { by: 'token:orchestrator' });
+  // A restart forgets what it saw, and the screen still shows the question.
+  runtime.lastDetectedDecision = '';
+  await detectDecision(runtime, { ...reply, turn: 'turn-2' });
+  const none = await asked(t);
+  assert.deepEqual(none, []);
+  await detectDecision(runtime, { ...reply, turn: 'turn-3' });
+  const again = await asked(t);
+  assert.equal(again.length, 1);
+  // Nobody answered for a day, so it no longer holds back a new one.
+  t.clock.advance(86_400_000);
+  await detectDecision(runtime, { ...reply, turn: 'turn-4' });
+  const both = await asked(t);
+  assert.equal(both.length, 2);
 });
 
-it('leaves a plain question for a requester alone but files an owner question at the end of a turn', async () => {
+it('leaves a plain question for a requester alone but asks an owner question at the end of a turn', async () => {
   await using t = await createTestServices();
   await t.services.people.create({ name: 'Alice Smith', roles: ['owner'] });
   await t.services.people.create({ name: 'Bob', roles: ['member'] });
-  const runtime = /** @type {OrchestratorRuntime} */ (
-    /** @type {unknown} */ ({
-      id: 'main',
-      identity: { actor: 'token:orchestrator' },
-      services: t.services,
-      log: console,
-      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
-        t.services.kv.set('orchestrator', key, value),
-    })
-  );
+  const runtime = speaker(t);
   await detectDecision(runtime, {
     text: 'I replied to the requester.\n\nBob, which environment did you deploy to?',
     turn: 'turn-1',
   });
-  const none = await t.services.approvals.pending();
+  const none = await asked(t);
   assert.deepEqual(none, []);
   await detectDecision(runtime, {
     text: 'The checks are green.\n\nAlice, which of the two branches should win?',
     turn: 'turn-2',
   });
-  const [filed] = await t.services.approvals.pending();
+  const [filed] = await asked(t);
   assert.ok(filed);
-  assert.equal(filed.detail.detected, true);
 });
 
-it('files an owner question while its own proposal of checks waits', async () => {
+it('asks an owner question while its own proposal of checks waits', async () => {
   await using t = await createTestServices();
-  const { approvals, kv } = t.services;
-  const identity = { actor: 'token:orchestrator' };
-  const runtime = /** @type {OrchestratorRuntime} */ (
-    /** @type {unknown} */ ({
-      id: 'main',
-      identity,
-      services: t.services,
-      log: console,
-      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
-        kv.set('orchestrator', key, value),
-    })
-  );
+  const { approvals } = t.services;
+  const runtime = speaker(t);
   await approvals.createDecision(
     {
       title: 'Add checks to demo',
@@ -190,15 +199,99 @@ it('files an owner question while its own proposal of checks waits', async () =>
         { label: 'No', consequence: 'Nothing changes.' },
       ],
     },
-    { by: identity.actor, proposal: true }
+    { by: runtime.identity.actor, proposal: true }
   );
   await detectDecision(runtime, {
     text: 'The checks are green.\n\nShould I land the tested commit?',
     turn: 'turn-1',
   });
-  const pending = await approvals.pending();
-  assert.deepEqual(
-    pending.map(({ detail }) => detail.detected),
-    [false, true]
-  );
+  const questions = await asked(t);
+  assert.equal(questions.length, 1);
+});
+
+it('copies no reply into the question while an owner may not read a private chat', async () => {
+  await using t = await createTestServices();
+  const runtime = speaker(t);
+  await t.services.requests.post({
+    title: 'Dashboard dm from Vera',
+    text: 'my salary',
+    source: 'chat',
+    channelId: 'web',
+    chatKind: 'dm',
+    chatId: 'vera',
+    personId: 'vera',
+    fromLabel: 'Vera via Dashboard',
+  });
+
+  await detectDecision(runtime, {
+    text: 'Vera wrote about salary. Should I raise it?',
+    turn: 'turn-1',
+  });
+
+  const [filed] = await asked(t);
+  assert.ok(filed);
+  assert.doesNotMatch(JSON.stringify(filed), /salary/u);
+});
+
+it('copies no reply into the question while a member may not read the owner’s private chat', async () => {
+  await using t = await createTestServices();
+  const runtime = speaker(t);
+  const owner = await t.services.people.create({
+    name: 'Olga',
+    roles: ['owner'],
+  });
+  await t.services.people.create({ name: 'Max', roles: ['member'] });
+  await t.services.requests.post({
+    title: 'Dashboard dm from Olga',
+    text: 'my salary',
+    source: 'chat',
+    channelId: 'web',
+    chatKind: 'dm',
+    chatId: owner.id,
+    personId: owner.id,
+    fromLabel: 'Olga via Dashboard',
+  });
+
+  await detectDecision(runtime, {
+    text: 'Olga wrote about salary. Should I raise it?',
+    turn: 'turn-1',
+  });
+
+  const [filed] = await asked(t);
+  assert.ok(filed);
+  assert.doesNotMatch(JSON.stringify(filed), /salary/u);
+});
+
+it('copies no reply into the question while a token of no person reads it', async () => {
+  await using t = await createTestServices();
+  const runtime = speaker(t);
+  const owner = await t.services.people.create({
+    name: 'Olga',
+    roles: ['owner'],
+  });
+  await t.services.tokens.create({
+    label: 'wall screen',
+    role: 'observer',
+    // As the dashboard made them before 0.3.0: hers, but it reads as nobody.
+    ownerId: owner.id,
+  });
+  await t.services.requests.post({
+    title: 'Dashboard dm from Olga',
+    text: 'my salary',
+    source: 'chat',
+    channelId: 'web',
+    chatKind: 'dm',
+    chatId: owner.id,
+    personId: owner.id,
+    fromLabel: 'Olga via Dashboard',
+  });
+
+  await detectDecision(runtime, {
+    text: 'Olga wrote about salary. Should I raise it?',
+    turn: 'turn-1',
+  });
+
+  const [filed] = await asked(t);
+  assert.ok(filed);
+  assert.doesNotMatch(JSON.stringify(filed), /salary/u);
 });

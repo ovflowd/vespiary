@@ -16,6 +16,7 @@ import { freeNodes } from '../job-node.mjs';
 import { leaseTurns } from '../lease-turns.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
 import { recordOffer } from '../node-holds.mjs';
+import { noteRun } from '../own-review.mjs';
 import { parkBlocked } from '../relations.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { jobSubject } from '../rows.mjs';
@@ -168,12 +169,16 @@ const roomFor = async (deps, request, node) => {
  */
 const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   const full = await fullProviders(deps, request);
-  const skip = [...new Set([...platformSkips(node), ...full])];
+  const platform = platformSkips(node);
+  const skip = [...new Set([...platform, ...full])];
+  // What a satellite says about its accounts opens no provider to it.
+  const never = request.noFileProjects ? platform : [];
   const gpuWaits = await gpuFull(deps, request);
   const turns = await leaseTurns(deps, request.nodeId);
   const row = await claimFirst(deps, request, {
     now,
     skip,
+    never,
     gpuWaits,
     hooked,
     turns,
@@ -261,6 +266,7 @@ const leaseInTx = async (deps, request) => {
   }
 
   await countFixRun(deps, row);
+  await noteRun(deps, request, row.id);
   await tx.append('job.leased', jobSubject(row), {
     title: row.title,
     attempt: Number(row.attempts) + 1,

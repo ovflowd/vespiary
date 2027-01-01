@@ -1,4 +1,4 @@
-import { dataId } from '../security/names.mjs';
+import { dataId } from '../system/names.mjs';
 import { message } from './messages.mjs';
 import { fields, label, words } from './references.mjs';
 /** @import { LogRow } from '../../components/log-table.mjs' */

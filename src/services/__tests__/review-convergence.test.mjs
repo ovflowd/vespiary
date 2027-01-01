@@ -276,7 +276,7 @@ it("keeps the owner's land choice when an upgrade moves a strict chain to conver
     pushBranches: true,
     providerOverrides: {
       mergeQueue,
-      review: { maxRounds: 1, convergence: 'strict' },
+      review: { maxRounds: 1, convergence: 'strict', autoExtend: false },
     },
   });
   const root = await queue.enqueue(
@@ -295,7 +295,10 @@ it("keeps the owner's land choice when an upgrade moves a strict chain to conver
   const [request] = await approvals.list({ jobId: root.id });
   assert.equal(request.state, 'pending');
   await projects.update(project.id, {
-    providerOverrides: { mergeQueue, review: { maxRounds: 1 } },
+    providerOverrides: {
+      mergeQueue,
+      review: { maxRounds: 1, autoExtend: false },
+    },
   });
   await forgetMode(t, root.id);
   await backfill(t.store);

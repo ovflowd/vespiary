@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { summarize } from '#security/call-text.mjs';
+import { createProven } from '#test/proven.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { bare } from './delivery-helpers.mjs';
@@ -570,11 +571,15 @@ describe('messaging router', () => {
     });
 
     it('asks only owners about Vespiary itself, and takes no other answer', async () => {
-      await h.services.people.create({
-        name: 'Ann',
-        roles: ['approver'],
-        identities: { whatsapp: ['4915199'] },
-      });
+      await createProven(
+        h.services,
+        {
+          name: 'Ann',
+          roles: ['approver'],
+          identities: { whatsapp: ['4915199'] },
+        },
+        h.store
+      );
       const approval = await h.services.approvals.create({
         kind: 'gate.owner',
         summary: 'Vespiary administration: vespiary people update Ann',
@@ -757,11 +762,15 @@ describe('messaging router', () => {
       const answered = await h.services.approvals.get(comment.id);
       assert.equal(answered.state, 'approved');
 
-      const ann = await h.services.people.create({
-        name: 'Ann',
-        roles: ['approver'],
-        identities: { whatsapp: ['4915199'] },
-      });
+      const ann = await createProven(
+        h.services,
+        {
+          name: 'Ann',
+          roles: ['approver'],
+          identities: { whatsapp: ['4915199'] },
+        },
+        h.store
+      );
       const question = await h.services.approvals.create({
         kind: 'gate.owner',
         summary: 'Vespiary administration: vespiary people update Ann',
@@ -1514,6 +1523,57 @@ describe('messaging router', () => {
         );
         assert.equal(linked, null, wrap('CODE'));
       }
+    });
+
+    it('ends a code shown in a group without /link, whoever shows it and how', async () => {
+      const erin = await h.services.people.create({
+        name: 'Erin',
+        roles: ['member'],
+      });
+      /** @type {((code: string) => Parameters<typeof h.receive>[0])[]} */
+      const shown = [
+        code => ({ from: PHONES.stranger, text: code }),
+        code => ({
+          from: PHONES.alice,
+          text: `mine is ${code.toLowerCase()}`,
+        }),
+        code => ({
+          from: PHONES.stranger,
+          text: 'look',
+          forwarded: [{ from: null, text: code }],
+        }),
+        code => ({
+          from: PHONES.stranger,
+          text: 'this one',
+          quoted: { messageId: 'q1', text: code, fromBot: false },
+        }),
+      ];
+      for (const message of shown) {
+        const { code } = await h.services.people.createLinkCode(erin.id);
+        await h.receive(message(code));
+        assert.match(groupTexts(h).at(-1) ?? '', /no longer works/);
+        const linked = await h.services.people.redeemLinkCode(
+          code,
+          'whatsapp',
+          PHONES.stranger
+        );
+        assert.equal(linked, null, message('CODE').text);
+      }
+
+      // Nobody else reads a private message.
+      const { code } = await h.services.people.createLinkCode(erin.id);
+      await h.receive({
+        from: PHONES.stranger,
+        chatKind: 'dm',
+        chatId: PHONES.stranger,
+        text: code,
+      });
+      const linked = await h.services.people.redeemLinkCode(
+        code,
+        'whatsapp',
+        PHONES.stranger
+      );
+      assert.equal(linked?.id, erin.id);
     });
 
     it('ends a code that a linked account sends', async () => {

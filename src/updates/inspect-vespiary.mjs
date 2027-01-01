@@ -66,6 +66,7 @@ export const releaseCommand = async (scan, { prefix, version }) => {
     'npm',
     'install',
     '--global',
+    '--engine-strict',
     '--prefix',
     prefix,
     `./${tarball}`,

@@ -209,16 +209,44 @@ const besidesRoles = op => {
 };
 
 /**
+ * @param {Operation} op - An operation no token may call
+ * @returns {string} Who may
+ */
+const inPerson = op => {
+  if (op.roles.length === 0) {
+    return 'No sign-in needed, and no token: one that is sent is refused.';
+  }
+
+  const person = op.person ? `, or of a person who ${op.person}` : '';
+  const action = op.action ? `, or of somebody who may \`${op.action}\`` : '';
+
+  return `No token may call it. The local socket, or a dashboard session of an owner${action}${person}.`;
+};
+
+/**
  * Who may call an operation, in the sentence its description starts with.
  *
  * @param {Operation} op - The operation
  * @returns {string} The sentence
  */
 export const whoMayCall = op => {
+  if (op.noToken) {
+    return `${inPerson(op)}${PROJECT_NOTES[op.projects ?? 'none']}`;
+  }
+
   if (op.roles.length === 0) {
     return 'No sign-in needed.';
   }
 
+  return limitedTo(op) ?? withRoles(op);
+};
+
+/**
+ * @param {Operation} op - An operation a token may call, if it may at all
+ * @returns {string | undefined} Who may, where it is for people, sessions or
+ * owners only
+ */
+const limitedTo = op => {
   if (op.ownerOnly && op.roles.includes('observer')) {
     return 'Any dashboard session or the local owner socket. Bearer tokens are refused.';
   }
@@ -235,6 +263,18 @@ export const whoMayCall = op => {
     return `A dashboard session only, whose person may \`${op.action ?? 'ask'}\` or \`request\`; tokens and the socket are refused.`;
   }
 
+  if (op.personOnly) {
+    const who = op.person ?? `may \`${op.action}\` in the project`;
+
+    return `A person who ${who}, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.`;
+  }
+};
+
+/**
+ * @param {Operation} op - An operation that goes by roles
+ * @returns {string} Who may
+ */
+const withRoles = op => {
   if (op.own) {
     return "Role `admin`, or anybody's dashboard session for what is their own.";
   }
@@ -251,7 +291,7 @@ export const whoMayCall = op => {
  * @returns {Record<string, string[]>[] | undefined} The requirements
  */
 const securityOf = op => {
-  if (op.sessionOnly || op.ownerOnly) {
+  if (op.sessionOnly || op.ownerOnly || (op.noToken && op.roles.length > 0)) {
     return [{ passkeySession: [] }];
   }
   if (op.roles.length === 0) {
@@ -356,14 +396,14 @@ const COMPONENTS = {
       scheme: 'bearer',
       bearerFormat: 'vsp_…',
       description:
-        'An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one from before 0.2 has a role instead.',
+        'An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one of a machine has a role instead.',
     },
     passkeySession: {
       type: 'apiKey',
       in: 'cookie',
       name: SESSION_COOKIE,
       description:
-        "The dashboard's session after a passkey sign-in, with the `admin` role. Over plain HTTP on loopback the cookie is `vsp_session`. Every change must also send an allowed `Origin`.",
+        "The dashboard's session after a passkey sign-in, with the `admin` role. Over plain HTTP on loopback the cookie is `vsp_session`. It counts only with the `x-vespiary-key` header the dashboard sends beside it. Every change must also send an allowed `Origin`.",
     },
   },
 };

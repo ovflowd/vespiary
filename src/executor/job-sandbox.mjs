@@ -133,7 +133,11 @@ const confinedCommand = async (run, { command, args }) => {
   const { root, commonDir } =
     /** @type {NonNullable<LaunchSpec['confine']>} */ (spec.confine);
   const home = dirname(dirname(files.dir));
-  const rebuilt = rebuiltHome(files.scratch);
+  // A program below a parent the agent user may only pass through is put back.
+  const rebuilt = rebuiltHome(files.scratch, [
+    command,
+    ...(env.PATH ?? '').split(delimiter),
+  ]);
   const [, top] = rebuilt;
   if (!top) {
     throw new Error(`Cannot confine a job outside a job folder: ${files.dir}`);

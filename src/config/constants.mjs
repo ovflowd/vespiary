@@ -22,6 +22,15 @@ export const PLATFORMS = /** @type {const} */ ([
   'slack',
 ]);
 
+/** The kinds of approval a private chat may be allowed to approve. */
+export const PRIVATE_ANSWER_KINDS = /** @type {const} */ ([
+  'commands',
+  'edits',
+  'requests',
+  'tools',
+  'other',
+]);
+
 export const SECRET_REF = /^secret:[a-z]+_[0-9a-z]+$/;
 
 export const LOG_LEVELS = /** @type {const} */ ([
@@ -88,6 +97,8 @@ export const MAX_CONCURRENT_JOBS = 256;
 /** The most attempts a job may get, configured or per job. */
 export const MAX_JOB_ATTEMPTS = 20;
 export const MAX_REVIEW_ROUNDS = 20;
+/** The most rounds one automatic extension adds. */
+export const MAX_EXTEND_ROUNDS = 8;
 
 export const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -103,3 +114,10 @@ export const MAX_CONFIG_BYTES = 256 * 1024;
  * node with it, and counts against that node's `cluster.gpuCapacity`.
  */
 export const GPU_LABEL = 'gpu';
+
+/**
+ * How long a passkey confirmation counts, in minutes: unless an owner set
+ * otherwise (`dashboard.confirmationMinutes`), and at the longest.
+ */
+export const DEFAULT_CONFIRM_MINUTES = 10;
+export const MAX_CONFIRM_MINUTES = 60;

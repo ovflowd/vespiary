@@ -38,6 +38,13 @@ export interface ModuleContext {
    * set it, as their remotes are folders.
    */
   requiredChecks?: typeof import('./git/required-reader.mjs').requiredCheckReader;
+  /** Reads why a check is red, for tests. GitHub otherwise. */
+  ciHost?: typeof import('./git/ci/github.mjs').github;
+  /**
+   * Stops the daemon and ends its process, for the service manager or the
+   * container to start it again.
+   */
+  restart?: () => Promise<void>;
 }
 
 export interface Module {

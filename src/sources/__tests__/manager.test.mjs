@@ -294,6 +294,38 @@ describe('sources manager', () => {
     assert.equal(kept, 'approved\n', 'nothing goes to the new folder');
   });
 
+  it('writes nothing for a yes whose way does not count, and does for one with no record', async () => {
+    await pin();
+    const project = await createSiteProject();
+    const { commit } = await refreshSnapshot(deps, project);
+    /**
+     * A write whose approval was changed in the database.
+     *
+     * @param {string} id - The job's branch suffix
+     * @param {string | null} answered - The stored record
+     * @returns {Promise<SourceWrite | undefined>} The write once settled
+     */
+    const settled = async (id, answered) => {
+      const write = await proposeJob(project, commit, { id, text: `${id}\n` });
+      await t.store.run(
+        "UPDATE approvals SET state = 'approved', answered = ? WHERE id = ?",
+        [answered, String(write.approvalId)]
+      );
+      const [done] = await settleWrites(deps);
+
+      return done;
+    };
+
+    const refused = await settled('j1', '{"how":"mcp"}');
+    const kept = await readFile(join(server.dir, 'www', 'index.html'), 'utf8');
+    const applied = await settled('j2', null);
+
+    assert.equal(refused?.state, 'denied');
+    assert.match(String(refused?.error), /way that counts/);
+    assert.equal(kept, 'v1\n');
+    assert.equal(applied?.state, 'applied');
+  });
+
   it('raises an alert when the host key no longer matches the pin', async () => {
     await t.services.fileRemotes.pin('web', {
       key: {

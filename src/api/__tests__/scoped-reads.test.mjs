@@ -64,6 +64,7 @@ const GLOBAL = {
   'GET /api/v1/models/catalogue': 'the local model catalogue',
   'GET /api/v1/nodes': 'the nodes and how busy each is',
   'GET /api/v1/nodes/:id': 'a node',
+  'GET /api/v1/nodes/:id/limits': "a node's limits",
   'GET /api/v1/nodes/:id/live': "a node's health",
   'GET /api/v1/nodes/:id/samples': "a node's load",
   'GET /api/v1/login-tools': 'the sign-in CLIs',
@@ -136,7 +137,7 @@ const sessions = {};
  */
 const sessionOf = async (name, person) => {
   const created = await d.services.people.create({ name, ...person });
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId: `cred-${name}`,
     personId: created.id,
     userLabel: `${name}'s laptop`,
@@ -144,7 +145,7 @@ const sessionOf = async (name, person) => {
 
   return {
     id: created.id,
-    headers: { cookie },
+    headers: signed,
   };
 };
 
@@ -847,6 +848,28 @@ describe('reads of a person limited to some projects', () => {
       );
       assert.equal(wrong.status, 400, cursor);
     }
+  });
+
+  it('finds and counts only jobs of their projects in a search', async () => {
+    const search = `/api/v1/jobs?limit=1&q=${encodeURIComponent('job TITLE')}`;
+    const own = await get(sessions.scoped, search);
+    assert.deepEqual(
+      own.body.jobs.map((/** @type {any} */ job) => job.id),
+      [ids.alphaJob]
+    );
+    assert.equal(own.body.total, 1);
+    assert.equal(own.body.offset, 0);
+
+    for (const q of [`${SECRET} job title`, ids.bravoJob, 'vo']) {
+      const guessed = await get(
+        sessions.scoped,
+        `/api/v1/jobs?q=${encodeURIComponent(q)}`
+      );
+      assert.deepEqual(guessed.body, { jobs: [], total: 0, offset: 0 }, q);
+    }
+
+    const all = await get(sessions.owner, search);
+    assert.equal(all.body.total, 2);
   });
 
   it('matches a search only on what their scope leaves of an entry', async () => {

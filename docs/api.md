@@ -78,7 +78,7 @@ operation fails with HTTP 409 (`E_CONFLICT`). Preview again before asking for co
 | --------------- | --------------------------------------------- | ------------------------------------------------------------- |
 | Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | admin                                                         |
 | Token           | `Authorization: Bearer vsp_...`               | What its list allows of what its person may, or its role      |
-| Passkey session | The dashboard's cookie                        | admin for an owner's passkey, else observer and their actions |
+| Passkey session | The dashboard's cookie and its page's key     | admin for an owner's passkey, else observer and their actions |
 
 ```sh
 curl --unix-socket ~/.local/share/vespiary/run/vespiary.sock http://localhost/api/v1/status
@@ -90,6 +90,10 @@ Everybody makes [tokens](security.md#tokens) for themselves on the dashboard, un
 makes one ([cli.md](cli.md#local-and-remote)). It is shown once. An MCP client can also get one by
 signing in with [OAuth](mcp.md#oauth), and that token works on `/mcp` only.
 
+A passkey session is two things a signed-in browser holds: the cookie, and in the `x-vespiary-key`
+header the key the dashboard stores as `vespiary.key`. Answers that set the cookie carry it. The
+cookie alone signs nothing in ([why](security.md#the-dashboard)).
+
 A passkey session must also send an `Origin` from [`dashboard.origins`](configuration.md#dashboard)
 on every change. With none set, changes are accepted only from loopback, with the page's own origin.
 
@@ -97,8 +101,9 @@ on every change. With none set, changes are accepted only from loopback, with th
 
 Each route says who may call it. In the [routes](#routes) below, **read** means the read roles:
 `admin`, `operator`, `orchestrator` and `observer`. An admin may call every route but the cluster
-protocol's, but a full-power token, one with the role `admin` or a person's with `owner`, not every
-[sensitive action](#sensitive-actions).
+protocol's, but a full-power token, a person's with `owner` in its list, not every
+[sensitive action](#sensitive-actions), and nothing that
+[changes people or sign-ins](security.md#what-no-token-changes).
 
 A passkey session acts as its person ([security.md](security.md#the-dashboard)): an owner's as
 `admin`, anyone else's as `observer`, which also calls the routes marked **may queue**,
@@ -120,18 +125,30 @@ Refused, a caller gets 403; without a session or a token, a route answers 401.
 ### Sensitive actions
 
 [Some actions](security.md#sensitive-actions) need more than being signed in. A passkey session gets
-`E_CONFIRM` (403) for them unless its passkey was used in the last ten minutes. The message says what
-would happen, and nothing has happened yet. Confirm with `POST /auth/login/options` and
+`E_CONFIRM` (403) for them unless its passkey confirmation still counts: the
+[confirmation window](security.md#sensitive-actions), ten minutes unless an owner set
+`dashboard.confirmationMinutes`. No token may change it, and changing it takes a confirmation of the
+last ten minutes, whatever the window is. The message says what would happen, and nothing has
+happened yet; `error.details.minutes` is the window. Confirm with `POST /auth/login/options` and
 `POST /auth/login/verify`, both with `"confirm": true`, then send the request again with the new
 session cookie of that answer. The old one stops working. It must be a passkey of the same person.
 
-A token can't confirm. An `admin` token, or a person's with `owner` in its list, may change commands
-and protections, start updates and download backups. For anything else on the list it gets
-`E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never asked.
+No token [changes people or sign-ins](security.md#what-no-token-changes): the routes for people,
+groups, chat identities, invites and passkeys, and the settings that decide who can sign in, answer
+it 403.
 
-A landing is among them, with a narrower rule: only an owner's passkey session approves one. One
-confirmation covers every landing for ten minutes, and an older session gets `E_CONFIRM`. Any other
-caller, the unix socket included, gets `E_FORBIDDEN`.
+A token can't confirm. A person's with `owner` in its list may change commands
+and protections, start updates and download backups. A person's own token may also approve a system
+upgrade, with `approve` for the whole server, and an owner's with `owner` in its list a new MCP
+server or an unsigned skill. For anything else on the
+list a token gets `E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never
+asked.
+
+A landing is among them, with a narrower rule: a passkey session of somebody who may approve
+landings there approves one, or a person's own token where
+[the rules allow it](merge-queue.md#approve-with-your-api-token). One confirmation covers every
+landing for the confirmation window, and an older session gets `E_CONFIRM`. Any other caller, the unix socket
+included, gets `E_FORBIDDEN`.
 
 ## Conventions
 
@@ -220,27 +237,36 @@ so scripts follow the event streams instead.
 
 The instance at a glance, the orchestrator board, usage, the audit log and backups.
 
-| Route                               | Who          | What                                                                      |
-| ----------------------------------- | ------------ | ------------------------------------------------------------------------- |
-| `GET /notifications/push`           | any session  | List your browsers and the public Web Push key                            |
-| `POST /notifications/push`          | any session  | Turn on notifications for this browser with a recent passkey confirmation |
-| `POST /notifications/push/check`    | any session  | Check whether this subscription is yours and link it to this session      |
-| `POST /notifications/push/:id/test` | any session  | Send a test notification to your browser                                  |
-| `DELETE /notifications/push/:id`    | any session  | Stop notifications for your browser                                       |
-| `GET /capacity`                     | read         | Show node memory pools and admission decisions                            |
-| `POST /capacity/reset`              | admin        | Reset learned peak memory estimates                                       |
-| `POST /memories`                    | read, agent  | Search, export, import or manage memories                                 |
-| `GET /notifications`                | read         | List personal notifications and action counts                             |
-| `POST /notifications`               | read         | Manage personal notifications and test delivery                           |
-| `GET /status`                       | read         | Show the instance at a glance                                             |
-| `GET /board`                        | read         | Read the status board and each orchestrator's section                     |
-| `PUT /board`                        | orchestrator | Replace the board's text                                                  |
-| `GET /usage`                        | read         | Report tokens and cost                                                    |
-| `GET /usage/limits`                 | read         | List the usage windows last seen                                          |
-| `GET /audit`                        | admin        | Read the audit log                                                        |
-| `GET /audit/stream`                 | admin        | Follow the audit log                                                      |
-| `GET /logs`                         | read         | Read the log                                                              |
-| `GET /backup`                       | admin        | Download a backup of this node's SQLite store                             |
+| Route                                   | Who           | What                                                                      |
+| --------------------------------------- | ------------- | ------------------------------------------------------------------------- |
+| `GET /notifications/push`               | any session   | List your browsers and the public Web Push key                            |
+| `POST /notifications/push`              | any session   | Turn on notifications for this browser with a recent passkey confirmation |
+| `POST /notifications/push/check`        | any session   | Check whether this subscription is yours and link it to this session      |
+| `POST /notifications/push/:id/test`     | any session   | Send a test notification to your browser                                  |
+| `DELETE /notifications/push/:id`        | any session   | Stop notifications for your browser                                       |
+| `GET /capacity`                         | read          | Show node memory pools and admission decisions                            |
+| `POST /capacity/reset`                  | admin         | Reset learned peak memory estimates                                       |
+| `POST /memories`                        | read, agent   | Search, export, import or manage memories                                 |
+| `GET /notifications`                    | read          | List personal notifications and action counts                             |
+| `POST /notifications`                   | read          | Manage personal notifications and test delivery                           |
+| `GET /status`                           | read          | Show the instance at a glance                                             |
+| `GET /board`                            | read          | Read the status board and each orchestrator's section                     |
+| `PUT /board`                            | orchestrator  | Replace the board's text                                                  |
+| `GET /usage`                            | read          | Report tokens and cost                                                    |
+| `GET /usage/limits`                     | read          | List the usage windows last seen                                          |
+| `GET /audit`                            | admin         | Read the audit log                                                        |
+| `GET /audit/stream`                     | admin         | Follow the audit log                                                      |
+| `GET /logs`                             | read          | Read the log                                                              |
+| `GET /backup`                           | admin         | Download a new backup of this node's store                                |
+| `GET /backups`                          | admin         | List the backups kept on the server                                       |
+| `GET /backups/status`                   | admin         | Read the last backup, the key and the last restore                        |
+| `POST /backups`                         | admin         | Make a backup now and keep it on the server                               |
+| `GET /backups/:id/file`                 | admin         | Download a kept backup                                                    |
+| `POST /backups/upload`                  | owner session | Upload a backup, verified whole before it is kept                         |
+| `POST /backups/key/show`                | admin         | Read the backup key, to save it                                           |
+| `POST /backups/key/change`              | admin         | Make a new backup key                                                     |
+| `POST /backups/:id/restore/credentials` | owner session | Which credentials of an upload a restore could keep                       |
+| `POST /backups/:id/restore`             | owner session | Restart Vespiary and restore a kept backup                                |
 
 ### Events
 
@@ -310,6 +336,25 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `POST /followups/:id/dismiss`   | admin         | Dismiss a review follow-up                                      |
 | `POST /followups/:id/export`    | admin         | Export a review follow-up to Markdown or the connected git host |
 | `GET /review/metrics`           | read          | Read work item progress and convergence metrics                 |
+
+### Tasks
+
+Work somebody wrote down: a list per project, in order, that a person starts one task at a time.
+
+| Route                                   | Who         | What                                       |
+| --------------------------------------- | ----------- | ------------------------------------------ |
+| `GET /tasks/planned`                    | read        | List the tasks written down                |
+| `GET /tasks/planned/:id`                | read        | Read one task                              |
+| `POST /tasks/planned`                   | may request | Write a task down                          |
+| `PATCH /tasks/planned/:id`              | may request | Change a task, or close or reopen it       |
+| `POST /tasks/planned/:id/move`          | admin       | Move a task in its project’s list          |
+| `GET /tasks/planned/:id/start`          | admin       | Read what Start would queue                |
+| `POST /tasks/planned/:id/start`         | admin       | Start a task                               |
+| `GET /tasks/planned/:id/jobs`           | admin       | List the jobs that can be linked to a task |
+| `POST /tasks/planned/:id/jobs`          | admin       | Link a job to a task                       |
+| `DELETE /tasks/planned/:id/jobs/:jobId` | admin       | Unlink a job from a task                   |
+| `GET /tasks/planned/issues`             | may request | List the open issues of a project          |
+| `POST /tasks/planned/issues`            | may request | Add an open issue as a task                |
 
 ### Requests
 
@@ -407,22 +452,27 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
 The repositories and folders jobs run in, imports from Git accounts, and the snapshots of file projects.
 
-| Route                                | Who                     | What                                                     |
-| ------------------------------------ | ----------------------- | -------------------------------------------------------- |
-| `GET /projects`                      | read                    | List projects                                            |
-| `GET /projects/:id`                  | read                    | Read a project                                           |
-| `POST /projects`                     | admin                   | Add a project                                            |
-| `GET /projects/:id/members`          | admin                   | List who is in which group in a project                  |
-| `PATCH /projects/:id`                | admin                   | Change a project                                         |
-| `DELETE /projects/:id`               | admin                   | Remove a project by ID                                   |
-| `POST /projects/:id/ci/refresh`      | admin                   | Refresh default branch CI or a published job commit      |
-| `POST /projects/:id/ci/fix`          | orchestrator, may queue | Queue a reviewed fix for a failing default branch commit |
-| `GET /projects/:id/snapshot`         | read                    | Read a file project's last snapshot                      |
-| `POST /projects/:id/pull`            | admin                   | Pull a file project now                                  |
-| `GET /sources/git`                   | admin                   | List the Git accounts projects can be imported from      |
-| `GET /sources/git/:account/repos`    | admin                   | List the repositories a Git account reaches              |
-| `GET /sources/git/:account/branches` | admin                   | List a repository's branches                             |
-| `POST /projects/import`              | admin                   | Import a project from a Git account                      |
+| Route                                     | Who                     | What                                                     |
+| ----------------------------------------- | ----------------------- | -------------------------------------------------------- |
+| `GET /projects`                           | read                    | List projects                                            |
+| `GET /projects/:id`                       | read                    | Read a project                                           |
+| `POST /projects`                          | admin                   | Add a project                                            |
+| `GET /projects/:id/members`               | admin                   | List who is in which group in a project                  |
+| `PATCH /projects/:id`                     | admin                   | Change a project                                         |
+| `PUT /projects/:id/orchestrator-approval` | admin                   | Allow the orchestrator to approve a project’s landings   |
+| `GET /projects/:id/check-steps`           | read                    | See what a project checks and what it can leave out      |
+| `PUT /projects/:id/check-steps`           | admin                   | Change what a project can leave out                      |
+| `DELETE /projects/:id`                    | admin                   | Remove a project by ID                                   |
+| `GET /projects/:id/checks`                | read                    | See how the checks of a project do                       |
+| `POST /projects/:id/ci/refresh`           | admin                   | Refresh default branch CI or a published job commit      |
+| `POST /projects/:id/ci/leave`             | admin                   | Stop repairs and messages for red CI steps               |
+| `POST /projects/:id/ci/fix`               | orchestrator, may queue | Queue a reviewed fix for a failing default branch commit |
+| `GET /projects/:id/snapshot`              | read                    | Read a file project's last snapshot                      |
+| `POST /projects/:id/pull`                 | admin                   | Pull a file project now                                  |
+| `GET /sources/git`                        | admin                   | List the Git accounts projects can be imported from      |
+| `GET /sources/git/:account/repos`         | admin                   | List the repositories a Git account reaches              |
+| `GET /sources/git/:account/branches`      | admin                   | List a repository's branches                             |
+| `POST /projects/import`                   | admin                   | Import a project from a Git account                      |
 
 ### File remotes
 
@@ -447,33 +497,34 @@ SFTP, SCP and Samba servers that file projects come from, their pinned host keys
 
 Who Vespiary knows: groups, roles, permissions and chat identities.
 
-| Route                                                 | Who   | What                                                      |
-| ----------------------------------------------------- | ----- | --------------------------------------------------------- |
-| `GET /people`                                         | read  | List people                                               |
-| `GET /people/:id`                                     | read  | Read a person                                             |
-| `POST /people`                                        | admin | Add a person                                              |
-| `PATCH /people/:id`                                   | admin | Change a person                                           |
-| `PUT /people/:id/groups`                              | admin | Set a person's groups in one project, or in every project |
-| `DELETE /people/:id`                                  | admin | Remove a person                                           |
-| `DELETE /people/:id/git/:item`                        | admin | Remove a person's own Git account                         |
-| `POST /people/:id/identities`                         | admin | Link a chat identity to a person                          |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID                       |
-| `POST /people/:id/link-code`                          | admin | Create a link code                                        |
-| `GET /groups`                                         | read  | List groups                                               |
-| `POST /groups`                                        | admin | Make a group                                              |
-| `PATCH /groups/:id`                                   | admin | Change a group                                            |
-| `DELETE /groups/:id`                                  | admin | Delete a group                                            |
-| `POST /people/identity-names`                         | admin | Look up the names behind chat identities                  |
+| Route                                                 | Who                            | What                                                      |
+| ----------------------------------------------------- | ------------------------------ | --------------------------------------------------------- |
+| `GET /people`                                         | read                           | List people                                               |
+| `GET /people/:id`                                     | read                           | Read a person                                             |
+| `POST /people`                                        | admin                          | Add a person                                              |
+| `PATCH /people/:id`                                   | admin                          | Change a person                                           |
+| `PUT /people/:id/groups`                              | admin                          | Set a person's groups in one project, or in every project |
+| `DELETE /people/:id`                                  | admin                          | Remove a person                                           |
+| `DELETE /people/:id/git/:item`                        | admin                          | Remove a person's own Git account                         |
+| `POST /people/:id/identities`                         | admin                          | Link a chat identity to a person                          |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin                          | Unlink a chat identity by person ID                       |
+| `POST /people/:id/link-code`                          | admin, any session for its own | Create a link code                                        |
+| `GET /groups`                                         | read                           | List groups                                               |
+| `POST /groups`                                        | admin                          | Make a group                                              |
+| `PATCH /groups/:id`                                   | admin                          | Change a group                                            |
+| `DELETE /groups/:id`                                  | admin                          | Delete a group                                            |
+| `POST /people/identity-names`                         | admin                          | Look up the names behind chat identities                  |
 
 ### Tokens
 
 API tokens. One acts as its person, with what its list allows; older ones and those of machines have a role instead.
 
-| Route                | Who                            | What                |
-| -------------------- | ------------------------------ | ------------------- |
-| `GET /tokens`        | admin, any session for its own | List API tokens     |
-| `POST /tokens`       | admin, any session for its own | Create an API token |
-| `DELETE /tokens/:id` | admin, any session for its own | Revoke an API token |
+| Route                      | Who                            | What                                   |
+| -------------------------- | ------------------------------ | -------------------------------------- |
+| `GET /tokens`              | admin, any session for its own | List API tokens                        |
+| `POST /tokens`             | admin, any session for its own | Create an API token                    |
+| `POST /tokens/:id/convert` | admin                          | Turn an old role token into a person’s |
+| `DELETE /tokens/:id`       | admin, any session for its own | Revoke an API token                    |
 
 ### Orchestrators
 
@@ -601,6 +652,8 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | `GET /nodes/forwards`           | admin | List the SSH connections to nodes                    |
 | `PATCH /nodes/:id/forward`      | admin | Move or end the SSH connection to a node             |
 | `GET /nodes/:id`                | read  | Read a node                                          |
+| `GET /nodes/:id/limits`         | read  | Read a node's limits                                 |
+| `PUT /nodes/:id/limits`         | admin | Set a node's limits                                  |
 | `GET /nodes/:id/samples`        | read  | Read a node's resource samples                       |
 | `GET /nodes/:id/live`           | read  | Ask a node how it is                                 |
 | `GET /nodes/:id/tunnel`         | admin | Read a satellite's tunnel                            |
@@ -658,6 +711,9 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `POST /cluster/fail`           | node       | Fail a leased job                              |
 | `POST /cluster/usage`          | node       | Record token usage                             |
 | `POST /cluster/samples`        | node       | Record resource samples                        |
+| `POST /cluster/records`        | node       | Record usage and resource samples together     |
+| `POST /cluster/copy`           | node       | Read what a node keeps of the primary          |
+| `GET /cluster/primary-view`    | admin      | Read a satellite's copy of its primary         |
 
 ### Runners
 

@@ -1,3 +1,5 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+
 export const LEADER_LEASE = 'leader';
 
 /**
@@ -23,8 +25,14 @@ export const KV_STALE_KEY = 'stale-nodes';
 export const KV_RULES_KEY = 'primary-rules';
 /** The satellites that start no jobs, with the start of their daemon. */
 export const KV_SANDBOX_KEY = 'sandbox-nodes';
+/** The satellites that lease nothing as jobs cannot start there, likewise. */
+export const KV_LAUNCH_KEY = 'launch-nodes';
+/** The satellites that said their disk is full, by their daemon's start. */
+export const KV_DISK_KEY = 'disk-full-nodes';
 /** The most of a satellite's reason that an alert repeats. */
 export const SANDBOX_REASON_MAX = 1000;
+/** The satellites with a damaged clone, likewise. */
+export const KV_CLONE_KEY = 'clone-nodes';
 
 /** How often a satellite heartbeats to its primary. */
 export const HEARTBEAT_MS = 15_000;
@@ -65,6 +73,25 @@ export const MAX_BACKOFF_STEPS = 10;
 
 /** Rows a satellite may send in one usage or samples call. */
 export const MAX_RECORDS = 500;
+
+/** Records a node with the database at hand saves in one transaction. */
+export const RECORDS_PER_WRITE = 40;
+
+/** How long a node collects usage and samples before it sends them. */
+export const RECORD_BATCH_MS = 10_000;
+/** Records waiting at which they are sent without waiting for the time. */
+export const RECORD_BATCH_SIZE = 200;
+/** Samples a node keeps while they cannot be sent. The oldest go first. */
+export const RECORD_BUFFER_MAX = 5000;
+/** Tries of a batch the receiver fails on before it is dropped. */
+export const RECORD_BATCH_TRIES = 10;
+/** The oldest usage of a batch counts as. Older samples are left out. */
+export const RECORD_MAX_AGE_MS = 60 * MINUTE_MS;
+/** A batch that hangs gives way, so that a job's result is not held up. */
+export const RECORD_TIMEOUT_MS = 10_000;
+
+/** How long a stopping node waits for its last batch. */
+export const RECORD_STOP_MS = 3000;
 
 /** Where a node opens its tunnel, on the primary's TCP listener. */
 export const TUNNEL_PATH = '/api/v1/cluster/tunnel';
@@ -141,6 +168,8 @@ export const ACCOUNT_LABEL_FEATURE = 'account-label';
 /** The primary stores what ended a job. */
 export const FAILURE_KIND_FEATURE = 'failure-kind';
 export const CHECK_RUNS_FEATURE = 'check-runs';
+/** The primary keeps what a runner printed about its tests from agents. */
+export const SEEN_TESTS_FEATURE = 'seen-tests';
 export const GATE_FAILURE_SUMMARY_FEATURE = 'gate-failure-summary';
 
 /**
@@ -154,6 +183,8 @@ export const MEMORY_POOL_FEATURE = 'memory-pool';
 export const TERMS_FEATURE = 'lease-terms';
 export const LEASE_PROTOCOL = 1;
 export const ROLLOUT_FEATURE = 'cluster-update';
+/** A lease can name projects the node takes no job of. */
+export const HELD_PROJECTS_FEATURE = 'lease-held-projects';
 /** The primary serves `/cluster/node-token`. */
 export const JOIN_CODES_FEATURE = 'join-codes';
 
@@ -162,6 +193,35 @@ export const PRIMARY_RULES_FEATURE = 'primary-rules';
 
 /** The primary says what a held job waits for: sub-jobs and approvals. */
 export const JOB_WAITS_FEATURE = 'job-waits';
+
+/** The primary takes usage and samples together at `/cluster/records`. */
+export const RECORD_BATCHES_FEATURE = 'record-batches';
+
+/**
+ * The primary answers `/cluster/copy`: what a node keeps to show while its
+ * primary is away.
+ */
+export const NODE_COPY_FEATURE = 'node-copy';
+/** On a satellite, its copy of the primary's projects and jobs. */
+export const KV_COPY_KEY = 'primary-copy';
+/** The most projects, open jobs, finished jobs and bytes of one copy. */
+export const COPY_PROJECTS = 50;
+export const COPY_OPEN_JOBS = 200;
+export const COPY_FINISHED_JOBS = 50;
+export const COPY_BYTES = 256 * 1024;
+export const COPY_TITLE_CHARS = 200;
+/** A project is in a node's copy this long after it last ran one of its jobs. */
+export const COPY_RECENT_MS = 7 * DAY_MS;
+/** A node asks with every fourth heartbeat, once a minute. */
+export const COPY_EVERY_BEATS = 4;
+/** A call that hangs gives way, so that the next heartbeat is not held up. */
+export const COPY_TIMEOUT_MS = 10_000;
+/** After this long without an answer the dashboard says so. */
+export const COPY_STALE_MS = 3 * MINUTE_MS;
+/** After this long without an answer a node deletes its copy. */
+export const COPY_MAX_AGE_MS = DAY_MS;
+/** How often a node saves that its unchanged copy was confirmed. */
+export const COPY_CONFIRM_MS = HOUR_MS;
 
 export const PRIMARY_FEATURES = Object.freeze([
   ROLLOUT_FEATURE,
@@ -180,4 +240,8 @@ export const PRIMARY_FEATURES = Object.freeze([
   CHECK_RUNS_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
+  SEEN_TESTS_FEATURE,
+  RECORD_BATCHES_FEATURE,
+  NODE_COPY_FEATURE,
+  HELD_PROJECTS_FEATURE,
 ]);

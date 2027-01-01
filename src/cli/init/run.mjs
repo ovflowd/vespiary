@@ -101,7 +101,11 @@ const writeConfig = async ({ input, home, configFile, env }) => {
     return 'unchanged';
   }
 
-  await writeCheckedConfig(configFile, merged, { env, home });
+  await writeCheckedConfig(configFile, merged, {
+    env,
+    home,
+    created: existing === null,
+  });
 
   return existing === null ? 'created' : 'updated';
 };
@@ -338,6 +342,7 @@ const setUpNode = async (initial, { env, onStep }) => {
   const data = await seedData(node, {
     ...context,
     masterKey: node.masterKey.key,
+    keyCreated: node.masterKey.created,
     paths,
     nodeId: node.nodeId,
   });

@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path';
 
 import { z } from 'zod';
 
+import { DAY_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import {
@@ -11,6 +12,9 @@ import {
   compactSchema,
   digest,
   failuresOf,
+  seenSchema,
+  slowestTests,
+  slowSchema,
   testsSchema,
 } from './check-evidence.mjs';
 import { scanXml } from './report-xml.mjs';
@@ -19,48 +23,92 @@ export {
   compactTests,
   judgeTests,
   failuresOf,
+  passedTests,
   testsSchema,
 } from './check-evidence.mjs';
 
-export const checkRunsSchema = z
+const runShape = z.object({
+  base: z
+    .string()
+    .regex(/^[a-f0-9]{40,64}$/)
+    .optional(),
+  commandId: digest.optional(),
+  gateRound: z.int().positive().optional(),
+  index: z.int().nonnegative(),
+  command: z.string().max(250),
+  durationMs: z.int().nonnegative(),
+  code: z.int().nullable(),
+  reason: z.string().max(64),
+  tests: testsSchema.max(10000).optional(),
+  compact: compactSchema.optional(),
+  // Only for the history, so it never costs a job its report.
+  slow: z.preprocess(
+    slow => slowSchema.safeParse(slow).data,
+    slowSchema.optional()
+  ),
+  oversize: z.boolean().optional(),
+  state: z
+    .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
+    .optional(),
+  decision: z.string().max(500).optional(),
+});
+/** @param {z.output<typeof runShape>} run - One attempt
+ * @returns {boolean} Whether its report agrees with how it ended */
+const agreesWithEnd = run =>
+  !run.compact ||
+  (!run.tests &&
+    !run.oversize &&
+    run.reason === 'exit' &&
+    run.code === Number(run.compact.failures.length > 0));
+
+/** All that a decision may go by. What was only seen is not in it. */
+export const checkRunsSchema = z.array(runShape.refine(agreesWithEnd)).max(512);
+/** The same runs, for who stores, sends or shows them. A bad `seen` is dropped
+ * alone, and so is one beside a report or against the exit code. */
+export const seenRunsSchema = z
   .array(
-    z
-      .object({
-        base: z
-          .string()
-          .regex(/^[a-f0-9]{40,64}$/)
-          .optional(),
-        commandId: digest.optional(),
-        index: z.int().nonnegative(),
-        command: z.string().max(250),
-        durationMs: z.int().nonnegative(),
-        code: z.int().nullable(),
-        reason: z.string().max(64),
-        tests: testsSchema.max(10000).optional(),
-        compact: compactSchema.optional(),
-        oversize: z.boolean().optional(),
-        state: z
-          .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
-          .optional(),
-        decision: z.string().max(500).optional(),
+    runShape
+      .extend({
+        seen: z.preprocess(
+          seen => seenSchema.safeParse(seen).data,
+          seenSchema.optional()
+        ),
       })
-      .refine(
-        r =>
-          !r.compact ||
-          (!r.tests &&
-            !r.oversize &&
-            r.reason === 'exit' &&
-            r.code === Number(r.compact.failures.length > 0))
-      )
+      .refine(agreesWithEnd)
+      .transform(({ seen, ...run }) => {
+        const fits =
+          seen &&
+          !evidenceOf(run) &&
+          !run.oversize &&
+          run.reason === 'exit' &&
+          run.code === Number(seen.failed > 0);
+        return /** @type {typeof run & {seen?:Seen}} */ (
+          fits ? { ...run, seen } : run
+        );
+      })
   )
   .max(512);
 /** @typedef {z.output<typeof testsSchema>} Tests */
-/** @typedef {z.output<typeof checkRunsSchema>[number]} CheckRun */
+/** @typedef {z.output<typeof checkRunsSchema>[number] & {seen?:Seen}} CheckRun */
 
 /** An old node strips the unknown compact field and sees no test array.
  * @param {CheckRun|undefined} run - One command
  * @returns {CheckRun['compact']|Tests} Available comparison evidence */
 export const evidenceOf = run => run?.compact ?? run?.tests;
+
+/** What was only seen goes first wherever runs do not fit, and that is no
+ * `oversize`: the reports that decide stay as they are without it.
+ * @param {CheckRun[]} runs - Attempts
+ * @returns {CheckRun[]} The attempts without what was seen */
+export const withoutSeen = runs =>
+  runs.map(run => {
+    // Not checked if a satellite sent it.
+    if (run?.seen === undefined) {
+      return run;
+    }
+    const { seen: _seen, ...others } = run;
+    return others;
+  });
 
 /** Whole reports are dropped to fit a limit, so exit codes decide as without
  * them.
@@ -68,7 +116,9 @@ export const evidenceOf = run => run?.compact ?? run?.tests;
  * @returns {CheckRun[]} The attempts without compact reports */
 export const withoutReports = runs =>
   runs.map(run =>
-    run.compact ? { ...run, compact: undefined, oversize: true } : run
+    run.compact
+      ? { ...run, compact: undefined, slow: undefined, oversize: true }
+      : run
   );
 
 /** Resolve by argv so changing the order or the job subset cannot move a reader.
@@ -97,8 +147,9 @@ const descendants = tests => ({
 
 /** @typedef {{tests:number,failures:number,skipped:number}} Counts */
 /** @typedef {{name:string,a:Record<string,string>,start:number,body:string,direct:Counts,failed?:boolean,skipped?:boolean,todo?:boolean}} Tag */
-/** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string,overLimit?:()=>void}} Place */
-/** @typedef {{tests:Tests,stack:Tag[],place:Place,reader:string}} Report */
+/** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string,overLimit?:()=>void,slow?:(tests:Slow)=>void}} Place */
+/** @import { Seen, Slow } from './check-evidence.mjs' */
+/** @typedef {{tests:Tests,times:(number|undefined)[],stack:Tag[],place:Place,reader:string}} Report */
 
 /** Reject incomplete evidence instead of guessing at the result.
  * @param {unknown} condition - Required invariant */
@@ -108,10 +159,24 @@ function requireReport(condition) {
   }
 }
 
+/** Some reporters write 1,234.5 for thousands. Any other comma can be a decimal
+ * one. A day is more than a job may take, so a longer time is no time.
+ * @param {string} [seconds] - Of a case
+ * @returns {number|undefined} Whole milliseconds */
+function millisecondsOf(seconds) {
+  const plain = /^\d{1,3}(?:,\d{3})+\.\d+$/.test(seconds ?? '')
+    ? seconds?.replaceAll(',', '')
+    : seconds;
+  const time = Math.round(Number(plain) * 1000);
+  return time >= 0 && time <= DAY_MS ? time : undefined;
+}
+
 /** Keep the full identity for comparison and only masked text for display.
  * @param {Report} report - Open suites
  * @param {Tag['a']} a - Case attributes */
-function addTest({ tests, stack, place: { cwd, mask, overLimit }, reader }, a) {
+function addTest(report, a) {
+  const { tests, times, stack, reader } = report;
+  const { cwd, mask, overLimit } = report.place;
   if (tests.length >= CASE_LIMIT) {
     overLimit?.();
     throw new Error('Too many test cases');
@@ -139,6 +204,7 @@ function addTest({ tests, stack, place: { cwd, mask, overLimit }, reader }, a) {
     name: scrubText(mask(names.join(' / ')), 300),
     status: 'passed',
   });
+  times.push(millisecondsOf(a.time));
 }
 
 /** Check the nesting before attributing a result to the last case.
@@ -271,8 +337,8 @@ export function readTests(xml, reader, code, place) {
     return;
   }
   /** @type {Report} */
-  const report = { tests: [], stack: [], place, reader };
-  const { tests, stack } = report;
+  const report = { tests: [], times: [], stack: [], place, reader };
+  const { tests, times, stack } = report;
   /** @type {Record<string,string>} */
   const totals = {};
   /** @param {string} text - Node summary line or diagnostic */
@@ -318,7 +384,11 @@ export function readTests(xml, reader, code, place) {
   ) {
     return;
   }
-  return testsSchema.safeParse(tests).data;
+  const read = testsSchema.safeParse(tests).data;
+  if (read) {
+    place.slow?.(slowestTests(read, times));
+  }
+  return read;
 }
 
 /** Quote project text as data for both the job result and the reviewer.

@@ -52,7 +52,8 @@ export const saveUsage = async (runtime, item, usage, final = false) => {
     },
   };
   try {
-    await runtime.usage.record(report);
+    // A live reading may wait and go with others. The final one goes now.
+    await runtime.usage.record(report, { later: !final });
   } catch (error) {
     if (!final) {
       throw error;
@@ -177,11 +178,19 @@ export const syncUsage = (runtime, item, now) => {
  * @returns {Promise<void>}
  */
 export const recordUsage = async (runtime, item, status) => {
-  if (!status || item.state.usageRecorded) {
+  if (item.state.usageRecorded) {
     return;
   }
 
   await item.usageWrite;
+  // What waits in a batch goes before the job's result: afterwards the
+  // records of an ended job are skipped.
+  await runtime.usage.flush?.();
+
+  if (!status) {
+    return;
+  }
+
   item.state.usageRecorded = await saveUsage(runtime, item, status.usage, true);
   if (item.state.usageRecorded) {
     await saveState(runtime.paths, item);

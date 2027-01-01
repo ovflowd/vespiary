@@ -1,9 +1,11 @@
 import { useState } from 'preact/hooks';
-import { expect, fireEvent, userEvent, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { setQuery } from '../../lib/router.mjs';
 import { ProjectsPage } from '../../pages/projects.mjs';
 import { WritesPanel } from '../../pages/projects/writes-panel.mjs';
+import { flaky, healthy } from './check-fixtures.mjs';
 import { policySettings } from './policy-settings.mjs';
 import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
@@ -171,6 +173,9 @@ export const BranchState = {
       if (path.includes('/followups')) {
         return Response.json({ items: [item] });
       }
+      if (path.endsWith('/projects/demo/checks')) {
+        return Response.json({ checks: [flaky, healthy] });
+      }
       return Response.json(
         path.endsWith('/projects') ? { projects: [project] } : {}
       );
@@ -184,12 +189,24 @@ export const BranchState = {
       name: '1 known problem, show the list of Demo',
     });
     await userEvent.click(problems);
-    const found = await canvas.findByText('src/save.test.mjs#saves');
+    const found = await canvas.findByRole('link', { name: 'saves' });
     await expect(found).toBeVisible();
+    await expect(canvas.getByText('save.test.mjs')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
     await userEvent.click(canvas.getByRole('button', { name: /^CI unknown/ }));
     const runs = await canvas.findByRole('heading', { name: 'CI · Demo' });
     await expect(runs).toBeVisible();
+    await userEvent.click(canvas.getByRole('tab', { name: 'Checks' }));
+    const flakes = await canvas.findByText('Known flaky');
+    await expect(flakes).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(canvas.queryByText('Known flaky')).toBeNull());
+    await expect(
+      canvas.getByRole('link', { name: 'Checks of Demo' })
+    ).toHaveAttribute('href', '#/projects?checks=demo');
+    setQuery({ checks: 'demo' });
+    const tab = await canvas.findByRole('tab', { name: 'Checks' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
   },
 };

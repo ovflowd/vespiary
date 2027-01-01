@@ -1,3 +1,4 @@
+import type { KnownFailures } from '../../check-types.d.ts';
 import type { retirements } from '../../lib/merge-reasons.mjs';
 import type { Selection } from './selection.mjs';
 
@@ -44,6 +45,8 @@ export interface RowProps extends TableProps {
   drag: { current: string };
   /** Moves an entry to a position among waiting entries. */
   move: (id: string, index: number) => Promise<void>;
+  /** What explains the failed checks of the entries on this page. */
+  known?: KnownFailures | null;
   /** Selection for this lane. */
   selection: Selection;
   /** Eligible entries on the visible page. */

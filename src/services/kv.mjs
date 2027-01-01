@@ -1,6 +1,7 @@
 import { bindOperations } from '#core/operations.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { KvEntry, KvService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
 const SEALED = 'sealed:';
@@ -14,6 +15,31 @@ const SEALED = 'sealed:';
  * @returns {string} The AAD
  */
 const aad = (namespace, key) => `kv:${namespace}:${key}`;
+
+/**
+ * Parses a stored value, opening it when sealed.
+ *
+ * @param {ServiceDeps['secrets']} secrets - The master key
+ * @param {string} stored - The value as stored
+ * @param {string} bound - The additional data it is bound to
+ * @returns {any} The value
+ */
+const openValue = (secrets, stored, bound) =>
+  JSON.parse(
+    stored.startsWith(SEALED)
+      ? secrets.openString(stored.slice(SEALED.length), bound).toString('utf8')
+      : stored
+  );
+
+/**
+ * Opens one stored row, for a check of the master key against it.
+ *
+ * @param {ServiceDeps['secrets']} secrets - The master key
+ * @param {Row} row - A `kv` row, with its namespace, key and value
+ * @returns {any} The value
+ */
+export const openRow = (secrets, { namespace, key, value }) =>
+  openValue(secrets, value, aad(namespace, key));
 
 /**
  * Reads a value from the store, opening it when sealed.
@@ -30,18 +56,32 @@ export const getValue = async ({ store, secrets }, namespace, key, options) => {
     [namespace, key]
   );
 
-  if (!row) {
-    return undefined;
+  return row && openValue(secrets, row.value, aad(namespace, key));
+};
+
+/**
+ * Reads several values of a namespace with one query.
+ *
+ * @param {ServiceDeps} deps - The store and the master key
+ * @param {string} namespace - The namespace
+ * @param {string[]} keys - The keys
+ * @returns {Promise<Map<string, any>>} The values by key, without missing ones
+ */
+export const getValues = async ({ store, secrets }, namespace, keys) => {
+  if (!keys.length) {
+    return new Map();
   }
 
-  const stored = /** @type {string} */ (row.value);
+  const rows = await store.all(
+    `SELECT key, value FROM kv WHERE namespace = ? AND key IN ${sqlList(keys)}`,
+    [namespace, ...keys]
+  );
 
-  return JSON.parse(
-    stored.startsWith(SEALED)
-      ? secrets
-          .openString(stored.slice(SEALED.length), aad(namespace, key))
-          .toString('utf8')
-      : stored
+  return new Map(
+    rows.map(({ key, value }) => [
+      key,
+      openValue(secrets, value, aad(namespace, key)),
+    ])
   );
 };
 
@@ -79,7 +119,7 @@ export const setValue = async (
  * change - Where, what it must hold and what to write
  * @returns {Promise<boolean>} Whether it was written
  */
-const compareAndSet = async (
+export const compareAndSet = async (
   { store, clock },
   { namespace, key, expected, value }
 ) => {
@@ -123,7 +163,7 @@ const compareAndSet = async (
  * @param {string} key - The key
  * @returns {Promise<boolean>} Whether the key existed
  */
-const deleteKey = async ({ store }, namespace, key) => {
+export const deleteKey = async ({ store }, namespace, key) => {
   const result = await store.run(
     'DELETE FROM kv WHERE namespace = ? AND key = ?',
     [namespace, key]

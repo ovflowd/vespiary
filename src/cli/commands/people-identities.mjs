@@ -130,7 +130,9 @@ export const registerIdentityCommands = (io, people) => {
       '<id>',
       "the person's id on that platform (phone JID, user id, ...)"
     )
-    .description('attach a chat identity to a person');
+    .description(
+      'attach a chat identity to a person with no passkey, on the server only; unproven, so it cannot approve from chat'
+    );
 
   bind(io, clientOptions(link), async (ctx, name, platform, id) => {
     const client = await ctx.client();

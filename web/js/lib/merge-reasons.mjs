@@ -12,7 +12,7 @@ const checksLost = 'The checks reported no result. Retry to run them again.';
 
 /** @type {[RegExp, string]} */
 const missingGrantCheck = [
-  /^The standing approval does not apply, so a person has to approve this\. The protection of .+ names no required check\. Add a required status check\b.*/,
+  /^(?:The standing approval does not apply, so a person has to approve this|The orchestrator may not approve this, so a person has to)\. The protection of .+ names no required check\. Add a required status check\b.*/,
   'GitHub reported no required status checks at the last check for this candidate.',
 ];
 
@@ -318,7 +318,7 @@ const stepReason = e => {
 
 /** Waits whose stored reason says more than the state of the entry. */
 const checkWait =
-  /^(?:The standing approval|Waiting for successful GitHub checks)/;
+  /^(?:The standing approval|The orchestrator|Waiting for successful GitHub checks)/;
 
 /** @param {any} e - Entry that waits for a person
  * @returns {string} Who or what it waits for */

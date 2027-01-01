@@ -1,6 +1,7 @@
 import type { NODE_CAPABILITIES, PLATFORMS } from '#config/constants.mjs';
 import type { ObservedWindow } from '#providers/types.d.ts';
 
+import type { IdentityName } from './chat-models.d.ts';
 import type {
   AUTH_KINDS,
   CHAT_KINDS,
@@ -14,6 +15,7 @@ import type {
 import type { Membership } from './group-models.d.ts';
 
 export type * from './group-models.d.ts';
+export type { IdentityName };
 export type * from './token-models.d.ts';
 export type { UsageGroup, UsageQuery, UsageTotals } from './usage-models.d.ts';
 
@@ -28,6 +30,8 @@ export interface Job {
   followUps?: JobLink[];
   relatedJobs?: JobLink[];
   waitingForSubJobs?: boolean;
+  /** What somebody else must answer before the job may run. */
+  waits?: import('./queue/types.d.ts').JobWait[];
   aggregate?: {
     total: number;
     succeeded: number;
@@ -80,6 +84,9 @@ export interface Job {
   pushSkipped: 'project-disabled' | null;
   /** The 1-based place among queued jobs (queue listings only). */
   position?: number;
+  /** The commit that counts if the Git host lacks a review's target (the
+   * leased copy only). */
+  standIn?: string;
 }
 
 export type LeasedJob = Job & {
@@ -188,16 +195,13 @@ export interface Person {
   identities: Identities;
   /** The names behind identities, by `platform:id`. */
   identityNames: Record<string, IdentityName>;
+  /**
+   * The identities, by `platform:id`, whose own account sent a link code. Only
+   * those may approve from chat.
+   */
+  provenIdentities: string[];
   preferDm: boolean;
   createdAt: number;
-}
-
-/** What a chat platform calls one of a person's identities. */
-export interface IdentityName {
-  displayName: string | null;
-  username: string | null;
-  /** When it was last learned. */
-  at: number;
 }
 
 export interface Approval {
@@ -219,6 +223,16 @@ export interface Approval {
   decidedAt: number | null;
   /** A person closed it without answering. */
   dismissed?: boolean;
+  /** Vespiary worded the request itself. */
+  serverFiled: boolean;
+  /**
+   * How the answer was given, and by which person. None for one that an older
+   * version recorded.
+   */
+  answered?: {
+    how: import('#access/answers.mjs').Way;
+    person?: string;
+  };
 }
 
 export type AuthKind = (typeof AUTH_KINDS)[number];
@@ -414,8 +428,15 @@ export interface Actor {
   principal?: string;
   personId?: string | null;
   tokenId?: string;
-  /** The person a program asked for, who gets no private notes for it. */
-  askedFor?: string;
+  /**
+   * The person a program asked for, or everyone who wrote a task's text. They
+   * get no private notes for it.
+   */
+  askedFor?: string | string[];
+  /** Nobody asked for the work being queued. Only Vespiary sets it. */
+  selfStarted?: boolean;
+  /** The job whose own agent asks: refused once that job no longer runs. */
+  worker?: string;
   by: string;
 }
 

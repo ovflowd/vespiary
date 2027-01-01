@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { asServer } from '#services/people-basics.mjs';
 import { signIn, startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
@@ -43,13 +44,6 @@ const WRITES = [
   },
   {
     service: 'people',
-    method: 'link',
-    verb: 'POST',
-    path: ({ olga }) => `/people/${olga}/identities`,
-    body: { platform: 'telegram', id: '77' },
-  },
-  {
-    service: 'people',
     method: 'unlink',
     verb: 'DELETE',
     path: ({ olga }) => `/people/${olga}/identities/telegram/5`,
@@ -58,7 +52,7 @@ const WRITES = [
     service: 'people',
     method: 'createLinkCode',
     verb: 'POST',
-    path: ({ olga }) => `/people/${olga}/link-code`,
+    path: ({ mo }) => `/people/${mo}/link-code`,
     body: {},
   },
   {
@@ -94,6 +88,42 @@ const WRITES = [
     path: () => '/auth/invites',
     body: { person: 'Olga' },
   },
+  // These take no lock on People: their own first write checks the caller.
+  {
+    service: 'board',
+    method: 'set',
+    verb: 'PUT',
+    path: () => '/board',
+    body: { text: 'late' },
+  },
+  {
+    service: 'secrets',
+    method: 'create',
+    verb: 'POST',
+    path: () => '/secrets',
+    body: { label: 'late', value: 'made-up-value' },
+  },
+  {
+    service: 'settings',
+    method: 'update',
+    verb: 'PATCH',
+    path: () => '/settings/gitPolicy',
+    body: { retentionDays: 27 },
+  },
+  {
+    service: 'settings',
+    method: 'updateMany',
+    verb: 'PATCH',
+    path: () => '/settings',
+    body: { gitPolicy: { retentionDays: 28 } },
+  },
+  {
+    service: 'projects',
+    method: 'create',
+    verb: 'POST',
+    path: () => '/projects',
+    body: { name: 'late', sourceKind: 'path', source: process.cwd() },
+  },
 ];
 
 /**
@@ -104,7 +134,12 @@ const WRITES = [
  * @returns {Promise<unknown>} It
  */
 const stored = async (d, { token }) => {
-  const { people, groups, tokens, webSessions } = d.services;
+  const { people, groups, tokens, webSessions, board, projects } = d.services;
+  const { secrets, settings } = d.services;
+  const { text } = await board.get();
+  const allSecrets = await secrets.list();
+  const allProjects = await projects.list();
+  const gitPolicy = await settings.get('gitPolicy');
   const everyone = await people.list();
   const allGroups = await groups.list();
   const allTokens = await tokens.list();
@@ -116,6 +151,10 @@ const stored = async (d, { token }) => {
     token: allTokens.some(({ id }) => id === token),
     tokens: allTokens.length,
     invites,
+    board: text,
+    secrets: allSecrets.length,
+    projects: allProjects.length,
+    gitPolicy,
   };
 };
 
@@ -140,7 +179,8 @@ for (const driver of DRIVERS) {
       const { people, groups, tokens } = d.services;
       const olga = await people.create({ name: 'Olga', roles: ['owner'] });
       await signIn(d, olga.id);
-      await people.link(olga.id, 'telegram', '5');
+      const { code } = await people.createLinkCode(olga.id, { by: olga.id });
+      await people.redeemLinkCode(code, 'telegram', '5');
       const mo = await people.create({ name: 'Mo' });
       const group = await groups.create({ name: 'Idle', permissions: ['ask'] });
       const token = await tokens.create({ label: 'ci', role: 'observer' });
@@ -186,7 +226,8 @@ for (const driver of DRIVERS) {
         // Past every check of the request, and not yet at the write.
         target[method] = async (/** @type {any[]} */ ...args) => {
           target[method] = real;
-          await update(eve.id, { roles: ['member'] });
+          // As another request would, outside this one.
+          await asServer(() => update(eve.id, { roles: ['member'] }));
           was = await stored(d, ids);
 
           return real(...args);

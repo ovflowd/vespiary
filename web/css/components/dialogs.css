@@ -257,6 +257,68 @@ dialog button:not(.icon, .badge, .control-row > *) {
 .task-table .job-title {
   width: 50%;
 }
+.job-title .job-line > .task-name {
+  display: block;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+.job-title .job-line > .task-name:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+}
+.planned-table .queue-job-meta {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.planned-table .queue-job-meta > span:not([hidden]) {
+  flex: 0 1 auto;
+}
+.task-start-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-issue {
+  border-left: 3px solid var(--warn);
+  margin-bottom: 1rem;
+  padding-left: 0.75rem;
+}
+.task-issue .task-start-title {
+  margin-top: 0.75rem;
+}
+.task-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* On a phone a task is its title, and under it how far it is, where, and what
+   can be done. */
+@container (width < 54rem) {
+  .planned-table tbody tr > .job-title {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  .planned-table .job-line,
+  .planned-table .job-title .job-line > .task-name {
+    white-space: normal;
+  }
+  .planned-table .job-title > div {
+    flex-basis: 100%;
+  }
+  .planned-table tbody tr > :not(.job-title) {
+    order: 1;
+  }
+  .planned-table tbody tr > .actions-cell {
+    order: 2;
+    margin-inline-start: auto;
+  }
+}
 @container (width < 54rem) {
   .task-table tbody tr {
     display: flex;

@@ -1,0 +1,7 @@
+
+Running 2 tests using 1 worker
+
+  ✓  1 glued/cart.spec.mjs:4:1 › is empty (0ms)
+  ✓  2   ✓  2 glued/cart.spec.mjs:5:1 › pays (31.1s)
+
+  2 passed (31.3s)

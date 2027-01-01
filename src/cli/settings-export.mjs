@@ -118,6 +118,10 @@ const projectSeed = project => {
     labels: project.labels,
     providerOverrides: legacy ? otherOverrides : project.providerOverrides,
     ...(legacy && { legacyCi: ci }),
+    // Only "off" goes along: an import cannot turn it on.
+    ...(project.orchestratorApproval?.own === false && {
+      orchestratorApproves: false,
+    }),
   };
 };
 

@@ -83,6 +83,7 @@ describe('settings schema', () => {
     assert.deepEqual(settings.landing, {
       minApprovals: 1,
       countOwnApprovals: false,
+      orchestratorApproves: false,
     });
     assert.deepEqual(settings.updates, {
       advisories: true,
@@ -156,7 +157,7 @@ describe('settings schema', () => {
         maxRounds: 7,
         convergence: 'converge',
         autoShipWhenTriaged: false,
-        autoCleanUp: false,
+        autoCleanUp: true,
         softLimit: 4,
       },
     });
@@ -193,6 +194,7 @@ describe('settings schema', () => {
       paneStreamsPerPrincipal: 3,
       paneStreamsTotal: 20,
       sessionTtlHours: 168,
+      confirmationMinutes: 10,
     });
     assert.deepEqual(settings.executor, {
       limits: { memoryMax: null, tasksMax: 2048, cpuQuota: null },
@@ -219,6 +221,7 @@ describe('settings schema', () => {
       memoryUnusedDays: 90,
       diskPressurePct: 75,
       diskCriticalPct: 90,
+      minFreeGb: 5,
       docker: { enabled: false, buildCacheMaxGb: 10 },
     });
     assert.deepEqual(settings.runners, {

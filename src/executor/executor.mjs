@@ -3,6 +3,7 @@ import { every, withTimeout } from '#core/schedule.mjs';
 import { ownJobCapacity } from './capacity.mjs';
 import { warnSigningIdentity } from './commit-signing.mjs';
 import { STOP_DRAIN_MS } from './constants.mjs';
+import { diskProblemOf } from './disk-room.mjs';
 import { watchExhaustion } from './exhaustion.mjs';
 import { reportOldUnit } from './job-end.mjs';
 import { retryUsage } from './job-usage.mjs';
@@ -11,6 +12,7 @@ import { heartbeat, monitor } from './monitor.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
 import { tryReady } from './readiness.mjs';
 import { createRuntime, hold } from './runtime.mjs';
+import { probeStart } from './start-probe.mjs';
 import { stopJob } from './stop.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -21,6 +23,7 @@ import { stopJob } from './stop.mjs';
  *   ExecutorRuntime,
  *   ExecutorStatus,
  *   LauncherKind,
+ *   StartProbe,
  *   TrackedJob,
  * } from './types.d.ts'
  */
@@ -132,6 +135,7 @@ const statusOf = async runtime => {
     nodeId: runtime.ctx.nodeId,
     ready: runtime.flags.ready,
     notReady: runtime.flags.notReady,
+    diskProblem: diskProblemOf(runtime.ctx.nodeId) || null,
     capacity: own.limit ?? 0,
     jobCapacity: own,
     launcher: launcherName(runtime),
@@ -236,6 +240,15 @@ export const createExecutor = (ctx, options = {}) => {
      */
     status() {
       return statusOf(runtime);
+    },
+
+    /**
+     * Tries what a job needs on this node, for `vespiary doctor`.
+     *
+     * @returns {Promise<StartProbe>} What does not work
+     */
+    probe() {
+      return hold(runtime, probeStart(runtime));
     },
 
     /**

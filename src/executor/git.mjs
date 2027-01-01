@@ -13,6 +13,7 @@ import { cutText } from '#core/text.mjs';
 import { ASKPASS_PASSWORD_ENV, WORKFLOW_PERMISSION } from '#git/constants.mjs';
 
 import {
+  DURABLE_WRITES,
   GIT_AUTH_ENV,
   GIT_ERROR_MAX,
   GIT_TIMEOUTS,
@@ -72,6 +73,9 @@ export const workspaceConfig = (root, writes = false) => {
     // checks read from the objects, and whoever can forge it can delete the
     // objects too.
     ...REAL_OBJECTS.filter(([key]) => !writes || key !== 'core.multiPackIndex'),
+    // Only what a job writes is kept. Checks and setup run git in throwaway
+    // places, where waiting for the disk would slow a project's own tests.
+    ...(writes ? DURABLE_WRITES : []),
   ];
 };
 
@@ -105,11 +109,15 @@ export const gitConfigEnv = (pairs, offset = 0) => {
  * For a git that runs without the jail, whose own defaults do this inside it.
  *
  * @param {Record<string, string>} env - Its environment
- * @returns {Record<string, string>} The same with `REAL_OBJECTS`
+ * @returns {Record<string, string>} The same with `REAL_OBJECTS` and
+ * `DURABLE_WRITES`
  */
-const realObjects = env => ({
+const daemonSettings = env => ({
   ...env,
-  ...gitConfigEnv([...REAL_OBJECTS], Number(env.GIT_CONFIG_COUNT ?? 0)),
+  ...gitConfigEnv(
+    [...REAL_OBJECTS, ...DURABLE_WRITES],
+    Number(env.GIT_CONFIG_COUNT ?? 0)
+  ),
 });
 
 /** Nothing was sent: Git does not trust who answered, or cannot read the
@@ -251,6 +259,7 @@ const enter = async (args, options) => {
  * Starts git: in the jail where jobs have a user of their own and can write to
  * what it works on, else as it is. Every git of the daemon on a repository
  * that jobs can write starts here or in `readGit`, and gets `REAL_OBJECTS`.
+ * What any of them writes reaches the disk (`DURABLE_WRITES`).
  *
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Working directory, environment and timeout
@@ -274,7 +283,7 @@ export const runGit = async (args, options) => {
     return runCommand('git', args, {
       cwd,
       input,
-      env: realObjects(env),
+      env: daemonSettings(env),
       encoding,
       timeoutMs,
     });
@@ -312,7 +321,7 @@ export const readGit = async (args, options) => {
     ...options,
     command: 'git',
     args,
-    env: realObjects(options.env),
+    env: daemonSettings(options.env),
   };
   try {
     const { stdout } = await execFileAsync(at.command, at.args, {

@@ -3,7 +3,11 @@ import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
-import { ACTIVE_STATES_SQL, LEASE_CANDIDATES } from '../../constants.mjs';
+import {
+  ACTIVE_STATES_SQL,
+  LEASE_CANDIDATES,
+  NO_OPEN_WAIT,
+} from '../../constants.mjs';
 import { PLACE } from '../lease-turns.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
@@ -14,7 +18,7 @@ import { PLACE } from '../lease-turns.mjs';
  *
  * @type {Record<StoreDriver, string>}
  */
-const LABELS_FIT = {
+export const LABELS_FIT = {
   sqlite:
     'NOT EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value NOT IN (SELECT value FROM json_each(?)))',
   postgres: 'labels <@ ?::jsonb',
@@ -96,6 +100,12 @@ export const findCandidates = (
     params.push(...request.projects);
   }
 
+  // Projects whose clone on this node is damaged.
+  if (request.heldProjects?.length) {
+    projectFilter += ` AND project_id NOT IN ${sqlList(request.heldProjects)}`;
+    params.push(...request.heldProjects);
+  }
+
   // A satellite never gets a file project's job: pulling its snapshot needs
   // the remote's credential, which only nodes with the store can read.
   let fileFilter = '';
@@ -131,6 +141,7 @@ export const findCandidates = (
      WHERE state = 'queued' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
        AND NOT EXISTS (SELECT 1 FROM job_relations r LEFT JOIN jobs d ON d.id=r.related_id WHERE r.job_id=jobs.id AND r.relation='dependsOn' AND (d.id IS NULL OR d.state<>'succeeded'))
        AND followup_wait_for IS NULL
+       AND ${NO_OPEN_WAIT}
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}

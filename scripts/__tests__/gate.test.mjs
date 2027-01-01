@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdir,
   mkdtempDisposable,
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { exceptions, select, verdict } from '../gate.mjs';
+import { exceptions, select, verdict, withLeftOut } from '../gate.mjs';
 
 it('selects gate scripts without allowing empty or unknown runs', () => {
   const selected = select([
@@ -128,3 +128,111 @@ it(
     }
   }
 );
+
+/**
+ * Runs a script as if one module had changed, without running its tests.
+ * @param {string[]} args - Script and options
+ * @param {NodeJS.ProcessEnv} [env] - Further variables
+ * @param {string} [path] - The changed file
+ * @returns {{stdout: string, ran: string[]}} Output, and the test files that
+ * the script wanted to run
+ */
+function pretend(args, env, path = 'src/services/queue/enqueue.mjs') {
+  const preload = `
+    import child from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    child.execFileSync = (bin, [name]) =>
+      name === 'diff' ? '${path}\\0' : '';
+    child.spawnSync = (bin, args, { env }) => {
+      process.stderr.write(JSON.stringify(args) + '\\n');
+      if (env) writeFileSync(env.VESPIARY_GATE_REPORT, JSON.stringify({
+        failures: [], skipped: [], blocked: false, complete: true,
+      }));
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    syncBuiltinESMExports();
+  `;
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      `data:text/javascript,${encodeURIComponent(preload)}`,
+      ...args,
+    ],
+    {
+      env: { ...process.env, VESPIARY_TEST_FULL: '', ...env },
+      encoding: 'utf8',
+      timeout: 60_000,
+    }
+  );
+  assert.equal(status, 0, stderr);
+  const line = stderr.split('\n').find(text => text.startsWith('['));
+  /** @type {string[]} */
+  const command = JSON.parse(line ?? '[]');
+  return { stdout, ran: command.filter(arg => arg.endsWith('.test.mjs')) };
+}
+
+it('says what a quick run left out, and never calls it passed', () => {
+  const gate = ['scripts/gate.mjs', '--only=test', '--json'];
+  const usual = pretend([...gate, '--changed']);
+  assert.deepEqual(JSON.parse(usual.stdout), {
+    ok: true,
+    results: [{ step: 'test', status: 'passed', failures: [], skipped: [] }],
+  });
+
+  const quick = pretend([...gate, '--quick']);
+  const summary = JSON.parse(quick.stdout);
+  const [{ status, skipped, leftOut }] = summary.results;
+  assert.equal(summary.quick, true);
+  assert.equal(status, 'skipped-with-reason');
+  assert.ok(leftOut.length);
+  assert.deepEqual([...quick.ran, ...leftOut].toSorted(), usual.ran.toSorted());
+  const note = `--quick left out ${leftOut.length} slow test file(s), so this is not the full check. npm run gate -- --changed and GitHub run them.`;
+  assert.deepEqual(skipped, [{ id: 'slow test files', reason: note }]);
+
+  const text = pretend(['scripts/gate.mjs', '--only=test', '--quick']);
+  assert.ok(text.stdout.includes(`SKIP slow test files (${note})`));
+  // The script for the Node tests alone.
+  const alone = pretend(['scripts/affected.mjs', 'test', '--quick']);
+  assert.equal(alone.stdout, `${note}\n`);
+  assert.deepEqual(alone.ran, quick.ran);
+  const changed = pretend(['scripts/affected.mjs', 'test']);
+  assert.equal(changed.stdout, '');
+  assert.deepEqual(changed.ran, usual.ran);
+});
+
+it('runs the whole suite for a quick run too when asked to', () => {
+  const { stdout, ran } = pretend(
+    ['scripts/gate.mjs', '--only=test', '--quick', '--json'],
+    { VESPIARY_TEST_FULL: '1' }
+  );
+  const { results } = JSON.parse(stdout);
+  assert.deepEqual(ran, []);
+  assert.equal(results[0].status, 'passed');
+  assert.equal(results[0].leftOut, undefined);
+});
+
+it('keeps a failure of a quick run a failure', () => {
+  const failed = { status: 'failed', skipped: [] };
+  assert.equal(withLeftOut(failed, ['slow.test.mjs']).status, 'failed');
+  assert.equal(withLeftOut(failed, []), failed);
+});
+
+it('says that a quick run checked a shared change, and of what kind', () => {
+  const options = ['scripts/gate.mjs', '--only=test', '--quick', '--json'];
+  for (const [path, last] of [
+    ['bin/vespiary.mjs', 'only the nearest slow ones.'],
+    ['package.json', 'so it can still break them.'],
+  ]) {
+    const { stdout, ran } = pretend(options, {}, path);
+    const [{ status, skipped, leftOut, shared }] = JSON.parse(stdout).results;
+    assert.equal(status, 'skipped-with-reason');
+    assert.deepEqual(shared, [path]);
+    assert.ok(ran.length && leftOut.length);
+    const [{ reason }] = skipped;
+    assert.ok(reason.startsWith(`--quick left out ${leftOut.length} slow`));
+    assert.ok(reason.includes(`Any test can depend on ${path}: every fast`));
+    assert.ok(reason.endsWith(last), reason);
+  }
+});

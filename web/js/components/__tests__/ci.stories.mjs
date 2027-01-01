@@ -9,7 +9,8 @@ import {
   ProjectCi,
   CiSettings,
   CiActions,
-  KnownChecks,
+  LeaveSteps,
+  RedBranchNotice,
   KnownProblems as ProblemsBadge,
   RefreshCi,
   CommitHash,
@@ -49,9 +50,10 @@ export default {
     ProjectCi,
     CiSettings,
     CiActions,
+    LeaveSteps,
+    RedBranchNotice,
     BranchCi,
     CheckRuns,
-    KnownChecks,
     KnownProblems: ProblemsBadge,
     CommitHash,
     RefreshCi,
@@ -77,6 +79,34 @@ export const Project = {
   },
   render: () => html`<${ProjectCi} project=${project} />`,
 };
+/** @type {StoryObj} A bill or a lost runner is nothing a job can fix. */
+export const NothingToFix = {
+  render: () =>
+    html`<${CiActions}
+      target=${{ project: 'p_1', name: 'demo', url: current.url }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
+    await expect(canvas.queryByText('Create fix job')).toBeNull();
+  },
+};
+/** @type {StoryObj} */
+export const LeaveIt = {
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ left: true });
+    return () => post.mockRestore();
+  },
+  render: () =>
+    html`<${CiActions}
+      target=${{ project: 'p_1', name: 'demo', url: current.url, steps: ['s_1'] }}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Leave it' }));
+    await expect(api.post).toHaveBeenCalledWith('/projects/p_1/ci/leave', {
+      steps: ['s_1'],
+    });
+  },
+};
 export const Settings = {
   render: () => html`<${CiSettings} value=${settings} onChange=${fn()} />`,
 };
@@ -93,30 +123,6 @@ export const Unreadable = {
     await expect(canvas.getByText(current.sha.slice(0, 12))).toBeVisible();
     await expect(canvas.getByRole('status')).toHaveTextContent('Retrying');
     await expect(canvas.queryByText('Create fix job')).toBeNull();
-  },
-};
-
-/** @type {StoryObj} */
-export const KnownProblems = {
-  beforeEach: () => {
-    const get = spyOn(api, 'get').mockResolvedValue({
-      items: [
-        ['src/services/__tests__/review-convergence.test.mjs', 'retries', 41],
-        ['web/js/components/__tests__/logs.stories.mjs', 'Follow', 1],
-      ].map(([file, symbol, reports]) => ({
-        id: String(file),
-        reports,
-        createdAt: 1690000000000,
-        seenAt: 1700000000000,
-        finding: { location: { file, symbol, line: 1 } },
-      })),
-    });
-    return () => get.mockRestore();
-  },
-  render: () => html`<${KnownChecks} project=${project} />`,
-  play: async ({ canvas }) => {
-    await canvas.findByText(/Reported 41 times/);
-    await expect(canvas.getByText(/Reported once/)).toBeVisible();
   },
 };
 

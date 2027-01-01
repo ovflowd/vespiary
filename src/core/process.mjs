@@ -18,7 +18,7 @@ import { redactUserinfo } from './url.mjs';
 /** @import { ChildProcess, ExecFileException } from 'node:child_process' */
 /** @import { CommandResult, RunOptions } from './types.d.ts' */
 
-/** @typedef {ExecFileException} ExecFailure */
+/** @typedef {Omit<ExecFileException, 'cmd'>} ExecFailure */
 
 /**
  * Only expose known pipe errors, never the input or the stream's message.

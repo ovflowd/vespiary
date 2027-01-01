@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-import { checkedNode } from './system-helper-node.mjs';
+import { checkedNode, compareNodeVersions } from './system-helper-node.mjs';
 
 /** @import { HelperConfig } from './system-helper.mjs' */
 
@@ -31,6 +31,7 @@ export const SERVICE_UNITS = Object.freeze([
   'vespiary-agent@.service',
   'vespiary-agent.socket',
   'vespiary-agents.slice',
+  'vespiary.slice',
   'vespiary-memory@.service',
   'vespiary-memory.socket',
 ]);
@@ -110,9 +111,19 @@ export const stageRelease = async (
     }
   );
   const root = join(dir, 'lib/node_modules/vespiary');
-  const pkg = await readFile(join(root, 'package.json'), 'utf8');
-  if (JSON.parse(pkg).version !== version) {
+  const text = await readFile(join(root, 'package.json'), 'utf8');
+  const pkg = JSON.parse(text);
+  if (pkg.version !== version) {
     throw new Error('Wrong staged version');
+  }
+  // The updater installs the service with its own Node.js, and the container
+  // starts the daemon with it.
+  const needed = /^>=(\d+\.\d+\.\d+)$/.exec(pkg.engines?.node)?.[1];
+  const node = process.versions.node;
+  if (needed && compareNodeVersions(node, needed) < 0) {
+    throw new Error(
+      `Vespiary ${version} needs Node.js ${needed} or later, and the updater runs on ${node}. Nothing was changed. With Docker, pull a newer image. Elsewhere, install a newer Node.js, repeat \`vespiary install service\` and \`sudo vespiary install system-updates\` with their options, and update again`
+    );
   }
   return root;
 };
@@ -292,20 +303,23 @@ export const activatePackage = async (
 };
 
 /**
- * Keeps the old dependency tree intact until the new daemon passes checks.
+ * Keeps the old dependency tree intact until the new daemon passes checks. What
+ * fails before the switch leaves the old release running, as a rollback does.
  * @param {{id:string,vespiary:string}} request - Validated request
  * @param {HelperConfig} config - Root configuration
+ * @param {string} [given] - Where npm put it; a stand-in for tests
  * @returns {Promise<{id: string, packages: never[], skipped: never[], ok:
  * boolean, error?: string, rolledBack?: boolean}>}
  * The package replacement outcome and any rollback details.
  */
-export const replacePackage = async ({ id, vespiary }, config) => {
+export const replacePackage = async ({ id, vespiary }, config, given) => {
   const local = await lstat('/usr/local/bin/vespiary').catch(() => null);
-  const prefix = local ? '/usr/local' : '/usr';
+  const prefix = given ?? (local ? '/usr/local' : '/usr');
   const root = join(prefix, 'lib/node_modules/vespiary');
   const cli = join(prefix, 'bin/vespiary');
   const result = { id, packages: [], skipped: [] };
   let dir;
+  let switching = false;
   try {
     await checkInstalled(root, cli, vespiary);
     const { node, npm } = await checkedNode(config.node, {
@@ -320,6 +334,7 @@ export const replacePackage = async ({ id, vespiary }, config) => {
       path: tools.path,
     });
     const restore = await saveService(tools);
+    switching = true;
     const failure = await activatePackage(
       { root, staged, previous },
       () => refreshService(config, join(root, 'bin/vespiary.mjs'), tools),
@@ -337,7 +352,12 @@ export const replacePackage = async ({ id, vespiary }, config) => {
     await rm(previous, { recursive: true, force: true });
     return { ...result, ok: true };
   } catch (error) {
-    return { ...result, ok: false, error: String(error).slice(0, 500) };
+    return {
+      ...result,
+      ok: false,
+      error: String(error).slice(0, 500),
+      rolledBack: !switching,
+    };
   } finally {
     if (dir) {
       const backup = await lstat(join(dir, 'previous')).catch(() => null);

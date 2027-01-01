@@ -39,6 +39,10 @@ export interface Workspace {
   commonDir: string | null;
   /** The worktree's own git dir (`<commonDir>/worktrees/<name>`). */
   gitDir: string | null;
+  /** A review's own repository, where its checkout points. */
+  history?: string;
+  /** Git reads from these git dirs, whatever the checkout's `.git` says. */
+  pinned?: boolean;
   /** Null for detached (ro) worktrees and plain folders. */
   branch: string | null;
   reviewFiles?: string[];
@@ -50,11 +54,17 @@ export interface Workspace {
   instructions?: InstructionFile[];
   pendingMerge?: string;
   integratedTree?: string;
+  /** For a check job of the queue: a digest of the tree, parents and message
+   * of the commit it tests. */
+  testedContent?: string;
   /** False when an earlier attempt's worktree was reused. */
   created: boolean;
 }
 
-export type WorktreeRef = Pick<Workspace, 'root' | 'commonDir' | 'gitDir'>;
+export type WorktreeRef = Pick<
+  Workspace,
+  'root' | 'commonDir' | 'gitDir' | 'pinned'
+>;
 
 export interface AddedWorktree {
   branch: string | null;
@@ -167,6 +177,8 @@ export interface FinalizeResult {
   kept?: string;
   /** Without a commit: the agent has to finish something first. */
   retryable?: boolean;
+  /** With a commit: the database went away before the push was done. */
+  storeAway?: boolean;
   commit: string | null;
   commits: number;
   diffStat?: string;
@@ -189,6 +201,16 @@ export interface WorkspaceManagerDeps {
    * point at.
    */
   isolated?: boolean;
+  /** Hears of a clone that is sound, was repaired or stays damaged. */
+  cloneState?: (report: CloneReport) => Promise<void>;
+}
+
+/** What became of a project's clone. */
+export interface CloneReport {
+  project: Project;
+  state: 'sound' | 'repaired' | 'damaged';
+  /** What the alert says, for the last two. */
+  text?: string;
 }
 
 export interface WorkspaceManager {
@@ -301,6 +323,7 @@ export interface WorkspaceContext {
   env: Record<string, string>;
   log: Logger;
   isolated: boolean;
+  cloneState: (report: CloneReport) => Promise<void>;
   /** The git dir of each repository the daemon runs git in, by its directory. */
   gitDirs: Map<string, string>;
   /** The project's URL of each shared clone. The one in its config can be a job's. */

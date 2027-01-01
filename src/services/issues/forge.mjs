@@ -13,6 +13,7 @@ import { expectOk, hostRequest } from '#git/http.mjs';
 import { revokeInstallationToken } from '#git/minting.mjs';
 
 import { bindProvider } from './forge-items.mjs';
+import { listOpen } from './forge-list.mjs';
 import { hostKind, validRepo } from './references.mjs';
 
 /** @import { HostResponse } from '#git/http.mjs' */
@@ -71,7 +72,13 @@ export const forgeProviders = (deps, fetch) => {
       base,
       path,
     });
-    return bindProvider(identity, request, () => deps.clock.now());
+    /** @returns {number} The time */
+    const now = () => deps.clock.now();
+
+    return {
+      ...bindProvider(identity, request, now),
+      listOpen: listOpen.bind(null, { repo: identity, request, now }),
+    };
   };
 };
 
@@ -110,6 +117,7 @@ const forgeRequest =
         prior,
         writable,
         response,
+        trim: options.trim,
         /** @param {unknown} body - Decoded remote record
          * @returns {Promise<unknown>} The body without known secrets. */
         scrub: body =>
@@ -130,7 +138,7 @@ const forgeRequest =
 
 /**
  * Cache successfully revalidated bodies under connection and revision.
- * @param {{cache:Map<string,{etag:string,data:any}>,key:string,prior?:{etag:string,data:any},writable:boolean,response:HostResponse,scrub:(body:unknown)=>Promise<unknown>}} options - Host response
+ * @param {{cache:Map<string,{etag:string,data:any}>,key:string,prior?:{etag:string,data:any},writable:boolean,response:HostResponse,trim?:(body:unknown)=>unknown,scrub:(body:unknown)=>Promise<unknown>}} options - Host response
  * @returns {Promise<any>} The scrubbed body, from the cache after a 304.
  */
 const rememberResponse = async ({
@@ -139,6 +147,7 @@ const rememberResponse = async ({
   prior,
   writable,
   response,
+  trim,
   scrub,
 }) => {
   if (response.status === 304 && prior) {
@@ -154,10 +163,11 @@ const rememberResponse = async ({
     return null;
   }
   expectOk(response, 'Issue provider');
-  const raw = JSON.stringify(response.body);
+  const body = trim ? trim(response.body) : response.body;
+  const raw = JSON.stringify(body);
   let data = null;
   if (raw && raw.length <= 512_000) {
-    data = await scrub(response.body);
+    data = await scrub(body);
   }
   const etag = response.headers.get('etag');
   if (!writable && etag && data !== null) {

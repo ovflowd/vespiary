@@ -1,4 +1,4 @@
-import { PG_MIGRATION_LOCK } from './constants.mjs';
+import { PG_MIGRATION_LOCK, UNLIMITED } from './constants.mjs';
 import { MIGRATIONS } from './migrations/index.mjs';
 
 /**
@@ -80,7 +80,7 @@ const applyMigration = (store, migration) => {
     return true;
   };
 
-  return store.tx(applyPending);
+  return store.tx(applyPending, UNLIMITED);
 };
 
 /**
@@ -95,7 +95,7 @@ const repeatBackfill = (store, migration) =>
   store.tx(async db => {
     await lockMigrations(store, db);
     await migration.backfill?.(db, { driver: store.driver, now: Date.now() });
-  });
+  }, UNLIMITED);
 
 /**
  * Applies pending migrations in order, each in its own transaction, and
@@ -114,7 +114,7 @@ export const migrate = async (store, options = {}) => {
     await db.exec(
       'CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)'
     );
-  });
+  }, UNLIMITED);
 
   /** @type {string[]} */
   const applied = [];

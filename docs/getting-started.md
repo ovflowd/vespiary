@@ -5,7 +5,7 @@ Set up Vespiary on one Linux machine or VM. To use a container instead, see
 
 ## What you need
 
-- Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later (see
+- Linux (x64 or arm64) with Node.js 26.13 or later, Git 2.43 or later (see
   [older distributions](deployment/bare-metal.md#git-version)) and tmux.
 - [Bubblewrap](security.md#agent-user) for reviews of finished jobs. Ubuntu 24.04 and later also
   need an [AppArmor profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu).
@@ -27,8 +27,13 @@ yourself, see [installing on a server](deployment/bare-metal.md).
 ## 2. Set up
 
 `vespiary init` asks for your providers and accounts, your first project, your name and whether to
-install the service. It can also install missing agent CLIs. To run it unattended, pass the answers
-as flags, after reading the [terms](legal.md):
+install the service. It can also install missing agent CLIs.
+
+It also asks where to keep the data. On Debian and Ubuntu it suggests PostgreSQL, which a command it
+shows you sets up, with every root step listed before it runs
+([Database](deployment/bare-metal.md#database)). SQLite needs nothing.
+
+To run it unattended, pass the answers as flags, after reading the [terms](legal.md):
 
 ```sh
 vespiary init --non-interactive --accept-terms \

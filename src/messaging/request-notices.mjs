@@ -1,8 +1,9 @@
 import { recipientsFor } from '#access/index.mjs';
 
+import { REQUEST_TITLE_CHARS } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
-import { todo } from './style.mjs';
+import { answerRequest, safeLabel } from './style.mjs';
 
 /** @import {HubDeps} from './types.d.ts' */
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
@@ -34,6 +35,8 @@ export const humanRequest = async (deps, event) => {
     { permission: 'instance.owner', resource: { scope: 'system' } },
     people
   );
+  const { publicUrl } = await deps.services.settings.get('instance');
+  const title = safeLabel(request.title, REQUEST_TITLE_CHARS);
   await enqueueInternal(
     deps.services,
     {
@@ -44,7 +47,8 @@ export const humanRequest = async (deps, event) => {
       recipientIds: owners
         .filter(owner => owner.id !== request.personId)
         .map(owner => owner.id),
-      text: `Request ${short(request.id)} is waiting for your answer.\n${todo('answer it under Requests on the dashboard.')}`,
+      title,
+      text: `${title ? 'This request' : `Request ${short(request.id)}`} is waiting for your answer.\n${answerRequest(publicUrl, request.id)}`,
     },
     deps.clock.now()
   );

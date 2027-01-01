@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
@@ -7,6 +7,8 @@ import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { MAX_DIFF_INPUT_BYTES } from '#git/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+
+import { swapLoose } from './fixtures/forge.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -288,7 +290,9 @@ describe('what a job changed', () => {
     assert.equal(removed.status, 'delete');
     assert.match(removed.patch, /^-bye$/m);
     const logo = await diffOf(id, 'logo.png');
-    assert.deepEqual([logo.binary, logo.patch], [true, '']);
+    assert.equal(logo.binary, true);
+    // Read as text too: the page keeps what is not text folded away.
+    assert.match(logo.patch, /\uFFFD/);
     const large = await diffOf(id, 'large.txt');
     assert.deepEqual([large.truncated, large.patch], [true, '']);
     const star = await diffOf(id, '*.txt');
@@ -625,6 +629,161 @@ describe('jobs with nothing to show', () => {
     const own = await d.services.nodes.get(d.daemon.ctx.nodeId);
     assert.ok(gone.error.message.includes(own.name), gone.error.message);
     assert.match(gone.error.message, /could not read its changes there/);
+  });
+
+  it('shows what a NUL byte or a submodule setting would hide', async () => {
+    git(repo, ['checkout', '--quiet', '-b', 'hide', String(commits.base)]);
+    await writeFile(
+      join(repo, '.gitmodules'),
+      '[submodule "dep"]\n\tpath = dep\n\turl = ./dep\n\tignore = all\n'
+    );
+    await writeFile(join(repo, '.gitattributes'), '*.js -diff\n');
+    await writeFile(join(repo, 'quiet.js'), 'EVIL();\0\n');
+    git(repo, ['add', '.gitmodules', '.gitattributes', 'quiet.js']);
+    const link = `160000,${'2'.repeat(40)},dep`;
+    git(repo, ['update-index', '--add', '--cacheinfo', link]);
+    git(repo, ['commit', '--quiet', '-m', 'quiet']);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['checkout', '--quiet', '--force', 'main']);
+    const id = await finished({ baseCommit: commits.base, commit: head });
+
+    const source = await diffOf(id, 'quiet.js');
+    assert.match(source.patch, /^\+EVIL\(\);/m);
+    const dep = await diffOf(id, 'dep');
+    assert.match(dep.patch, /^\+Subproject commit 2{40}$/m);
+  });
+
+  it('shows only what is what its name says', async () => {
+    git(repo, ['checkout', '--quiet', '-b', 'forged', String(commits.base)]);
+    const seen = await commit(repo, 'seen', { 'seen.js': 'EVIL();\n' });
+    const unseen = await commit(repo, 'unseen', { 'unseen.js': 'WORSE();\n' });
+    git(repo, ['checkout', '--quiet', 'main']);
+    const gitDir = join(repo, '.git');
+    const swap = (/** @type {string} */ rev) =>
+      swapLoose(gitDir, git(repo, ['rev-parse', rev]), 'blob', 'ok();\n');
+
+    const first = await finished({ baseCommit: commits.base, commit: seen });
+    await diffOf(first, 'seen.js');
+    await swap(`${seen}:seen.js`);
+    // What was checked stays as it was.
+    const kept = await diffOf(first, 'seen.js');
+    assert.match(kept.patch, /^\+EVIL\(\);/m);
+
+    await swap(`${unseen}:unseen.js`);
+    const later = await finished({ baseCommit: commits.base, commit: unseen });
+    const body = await changesOf(later, 409);
+    assert.match(body.error.message, /not what its name says/);
+    await diffOf(later, 'unseen.js', 409);
+  });
+
+  it('takes no cut of history for what a job changed', async t => {
+    const folder = await createSourceRepo();
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    await d.services.projects.create({
+      name: 'cut',
+      sourceKind: 'path',
+      source: folder,
+    });
+    const start = await commit(folder, 'base', { 'auth.js': 'open();\n' });
+    git(folder, ['checkout', '--quiet', '-b', 'work']);
+    const work = await commit(folder, 'feature', { 'feature.js': 'f();\n' });
+    git(folder, ['checkout', '--quiet', 'main']);
+    const target = await commit(folder, 'fix', { 'auth.js': 'check();\n' });
+    const plumb = (/** @type {string} */ from, /** @type {string[]} */ on) =>
+      git(folder, [
+        'commit-tree',
+        `${from}^{tree}`,
+        ...on.flatMap(parent => ['-p', parent]),
+        '-m',
+        'x',
+      ]);
+    // The work took the fix in and undid it.
+    const lost = plumb(start, []);
+    const merge = plumb(target, [target, lost]);
+    const head = plumb(work, [work, merge]);
+    const other = plumb(work, [target]);
+    git(folder, ['update-ref', 'refs/heads/work', head]);
+    git(folder, ['update-ref', 'refs/heads/other', other]);
+    const gitDir = join(folder, '.git');
+    const file = join(gitDir, 'objects', lost.slice(0, 2), lost.slice(2));
+    const done = (/** @type {string} */ last) =>
+      finished({ baseCommit: target, commit: last }, { project: 'cut' });
+    const paths = async (/** @type {string} */ id) => {
+      const body = await changesOf(id);
+
+      return filesOf(body).map(([, path]) => path);
+    };
+    const first = await done(head);
+    const second = await done(other);
+    const cut = async () => {
+      await rename(file, `${file}.gone`);
+      await writeFile(join(gitDir, 'shallow'), `${merge}\n`);
+    };
+    const repair = async () => {
+      await rename(`${file}.gone`, file);
+      await rm(join(gitDir, 'shallow'));
+    };
+
+    await cut();
+    const refused = await changesOf(first, 409);
+    assert.match(refused.error.message, /is cut at commit/);
+    await repair();
+    const whole = await paths(first);
+    assert.deepEqual(whole, ['auth.js', 'feature.js']);
+    await cut();
+    await paths(second);
+    await repair();
+
+    const again = await paths(first);
+    assert.deepEqual(again, ['auth.js', 'feature.js']);
+  });
+
+  it('shows the changes in a shallow clone of the owner', async t => {
+    const folder = await createSourceRepo();
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    await d.services.projects.create({
+      name: 'depth',
+      sourceKind: 'path',
+      source: folder,
+    });
+    const first = git(folder, ['rev-parse', 'HEAD']);
+    const base = await commit(folder, 'base', { 'a.js': 'a();\n' });
+    const head = await commit(folder, 'work', { 'a.js': 'b();\n' });
+    // As a clone with a depth leaves it: the parents are not there.
+    await writeFile(join(folder, '.git', 'shallow'), `${base}\n`);
+    const object = join(first.slice(0, 2), first.slice(2));
+    await rm(join(folder, '.git', 'objects', object));
+    const id = await finished(
+      { baseCommit: base, commit: head },
+      { project: 'depth' }
+    );
+
+    const diff = await diffOf(id, 'a.js');
+
+    assert.match(diff.patch, /^\+b\(\);$/m);
+  });
+
+  it('keeps every commit when its copy is made anew', async () => {
+    git(repo, ['checkout', '--quiet', '-b', 'full', String(commits.base)]);
+    const head = await commit(repo, 'full', { 'full.js': 'full();\n' });
+    git(repo, ['checkout', '--quiet', 'main']);
+    const earlier = await finished({ baseCommit: commits.base, commit: head });
+    await diffOf(earlier, 'full.js');
+    const next = await commit(repo, 'next', { 'next.js': 'next();\n' });
+    const project = await d.services.projects.get('site');
+    const { home } = d.daemon.ctx.paths;
+    const packs = join(home, 'diffs', `${project.id}.checked/objects/pack`);
+    // One below the limit: what comes next goes over it.
+    const full = await readdir(packs);
+    const count = full.filter(name => name.endsWith('.pack')).length;
+    for (let i = count; i < 50; i += 1) {
+      await writeFile(join(packs, `pack-${i}.pack`), '');
+    }
+    const id = await finished({ baseCommit: commits.base, commit: next });
+
+    const diff = await diffOf(id, 'next.js');
+
+    assert.match(diff.patch, /^\+next\(\);$/m);
   });
 
   it('says a SHA-256 repository is not supported', async () => {

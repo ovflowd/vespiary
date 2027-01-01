@@ -135,7 +135,7 @@ async function loadSelection(params) {
 function Header({ id, reload }) {
   return html`<${PageHeader}
     title="Follow-ups"
-    description="Defects that code reviews found and that no change fixed yet. Agents work through them. You decide only what they cannot."
+    description="Defects that reviews and agents found and that no change fixed yet. Agents work through them. You decide only what they cannot."
   >
     ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : pageAllowed('/settings') && html`<a class="button" href=${href('/settings/swarm/review')}><${Icon} name="settings" />Review settings</a>`}
     <${RowAction}
@@ -460,7 +460,7 @@ function EmptyRegistry({ review, agents, waiting }) {
       ${
         agents === undefined
           ? 'Defects a review finds and its change does not fix show up here.'
-          : 'Serious security, data loss and upgrade problems show up here, and questions agents have.'
+          : 'Serious security, data loss and upgrade problems show up here, with questions agents have and what two tries did not fix.'
       }
     </p>
     ${Number(agents) > 0 && html`<p><a href=${href('/followups?view=agents')}>${agents} open for agents</a></p>`}

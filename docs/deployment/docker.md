@@ -15,7 +15,7 @@ After cloning the release, prepare the Docker host with the
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary/deploy/compose
-sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.2.2|' .env.example > .env
+sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.3.0|' .env.example > .env
 docker compose up -d
 docker compose exec vespiary vespiary setup-code
 ```
@@ -41,12 +41,31 @@ The Compose file:
   change `VESPIARY_PORT` or add a proxy, change the origin too: in `config.yaml` before the first
   start, or with `vespiary config set dashboard.origins` after.
 - Runs with a read-only root filesystem, no capabilities, `no-new-privileges` and a 1 GiB `/tmp`.
-- Keeps SQLite in the volume. For PostgreSQL, uncomment `COMPOSE_PROFILES`, `POSTGRES_PASSWORD`
-  and `VESPIARY_STORE_URL` in `.env` and start again. Do this only on a new installation. Vespiary does not move your data: the new database starts empty, and the files of your earlier jobs and dashboard chats are then removed. Save the volume first if you want to keep them.
+- Keeps the data of a new installation in PostgreSQL, in a container of its own: `.env.example`
+  sets `COMPOSE_PROFILES=postgres` and `VESPIARY_STORE_URL`. The first start makes random passwords,
+  kept in the database's volume, and a role that owns one database and nothing else. For SQLite in
+  the data volume, comment both lines out before the first start.
+
+An installation from an earlier release keeps its `.env`, and with it its database. Keep that file
+when you update, also into a fresh clone: do not add those lines to it, or copy the new
+`.env.example` over it. An update moves no data, and Vespiary does not start on an empty database
+beside an installation in SQLite.
+
+To move such an installation to PostgreSQL, save a [backup](#things-to-know), start the database alone, and
+move while Vespiary is stopped:
+
+```sh
+docker compose --profile postgres up -d --wait postgres
+docker compose stop vespiary
+docker compose run --rm vespiary store move file:/run/vespiary-db/url
+```
+
+Only then add the `COMPOSE_PROFILES` and `VESPIARY_STORE_URL` lines of `.env.example` to `.env`, and
+run `docker compose up -d`.
 
 `.env.example` documents every variable.
 
-To try a cluster on one machine, set `POSTGRES_PASSWORD` and `VESPIARY_MASTER_KEY` in `.env`.
+To try a cluster on one machine, set `VESPIARY_MASTER_KEY` in `.env`.
 `compose.cluster.yaml` runs two members, on ports 7700 and 7701, with a shared PostgreSQL:
 
 ```sh
@@ -79,7 +98,7 @@ from the repository root.
 nerdctl compose --env-file deploy/compose/.env -f deploy/compose/compose.yaml up -d
 ```
 
-For the cluster, set `POSTGRES_PASSWORD` and `VESPIARY_MASTER_KEY` in `.env` before starting it.
+For the cluster, set `VESPIARY_MASTER_KEY` in `.env` before starting it.
 
 ```sh
 nerdctl compose --env-file deploy/compose/.env -f deploy/compose/compose.cluster.yaml up -d
@@ -179,15 +198,28 @@ inside the container.
 
   On AWS, requiring IMDSv2 with a hop limit of 1 does the same.
 
-- **Back up** the data volume (`vespiary_vespiary-data` with Compose, `vespiary-data` with
-  `docker run`) only while the container is stopped, and keep a separate copy of the `master.key`
-  in it. While it runs, nothing else may open or copy `vespiary.db`: run
-  `docker exec vespiary vespiary backup /var/lib/vespiary/backup.db`, `docker cp` the copy out and
-  delete it. For PostgreSQL use `pg_dump` as in the [backup guide](bare-metal.md#backups).
+- **Back up** with `docker compose exec vespiary vespiary backup /var/lib/vespiary/backup.vbak`
+  (`docker exec vespiary ...` with `docker run`), `docker compose cp` the copy out, delete it, and
+  keep separate copies of the [backup key](bare-metal.md#backups) and of the `master.key` in the data
+  volume. The copy is one encrypted file, also with PostgreSQL, whose data is not in that volume. With SQLite you can also copy the volume
+  (`vespiary_vespiary-data` with Compose, `vespiary-data` with `docker run`), only while the
+  container is stopped: while it runs, nothing else may open or copy `vespiary.db`. To
+  [restore](bare-metal.md#restoring) or to
+  [move the database](bare-metal.md#moving-between-sqlite-and-postgresql), stop the container and run
+  the command in a new one on the same volume, such as
+  `docker compose run --rm vespiary restore /var/lib/vespiary/backup.vbak`.
+- **Jobs can read the backups.** A container has no [agent user](../security.md#agent-user), so jobs
+  run as the daemon's user. They can read `backup.key` and every backup kept in the data volume, as
+  they can the database and `master.key`.
 
 ## Upgrades
 
 If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+
+Vespiary no longer starts with the database password `change-me`. Before you upgrade, give its role
+another: `docker compose exec postgres psql -U vespiary -c '\password'` asks for it, so that it is in
+no process list or shell history. Then put the same one in `POSTGRES_PASSWORD` and
+`VESPIARY_STORE_URL` in `.env`.
 
 Use the Compose files from the target release and prepare the Docker host with its
 [review isolation profiles](#review-isolation) before recreating services.
@@ -231,7 +263,7 @@ docker run -d --name vespiary --restart unless-stopped \
   --read-only --tmpfs /tmp:size=1g --cap-drop ALL --security-opt no-new-privileges \
   --security-opt seccomp=deploy/coder/docker/vespiary-seccomp.json \
   --security-opt apparmor=vespiary-container \
-  ghcr.io/ovflowd/vespiary:0.2.2
+  ghcr.io/ovflowd/vespiary:0.3.0
 docker exec vespiary vespiary config add dashboard.origins http://localhost:7700
 docker exec vespiary vespiary setup-code
 ```

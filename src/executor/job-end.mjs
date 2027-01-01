@@ -201,7 +201,7 @@ const alertNode = async ({ ctx, log }, kind, text) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {string} The shell command
  */
-const renewUnits = ({ ctx, paths }) => {
+export const renewUnits = ({ ctx, paths }) => {
   const { configFile } = ctx.config;
   const user = currentUserName();
   const install = shellJoin([

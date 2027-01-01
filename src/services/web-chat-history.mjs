@@ -3,8 +3,10 @@ import { can, historyGrants, projectResource } from '#access/index.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
-import { digestBatch, digestLine } from './notifications.mjs';
+import { digestLine } from './notifications.mjs';
 import { listensTo } from './permissions.mjs';
+import { aadOf, openColumn } from './private-text.mjs';
+import { messageOf } from './web-chat-message.mjs';
 
 /** @import { inboxOf } from './notifications.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -12,32 +14,6 @@ import { listensTo } from './permissions.mjs';
 
 /** The most messages one read returns. */
 const PAGE_LIMIT = 200;
-
-/**
- * A message row as the API returns it.
- *
- * @param {Row} row - The row
- * @param {Map<string,string>} [lines] - Authorized digest lines by notification key
- * @returns {WebChatMessage} The message
- */
-export const messageOf = (row, lines) => {
-  const digest = row.kind === 'digest';
-  const parts = fromJson(row.parts, []);
-  return {
-    id: Number(row.id),
-    direction: row.direction,
-    kind: digest ? 'notice' : row.kind,
-    text: digest
-      ? digestBatch(
-          /** @type {string[]} */ (parts).flatMap(key => lines?.get(key) ?? [])
-        ).text
-      : row.text,
-    parts: digest ? [] : parts,
-    requestId: row.request_id ?? null,
-    receivedAt: row.received_at === null ? null : Number(row.received_at),
-    createdAt: Number(row.created_at),
-  };
-};
 
 /**
  * @typedef {ServiceDeps & {
@@ -380,7 +356,7 @@ export const list = async (deps, personId, page = {}) => {
       [...params, page.after, limit]
     );
 
-    return rows.map(row => messageOf(row, lines));
+    return rows.map(row => messageOf(deps.secrets, row, lines));
   }
 
   const rows = await store.all(
@@ -391,7 +367,7 @@ export const list = async (deps, personId, page = {}) => {
       : [...params, page.before, limit]
   );
 
-  return rows.map(row => messageOf(row, lines)).toReversed();
+  return rows.map(row => messageOf(deps.secrets, row, lines)).toReversed();
 };
 
 /**
@@ -478,7 +454,7 @@ export const notices = async (deps, personId) => {
 export const chatContext = async (deps, personId, messageId) => {
   const { sql, params } = await visibility(deps, personId, 'conversation');
   const row = await deps.store.get(
-    `SELECT created_at,text,project_id,required_projects,
+    `SELECT created_at,text,text_sealed,project_id,required_projects,
  ${fromScopedReply()} AS scoped FROM web_chat_messages
  WHERE ${sql} AND direction='out' AND kind='text' AND request_id IS NOT NULL AND id<?
  AND conversation_id=(SELECT conversation_id FROM web_chat_messages
@@ -494,5 +470,11 @@ export const chatContext = async (deps, personId, messageId) => {
   ) {
     return null;
   }
-  return { at: Number(row.created_at), text: String(row.text) };
+  const text = openColumn(
+    deps.secrets,
+    String(row.text),
+    row.text_sealed,
+    aadOf.chat(personId)
+  );
+  return text === null ? null : { at: Number(row.created_at), text };
 };

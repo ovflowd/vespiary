@@ -55,8 +55,24 @@ The store is SQLite (`$VESPIARY_HOME/vespiary.db`) on one node, or PostgreSQL wh
 share state. The API, MCP, chat, the CLI and the modules all go through the same services, so an
 action does the same thing wherever you start it.
 
-No other program may open a live `vespiary.db`; `vespiary backup` copies it through the daemon's
-own connection ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
+`restore`, `store move` and the backup of a PostgreSQL store share one copy of all of it
+(`store/copy.mjs`), from either database into either, in one transaction of the target: it gets the
+schema there, the rows are compared table by table, and triggers build what is derived, such as the
+search index. The tables and columns are listed in `store/copy-tables.mjs`, which a test holds
+against the migrated schema. A backup of SQLite is made with `VACUUM INTO`. Every backup Vespiary
+writes, also the copies a move or a restore keeps, is encrypted and authenticated in chunks
+(`store/backup-seal.mjs`); a restore verifies the whole file before it reads any of it, and what runs,
+reaches or approves stays as it is in use (`services/restore-running.mjs`, and beside it
+`restore-credentials.mjs` for what says where a token goes and `restore-queues.mjs` for what an
+owner refused in a merge queue). A `kv` namespace stays as it is in use
+unless it is listed as coming from the backup. A restore asked for on the
+dashboard waits in `restore-pending.json`, and the daemon applies it as it starts again, before it
+opens the database (`cli/store/pending.mjs`).
+
+Pages of the dashboard can be answered from memory ([read cache](#the-read-cache)).
+
+No other program may open a live `vespiary.db`; `vespiary backup` copies it through a connection of
+the daemon ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
 it with POSIX locks, which belong to a process and a file, not to a descriptor: if the daemon
 opened and closed a descriptor of its own on `vespiary.db` or `vespiary.db-shm`, it would drop
 every lock SQLite holds there, and another program would take the database for unused, rebuild
@@ -67,8 +83,127 @@ opens them. On Linux the daemon checks at start and every minute, from `/proc/se
 three files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports
 it under `store.files`, and `vespiary doctor` as `store files`.
 
-SQLite statements run on the daemon's only thread. Between statements that follow one another for
-25 ms, the store lets requests and timers in.
+The daemon opens SQLite on threads of its own, so its main thread does not wait for the database:
+
+- One thread has the only connection that writes. Transactions, single writes and most reads take
+  turns there, in the order they were asked for. Nothing goes to the front of that line: renewing a
+  lease, stopping a job and revoking access wait their turn too. Only what a transaction reads
+  inside itself still holds when it writes: after a read outside, the change of another request can
+  come first, as on PostgreSQL. A transaction that takes longer than 60 seconds is undone and fails
+  with `E_UNAVAILABLE`, because every other write waits for it. Migrations have no limit.
+- Three threads with read-only connections answer the reads of `GET` requests, from what is saved,
+  also while a transaction is open. `GET` routes that decide or change something (signing in, OAuth
+  consent, invites, backups, files on other nodes, live streams and a few more) read in turn on the
+  writing thread. `IN_LINE_GETS` in `src/api/constants.mjs` lists them; add a route there when it
+  writes what it worked out from its reads, or when somebody acts on its answer. While a write of
+  the same request is not saved yet, its reads wait in line behind it, so it never reads anything
+  older than what it wrote.
+- Heavy reads, such as searches and totals, use two of the three at most, so one is always free of
+  them for small reads. A statement counts as heavy until it has run once in less than 50 ms of
+  processor time, and for ten minutes again once it took that much.
+- A page does not wait for the note of when its sign-in was last used, which is saved in the line of
+  the writes.
+
+Nothing a transaction left running can write after it ended: the store refuses it. If one of the
+threads ends, the daemon logs why, fails the reads that wait, stops with an error and is started
+again by its service. The threads get the path of the database only: no environment and no master
+key. One more thread makes the backups. All of them start with the daemon, so an update that replaced
+the package before the restart changes nothing for them.
+
+A thread can also hang, such as on a disk that no longer answers, and nothing can end it from
+outside. So once the writing thread or a reading one has been at the same statement for 5 minutes,
+the daemon treats it like one that ended, and does not wait for it: the process is replaced by one
+that only exits with status 1, which its service or container starts again. Migrations, the one
+rewrite of the file after old private chats were encrypted, and backups take as long as they take,
+and do not count. A second stop signal ends the daemon the same way, without waiting for a statement
+under way. A disk on which not even that works, because the system cannot end the thread, needs a
+restart of the machine.
+
+SQLite starts its journal (`vespiary.db-wal`) again only when nothing reads just then, usually at
+4 MB. Under searches without a pause it grows, so the writing thread empties it at 64 MB, waiting for
+reads under way for up to 5 seconds. If one takes longer, it tries again a minute later.
+
+Database triggers keep an index of the titles, branches and prompts of jobs, so that a search does
+not read every prompt. It finds text of three letters or more. For shorter text, or among at most
+1,000 jobs that the filters leave, a search reads the prompts. On SQLite the index takes about twice
+the size of the prompts. A search no longer finds a deleted job, but the words of its prompt stay in
+the index until the janitor merges it: whoever can read the file can put the prompt together from
+them. As that rewrites the whole index, a full pass does it only once 1% of the jobs are gone or one
+is gone for a day, and not on a critically full disk. SQLite overwrites with zeros most of what a
+deletion or a change frees in its file, but copies of a text can remain in unused parts of the file
+until SQLite uses them again, or `VACUUM` removes them. So a deleted prompt is not surely erased. The
+journal can also hold the old text until later writes cover it or the daemon stops. On
+PostgreSQL the log has such an index too, without the events of requests, whose title can come from
+a private chat. PostgreSQL needs its extension `pg_trgm` for this ([Members](cluster.md#members)).
+
+On PostgreSQL each daemon keeps up to ten connections. A lost one fails only the statement or
+transaction on it, and the next one opens a new connection. While the database is away the leader
+[steps down](cluster.md#how-leadership-works), and it leads again by itself afterwards. A starting
+daemon waits up to 60 seconds for the first answer of the database (the system unit also starts
+after a local `postgresql.service`). If the database goes away again before the modules start, the
+daemon ends, and its service manager starts it again. A module that loses the database while it
+starts is started again until it runs. One that stops gives the database up after 15 seconds. A job
+that is just saving its commits can add 8 to that, and is finished by the next start. Once it has
+answered, a certificate that expires or a password that changes counts as away too. A job that ended
+meanwhile keeps its result on its node until the database is back, as long as its lease lasts. On a
+satellite that holds while the primary answers. No other wait lasts forever either:
+
+| Wait                                | Limit | Why                                                                                                                       |
+| ----------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------- |
+| To connect                          | 10 s  | Lost packets are sent again three times within 7 seconds                                                                  |
+| Of a transaction between statements | 15 s  | Only the daemon's own work lies there; a member that vanished holds its locks this long                                   |
+| For a lock                          | 35 s  | Every commit with an event queues at one lock, behind a slow disk or a member that vanished, and others wait for its rows |
+| For a free connection               | 40 s  | All ten may wait for the same lock                                                                                        |
+| For a statement, its locks included | 60 s  | The slowest searches of 24,000 jobs take under a second, also without the text index                                      |
+| For an answer                       | 65 s  | The server gives up first and says why; after this, the network lost the connection without telling anybody               |
+
+When a wait for a lock or an idle transaction reaches its limit, nothing was saved, and the caller
+gets `E_UNAVAILABLE` to try again, as while the database is away.
+
+Migrations have no limits, but the server gives up a member that vanished in one after 40 seconds.
+Vespiary sets the limits by statement on every new connection, over what the role or the URL says.
+Through a pooler such as PgBouncer they hold in session mode. In transaction mode the
+limits of the server (lock, idle transaction and statement) may be missing on some of its
+connections, and reach other programs that use the same login. The connection and answer limits hold
+in both, and migrations stay without any. A pooler that is up while its database is away answers by
+itself: Vespiary may then end at start instead of waiting.
+
+When the connection is lost during a commit, nobody knows whether it went through. The caller gets
+`E_UNAVAILABLE` with the advice to look before trying again, and over HTTP no `Retry-After`. Once
+the database answers, Vespiary looks for the event of that change, and if it is there, tells the
+rest of the daemon as after any other commit.
+
+What PostgreSQL adds to an error about the row it refused (`DETAIL` and `CONTEXT`) is dropped, since
+it quotes stored values. The database's own log still has it.
+
+Many requests run side by side, so what one reads can change before it writes. A check that decides
+about a write belongs in the same transaction, and holds only with one of these, named in the code
+beside it:
+
+- a lock on the row it read (`forUpdate` or `forReference`), or an advisory lock where there is no
+  row yet
+- a condition in the `UPDATE` or `DELETE`, with a look at how many rows changed
+- a unique key
+- a `SERIALIZABLE` transaction, whose body can run more than once
+
+Two transactions that take the same locks in opposite order end in a deadlock on PostgreSQL, so
+there is one order: people (`lockPeople`), then the locks for one kind of decision (the choice of
+follow-ups, a new default), then jobs, then the project, then the project's follow-ups. Within a
+review loop, the first work comes before the work under review, and that before its review
+(`lockSeriesJob`). Locks that everybody needs come last: right before the commit the transactor
+writes the audit entries, whose counter is one row (`tx.last`), then the change marks and the
+events. A `SERIALIZABLE` transaction writes its audit entries at once: PostgreSQL refuses it that
+row once another commit changed it, so a long one would fail at every attempt. Renumbering the
+queue takes all its jobs or none (`SKIP LOCKED`) and tries again. A transaction never waits for a
+Git host, another machine or a model. Tests refuse that.
+
+What is kept in memory must not outlive a change: a read that began before a save can end after it,
+and a server that starts follows the changes of others from before its first read.
+
+An approval, a sign-in, a host or a job can answer minutes after it was asked. What was checked
+before the wait is checked again after it: whether an owner still allows the action, and whether who
+started it still may. An answer about a credential, a branch or a runner pool is stored only while it
+is about what is there now.
 
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Account APIs use `secret:<id>` references and keep the values private.
@@ -100,6 +235,52 @@ each would hold one of the six connections a browser opens to a host over HTTP/1
 drops opens again by itself, and the streams that have event ids go on after the last one the page
 got. Where it cannot open at all, the page follows the same routes as server-sent events.
 
+### Reports kept in memory
+
+`GET /usage` adds up every usage row of its period, which takes a while on a large database, so the
+daemon keeps a slow report in memory, with SQLite and with PostgreSQL:
+
+- Only a report that took 15 ms or more to compute is kept. A small install computes every one.
+- It is kept per query and per set of projects, read from the database on every request. Whoever
+  loses a project gets another entry with their next request; callers with the same projects share
+  one, as their answer is the same.
+- Up to 30 seconds old it is answered as it is. Up to 5 minutes it is answered at once and computed
+  again behind. An older one is computed while the caller waits. `asOf` in the answer is when its
+  numbers were read, and the Usage page says so from 30 seconds on.
+- At most 100 reports of up to 1 MB each, the oldest first out. A restart drops them.
+
+It is for showing only: budgets, limits, `vespiary status` and the agents' tools read the database.
+A test fails if anything but a route imports it (`src/api/page-cache.mjs`).
+
+### The read cache
+
+The store keeps the rows of some reads in memory (`store.cache`, on by default), so that a page
+that is opened again does not ask the database again. What changes something never reads it. The
+checks of whether a person may see a job read it with the page, from kept job and project rows;
+their rights and sessions are always read from the database:
+
+- Only the `GET` routes in `CACHED_GETS` (`src/api/constants.mjs`), signed in with a dashboard
+  session, are answered from it. The command line, access tokens, agents, MCP, nodes and the
+  daemon's own work read the database, as does everything inside a transaction.
+- A read is kept only when every table it names is in `CACHED_TABLES` (`src/store/constants.mjs`):
+  jobs and what belongs to them, projects, usage, samples, nodes, the board and CI results. People,
+  groups, tokens, sessions, passkeys, secrets, accounts, approvals, settings, `kv`, chats and
+  requests, events, the audit log and memories are always read from the database, and so are
+  searches and queries that ask for the time.
+- A change the daemon saves is seen by the next read. Each write marks the tables it changes,
+  also those its triggers and cascades change, when it is sent and when it is saved; a kept result
+  counts only if none of its tables was marked since before it was read.
+- On SQLite the daemon asks before a page takes anything from memory whether another program
+  wrote to the file, and drops everything if one did. While the writing thread is busy, the page
+  reads the database.
+- On PostgreSQL the cache is on only while the daemon is alone there: it is off while anything
+  else is connected to the database or a second server leads, and it drops everything when a
+  Vespiary command wrote beside it. An entry ends after 60 seconds, which covers a change made by
+  hand with `psql`. A connection pooler between Vespiary and PostgreSQL keeps the cache off.
+
+It holds at most 32 MiB in 5,000 results, none larger than 1 MiB. `/metrics` tells how often it
+answered, what it holds and whether it is off, as `vespiary_store_cache_*`.
+
 ## The queue
 
 ```mermaid
@@ -125,6 +306,19 @@ someone retries the job. Jobs run by priority (highest first), then rank, then a
 or down changes its rank, and moving it past a job of another priority gives it that priority. Jobs
 [of the merge queue itself](merge-queue.md#place-in-the-job-queue) go before that order, and a job
 [too large for the free memory](capacity.md#jobs-that-do-not-fit) lets others pass for a while.
+
+### Waiting for somebody's answer
+
+A parked job can wait for an answer that somebody else has to give, today a
+[runner approval](runners.md#jobs-that-follow-a-runners-request-need-approval). Its `waits` lists
+each one: the `kind`, the approval's `ref` and `state`, and `since` when. The job is queued once
+every one of them got a yes, and cancelled on a no. No node leases it before that. Parking a job
+yourself, its dependencies and the pauses between attempts are not waits: a job you parked stays
+parked after the yes.
+
+While a job waits, `resume`, `retry` and **Run again** are refused. An admin can run it anyway where
+the kind allows that, which runner approvals do. A job that waits for two or more answers also stays
+unleased on a cluster member that runs an older release.
 
 Leasing is atomic, and each lease carries a random token that every later call (heartbeat, running,
 complete, fail) must present. A node that lost its lease, after a network split for example, can
@@ -199,6 +393,11 @@ changes, without what it merged from the target. The snapshot excludes ignored f
 branch, commit or check result, and leaves with the job folder or when the job runs again there.
 An unresolved merge stays in the worktree until the agent resolves it. A snapshot cannot
 represent the conflicting versions. Cancelling stops the job until someone explicitly runs it again.
+
+A finished job commits nothing while Git lists a file as unmerged, as after a conflicted
+cherry-pick, revert or stash, or while a rebase is unfinished. It fails with the reason and can
+run again in the same worktree. A pending merge is handled as above, and is committed once its
+conflicts are resolved.
 
 A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
 online. Existing node pins and the rule after two connection losses take precedence. An attempt
@@ -345,6 +544,24 @@ written again.
 The [merge queue](merge-queue.md) runs on the leader. Database leases serialize processing
 and landing. The executor fleet builds and checks candidates. Only the leader updates a base.
 
+### Clones after a machine stopped
+
+Git does not flush loose objects or refs to the disk by default, so a machine that restarts without
+shutting down can leave them empty, and every later fetch fails. Vespiary's own Git, and the Git
+of a job that writes, has `core.fsync=all` and `core.fsyncMethod=fsync`, also in a `path` project.
+Checks and setup commands don't: they would only slow a project's tests. These are settings of those
+commands only: no repository's config changes.
+
+When Git says that the clone of a `git` project is damaged, the node repairs it and goes on. It
+moves empty or broken loose objects, packs and refs to `repos/<project>/removed-damaged-<id>`,
+downloads the host's objects again, and gives a job branch its commit back from the branch's log. It
+never clones anew: the clone holds job branches, saved commits and checkouts that no host has. An
+alert says what was moved, and names branches whose commits only the node had.
+
+Where that does not help, the job goes back into the queue without using an attempt, the node takes
+no job of the project for 30 minutes, then tries again, and an alert says what to do. `vespiary
+doctor` names empty and broken files of the clones on its machine.
+
 ## The orchestrator
 
 The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its own socket
@@ -353,7 +570,8 @@ The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its o
 reaches Vespiary only through MCP, with an `orchestrator` token.
 
 It plans and delegates through MCP, answers requests, handles failures, publishes the board
-and files [human decisions](decisions.md) with `decision_request`. The leader runs
+and files [human decisions](decisions.md) with `decision_request`. Its own notes to people are few
+and short: [Vespiary limits them](messaging.md#notes-of-the-orchestrator). The leader runs
 [review autopilot](review-autopilot.md) independently. It saves the series on the original work
 job and queues each new job in the same transaction as the round transition.
 A writable follow-up records the source job as its parent and in
@@ -497,7 +715,8 @@ the batched events, resuming the same session. While one runs, the status shows 
 
 There is no terminal to attach to. The console in the dashboard and `vespiary orchestrator pane` show
 what the agent says and the names of the tools it calls while the turn runs, masked like a terminal.
-They keep the last 50,000 characters. The text of a turn stays until the next one says something, and
+Neither is served while the server holds a private chat that the caller may not read
+([security.md](security.md#private-chats)). They keep the last 50,000 characters. The text of a turn stays until the next one says something, and
 is gone after a daemon restart. To write to the orchestrator, use `vespiary orchestrator nudge` or a
 chat.
 
@@ -653,7 +872,9 @@ The claims are in the store under orchestrator ids, so each orchestrator keeps i
 | `master.key`                 | The key that encrypts secrets. Back it up.                                                            |
 | `vespiary.db`                | The SQLite store                                                                                      |
 | `node-id`                    | This node's id                                                                                        |
-| `run/`                       | The unix socket, the pidfile, and a backup's copy while `vespiary backup` makes it                    |
+| `run/`                       | The unix socket, the pidfile, and the plain copy while a backup is encrypted                          |
+| `backup.key`                 | The key that encrypts backups. Save it somewhere else.                                                |
+| `backups/`                   | Encrypted backups made or uploaded, and the copies moves and restores keep                            |
 | `repos/<project>/`           | Clones                                                                                                |
 | `worktrees/<project>/<job>/` | Job worktrees                                                                                         |
 | `jobs/<job>/`                | `prompt.md`, `output.jsonl`, `stderr.log`, `setup.log`, `result.md`, `status.json`, `pid`, `scratch/` |

@@ -1,0 +1,155 @@
+/* A button that reads as a link, in a line of text. */
+button.link-button {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  line-height: inherit;
+}
+button.link-button:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  button.link-button {
+    padding-block: 0.45rem;
+  }
+}
+.task-folded {
+  gap: 1rem;
+  margin: 0;
+}
+
+/*
+ * The tasks in columns by state. The done column takes only its heading's room
+ * until it is unfolded. Where the columns do not fit, they scroll sideways, so
+ * that each is reached without passing all cards of the ones before it.
+ */
+.task-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
+  align-items: start;
+  gap: 1rem;
+}
+.task-board:has(> .unfolded) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (width < 54rem) {
+  .task-board,
+  .task-board:has(> .unfolded) {
+    grid-template-columns: none;
+    grid-auto-columns: min(85%, 20rem);
+    grid-auto-flow: column;
+    position: relative;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .task-column {
+    scroll-snap-align: start;
+  }
+}
+.task-column {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.task-column-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.task-column h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.task-column > p {
+  margin: 0;
+}
+.task-column ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-card {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.task-card button.task-card-title {
+  display: -webkit-box;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.task-card button.task-card-title:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+}
+.task-card .queue-job-meta {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.task-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.task-card-foot > .truncate {
+  min-width: 0;
+}
+.task-card-foot > .spacer {
+  flex: 1;
+}
+
+/* The jobs, tasks and issues of a dialog: one compact line each. */
+.task-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-rows li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-block: 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+.task-rows li > .truncate {
+  flex: 1;
+  min-width: 0;
+}
+.task-picker {
+  display: grid;
+  gap: 0.5rem;
+}
+.job-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.job-task > .truncate {
+  min-width: 0;
+}

@@ -84,7 +84,7 @@ it(
       approve: true,
       roles: ['owner'],
       by: 'owner',
-      via: 'cli',
+      via: 'socket',
     });
     await deliver(runtime, item, run, undefined);
     const entry = JSON.parse(run.files[0].content).mcpServers.demo;

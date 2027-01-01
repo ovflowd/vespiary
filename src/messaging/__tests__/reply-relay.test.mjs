@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
+import { DAY_MS } from '#core/constants.mjs';
+import { createSecrets } from '#core/secrets.mjs';
+import { proveAccounts } from '#test/proven.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -101,6 +104,123 @@ describe('reply relay', () => {
       /^\u{1F4AC} \*Reply\*\nYes\.\n\n_00:00 UTC_$/u
     );
     assert.equal(groups(h).length, 0);
+  });
+
+  it('seals a private answer and relays it and its context as plain text', async () => {
+    h = await createHarness();
+    await h.receive({
+      from: PHONES.bob,
+      chatKind: 'dm',
+      chatId: PHONES.bob,
+      text: 'are you there?',
+    });
+    const [request] = await h.services.requests.listOpen();
+    assert.ok(request);
+    await h.services.requests.reply(request.id, 'Here I am.', {
+      by: 'orchestrator',
+    });
+    await h.hub.sweepReplies();
+    assert.equal(bare(dms(h).at(-1)?.text ?? ''), 'Here I am.');
+    const stored = await h.store.get(
+      "SELECT value FROM kv WHERE namespace = 'messaging-dm-last'"
+    );
+    assert.doesNotMatch(String(stored?.value), /Here I am/);
+    const bob = String(request.personId);
+    const last = await h.services.privateText.lastDm(`wa:${bob}`);
+    assert.equal(last?.text, 'Here I am.');
+  });
+
+  it('sends no notice in place of a new answer it cannot open', async () => {
+    h = await createHarness();
+    const { services, store, hub } = h;
+    await h.receive({
+      from: PHONES.bob,
+      chatKind: 'dm',
+      chatId: PHONES.bob,
+      text: 'are you there?',
+    });
+    const [request] = await services.requests.listOpen();
+    assert.ok(request);
+    // A running hub would send the answer as it is written.
+    await hub.stop();
+    const sealed = await services.requests.reply(request.id, 'the answer', {
+      by: 'orchestrator',
+    });
+    // Its bytes no longer open, though this node's key is the one for chats.
+    await store.run('UPDATE replies SET text_sealed = ? WHERE id = ?', [
+      createSecrets(Buffer.alloc(32, 9)).sealToString('lost', 'reply'),
+      sealed.id,
+    ]);
+    await hub.start();
+    await waitUntil(
+      () => hub.runtime('wa')?.platform?.status().status === 'connected'
+    );
+
+    await h.hub.sweepReplies();
+
+    assert.ok(!dms(h).some(item => /Cannot be read/.test(item.text)));
+    const row = await store.get(
+      'SELECT delivered_at FROM replies WHERE id = ?',
+      [sealed.id]
+    );
+    assert.equal(row?.delivered_at, null);
+  });
+
+  it('holds an answer it cannot open, and sends the later one in the same chat', async () => {
+    h = await createHarness();
+    const { services, store, clock, hub } = h;
+    for (const text of ['question one', 'question two']) {
+      await h.receive({
+        from: PHONES.bob,
+        chatKind: 'dm',
+        chatId: PHONES.bob,
+        text,
+      });
+    }
+    const [first, second] = await services.requests.listOpen();
+    assert.ok(first && second);
+    // A running hub would send each answer as it is written.
+    await hub.stop();
+    const sealed = await services.requests.reply(first.id, 'first answer', {
+      by: 'orchestrator',
+    });
+    const other = createSecrets(Buffer.alloc(32, 9));
+    await store.run('UPDATE replies SET text_sealed = ? WHERE id = ?', [
+      other.sealToString('lost', `reply:${sealed.id}:${first.id}`),
+      sealed.id,
+    ]);
+    await services.kv.set('private-text', 'key-id', other.keyId);
+    await services.privateText.claim({ keyCreated: false });
+    await services.requests.reply(second.id, 'second answer', {
+      by: 'orchestrator',
+    });
+    await hub.start();
+    await waitUntil(
+      () => hub.runtime('wa')?.platform?.status().status === 'connected'
+    );
+    const delivered = async () => {
+      const row = await store.get(
+        'SELECT delivered_at FROM replies WHERE id = ?',
+        [sealed.id]
+      );
+      return row?.delivered_at;
+    };
+
+    await h.hub.sweepReplies();
+    const sent = dms(h).map(item => bare(item.text));
+    assert.ok(sent.includes('second answer'));
+    assert.ok(!sent.some(text => /first answer|Cannot be read/.test(text)));
+    clock.advance(3 * DAY_MS);
+    await h.hub.sweepReplies();
+    const held = await delivered();
+    assert.equal(held, null);
+
+    // With the right key, one it cannot open ages out as any other.
+    await services.kv.delete('private-text', 'key-id');
+    await services.privateText.claim({ keyCreated: false });
+    await h.hub.sweepReplies();
+    const aged = await delivered();
+    assert.notEqual(aged, null);
   });
 
   it('keeps replies across a restart and a long terms review', async () => {
@@ -371,6 +491,7 @@ it('authorizes private command and deferred replies at the actual submission', a
           projects: systemApproval ? null : [project.id],
         },
       });
+      await proveAccounts(services, bob.id, harness.store);
       const inbound = replyOrigin(groupApproval);
       const job = await services.queue.enqueue(
         { project: project.id, title: 'Private build', prompt: 'work' },

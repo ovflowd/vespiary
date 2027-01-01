@@ -30,7 +30,7 @@ mock.module('node:https', {
      * @param {URL} url - Endpoint
      * @param {{headers:Record<string,string>}} options - Request options
      * @param {(response:object)=>void} done - Response handler
-     * @returns {EventEmitter<[never]> & { end: () => Promise<void>; }}
+     * @returns {EventEmitter & { end: () => Promise<void>; }}
      */
     request: (url, { headers }, done) =>
       Object.assign(new EventEmitter(), {
@@ -275,7 +275,11 @@ it('says which access is missing for good and works without the check runs', asy
   state.asked = [];
   t.clock.advance(300000);
   await poll(ctx);
-  assert.deepEqual(state.asked, ['branch'], 'asking again changes nothing');
+  assert.deepEqual(
+    state.asked,
+    ['branch', 'history'],
+    'asking again changes nothing'
+  );
 
   await t.services.projects.update(project.id, {
     providerOverrides: { ci: { workflows: ['Build'] } },
@@ -361,7 +365,7 @@ it('asks less often once a run waited for two hours and a part is missing', asyn
   assert.deepEqual(logged, []);
   t.clock.advance(5000);
   await poll(ctx);
-  assert.deepEqual(state.asked, ['branch', 'runs', 'checks']);
+  assert.deepEqual(state.asked, ['branch', 'history', 'runs', 'checks']);
 });
 
 it('proves that a branch passes only with runs of all workflows', async () => {

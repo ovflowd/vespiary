@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { createSchema as personCreate } from '#services/people.mjs';
+import { createSchema as personCreate } from '#services/people-schemas.mjs';
 
 /** Public ceremony endpoints: generous for a human, tight for a script. */
 export const PUBLIC_LIMIT = { rateLimit: { max: 30, timeWindow: '1 minute' } };
@@ -30,7 +30,10 @@ const credentialJson = z.looseObject({
 /** An existing person, by id, name or alias. */
 const personRef = z.string().trim().min(1).max(200);
 
-/** The owner the first passkey makes: a name, and chat identities if known. */
+/**
+ * The owner the first passkey makes: a name. `identities` is read only to say
+ * why one is refused.
+ */
 const newOwner = personCreate.pick({ name: true, identities: true });
 
 /** A person an invite adds: a name, and roles (`member` unless given). */

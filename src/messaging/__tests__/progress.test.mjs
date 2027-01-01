@@ -83,17 +83,17 @@ describe('progress reporter', () => {
     const [batch] = privateNotices(h);
     assert.ok(batch);
     assert.match(batch.text, /^⏳|Progress/);
-    assert.match(batch.text, /✅ Done: job `AAAAB2` Fix the login\n/);
+    assert.match(batch.text, /✅ Done: job `AAAAB2` `Fix the login`\n/);
     assert.match(
       batch.text,
-      /✅ Done, branch not pushed: job `AAAAD4` Signed change: certificate not trusted\. Work saved on node n1\n/
+      /✅ Done, branch not pushed: job `AAAAD4` `Signed change`: certificate not trusted\. Work saved on node `n1`\n/
     );
     assert.match(
       batch.text,
-      /✅ Done, branch not pushed: job `AAAAF6` Older node\n/
+      /✅ Done, branch not pushed: job `AAAAF6` `Older node`\n/
     );
-    assert.match(batch.text, /Local change .*keeps branches local/);
-    assert.match(batch.text, /❌ Failed: job `AAAAC3` Broken: exit 1/);
+    assert.match(batch.text, /Local change` .*keeps branches local/);
+    assert.match(batch.text, /❌ Failed: job `AAAAC3` `Broken`: `exit 1/);
     assert.doesNotMatch(batch.text, /Queued thing|dummy123/);
     assert.equal(privateNotices(h).length, 1);
   });
@@ -143,7 +143,7 @@ describe('progress reporter', () => {
     assert.match(privateNotices(h)[0]?.text ?? '', /Bearer \[redacted\]/);
     assert.match(
       privateNotices(h)[0]?.text ?? '',
-      /Queued: job `AAAAA1` Queued thing/
+      /Queued: job `AAAAA1` `Queued thing`/
     );
 
     await h.services.settings.update('messaging', {
@@ -164,7 +164,7 @@ describe('progress reporter', () => {
     const last = privateNotices(h).at(-1)?.text ?? '';
     assert.match(
       last,
-      /Parked after its last attempt: job `AAAAC3` stuck\nTo do: retry or cancel it\./
+      /Parked after its last attempt: job `AAAAC3` `stuck`\nTo do: retry or cancel it\./
     );
     assert.doesNotMatch(last, /quietly done/);
   });
@@ -396,7 +396,7 @@ describe('progress reporter', () => {
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();
     const [reminder] = privateNotices(h);
-    assert.match(reminder?.text ?? '', /\*1\* request\(s\) waiting/);
+    assert.match(reminder?.text ?? '', /\*1\* request waiting/);
     assert.match(reminder?.text ?? '', /Carol via WhatsApp/);
     assert.equal(reminder?.to, PHONES.alice);
     h.clock.advance(31 * 60_000);
@@ -404,7 +404,7 @@ describe('progress reporter', () => {
     await h.hub.drainOutbox();
     assert.match(
       privateNotices(h)[1]?.text ?? '',
-      /Native CI assertion diffs _\(token=\.\.\.\)_ _\(the orchestrator\)_/
+      /`Native CI assertion diffs _\(token=\.\.\.\)_ ` _\(the orchestrator\)_/
     );
     assert.doesNotMatch(privateNotices(h)[1]?.text ?? '', /help me/);
   });
@@ -573,7 +573,7 @@ describe('daily brief', () => {
     });
     assert.match(
       text,
-      /\*\*Board\*\*\na\nb\nc\nd\ne\nf\ng\nh … \(cut, 4 more characters\)/
+      /\*\*Board\*\*\n> a\n> b\n> c\n> d\n> e\n> f\n> g\n> h … \(cut, 4 more characters\)/
     );
   });
 

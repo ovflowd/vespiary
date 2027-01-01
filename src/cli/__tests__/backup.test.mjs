@@ -5,6 +5,7 @@ import {
   mkdtempDisposable,
   readdir,
   readFile,
+  rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -14,7 +15,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
 import { hasErrorCode } from '#core/errors.mjs';
-import { createBackupService } from '#services/backup.mjs';
+import { formatKey, readBackupKey } from '#store/backup-key.mjs';
+import { openSealedFile } from '#store/backup-seal.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { saveBackup } from '../commands/backup.mjs';
@@ -22,7 +24,6 @@ import { cli, tempDir } from './fixtures/cli.mjs';
 
 /** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { SavedBackup } from '../commands/backup.mjs' */
-/** @import { Store } from '#store/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const LINUX = process.platform === 'linux';
@@ -51,8 +52,8 @@ describe('vespiary backup', () => {
   const backup = args =>
     cli(['backup', ...args], { env: { VESPIARY_HOME: d.home } });
 
-  it("saves a checked, owner-only copy through the daemon's connection, and audits it", async () => {
-    const file = join(temp.dir, 'copy.db');
+  it("saves a checked, owner-only, encrypted copy through the daemon's connection, and audits it", async () => {
+    const file = join(temp.dir, 'copy.vbak');
     const result = await backup([file, '--json']);
 
     assert.equal(result.code, 0, result.stderr);
@@ -60,13 +61,20 @@ describe('vespiary backup', () => {
     const saved = result.json();
     const bytes = await readFile(file);
     const info = await stat(file);
-    const db = new DatabaseSync(file, { readOnly: true });
+    const held = await readBackupKey(d.home);
+    assert.ok(held);
+    const plain = join(temp.dir, 'opened.db');
+    await openSealedFile(file, { key: held.key, dest: plain });
+    const db = new DatabaseSync(plain, { readOnly: true });
     const row = db
       .prepare("SELECT value FROM kv WHERE namespace = 'test' AND key = 'kept'")
       .get();
 
     db.close();
+    await rm(plain);
 
+    assert.equal(bytes.subarray(0, 8).toString(), 'VSPBAK1\n');
+    assert.ok(!bytes.includes('SQLite format 3'), 'nothing in plain');
     assert.equal(saved.path, file);
     assert.equal(saved.size, bytes.length);
     assert.equal(
@@ -84,7 +92,7 @@ describe('vespiary backup', () => {
     const left = await readdir(temp.dir);
     const run = await readdir(join(d.home, 'run'));
 
-    assert.deepEqual(left, ['copy.db'], 'no temporary file is left');
+    assert.deepEqual(left, ['copy.vbak'], 'no temporary file is left');
     assert.ok(
       run.every(name => !name.startsWith('backup-')),
       'nor a copy in run/'
@@ -117,7 +125,7 @@ describe('vespiary backup', () => {
       forced.stdout,
       /saved .*existing\.db \(.+, sha256 [0-9a-f]{64}\)/
     );
-    assert.equal(replaced.subarray(0, 15).toString(), 'SQLite format 3');
+    assert.equal(replaced.subarray(0, 8).toString(), 'VSPBAK1\n');
   });
 
   it('gives a token below admin nothing, and writes nothing', async () => {
@@ -136,6 +144,152 @@ describe('vespiary backup', () => {
     const left = await readdir(temp.dir);
 
     assert.ok(!left.some(name => name.includes('refused.db')));
+  });
+});
+
+/**
+ * @param {string} home - The node of a stopped daemon
+ * @param {string[]} args - The command
+ * @returns {Promise<CliResult>} What it said
+ */
+const onNode = (home, args) => cli(args, { env: { VESPIARY_HOME: home } });
+
+/**
+ * A plain copy, as a backup from before 0.3.0.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} file - Where it goes
+ * @returns {Promise<void>}
+ */
+const copyPlain = async (d, file) => {
+  const made = await d.services.backup.create();
+  const sealed = `${file}.vbak`;
+  const bytes = await made.handle.readFile();
+  await made.handle.close();
+  await writeFile(sealed, bytes);
+  const held = await readBackupKey(d.home);
+  assert.ok(held);
+  await openSealedFile(sealed, { key: held.key, dest: file });
+};
+
+/**
+ * @param {TestDaemon} d - A daemon
+ * @param {string[]} args - The command
+ * @param {{ interactive?: boolean }} [options] - Whether at a terminal
+ * @returns {Promise<CliResult>} What it said
+ */
+const run = (d, args, options) =>
+  cli(args, { env: { VESPIARY_HOME: d.home }, ...options });
+
+describe('the backup key on the command line', () => {
+  it('prints it once to a terminal, and never into a log', async () => {
+    await using d = await startTestDaemon();
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vsp-key-'));
+    /**
+     * @param {string} name - The file's name
+     * @returns {string} Where a copy goes
+     */
+    const to = name => join(temp.path, name);
+
+    const unattended = await run(d, ['backup', to('a')]);
+    const held = await readBackupKey(d.home);
+    assert.ok(held);
+    const key = formatKey(held.key);
+    const atTerminal = await run(d, ['backup', to('b')], { interactive: true });
+    const later = await run(d, ['backup', to('c')], { interactive: true });
+    const shown = await run(d, ['backup-key', 'show', '--json']);
+    const audited = await d.services.audit.list({
+      action: 'store.backup-key.show',
+    });
+
+    assert.match(unattended.stderr, /vespiary backup-key show/);
+    assert.ok(!`${unattended.stdout}${unattended.stderr}`.includes(key));
+    assert.ok(atTerminal.stdout.includes(key), atTerminal.stderr);
+    assert.ok(!later.stdout.includes(key));
+    assert.equal(shown.json().key, key);
+    assert.equal(audited.length, 2);
+  });
+
+  it('changes it only when asked twice', async () => {
+    await using d = await startTestDaemon();
+    await d.services.backup.add();
+    const first = await readBackupKey(d.home);
+
+    const unconfirmed = await run(d, ['backup-key', 'change']);
+    const kept = await readBackupKey(d.home);
+    const changed = await run(d, ['backup-key', 'change', '--yes']);
+    const second = await readBackupKey(d.home);
+
+    assert.match(unconfirmed.stderr, /open only with the old key/);
+    assert.equal(kept?.id, first?.id);
+    assert.equal(changed.code, 0, changed.stderr);
+    assert.notEqual(second?.id, first?.id);
+  });
+});
+
+describe('restoring an encrypted or a plain file', () => {
+  it('asks for the key of another node, and refuses an edited file', async () => {
+    await using d = await startTestDaemon();
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vsp-key-'));
+    const file = join(temp.path, 'copy.vbak');
+    await d.services.kv.set('test', 'kept', 1);
+    const saved = await onNode(d.home, ['backup', file]);
+    const held = await readBackupKey(d.home);
+    assert.ok(held);
+    await d.services.kv.delete('test', 'kept');
+    await d.services.backup.changeKey();
+    await d.daemon.stop();
+    const keyFile = join(temp.path, 'key');
+    await writeFile(keyFile, `${formatKey(held.key)}\n`, { mode: 0o600 });
+    const bytes = await readFile(file);
+    const edited = join(temp.path, 'edited.vbak');
+    bytes[bytes.length - 1] ^= 1;
+    await writeFile(edited, bytes);
+
+    const without = await onNode(d.home, ['restore', file, '--yes']);
+    const plain = await onNode(d.home, ['restore', file, '--plain', '--yes']);
+    const broken = await onNode(d.home, [
+      'restore',
+      edited,
+      '--key-file',
+      keyFile,
+      '--yes',
+    ]);
+    const restored = await onNode(d.home, [
+      'restore',
+      file,
+      '--key-file',
+      keyFile,
+      '--yes',
+    ]);
+
+    assert.equal(saved.code, 0, saved.stderr);
+    assert.match(without.stderr, /--key-file/);
+    assert.match(plain.stderr, /without --plain/);
+    assert.match(broken.stderr, /refused/);
+    assert.equal(restored.code, 0, restored.stderr);
+  });
+
+  it('takes a plain one only with --plain, and says it cannot check it', async () => {
+    await using d = await startTestDaemon();
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vsp-key-'));
+    const file = join(temp.path, 'old.db');
+    await d.services.health.version();
+    await copyPlain(d, file);
+    await d.daemon.stop();
+
+    const refused = await onNode(d.home, ['restore', file, '--yes']);
+    const restored = await onNode(d.home, [
+      'restore',
+      file,
+      '--plain',
+      '--yes',
+    ]);
+
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /cannot check.*--plain/);
+    assert.equal(restored.code, 0, restored.stderr);
+    assert.match(restored.stdout, /cannot check that nobody changed it/);
   });
 });
 
@@ -229,15 +383,6 @@ describe('saving a backup', () => {
 });
 
 describe('the backup service', () => {
-  it('sends a PostgreSQL store to pg_dump', async () => {
-    const service = createBackupService({
-      store: /** @type {Store} */ ({ driver: 'postgres' }),
-      paths: /** @type {any} */ ({ run: '/nonexistent' }),
-    });
-
-    await assert.rejects(service.create(), /pg_dump/);
-  });
-
   it('makes one backup at a time, and clears what a stopped daemon left', async () => {
     await using d = await startTestDaemon();
     const leftover = join(d.home, 'run', 'backup-old');
@@ -252,13 +397,13 @@ describe('the backup service', () => {
     );
 
     const made = await first;
-    const run = await readdir(join(d.home, 'run'));
+    const left = await readdir(join(d.home, 'run'));
 
     await made.handle.close();
 
     assert.ok(made.size > 0);
     assert.ok(
-      run.every(name => !name.startsWith('backup-')),
+      left.every(name => !name.startsWith('backup-')),
       'the leftover is gone, and the copy is only open'
     );
   });

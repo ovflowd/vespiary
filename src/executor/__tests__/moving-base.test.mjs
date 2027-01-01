@@ -323,6 +323,40 @@ it('goes back to its agent for a real conflict, to resolve only that', async t =
   assert.deepEqual(review.workspace.reviewFiles, ['CHANGELOG.md', 'README.md']);
 });
 
+const LINT_STAGED = join(
+  import.meta.dirname,
+  '../../../node_modules/lint-staged/bin/lint-staged.js'
+);
+const numbered = '1\n2\n3\n4\n5\n6\n7\n8\n9\n';
+
+it('runs a check that writes the index after its agent resolved only the files', async t => {
+  const run = await movedRun(t, {
+    base: {
+      '.lintstagedrc.json': '{ "*.txt": "true" }\n',
+      'list.txt': numbered,
+    },
+    work: {
+      'README.md': 'job\n',
+      'list.txt': numbered.replace('9', 'job'),
+    },
+    move: {
+      'README.md': 'main\n',
+      'list.txt': numbered.replace('1', 'main'),
+    },
+    overrides: { mergeQueue: { checks: [[process.execPath, LINT_STAGED]] } },
+  });
+  const { h, id, root } = run;
+  const end = await run.again();
+  // As under Codex, the agent changes files and leaves the index as it is.
+  assert.match(git(root, ['ls-files', '--unmerged']), /README\.md/);
+  await write(root, { 'README.md': 'both\n' });
+  const job = await end();
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(git(root, ['show', 'HEAD:README.md']), 'both');
+  const output = await readFile(h.paths.job(id).output, 'utf8');
+  assert.doesNotMatch(output, /Failed to back up original state/);
+});
+
 it('keeps the node and free retry if the provider reports no usable session', async t => {
   const run = await movedRun(t, {
     noSession: true,

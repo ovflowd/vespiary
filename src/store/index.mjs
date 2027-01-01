@@ -14,6 +14,11 @@ import { openSqliteStore } from './sqlite.mjs';
  * @returns {Store} The open store
  */
 export const openStore = options => {
+  // For tests: every eligible read of every store is compared with the
+  // database, and what differs goes to this file (`read-cache.mjs`).
+  const verify = process.env.VESPIARY_TEST_CACHE_VERIFY;
+  const cache = verify ? true : options.cache;
+
   if (options.driver === 'sqlite') {
     const path = options.path ?? options.url;
 
@@ -21,7 +26,14 @@ export const openStore = options => {
       throw invalid('sqlite store needs a path');
     }
 
-    return openSqliteStore({ path, synchronous: options.synchronous });
+    return openSqliteStore({
+      path,
+      synchronous: options.synchronous,
+      readers: options.readers,
+      onFailure: options.onFailure,
+      cache,
+      verify,
+    });
   }
 
   if (options.driver === 'postgres') {
@@ -33,6 +45,9 @@ export const openStore = options => {
       url: options.url,
       schema: options.schema,
       log: options.log,
+      cache,
+      announce: options.announce,
+      verify,
     });
   }
 

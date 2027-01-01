@@ -12,6 +12,8 @@ import { idParams, validate } from '../validation.mjs';
 import {
   assertMayChangeJob,
   checkAccount,
+  counted,
+  countedNew,
   mutationResult,
 } from './queue-again.mjs';
 import { enqueueActor, rerunActor } from './queue-links.mjs';
@@ -103,11 +105,10 @@ export const enqueue = async (ctx, request, reply) => {
   }
 
   const actor = await enqueueActor(ctx, request, auth, body);
-  const { job, approvalRef } = await enqueueFor(
-    ctx.services,
-    auth,
-    /** @type {any} */ (body),
-    actor
+  const { job, approvalRef } = await countedNew(
+    { services: ctx.services, auth },
+    body,
+    () => enqueueFor(ctx.services, auth, /** @type {any} */ (body), actor)
   );
 
   await audit(ctx.services, request, {
@@ -152,7 +153,11 @@ export const rerunJob = async (ctx, request, reply) => {
     release: auth.role === 'admin',
   });
   const who = await rerunActor(ctx, auth, actorOf(request), input.project);
-  const { job, approvalRef } = await enqueueFor(ctx.services, auth, input, who);
+  const { job, approvalRef } = await counted(
+    { services: ctx.services, auth },
+    id,
+    () => enqueueFor(ctx.services, auth, input, who)
+  );
 
   await audit(ctx.services, request, {
     action: 'job.rerun',

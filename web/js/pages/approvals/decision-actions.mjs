@@ -137,7 +137,7 @@ const ChannelDialog = ({ dialog, done }) => {
 };
 
 const confirmLabels = new Map([
-  ['land', 'Confirm with passkey'],
+  ['land', 'Land'],
   ['add_checks', 'Add checks'],
 ]);
 

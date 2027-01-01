@@ -1,11 +1,6 @@
 import { createAuditService } from '../audit.mjs';
 import { standingReasons } from '../standing-approvals.mjs';
-import {
-  consolidate,
-  findingKey,
-  identity,
-  recurring,
-} from './consolidation.mjs';
+import { consolidate, findingKey } from './consolidation.mjs';
 
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Policy,Round} from './prompts.mjs' */
@@ -31,53 +26,53 @@ export function limitFor(data, policy) {
   );
 }
 
-/**
- * Count each cause at most once per review.
- * @param {Round[]} prior - Completed reviews
- * @param {Round} latest - Current review
- * @returns {boolean} Whether a cause came up a third time
- */
-function repeated(prior, latest) {
-  const counts = new Map();
-  for (const round of prior) {
-    for (const cause of new Set(
-      round.blockers.map(text => identity(text).cause)
-    )) {
-      counts.set(cause, (counts.get(cause) ?? 0) + 1);
-    }
-  }
-  return latest.blockers.some(text => counts.get(identity(text).cause) >= 2);
+/** @param {Policy} policy - Current settings
+ * @returns {boolean} Whether Vespiary gives rounds itself and asks a person only
+ * when it is stuck or at the ceiling */
+export const selfExtends = policy => policy.autoExtend && policy.autoFix;
+
+/** What a later review can repeat of each blocker: its words, and in
+ * convergence mode its site, which another wording keeps.
+ *
+ * @param {Round} round - A review
+ * @returns {string[][]} The keys of each blocker */
+function blockerKeys(round) {
+  const sites = round.findings?.filter(item => item.blocks) ?? [];
+  return round.blockers.map((text, i) => [
+    findingKey(text),
+    ...(sites[i] ? [sites[i].id] : []),
+  ]);
+}
+
+/** @param {Round} before - A review
+ * @param {Round} after - The review of its fix
+ * @returns {boolean} Whether every blocker of the first is still there */
+function removedNone(before, after) {
+  const left = new Set(blockerKeys(after).flat());
+  return blockerKeys(before).every(keys => keys.some(key => left.has(key)));
 }
 
 /**
- * Looks for a reason to stop fixing and ask the owner.
+ * Looks for a series that is going nowhere. A blocker that keeps coming back is
+ * `persistent`, which ends a person's rounds too.
  *
  * @param {Round[]} rounds - Valid verdicts in order
- * @returns {string | undefined} Why the loop is not converging, or undefined
+ * @returns {string | undefined} Why more rounds would not help, or undefined
  */
-export function convergence(rounds) {
-  const latest = rounds.at(-1);
-  const previous = rounds.at(-2);
-  if (!previous || !latest) {
-    return 'No previous review for comparison.';
+export function stuck(rounds) {
+  const [first, second, latest] = rounds.slice(-3);
+  if (latest) {
+    if (removedNone(first, second) && removedNone(second, latest)) {
+      return 'Stuck: the last two fixes removed none of the blockers.';
+    }
+    if (first.checksPassed === false && second.checksPassed === false) {
+      return 'Stuck: checks did not pass after either of the last two fixes.';
+    }
   }
-  if (repeated(rounds.slice(0, -1), latest)) {
-    return 'A blocker class appeared for a third time.';
-  }
-  if (latest.blockers.length > previous.blockers.length) {
-    return 'Blocker count increased.';
-  }
-  if (!previous.checksPassed) {
-    return 'Passing fix checks were not confirmed.';
-  }
-  const outstanding = new Set(latest.blockers.map(findingKey));
-  const fixed = previous.responses?.some(
-    (response, i) =>
-      response.status === 'fixed' &&
-      !outstanding.has(findingKey(previous.blockers[i]))
-  );
-  if (!fixed) {
-    return 'No previous blocker was confirmed fixed.';
+  // One blocker a round is progress: the next fix can end it.
+  const [start, ...since] = rounds.slice(-5).map(r => r.blockers.length);
+  if (since.length === 4 && since[3] > 1 && Math.min(...since) >= start) {
+    return 'Stuck: four fixes in a row did not lower the number of blockers.';
   }
 }
 
@@ -91,9 +86,18 @@ export function persistent(rounds) {
   if (!latest) {
     return false;
   }
+  const current = blockerKeys(latest);
   const seen = new Set();
   for (const round of rounds.slice(0, -1)) {
-    for (const id of recurring(latest.blockers, round)) {
+    const fixed = new Set(
+      blockerKeys(round)
+        .filter((_, i) => round.responses?.[i]?.status === 'fixed')
+        .flat()
+    );
+    for (const [id, keys] of current.entries()) {
+      if (!keys.some(key => fixed.has(key))) {
+        continue;
+      }
       if (seen.has(id)) {
         return true;
       }
@@ -118,16 +122,20 @@ export async function roundDecision({ data, policy, deps, root }) {
   if (data.history.length >= (data.standingLimit ?? Infinity)) {
     return 'Standing approval round limit reached.';
   }
+  const own = selfExtends(policy);
+  // A person's rounds run as given. Only a blocker that keeps coming back,
+  // above, ends them early.
+  const given = count < (ownerLimit(data) ?? 0);
+  const reason = !given && (own || data.automatic) ? stuck(rounds) : undefined;
   if (count < limitFor(data, policy)) {
-    return data.automatic ? convergence(rounds) : undefined;
+    return reason;
   }
   if (count >= policy.maxTotalRounds) {
     return 'Total review round limit reached.';
   }
-  if (ownerLimit(data) !== undefined || !policy.autoExtend || !policy.autoFix) {
+  if (!own) {
     return standingReasons['round-limit'];
   }
-  const reason = convergence(rounds);
   if (reason) {
     return reason;
   }
@@ -141,9 +149,9 @@ export async function roundDecision({ data, policy, deps, root }) {
     reviewId: data.reviewId,
     workId: data.workId,
     reason: `Blockers ${rounds
-      .slice(-2)
+      .slice(-5)
       .map(r => r.blockers.length)
-      .join(' → ')}. At least one fixed, checks passed, no third occurrence.`,
+      .join(' → ')}. Not stuck.`,
   };
   (data.extensions ??= []).push(grant);
   data.roundLimit = limit;
@@ -172,6 +180,7 @@ export function decisionDetails(data, another) {
   const recommendation =
     another &&
     !persistent(rounds) &&
+    !stuck(rounds) &&
     !data.failures &&
     (trend.at(-1) ?? 0) <= (trend.at(-2) ?? Infinity)
       ? 'Try one more round.'

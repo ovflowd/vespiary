@@ -16,11 +16,14 @@ import type { LeasedJob, Project } from '#services/types.d.ts';
 import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { JobCapacity } from './capacity-types.d.ts';
 import type { protectsWrappers, launchLimits } from './controls.mjs';
+import type { diskSpace } from './disk-room.mjs';
 import type { GitGrants } from './git-access/grants.mjs';
 import type { jobActivity } from './job-activity.mjs';
 import type { poolGroup } from './pool/cgroup.mjs';
 import type { sampleSlice, sampleCapacityHost } from './pool/index.mjs';
+import type { LaunchState, StartProbe } from './start-probe-types.d.ts';
 import type { Declaration } from './tool-policy.mjs';
 import type {
   FinalizeResult,
@@ -33,6 +36,7 @@ import type { LaunchSpec, PidInfo } from './wrapper-types.d.ts';
 
 export type * from './workspace-types.d.ts';
 export type * from './wrapper-types.d.ts';
+export type * from './capacity-types.d.ts';
 
 export type LauncherKind = 'systemd' | 'detached' | 'isolated';
 export type StopReason =
@@ -87,6 +91,10 @@ export type ExecJob = LeasedJob & {
   firstFixModel?: string;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
+  /** From the same grant: what its gate may leave out. */
+  jobSteps?: import('#git/types.d.ts').JobSteps;
+  /** Names of the checks that the gate left out on the author's word. */
+  leftOut?: string[];
   /** A satellite's own checks, which its gate runs next to `jobChecks`. */
   ownChecks?: string[][];
 };
@@ -130,6 +138,8 @@ export interface JobState {
   phase: JobPhase;
   accountId: string | null;
   accountLabel?: string | null;
+  /** The credential it runs with, by fingerprint: null for a login (absent: an older daemon's job). */
+  accountKey?: string | null;
   model: string | null;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   workspace: Workspace | null;
@@ -188,7 +198,7 @@ export interface TrackedJob {
   usageFile?: string;
   /** When a status that did not count is read again. */
   nextStatusAt?: number;
-  /** It ended, and is finished once Git runs in its sandbox again. */
+  /** It ended, and is finished once Git runs in its sandbox and the database answers again. */
   waitsForGit?: boolean;
   /** When its end is tried again. */
   nextEndAt?: number;
@@ -250,6 +260,7 @@ export interface ExecutorOptions {
   protectsWrappers?: typeof protectsWrappers;
   getSlice?: typeof poolGroup;
   sampleCapacityHost?: typeof sampleCapacityHost;
+  diskSpace?: typeof diskSpace;
   sampleSlice?: typeof sampleSlice;
   sampleJobActivity?: typeof jobActivity;
   /** How often to look for work (also on queue events). */
@@ -292,7 +303,7 @@ export interface ExecutorTimings {
 }
 
 /** What changes while the executor runs. */
-export interface ExecutorFlags {
+export interface ExecutorFlags extends LaunchState {
   running: boolean;
   /**
    * Nothing is leased until the jobs this node held are reattached (and the
@@ -325,6 +336,7 @@ export interface ExecutorRuntime {
   baseEnv: NodeJS.ProcessEnv;
   getSlice: typeof poolGroup;
   sampleCapacityHost: typeof sampleCapacityHost;
+  diskSpace: typeof diskSpace;
   sampleSlice: typeof sampleSlice;
   sampleJobActivity: typeof jobActivity;
   jobGroups: JobGroups;
@@ -439,33 +451,20 @@ export interface ExecutorJobStatus {
   launcher: LauncherKind | null;
 }
 
-/** How many jobs a node runs at once, and where the number comes from. */
-export interface JobCapacity {
-  /** The jobs it runs at once now; null when not known on this node. */
-  limit: number | null;
-  /**
-   * `capabilities` without the `agents` capability (0), `node` from its own
-   * `cluster.capacity`, `settings` from `swarm.maxConcurrentJobs`.
-   */
-  source: 'capabilities' | 'node' | 'settings';
-  /** `cluster.capacity` in the node's config, or null when unset. */
-  node: number | null;
-  /** `swarm.maxConcurrentJobs` of the settings it reads, or null when unknown here. */
-  settings: number | null;
-  /** Runner slots running on it, which take their share of its capacity. */
-  runnerSlots: number;
-}
-
 export interface ExecutorStatus {
   nodeId: string;
   ready: boolean;
   notReady: string | null;
+  /** Why it leases nothing for lack of disk space. */
+  diskProblem: string | null;
   capacity: number;
   /** Where `capacity` comes from. */
   jobCapacity: JobCapacity;
   launcher: LauncherKind | null;
   jobs: ExecutorJobStatus[];
   deferred: string[];
+  /** Only when asked for, and only to admins. */
+  probe?: StartProbe;
 }
 
 export interface Executor {
@@ -473,7 +472,10 @@ export interface Executor {
   /** Stops scheduling. Running agents keep running and are reattached by the next start. */
   stop(): Promise<void>;
   status(): Promise<ExecutorStatus>;
+  probe(): Promise<StartProbe>;
   poke(): Promise<void>;
   check(): Promise<void>;
   beat(): Promise<void>;
 }
+
+export type { StartProbe };

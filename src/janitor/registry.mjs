@@ -6,7 +6,7 @@ import { KV_NAMESPACE } from './constants.mjs';
 /** @import { JanitorReport } from './types.d.ts' */
 
 /**
- * @typedef {(request: { apply: boolean, full: boolean }) => Promise<JanitorReport>}
+ * @typedef {(request: { apply: boolean, full: boolean, scheduled?: boolean }) => Promise<JanitorReport>}
  * RunPass
  */
 
@@ -33,6 +33,21 @@ const janitors = new WeakMap();
  */
 export const registerJanitor = (ctx, run) => {
   janitors.set(ctx.config, { run, runs: new Map() });
+};
+
+/**
+ * Cleans up now rather than at the next scheduled pass, as when the node stops
+ * leasing for lack of room. A pass that runs already does it.
+ *
+ * @param {Pick<ModuleContext, 'config'>} ctx - The daemon's configuration
+ * @returns {Promise<void>}
+ */
+export const cleanUpNow = async ctx => {
+  const janitor = janitors.get(ctx.config);
+  // The pass logs its own failure.
+  await janitor
+    ?.run({ apply: true, full: false, scheduled: true })
+    .catch(() => {});
 };
 
 /**

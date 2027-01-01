@@ -2,10 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import {
-  KV as OAUTH_KV,
-  OAUTH_SCOPE_PREFIX,
-} from '#api/auth/oauth/constants.mjs';
+import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import {
   forbidden,
   notFound,
@@ -17,7 +14,7 @@ import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num } from '#store/columns.mjs';
 import { whereClause } from '#store/sql.mjs';
 
-import { personPrincipal, record, tokenPrincipal } from './audit.mjs';
+import { personPrincipal, record } from './audit.mjs';
 import {
   FORWARDS,
   JOIN_CODES,
@@ -27,6 +24,7 @@ import {
   TOKEN_RETENTION_MS,
   TOKEN_ROLES,
 } from './constants.mjs';
+import { noteUse } from './note-use.mjs';
 import { lockPeople, runLocked } from './people-basics.mjs';
 import {
   createFor,
@@ -35,7 +33,17 @@ import {
   holderOf,
   insertToken,
 } from './person-tokens.mjs';
+import { grants, peopleBehind } from './token-askers.mjs';
+import {
+  converted,
+  convertibleTo,
+  endWith,
+  retiredRefusal,
+  seenAs,
+  storedAsPerson,
+} from './token-convertible.mjs';
 
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
@@ -49,6 +57,8 @@ import {
  */
 
 const TOKEN_FORMAT = /^vsp_([a-z]+_[0-9a-z]+)_([A-Za-z0-9_-]{20,})$/;
+
+const NOTE_USE = 'UPDATE api_tokens SET last_used_at = ? WHERE id = ?';
 
 const createSchema = z.strictObject({
   ownerId: z.string().optional(),
@@ -74,6 +84,7 @@ const toToken = row => ({
   lastUsedAt: num(row.last_used_at),
   expiresAt: num(row.expires_at),
   revoked: fromFlag(row.revoked),
+  ...(fromFlag(row.retired) && { retired: true }),
   permissions: fromJson(row.permissions, null),
   ...(row.holder_id && {
     person: { id: row.holder_id, name: row.owner_name },
@@ -138,13 +149,14 @@ export const create = async (deps, input) => {
  * @param {ServiceDeps} deps - The store and clock
  * @param {Row} row - The token's row
  * @returns {Promise<TokenIdentity | null>} Its identity, or null once it is
- * revoked, expired or its person's rights ended it
+ * revoked, retired, expired or its person's rights ended it
  */
 const identityOf = async (deps, row) => {
   const expiresAt = num(row.expires_at);
 
   if (
     fromFlag(row.revoked) ||
+    fromFlag(row.retired) ||
     (expiresAt !== null && expiresAt <= deps.clock.now())
   ) {
     return null;
@@ -156,6 +168,9 @@ const identityOf = async (deps, row) => {
     holder && {
       id: row.id,
       ...(row.owner_id ? { ownerId: row.owner_id } : {}),
+      ...(num(row.converted_at) !== null && {
+        convertedAt: Number(row.converted_at),
+      }),
       role: row.role,
       label: row.label,
       scope: row.scope ?? null,
@@ -173,6 +188,7 @@ const identityOf = async (deps, row) => {
  * @param {string} token - The bearer token
  * @returns {Promise<TokenIdentity | null>} The token's identity, or null when
  * it is malformed, unknown, revoked or expired, or its person is gone
+ * @throws {VespiaryError} `E_UNAUTHENTICATED` for a retired role token
  */
 const verify = async (deps, token) => {
   const { store, clock } = deps;
@@ -186,25 +202,29 @@ const verify = async (deps, token) => {
   const expected = Buffer.from(row?.token_hash ?? digestOf('missing'), 'hex');
   const equal = timingSafeEqual(
     expected,
-    Buffer.from(digestOf(secret, Boolean(row?.person_id)), 'hex')
+    Buffer.from(digestOf(secret, storedAsPerson(row)), 'hex')
   );
 
   if (!row || !equal) {
     return null;
   }
 
+  // Only whoever has the secret learns why.
+  if (fromFlag(row.retired) && !fromFlag(row.revoked)) {
+    throw unauthenticated(retiredRefusal(row, clock.now()));
+  }
+
   const identity = await identityOf(deps, row);
   const now = clock.now();
+
+  await seenAs(deps, row, identity && secret);
 
   if (
     identity &&
     (row.last_used_at === null ||
       now - Number(row.last_used_at) >= LAST_USED_RESOLUTION_MS)
   ) {
-    await store.run('UPDATE api_tokens SET last_used_at = ? WHERE id = ?', [
-      now,
-      id,
-    ]);
+    await noteUse(deps.log, id, () => store.run(NOTE_USE, [now, id]));
   }
 
   return identity;
@@ -264,7 +284,7 @@ const creatorOf = row =>
  * those of the machines and MCP clients they let in
  * @returns {Promise<ApiToken[]>} The tokens
  */
-const list = async ({ store }, query = {}) => {
+const list = async ({ store, clock }, query = {}) => {
   const { where, params } = whereClause([
     !query.includeRevoked && ['t.revoked = 0'],
     query.personId && [
@@ -275,8 +295,8 @@ const list = async ({ store }, query = {}) => {
   ]);
   const rows = await store.all(
     `SELECT t.id, t.label, t.role, t.scope, t.created_at, t.last_used_at,
-            t.expires_at, t.revoked, t.owner_id, t.permissions,
-            p.id AS holder_id, p.name AS owner_name,
+            t.expires_at, t.revoked, t.retired, t.owner_id, t.permissions,
+            t.person_id, p.id AS holder_id, p.name AS owner_name,
             j.id AS job_id, j.title AS job_title, j.state AS job_state
        FROM api_tokens t
        LEFT JOIN people p ON p.id = COALESCE(t.person_id, t.owner_id)
@@ -286,7 +306,17 @@ const list = async ({ store }, query = {}) => {
     params
   );
 
-  return rows.map(row => ({ ...toToken(row), createdBy: creatorOf(row) }));
+  const now = clock.now();
+
+  return rows.map(row => {
+    const ceiling = convertibleTo(row, now);
+
+    return {
+      ...toToken(row),
+      createdBy: creatorOf(row),
+      ...(ceiling && { convertibleTo: ceiling }),
+    };
+  });
 };
 
 /**
@@ -344,21 +374,6 @@ const revokeScope = async (deps, scope) => {
 };
 
 /**
- * What MCP clients hold after somebody signed them in.
- *
- * @param {ServiceDeps} deps - The store
- * @returns {Promise<{ accessTokenId?: string, clientId?: string, approvedById?: string | null }[]>}
- * The grants
- */
-export const grants = async ({ store }) => {
-  const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
-    OAUTH_KV.refresh,
-  ]);
-
-  return rows.map(row => fromJson(row.value, {}));
-};
-
-/**
  * The access tokens MCP clients hold through a grant. These follow whoever
  * approved the grant by its own rules (`followApprover`). The grant names its
  * token, which a scope anyone could once pick does not prove.
@@ -370,41 +385,6 @@ const grantedTokens = async deps => {
   const held = await grants(deps);
 
   return new Set(held.map(({ accessTokenId }) => accessTokenId));
-};
-
-/**
- * Whose programs asked for something. The tokens Vespiary gives its agents and
- * machines are nobody's.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string | null} asker - Who asked, as `askerOf` tells it
- * @returns {Promise<(string | null)[] | null>} The people, null in it for
- * nobody; null when the token or client that asked is gone
- */
-export const peopleBehind = async (deps, asker) => {
-  if (asker?.startsWith(OAUTH_SCOPE_PREFIX)) {
-    const held = await grants(deps);
-    const own = held.filter(
-      ({ clientId }) => `${OAUTH_SCOPE_PREFIX}${clientId}` === asker
-    );
-
-    return own.length > 0
-      ? own.map(({ approvedById }) => approvedById ?? null)
-      : null;
-  }
-
-  const id = tokenPrincipal(asker);
-
-  if (!id) {
-    return [personPrincipal(asker)];
-  }
-
-  const row = await deps.store.get(
-    'SELECT person_id, owner_id FROM api_tokens WHERE id = ?',
-    [id]
-  );
-
-  return row ? [row.person_id ?? row.owner_id] : null;
 };
 
 /**
@@ -516,31 +496,6 @@ export const revokeNodeTokens = async (deps, nodeId) => {
 };
 
 /**
- * Why a token ends with what its person lost. One that acts as them follows
- * their rights by itself, unless it can do everything an owner can. One with a
- * role of its own ends in both cases: only owners may make those.
- *
- * @param {Row} row - The token
- * @param {{ gone: boolean, owner: boolean }} person - What is left of them
- * @returns {string | null} The reason, or null when it goes on
- */
-const endWith = (row, { gone, owner }) => {
-  if (!row.person_id) {
-    return owner && !gone
-      ? null
-      : 'the person who made it is no longer an owner';
-  }
-
-  if (gone) {
-    return 'its person was removed';
-  }
-
-  return owner || !fromJson(row.permissions, []).includes('owner')
-    ? null
-    : 'its person is no longer an owner';
-};
-
-/**
  * Revokes the tokens of a person, inside the transaction that removes them
  * or takes their owner role, after `lockPeople`.
  *
@@ -615,7 +570,7 @@ const prune = ({ store, tx, clock }) =>
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns {BoundOperations<{ create: typeof create,createOAuth:typeof createOAuth, createFor: typeof
  * createFor, verify: typeof verify, lookup: typeof lookup, peopleBehind: typeof
- * peopleBehind, list: typeof list, get: typeof get, revoke: typeof revoke,
+ * peopleBehind, converted: typeof converted, list: typeof list, get: typeof get, revoke: typeof revoke,
  * revokeScope: typeof revokeScope, revokeOrphans: typeof revokeOrphans, prune:
  * typeof prune }>} The token operations bound to these dependencies.
  */
@@ -627,6 +582,7 @@ export const createTokensService = deps =>
     verify,
     lookup,
     peopleBehind,
+    converted,
     list,
     get,
     revoke,

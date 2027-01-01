@@ -3,11 +3,12 @@ import { access, stat, statfs } from 'node:fs/promises';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
+import { MIN_NODE_VERSION, nodeVersionOk } from '#core/node-version.mjs';
 import { runCommand } from '#core/process.mjs';
 import { oldGitProblem } from '#git/version.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 
-import { GIB, LOW_DISK_GIB, MIN_NODE_VERSION } from '../constants.mjs';
+import { GIB, LOW_DISK_GIB } from '../constants.mjs';
 import { which } from '../system.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
@@ -20,19 +21,6 @@ const TOOLS = /** @type {const} */ ([
   ['git', 'git', ['--version'], true],
   ['tmux', 'tmux', ['-V'], false],
 ]);
-
-/**
- * Whether a Node.js version is recent enough for Vespiary.
- *
- * @param {string} version - A version such as `24.12.0`
- * @returns {boolean} True when it is at least the minimum
- */
-export const nodeVersionOk = version => {
-  const [major = 0, minor = 0] = version.split('.').map(Number);
-  const [minMajor = 0, minMinor = 0] = MIN_NODE_VERSION;
-
-  return major > minMajor || (major === minMajor && minor >= minMinor);
-};
 
 /**
  * The check of the running Node.js version.

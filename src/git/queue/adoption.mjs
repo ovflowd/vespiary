@@ -3,7 +3,9 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { checkIncident } from './check-incidents.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
+import { declinedAfter } from './declined.mjs';
 import { sortEntries } from './edit-entry.mjs';
+import { settled } from './grant-basis.mjs';
 import { leftBehind } from './legacy-lanes.mjs';
 import { laneFor } from './policy.mjs';
 import {
@@ -79,7 +81,7 @@ const combine = lanes => {
  * win over.
  * @type {Record<string,Partial<Lane>|undefined>} */
 const OVERRULED = {
-  resume: { paused: false, pauseReason: undefined },
+  resume: { paused: false, pauseReason: undefined, stoppedItself: undefined },
   revoke: { grant: undefined },
   automatic: { automatic: undefined },
   manual: { automatic: undefined },
@@ -103,6 +105,9 @@ export async function saveControl(ctx, p, { old, lane, action }) {
   await kv.transaction(async () => {
     for (const row of rows) {
       const next = { ...row, ...overruled };
+      if (action === 'revoke') {
+        next.declined = declinedAfter(row, row.grant);
+      }
       const saved = await kv.compareAndSet(QUEUE_NAMESPACE, row.key, row, next);
       if (!saved) {
         throw conflict('Queue changed');
@@ -136,6 +141,16 @@ const settleAlerts = async (ctx, lanes, entries) => {
   }
 };
 
+/** @param {Lane[]} lanes - Queues of one branch, as stored
+ * @param {{terms:string,basis:Record<string,string>}} current - Settings in force
+ * @param {number} now - Server time
+ * @returns {Lane[]} Them as those leave them, with why a grant ended */
+const underCurrent = (lanes, { terms, basis }, now) =>
+  lanes.map(lane => {
+    const next = underTerms(lane, terms);
+    return { ...next, grantEnded: settled(next.grantEnded, basis, now) };
+  });
+
 /** Bring back the queues that earlier releases left behind when somebody
  * changed the settings. Only the holder of the worker lease may do this.
  * @param {ModuleContext} ctx - Leader
@@ -143,28 +158,37 @@ const settleAlerts = async (ctx, lanes, entries) => {
  * @param {string} target - Target branch */
 export async function adoptQueues(ctx, p, target) {
   const { kv, eventsLog } = ctx.services;
-  const { key, terms, formerKey, base } = await laneFor(ctx, p, target);
+  const { key, terms, formerKey, base, basis } = await laneFor(ctx, p, target);
   const rows = await leftBehind(ctx, p, { base, formerKey });
   if (!rows.length) {
     return;
   }
   /** @type {Lane|undefined} */
   const stored = await kv.get(QUEUE_NAMESPACE, key);
-  const lanes = [
-    ...(stored ? [stored] : []),
-    ...rows.map(lane => ({ ...lane, terms: lane.key })),
-  ].map(lane => underTerms(lane, terms));
+  const lanes = underCurrent(
+    [...(stored ? [stored] : []), ...rows.map(r => ({ ...r, terms: r.key }))],
+    { terms, basis },
+    ctx.clock.now()
+  );
   const [first] = lanes;
   // The queue in use keeps its pause and its choices. Its grant and its open
   // work count only if the terms are still the ones it was stored under.
   const used = lanes.filter(lane => [key, formerKey].includes(lane.key));
   const flags = used.length ? used : [first];
+  const paused = flags.filter(lane => lane.paused);
+  // What an owner left out stays out, from whichever queue it was.
+  const declined = lanes.flatMap(lane => declinedAfter(lane, lane.grant) ?? []);
   /** @type {Lane} */
   const next = {
     ...first,
+    declined: declined.length ? [...new Set(declined)] : undefined,
     base,
     key,
-    paused: flags.some(lane => lane.paused),
+    paused: paused.length > 0,
+    // Somebody's own pause among them stays theirs.
+    stoppedItself:
+      (paused.length > 0 && paused.every(lane => lane.stoppedItself)) ||
+      undefined,
     pauseReason: flags.find(lane => lane.pauseReason)?.pauseReason,
     automatic: flags.find(lane => lane.automatic !== undefined)?.automatic,
     grant: flags.find(lane => lane.grant)?.grant,

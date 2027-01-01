@@ -122,7 +122,7 @@ export const ManyLocalChecks = {
     const dialog = within(modal);
     const body = dialog.getByRole('region', { name: 'Landing grant details' });
     await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
-    const actions = ['Cancel', 'Confirm with passkey'].map(name =>
+    const actions = ['Cancel', 'Start approval'].map(name =>
       dialog.getByRole('button', { name })
     );
     for (const offset of [0, body.scrollHeight]) {
@@ -184,5 +184,73 @@ export const GrantsOnlyCheckedReviews = {
       credential.mockRestore();
       post.mockRestore();
     }
+  },
+};
+
+/** @type {StoryObj<typeof GrantControls>} */
+export const OrchestratorApproves = {
+  args: { lane: lane([], { ...long, orchestratorApproves: true }) },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('The orchestrator may approve')
+    ).toBeVisible();
+    await expect(canvas.queryByText('Landing grant is off')).toBeNull();
+  },
+};
+
+/** @param {object} ended - What the daemon recorded
+ * @returns {object} The queue without a grant */
+const off = ended => lane([], { ...long, grantEnded: ended });
+
+/** A settings change ended it, and the card has the way back on.
+ * @type {StoryObj<typeof GrantControls>} */
+export const EndedByMergeChecks = {
+  args: {
+    lane: lane([], {
+      ...target,
+      entries: [],
+      grantEnded: { why: 'settings', changed: ['merge checks'] },
+    }),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('It ended because the merge checks changed.')
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Automatic landing actions' })
+    ).toBeNull();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Enable automatic landing' })
+    );
+    const dialog = await canvas.findByRole('alertdialog', {
+      name: 'Enable automatic landing',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
+};
+
+/** @type {StoryObj<typeof GrantControls>} */
+export const Revoked = {
+  args: { lane: off({ why: 'revoked', by: 'person:owner' }) },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/It was revoked by/)).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Approve for 8 h' })
+    ).toBeVisible();
+  },
+};
+
+/** Who may not grant reads why, and gets no button.
+ * @type {StoryObj<typeof GrantControls>} */
+export const EndedForViewer = {
+  args: { lane: off({ why: 'rules' }) },
+  parameters: { rights: { admin: false, actions: [], projects: null } },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/the landing approval rule changed/)
+    ).toHaveTextContent('An owner can turn it on with a passkey.');
+    await expect(canvas.queryByRole('button')).toBeNull();
   },
 };

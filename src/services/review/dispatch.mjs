@@ -20,9 +20,14 @@ import {
   reviewRefusalTargets,
 } from '../queue/refusal-targets.mjs';
 import { workBases } from '../work-base.mjs';
-import { matchesReview, partialFixReview } from './children.mjs';
+import {
+  declinedProviders,
+  matchesReview,
+  partialFixReview,
+} from './children.mjs';
 import { attachReview } from './completion.mjs';
 import { knownFindings } from './followup-filing.mjs';
+import { planQuestion } from './plan-question.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { reviewChoice } from './reviewer-choice.mjs';
 import { retireParked, save } from './state.mjs';
@@ -31,21 +36,6 @@ import { retireParked, save } from './state.mjs';
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
-
-/** @param {Context['data']} data - Attempts of this work
- * @returns {Set<string|undefined>} Providers that declined this checkout */
-export function declinedProviders(data) {
-  return new Set(
-    data.history
-      .filter(item => item.workId === data.workId)
-      .flatMap(item =>
-        // Earlier versions recorded any report they refused, without a decline.
-        item.refused && item.declined
-          ? [item.provider]
-          : (item.declinedTriage ?? [])
-      )
-  );
-}
 
 /** @param {Context['deps']} deps - Services
  * @returns {Parameters<typeof jobChecksFor>[0]} What tells the checks of a job */
@@ -67,11 +57,22 @@ async function queueChild(ctx, kind) {
   try {
     return await enqueueChild(ctx, kind);
   } catch (error) {
+    // Its job is queued by then: only undoing the whole step takes it back.
+    const { project, deps } = ctx;
+    const kept = await deps.projects.find(project.id, { idOnly: true });
+    if (!kept) {
+      throw error;
+    }
     if (
       error instanceof z.ZodError ||
       (isVespiaryError(error) &&
         ['E_INVALID', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(error.code))
     ) {
+      // A question waits for this triage: asking beats stopping.
+      if (kind === 'triage' && ctx.data.askReason) {
+        ctx.deps.log.warn({ err: error }, 'Asking without a triage');
+        return null;
+      }
       await save(
         ctx,
         'stuck',
@@ -138,7 +139,7 @@ async function reviewSpec(ctx, triage, node) {
     declined,
   });
   if (target === null) {
-    if (!declined.size) {
+    if (!declined.size || (triage && data.askReason)) {
       return null;
     }
     await save(
@@ -161,12 +162,18 @@ async function reviewSpec(ctx, triage, node) {
   if (policy.autoQueue) {
     passed = await passedChecksFor(checkLookup(deps), project, work);
   }
+  // Only a report with findings has a place for the answer.
+  let plan;
+  if (policy.convergence !== 'strict') {
+    plan = await planQuestion(deps, project);
+  }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
     refusal: refusal?.reviewFailure,
     files,
     passed,
     root,
+    plan,
   });
   if (policy.convergence === 'strict') {
     return { target, prompt, excluded };

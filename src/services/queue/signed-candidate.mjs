@@ -1,7 +1,11 @@
 import { randomToken } from '#core/ids.mjs';
 import { KV_NAMESPACE } from '#updates/constants.mjs';
 
-import { ACTIVE_STATES_SQL, LEASE_TOKEN_BYTES } from '../constants.mjs';
+import {
+  ACTIVE_STATES_SQL,
+  LEASE_TOKEN_BYTES,
+  NO_OPEN_WAIT,
+} from '../constants.mjs';
 import { getValue } from '../kv.mjs';
 import { coresOf } from './claim-fitting.mjs';
 import { schedulingMetadata } from './metadata.mjs';
@@ -22,7 +26,7 @@ const OWN = `created_by = 'merge-queue' AND mode = 'rw' AND node_affinity = ?`;
  * @param {Row} row - A queued job
  * @returns {boolean} True for such a candidate
  */
-const signsHere = row => {
+export const signsHere = row => {
   const { requireSignature, deterministic, generateFrom } =
     schedulingMetadata(row);
 
@@ -68,7 +72,7 @@ export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
   const { nodeId } = request;
   const queued = await store.all(
     `SELECT * FROM jobs
-     WHERE state = 'queued' AND ${OWN} AND (available_at IS NULL OR available_at <= ?)
+     WHERE state = 'queued' AND ${OWN} AND (available_at IS NULL OR available_at <= ?) AND ${NO_OPEN_WAIT}
      ORDER BY priority DESC, rank ASC, created_at ASC LIMIT 20`,
     [nodeId, now]
   );

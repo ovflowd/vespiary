@@ -28,13 +28,15 @@ export const givenOn = (entry, { base, candidate, review }) =>
 
 /** An approval is of the reviewed change, so it stays when the queue rebuilds
  * that change on a target that moved, but not on anything an agent wrote to make
- * it fit. One from an earlier release says nothing about what it was given
- * under, so it counts for its own candidate only.
+ * it fit, nor where this candidate asks for a look of its own. One from an
+ * earlier release says nothing about what it was given under, so it counts for
+ * its own candidate only.
  * @param {Entry} entry - Queue entry
  * @param {Approval} approval - One of its approvals
  * @returns {boolean} Whether it is about the work the entry holds */
 const carries = (entry, { terms, review, head, fork, commitOnly }) =>
   !commitOnly &&
+  !entry.needsLook &&
   Boolean(terms) &&
   !entry.repair &&
   review === entry.review &&

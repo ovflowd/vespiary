@@ -2,6 +2,7 @@ import type { z } from 'zod';
 
 import type { ReplayReport, Hunk } from '#executor/conflict-hunks.mjs';
 import type { Range } from '#executor/shared-version.mjs';
+import type { Choice } from '#services/check-plan.mjs';
 import type { SettingsService, KvService, Job } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
@@ -95,6 +96,27 @@ export type Entry = {
   decisionRef?: string;
   retries?: number;
   fix?: string;
+  /** A local check or a required one failed it, so it gets fewer fixes. */
+  checkFailed?: boolean;
+  /** A required check failed it, so the queue starts a fix only once the cause
+   * turned out to be the code. `reason` is that of the failure. */
+  ciCause?: {
+    since: number;
+    reason: string;
+    looked?: number;
+    /** The job that looks, once there is one. */
+    job?: string;
+    /** Nothing may be looked for right now. */
+    idle?: boolean;
+    /** Since when a node of another release holds the search back. */
+    blocked?: number;
+    /** It could go on again then, so waiting counts from there. */
+    held?: number;
+    verdict?: 'code' | 'told';
+  };
+  /** The candidate whose checks the queue ran once more by itself, which it
+   * does only once until a person retries. */
+  ciRepeated?: string;
   sourceBranch?: string;
   /** Starting revision of the change inspected by review. */
   reviewedBase?: string;
@@ -124,6 +146,27 @@ export type Entry = {
   plain?: string;
   /** Set on work of a fix job that the queue started for a failed entry. */
   mergeFix?: 'independent' | 'unconfirmed';
+  /** Work of a CI repair, which nobody asked for. A person approves each. */
+  ciRepairWork?: boolean;
+  /** Work Vespiary started by itself. A person approves a protected change. */
+  selfStarted?: boolean;
+  /** Work that repairs flaky or slow tests. A person approves each. */
+  testRepair?: boolean;
+  /** Names of those tests: data of the project. */
+  repairedTests?: string[];
+  /** Work for a task added from an issue. It goes by protected paths too. */
+  issueTask?: boolean;
+  /** The first protected path of that change, empty without one, null if it
+   * could not be read. It counts for this head and reviewed base only, and
+   * for `candidate` once that was read too. */
+  protectedChange?: {
+    head: string;
+    base?: string;
+    candidate?: string;
+    path: string | null;
+    /** For a repair of tests, the first file that may ask less now. */
+    eased?: string;
+  };
   /** Failed conflict repair attempts of earlier builds of this entry. */
   repairSpent?: number;
   range?: { bases: string[]; base?: string };
@@ -146,13 +189,57 @@ export type Entry = {
   };
   gate?: Gate;
   comparedAt?: number;
+  /** How often Git was stopped while it compared this with one target. */
+  stopped?: { tip: string; times: number; at: number };
+  /** Git was stopped while it fetched this together with others. */
+  unshared?: boolean;
   overlap?: Coverage;
+  /** Commands of the check jobs in `checks`, unless they are every check. */
+  ran?: string[][];
+  /** Why only a person may approve on what those jobs found. */
+  needsLook?: string;
+  /** What the checks of `candidate` can do without. */
+  plan?: Choice & {
+    candidate: string;
+    /** The part of the code that the change is in. */
+    folder: string;
+    /** What the plan has the queue run, unless it stopped following plans. */
+    run?: string[][];
+    /** Whether the check jobs left something out or ran another command. */
+    followed?: boolean;
+    off?: boolean;
+    sure: number | null;
+    /** Earlier choices with a result, and how many of them held. */
+    held: number;
+    tried: number;
+    /** Left-out checks that failed. */
+    wrong?: string[];
+  };
   needsPerson?: boolean;
   failedAt?: number;
   /** Time the entry entered the retired group, in epoch milliseconds. */
   leftAt?: number;
   /** Confirmed landing time in epoch milliseconds, absent on older entries. */
   finishedAt?: number;
+};
+
+export type GrantEnd = {
+  why:
+    | 'settings'
+    | 'revoked'
+    | 'rejection'
+    | 'lost'
+    | 'rules'
+    | 'unkeyed'
+    | 'expired';
+  by?: string;
+  /** When it ran out. */
+  at?: number;
+  /** For `settings` until it is stored: when the grant would have run out. */
+  until?: number;
+  /** For `settings`: the parts it was given under, and those that changed. */
+  basis?: Record<string, string>;
+  changed?: string[];
 };
 
 export type Lane = {
@@ -165,6 +252,8 @@ export type Lane = {
   terms: string;
   paused: boolean;
   pauseReason?: string;
+  /** The queue paused, as over a red branch, and nobody asked for it. */
+  stoppedItself?: boolean;
   automatic?: boolean;
   entries: Entry[];
   grant?: {
@@ -174,6 +263,8 @@ export type Lane = {
     passkey?: string;
     /** The landing approval rule it was given under (`digestRules`). */
     rules?: string;
+    /** A digest of each part of the settings it was given under. */
+    basis?: Record<string, string>;
     automatic?: boolean;
     authorityRevision?: number;
     covered?: string[];
@@ -181,6 +272,11 @@ export type Lane = {
     /** The unticked commits by job, whichever review of them is current. */
     excludedCommits?: string[];
   };
+  /** Why the last grant was taken away, until the next one. */
+  grantEnded?: GrantEnd;
+  /** Commits an owner ever left out of a grant, which the orchestrator does
+   * not approve. */
+  declined?: string[];
   digest?: Digest;
 };
 
@@ -209,6 +305,8 @@ export type Repair = {
   models: string[];
   stage: string;
   report: ReplayReport;
+  /** A satellite ran one of the integrations. The entry keeps only the last. */
+  onSatellite?: boolean;
   attempts: Attempt[];
   pending?: Hunk[];
   prefix?: string[];

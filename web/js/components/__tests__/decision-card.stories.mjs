@@ -349,6 +349,42 @@ export const Landing = {
   },
 };
 
+/** A change to a file that decides the checks is named, the file as code.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const LandingProtectedFile = {
+  render: () =>
+    html`<div class="stack">
+      <${DecisionCard}
+        approval=${{ ...landing(landingChange), changesProtected: { path: '.github/workflows/ci.yml' } }}
+        onChoose=${async () => true}
+      />
+      <${DecisionCard}
+        approval=${{ ...landing(landingChange), ref: 'R3EE', changesProtected: { path: null } }}
+        onChoose=${async () => true}
+      />
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const [named, unread] = [...canvasElement.querySelectorAll('article')];
+    await expect(
+      canvas.getAllByText('Security risk', { selector: '.badge' })
+    ).toHaveLength(2);
+    for (const details of canvas.getAllByText('Details')) {
+      await userEvent.click(details);
+    }
+    await expect(named?.querySelector('.approval-risk code')).toHaveTextContent(
+      '.github/workflows/ci.yml'
+    );
+    await expect(unread?.querySelector('.approval-risk')).toHaveTextContent(
+      'Vespiary could not check'
+    );
+    for (const card of [named, unread]) {
+      await expect(card?.scrollWidth).toBeLessThanOrEqual(
+        (card?.clientWidth ?? 0) + 1
+      );
+    }
+  },
+};
+
 const named = landing(landingChange);
 
 /** An option with the name of the link does not read like it.

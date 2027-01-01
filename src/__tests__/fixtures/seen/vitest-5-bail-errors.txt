@@ -1,0 +1,24 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  red/cart.test.mjs > cart > totals > shows the discount
+AssertionError: expected { off: 1 } to deeply equal { off: 2 }
+
+- Expected
++ Received
+
+  {
+-   "off": 2,
++   "off": 1,
+  }
+
+ ❯ red/cart.test.mjs:6:57
+      4|   test('is empty', () => {});
+      5|   describe('totals', () => {
+      6|     test('shows the discount', () => expect({ off: 1 }).toEqual({ off:…
+       |                                                         ^
+      7|     test('comes back', { retry: 1 }, () => {
+      8|       if (tries++ === 0) throw new Error('once');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

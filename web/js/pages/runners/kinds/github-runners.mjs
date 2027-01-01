@@ -1,21 +1,16 @@
 import { ActionButton } from '../../../components/buttons/action-button.mjs';
 import { Icon } from '../../../components/icons.mjs';
-import { useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
 import { RowCards } from '../../../components/row-cards.mjs';
-import { SkeletonRow } from '../../../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   SELECT_COLUMN,
 } from '../../../components/ui/data-table.mjs';
-import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
 import { StateBadge } from '../../../components/ui/state-badge.mjs';
 import { Time } from '../../../components/ui/time.mjs';
-import { api } from '../../../lib/api.mjs';
-import { bytes, DASH, duration, sentenceCase } from '../../../lib/format.mjs';
+import { bytes, DASH, duration } from '../../../lib/format.mjs';
 import { html } from '../../../lib/html.mjs';
-import { useResource } from '../../../lib/use-resource.mjs';
-import { useNames } from '../../security/names.mjs';
+import { useNames } from '../../system/names.mjs';
 import { DrainButton, UnitCell } from '../slots.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */
@@ -28,7 +23,7 @@ import { DrainButton, UnitCell } from '../slots.mjs';
  * @param {{ job: any }} props - The job
  * @returns {Markup} The link, or a dash
  */
-const JobLink = ({ job }) => {
+export const JobLink = ({ job }) => {
   const url = typeof job?.url === 'string' ? job.url : '';
 
   if (!url.startsWith('https://github.com/')) {
@@ -46,7 +41,7 @@ const JobLink = ({ job }) => {
  * @param {any} job - The job
  * @returns {string} The duration
  */
-const ranFor = job =>
+export const ranFor = job =>
   job?.startedAt ? duration((job.endedAt ?? Date.now()) - job.startedAt) : DASH;
 
 /**
@@ -138,58 +133,4 @@ export const GithubRunnerTable = props => {
       </tr>`;
     })}
   <//>`;
-};
-
-/**
- * The last jobs a GitHub pool ran.
- *
- * @param {{ jobs: any[] }} props - The jobs, newest first
- * @returns {Markup} The table
- */
-export const JobHistory = ({ jobs }) => {
-  const { items, paging } = useWindowedList(jobs, '', 20);
-  return jobs.length === 0
-    ? html`<p class="small">No jobs yet.</p>`
-    : html`<${RowCards}
-        paging=${paging}
-        caption="Recent jobs"
-        columns=${['Started', 'Slot', 'Job', 'For', 'Result']}
-      >
-        ${items.map(
-          job =>
-            html`<tr>
-              <td data-label="Started"><${Time} at=${job.startedAt} /></td>
-              <td data-label="Slot">${job.slot}</td>
-              <th scope="row"><${JobLink} job=${job} /></th>
-              <td data-label="For" class="nowrap">${ranFor(job)}</td>
-              <td class="row-state">
-                ${sentenceCase(job.result ?? DASH)}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
-              </td>
-            </tr>`
-        )}
-      <//>`;
-};
-
-/**
- * A GitHub pool's recent jobs, from the pool's own route.
- *
- * @param {{ pool: any }} props - The pool
- * @returns {Markup} The history
- */
-export const GithubJobs = ({ pool }) => {
-  const detail = useResource(
-    signal => api.get(`/runners/${encodeURIComponent(pool.name)}`, { signal }),
-    [pool.name, pool.observedAt]
-  );
-
-  if (detail.loading) {
-    return html`<${SkeletonRow} />`;
-  }
-  if (detail.error) {
-    return html`<${ErrorNotice}
-      error=${detail.error}
-      retry=${detail.reload}
-    />`;
-  }
-  return html`<${JobHistory} jobs=${detail.data?.jobs ?? []} />`;
 };

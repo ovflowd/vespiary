@@ -1,18 +1,28 @@
+import { withoutSeenTests } from '#api/auth/scope/visibility.mjs';
 import { validate } from '#api/validation.mjs';
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
+import { noteMissing } from '#services/catalog/for-job.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
+import { namedForJob } from '#services/job-branch.mjs';
 
 import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
-import { satelliteReadiness } from './lease-terms.mjs';
-import { gitRules, ruledProject, rulesToSend } from './primary-rules.mjs';
+import { satelliteProject, satelliteReadiness } from './lease-terms.mjs';
+import {
+  gitRules,
+  hookEgress,
+  ruledProject,
+  rulesToSend,
+} from './primary-rules.mjs';
+import { saveRecords } from './record-save.mjs';
 import {
   completeBody,
   failBody,
   leaseBody,
   leaseRefBody,
+  recordsBody,
   runningBody,
   samplesBody,
   usageBody,
@@ -96,6 +106,27 @@ const agentAccess = async (ctx, request, jobId) => {
     id: agent.id,
     access: { token: agent.token, mcpUrl: url, expiresAt: agent.expiresAt },
   };
+};
+
+/**
+ * The agent access of a job the satellite still holds. A cancel while the token
+ * was made found no token to end; the heartbeat waits for such a change to the
+ * job and fails after it.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The lease request
+ * @param {{ id: string, leaseToken: string }} job - The leased job
+ * @returns {ReturnType<typeof agentAccess>} The token id and the access
+ */
+const heldAccess = async (ctx, request, job) => {
+  const agent = await agentAccess(ctx, request, job.id);
+  try {
+    await ctx.services.queue.heartbeat(job.id, job.leaseToken);
+  } catch (error) {
+    await ctx.services.tokens.revoke(agent.id);
+    throw error;
+  }
+  return agent;
 };
 
 /**
@@ -187,28 +218,6 @@ const readingOf = async (ctx, job, project) => {
 };
 
 /**
- * An older satellite refuses the whole policy of a queue with a setting it does
- * not know, so `jobChecks` stays here. The job's grant says when the shorter
- * list applies.
- *
- * @param {Project} project - The job's project
- * @returns {Project} It, as a satellite gets it
- */
-const satelliteProject = project => {
-  const providerOverrides = /** @type {Record<string, any>} */ (
-    structuredClone(project.providerOverrides)
-  );
-  delete providerOverrides.mergeQueue?.firstFixModel;
-  delete providerOverrides.land?.firstFixModel;
-  delete providerOverrides.mergeQueue?.jobChecks;
-  delete providerOverrides.land?.jobChecks;
-  delete providerOverrides.mergeQueue?.checkReaders;
-  delete providerOverrides.land?.checkReaders;
-
-  return { ...project, providerOverrides };
-};
-
-/**
  * Reads the rules that go with a leased job, whatever its project.
  *
  * @param {Pick<ModuleContext['services'], 'settings'>} services - The services
@@ -232,6 +241,7 @@ const rulesReader = async ({ settings }) => {
     return {
       ...ruled,
       project: satelliteProject(ruled.project),
+      hookEgress: hookEgress(project, defaults),
       firstFixModel,
       // Sent even without readers, so that a satellite's own never count.
       comparison: { checkReaders, allowBaselineFailures, pauseOnRedBase },
@@ -241,16 +251,45 @@ const rulesReader = async ({ settings }) => {
 };
 
 /**
- * What the node's own row says about the jobs it can run.
+ * What the node's own row, and what it cannot clone now, say about the jobs it
+ * can run.
  *
  * @param {NodeInfo} node - The satellite
- * @returns {{ labels: string[], noGitHooks: boolean }} Its part of the lease
+ * @param {{ heldProjects?: string[] }} body - What it sent
+ * @returns {{ labels: string[], noGitHooks: boolean, heldProjects?: string[] }}
+ * Its part of the lease
  */
-const nodeAbilities = node => ({
+const nodeAbilities = (node, { heldProjects }) => ({
+  heldProjects,
   labels: node.labels,
   // A satellite of an older version does not say, and leases as before.
   noGitHooks: node.stats.agentUser === false,
 });
+
+/**
+ * The project of a leased job. A job without one is ended: a satellite cannot
+ * run it, and keeps its request id until a lease succeeds. Whatever queues a
+ * job and `projects.remove` lock the project row, so only older jobs lack one.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Job | null} job - What was leased
+ * @returns {Promise<Project | null>} Its project, or null without a job to run
+ */
+const leasedProject = async (ctx, job) => {
+  if (!job) {
+    return null;
+  }
+  const { projects, queue } = ctx.services;
+  const project = await projects.find(job.projectId, { idOnly: true });
+  if (!project) {
+    await queue.cancel(job.id, {
+      by: 'vespiary',
+      reason: 'its project was removed',
+    });
+  }
+
+  return project;
+};
 
 /**
  * Leases the next job for a satellite, with its project and agent access.
@@ -290,7 +329,7 @@ const leaseJob = async (ctx, request) => {
     cpuBlocked: () => {
       wait.cpuBlocked = true;
     },
-    ...nodeAbilities(node),
+    ...nodeAbilities(node, body),
     projects: body.projects,
     unavailable: body.unavailable,
     signedOut: body.signedOut,
@@ -302,15 +341,15 @@ const leaseJob = async (ctx, request) => {
   });
 
   const reviews = held.size ? { heldTerms: [...held] } : {};
-  if (!job) {
+  const project = await leasedProject(ctx, job);
+  if (!job || !project) {
     return { job: null, ...reviews, ...wait };
   }
 
-  const project = await services.projects.get(job.projectId);
   const { requestId } = body;
 
   const last = await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
-  const agent = await agentAccess(ctx, request, job.id);
+  const agent = await heldAccess(ctx, request, job);
 
   if (last) {
     // Keep the original replay deadline without overwriting a newer lease.
@@ -321,8 +360,10 @@ const leaseJob = async (ctx, request) => {
   }
 
   const reading = await readingOf(ctx, job, project);
+  await noteMissing(ctx, job, node.name);
   return {
-    job,
+    // An earlier attempt left it, and a node has no use for it.
+    job: withoutSeenTests(null, job),
     ...reviews,
     ...withRules(project),
     agent: { ...agent.access, ...reading },
@@ -340,7 +381,8 @@ const leaseJob = async (ctx, request) => {
  */
 const leasedJobs = async (ctx, request) => {
   const nodeId = await nodeOf(ctx.services, request);
-  const jobs = await ctx.services.queue.leasedBy(nodeId);
+  const held = await ctx.services.queue.leasedBy(nodeId);
+  const jobs = held.map(job => withoutSeenTests(null, job));
 
   return { jobs, features: [...PRIMARY_FEATURES] };
 };
@@ -390,6 +432,27 @@ const waits = async (ctx, request) => {
 };
 
 /**
+ * A satellite only uses the branches of its job: one the job was given, or a
+ * name Vespiary makes for it. Another name is left out, not refused, as the job
+ * itself can switch its checkout.
+ *
+ * @param {ModuleContext} ctx - Primary
+ * @param {string} jobId - Leased job
+ * @param {unknown} branch - What the satellite names
+ * @returns {Promise<string|undefined>} The name, if it is the job's
+ */
+const jobBranchName = async (ctx, jobId, branch) => {
+  if (typeof branch !== 'string') {
+    return;
+  }
+  const job = await ctx.services.jobs.get(jobId);
+  if (namedForJob(job, branch)) {
+    return branch;
+  }
+  ctx.log.warn({ jobId, branch }, 'ignoring a branch the job does not have');
+};
+
+/**
  * Marks a satellite's leased job as running.
  *
  * @param {ModuleContext} ctx - The module context
@@ -403,11 +466,17 @@ const markRunning = async (ctx, request) => {
     runningBody
   );
 
-  return ctx.services.queue.markRunning(jobId, leaseToken, info);
+  const branch = await jobBranchName(ctx, jobId, info.branch);
+
+  const job = await ctx.services.queue.markRunning(jobId, leaseToken, {
+    ...info,
+    branch,
+  });
+  return withoutSeenTests(null, job);
 };
 
 /**
- * Completes a satellite's job and revokes its agent token.
+ * Completes a satellite's job.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -426,18 +495,17 @@ const complete = async (ctx, request) => {
     sourceWriteError: _writeError,
     ...metadata
   } = result.metadata ?? {};
+  const mergeBranch = await jobBranchName(ctx, jobId, metadata.mergeBranch);
+
   const job = await ctx.services.queue.complete(jobId, leaseToken, {
     ...result,
-    metadata,
+    metadata: { ...metadata, mergeBranch },
   });
-
-  await ctx.services.tokens.revokeScope(`job:${jobId}`);
-
-  return job;
+  return withoutSeenTests(null, job);
 };
 
 /**
- * Fails a satellite's job and revokes its agent token.
+ * Fails a satellite's job.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -450,10 +518,7 @@ const fail = async (ctx, request) => {
     failBody
   );
   const job = await ctx.services.queue.fail(jobId, leaseToken, failure);
-
-  await ctx.services.tokens.revokeScope(`job:${jobId}`);
-
-  return job;
+  return withoutSeenTests(null, job);
 };
 
 /**
@@ -467,7 +532,12 @@ const recordUsage = async (ctx, request) => {
   const nodeId = await nodeOf(ctx.services, request);
   const ids = [];
   for (const record of records) {
-    const id = await ctx.services.usage.recordFromSatellite(record, nodeId);
+    // A node's clock is not used. Only a batch tells when a reading was taken.
+    const { at: _, ...untimed } = record;
+    const id = await ctx.services.usage.recordFromSatellite(
+      record.snapshot ? untimed : record,
+      nodeId
+    );
     ids.push(id);
   }
   return { ids };
@@ -486,11 +556,29 @@ const recordSamples = async (ctx, request) => {
   for (const record of records) {
     if (record.subjectKind === 'job') {
       await assertLeasedBy(ctx.services, { jobId: record.subjectId, nodeId });
+    } else if (record.subjectKind !== 'node' || record.subjectId !== nodeId) {
+      throw forbidden('a node records samples of itself and its jobs only');
     }
     const id = await ctx.services.samples.record({ ...record, nodeId });
     ids.push(id);
   }
   return { ids };
+};
+
+/**
+ * @param {ModuleContext} ctx - Primary
+ * @param {FastifyRequest} request - A satellite's batch of usage and samples
+ * @returns {Promise<{ saved: number }>} How many records were saved
+ */
+const recordBatch = async (ctx, request) => {
+  const batch = validate(recordsBody, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+  // Only the leader runs an orchestrator, and it saves without this route.
+  const samples = batch.samples.filter(
+    sample => sample.subjectKind !== 'orchestrator'
+  );
+
+  return saveRecords(ctx, nodeId, { ...batch, samples });
 };
 
 /**
@@ -511,6 +599,7 @@ export const leaseRoutes = node =>
     ['POST', '/cluster/fail', fail],
     ['POST', '/cluster/usage', recordUsage],
     ['POST', '/cluster/samples', recordSamples],
+    ['POST', '/cluster/records', recordBatch],
   ]).map(([method, url, handler]) => ({
     method,
     url,

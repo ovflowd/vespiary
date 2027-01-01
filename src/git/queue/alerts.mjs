@@ -95,6 +95,10 @@ async function warn(ctx, lane, e) {
     }
   }
   e.alerted = cause;
+  const tried = lane.entries.flatMap(row =>
+    row.fix && e.series && row.series === e.series ? [row.fix] : []
+  );
+  const said = tried.length ? `. Fix jobs tried: ${tried.join(', ')}` : '';
   await eventsLog.append('alert', {
     subject: { kind: 'job', id: e.id },
     data: {
@@ -102,7 +106,7 @@ async function warn(ctx, lane, e) {
       kind: 'merge.failure',
       jobId: e.id,
       cta: 'Open job',
-      text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}`,
+      text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}${said}`,
       alertTitle: `Merge ${e.state}`,
       sha: e.candidate,
       details: { cause, base: lane.base, message: e.reason },
@@ -186,6 +190,22 @@ function settled(before, e) {
   );
 }
 
+/** The search for why a required check is red ended with something for a
+ * person, long after the entry failed, so it is said then.
+ * @param {LaneContext} ctx - Daemon
+ * @param {Lane} old - Stored work
+ * @param {Lane} lane - New queue */
+async function foundOut(ctx, old, lane) {
+  const before = new Map(old.entries.map(item => [item.id, item.ciCause]));
+  const told = lane.entries.filter(
+    e => e.ciCause?.verdict === 'told' && before.get(e.id)?.verdict !== 'told'
+  );
+  for (const e of told) {
+    delete e.alerted;
+    await warn(ctx, lane, e);
+  }
+}
+
 /** Keep incident state in the same transaction as the queue transition.
  * @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Stored work
@@ -193,6 +213,7 @@ function settled(before, e) {
 export async function incidents(ctx, old, lane) {
   await stoppage(ctx, old, lane);
   const current = new Map(lane.entries.map(item => [item.id, item]));
+  await foundOut(ctx, old, lane);
   for (const before of old.entries) {
     const e = current.get(before.id);
     if (!e || (before.state === e.state && before.review === e.review)) {

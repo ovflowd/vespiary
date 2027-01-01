@@ -72,6 +72,12 @@ cannot put changes-requested work in the queue. Somebody who may answer the revi
 findings with a passkey, or a new review has to approve the commit. The merge queue still applies its landing policy and required checks. To add
 approved work yourself, turn off [its switch](merge-queue.md#queue-and-review).
 
+A [personal access token](security.md) with the `approve` and `manage` rights can accept the findings too.
+It has to name the request: `POST /api/v1/approvals/A-12/approve` with
+`{ "reviewChoice": "land", "confirm": "A-12" }`. Revoking the token takes its yes back. An expired token keeps
+its yes until Vespiary removes the token, 7 days after it expired. Tokens of jobs, nodes and the orchestrator cannot accept findings. In a cluster with a member of
+another release, only a passkey can.
+
 The daemon retries failed fixes and reviews twice with backoff and marks the work
 item stuck if recovery fails. A finished fix that could not be committed, for
 example because the signing key is unavailable, waits for you instead. Publication
@@ -154,14 +160,51 @@ An incomplete inspection cannot be corrected this way.
 
 ## Follow-ups
 
-A follow-up is a defect somebody can hit and that the review loop did not fix.
-The review report keeps everything else: low severity, polish, documentation,
-missing tests and findings nobody can reach. A later round can still fix those.
+A follow-up is a defect somebody can hit and that nothing has fixed yet: one the
+review loop left, or a bug an agent noticed elsewhere. The review report keeps
+everything else: low severity, polish, documentation, missing tests and findings
+nobody can reach. A later round can still fix those.
+
+### Bugs noticed outside a review
+
+Jobs and the orchestrator file a bug with the `followups_add` MCP tool: a job one
+outside its own task, the orchestrator one it saw in a job report, a failed job
+or a message. Reviews cannot: they report in their findings. The tool takes the file, the symbol, a class, a severity from
+`medium` up and what is wrong. A job files at most 10, also counting what it
+opens again, and only for its own project while it runs. The same file, symbol and
+class is one record, shared with reviews. A bug already on the list keeps its
+text, and one a person dismissed stays dismissed.
+
+Filing a bug starts nothing that its reporter could not have started:
+
+| Who reported it                                                         | Who can start the fix                                     |
+| ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| The orchestrator, on its own or for somebody who may request jobs there | A clean-up, also the daily one                            |
+| A job                                                                   | The orchestrator, by name, or a person. Not the daily one |
+| A writing job where `spawn.requireApproval` is off                      | A clean-up, also the daily one                            |
+| Somebody who may not request jobs there, or while a remote runner asked | A person, under **Needs you**                             |
+
+The orchestrator names the message it files a bug for. While a message from
+somebody who may not request jobs in the project is open, a bug it files there
+without naming one waits for a person too. A later report that may do more, such
+as the orchestrator confirming what a job filed, takes the record over with its
+own text.
+
+For what a job filed, the orchestrator has to name each bug in the `include` of
+`followups_clean_up`. `followups_list` shows those whole, with their full id.
+
+A fix job's prompt starts every line of a report with `> `, filed or from a
+review, so a report cannot pass for a person's words. Whoever's job filed a bug,
+or whose request the orchestrator passed on when it filed one, counts as a
+contributor of its fix and as having asked for it. So where people may not
+approve their own work, they cannot approve it, and the orchestrator approves it
+only if they may approve landings in the project.
 
 ### What is filed
 
 - A finding outside the scope of the change is filed at once, because the loop
-  will not touch it. All others wait until the work is approved.
+  will not touch it. All others wait until the work is approved or the loop asks
+  a person, whichever comes first.
 - The next reviewer sees what earlier rounds of the work left and the open
   follow-ups whose code is on the target. It says which ones the change fixes
   and which are still there. One the change causes or makes worse is reported
@@ -218,7 +261,8 @@ that says how many it closed.
 
 Open **Follow-ups** in the dashboard. **Needs you** has what a person must
 decide: critical and high severity security, data loss, lost draft and upgrade
-problems, and questions an agent asked. Fix it with an agent, with a note if
+problems, questions an agent asked, what two tries did not fix, and bugs
+[reported by somebody](#bugs-noticed-outside-a-review) who may not start work. Fix it with an agent, with a note if
 you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
 waits for a decision is not a follow-up: **Needs you** links to **Review loops** when there are any.
 
@@ -240,9 +284,55 @@ is fixed already with its evidence, and fixes the rest on one branch that goes
 through the usual review. What it could not fix returns to the list. One such
 job runs per project at a time.
 
-Set `swarm.review.autoCleanUp` to `true` to start a clean-up by itself, at most
-once a day per project whose review loops are on. It is off by default because
-it uses your provider's usage. It never takes what needs your decision.
+A follow-up gets two tries. A try is a fix job that ran and left the finding in
+place, or one whose work was closed as the fix and a later review reported it
+again. A job cancelled before it ran does not count. After the second try no
+clean-up takes it, it moves to **Needs you**, and one alert names the jobs that
+tried. You can still queue a fix with a note, or dismiss it. Follow-ups that had
+two tries before an upgrade move there without an alert.
+
+Vespiary starts a clean-up by itself, at most once a day per project whose review
+loops are on. It uses your provider's usage: set `swarm.review.autoCleanUp` to
+`false` to start them yourself. While reviews are paused, one that is queued already
+waits too. It never takes what needs your decision, nor what
+a job [filed](#bugs-noticed-outside-a-review) where its spawns need approval. A person has to approve
+the landing where such a clean-up, or any the orchestrator queues, changes
+[agent instructions, pipelines, hooks, ownership or what the checks
+run](merge-queue.md#work-that-vespiary-started-by-itself), or takes tests away.
+
+### Flaky and slow tests
+
+Once a day Vespiary looks at what the checks of landed work showed on a project's default branch,
+or where it has none on the branch with the most runs.
+A test that passed and failed on the same commit on 2 commits, the last one recent, or that usually
+takes more than 30 seconds, becomes a follow-up of its own: at most 10 flaky and 10 slow ones at a
+time. [Checks](merge-queue.md) names such tests only for a check without a test reader that runs
+Node's own test runner, Vitest or Playwright, or for one with a reader. Vitest names no test that
+passed, so Vespiary cannot learn a flaky test of it without a reader.
+
+The daily clean-up takes at most 5 of one kind in a job of their own, after critical and high
+follow-ups. It is the same one clean-up a day, and at most four such jobs start by themselves in 30
+days. Pausing reviews or `swarm.review.autoCleanUp: false` stops them, also one that already waits
+in the queue. The job reads the names of the tests, which are data of your project. Agents can
+neither queue these follow-ups nor run such a job again. You can, from **Follow-ups** or the job,
+and dismiss a test to leave it alone for good.
+
+**A person approves every landing of such a job**, also with a standing or automatic approval, as
+Vespiary cannot tell from the output whether a test still runs and asks as much as before. The
+request names a protected file first, if the change touches one, then one test file: one that lost
+or skipped a test, else one with fewer assertions, else one that gained a retry, a timeout or a
+wait. That is a guess: read the change.
+
+No report of a job or a reviewer closes such a follow-up as repaired, and a job that says nothing
+of a test keeps it until its work lands or ends. After a repair lands, only later runs count: if the
+test shows the same again, it opens again, and after two repairs it moves to **Needs you**. When it
+opens again after 90 days or more, its tries start at zero. Known limit: Vespiary does not
+check that the named tests ran, so a deleted or renamed one looks like a repaired one. The request
+lists their names, so check them in the change you approve.
+
+A satellite can report what it likes, so only results from members of the cluster count. Where only
+satellites run the checks, Vespiary learns nothing to repair. While a member of another Vespiary
+release may lead, it neither notes tests nor queues such a job by itself.
 
 ### Commands
 
@@ -254,8 +344,8 @@ vespiary followups dismiss <id> --reason "Works as intended"
 ```
 
 `ls` without `--for` lists everything open except known failed checks. Agents
-connected over MCP have `followups_list`, and the orchestrator can start a job
-with `followups_clean_up`.
+connected over MCP have `followups_list` and `followups_add`, and the
+orchestrator can start a job with `followups_clean_up`.
 
 Print Markdown with `vespiary followups export <id>`, or add `--issue` to
 create an issue using the
@@ -287,6 +377,11 @@ formatting, and your project's test and Storybook commands there. Test commands 
 a project script to select affected tests. The executor runs checks with the setup
 environment and keeps their output in the job log. By default it sends the end of a failing
 output back to the same provider session for up to two repair turns.
+
+While a merge of the target is pending, the checks see the resolved conflicts as staged, so that
+tools such as lint-staged run on them. Conflicts without markers count once the agent confirmed
+them. The index gets its bytes back after the checks, and Vespiary stages the work itself before
+it commits. Vespiary's commits run no commit hooks, so name what a hook calls as checks.
 
 Set `mergeQueue.firstFixModel` to a different `provider:model` to spend the first turn on a
 fresh session in the same Git checkout. It gets a masked failure summary and a bounded diff,
@@ -387,6 +482,7 @@ Only valid reviews spend rounds. A reproducible new test failure triggers the
 usual automatic fix within those limits. If every blocker is in a test, a fix
 limited to tests or snapshots that removes none goes straight to verification
 after the usual fix report checks. Other test-only fixes require an owner
-decision. A loosened test is a release blocker. In convergence mode the first blocking review beyond the soft limit asks
-for an owner decision with a blocker summary and recommended action. Existing
-round grants and strict-mode round limits still apply.
+decision. A loosened test is a release blocker. With
+[automatic extensions](review-autopilot.md#automatic-extensions) off, the first blocking review in
+convergence mode beyond the soft limit asks for an owner decision with a blocker summary and
+recommended action. Existing round grants and strict-mode round limits still apply.

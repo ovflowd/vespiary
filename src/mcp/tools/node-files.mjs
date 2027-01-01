@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_LS_DEPTH } from '#cluster/files/constants.mjs';
 import { createNodeFiles, fetchAccess } from '#cluster/files/primary.mjs';
 import { requesterOf } from '#cluster/files/requester.mjs';
+import { unstage } from '#cluster/files/transfer.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { nodeLabel } from '#core/node-name.mjs';
 import {
@@ -198,12 +199,25 @@ const nodeFetchTool = defineTool({
       path: args.path,
       hash: true,
     });
-    const policy = await files.policyOf(node.id);
-    const access = fetchAccess(policy, { root: args.root, mode: info.mode });
 
-    if (access === 'deny') {
-      throw forbidden(`fetching from ${node.name}:${args.root} is not allowed`);
-    }
+    /**
+     * How the policy lets the fetch through now.
+     *
+     * @returns {Promise<'auto' | 'ask'>} At once, or once a human approves
+     */
+    const readAccess = async () => {
+      const policy = await files.policyOf(node.id);
+      const now = fetchAccess(policy, { root: args.root, mode: info.mode });
+
+      if (now === 'deny') {
+        throw forbidden(
+          `fetching from ${node.name}:${args.root} is not allowed`
+        );
+      }
+
+      return now;
+    };
+    const access = await readAccess();
 
     /**
      * Fetches the file and audits it.
@@ -211,6 +225,8 @@ const nodeFetchTool = defineTool({
      * @returns {Promise<ToolResult>} Where it was saved
      */
     const act = async () => {
+      // An approval can take an hour, and an owner can forbid it meanwhile.
+      await readAccess();
       const saved = await files.fetch(node.id, {
         root: args.root,
         path: args.path,
@@ -297,7 +313,8 @@ const nodePutTool = defineTool({
   title: 'Drop a file on a node',
   description:
     "Drop a file from the primary's files/ folder (chat attachments, files/outgoing/, earlier fetches) into a node's " +
-    "inbox root as a new file: never an overwrite, never an executable. Always needs a human's approval: the first " +
+    'inbox root as a new file: never an overwrite, never an executable. Only the orchestrator sends a chat file ' +
+    "that is not the caller's own dashboard upload. Always needs a human's approval: the first " +
     'call requests it and returns its ref (optionally waiting wait_sec), call again with approval_ref once approved. ' +
     'An approval covers exactly this file, content, node, root and name, once. Status dropped: it landed; held: it ' +
     'waits for the person on the node to accept it; queued: the node is asleep and gets it when it is back.',
@@ -314,13 +331,25 @@ const nodePutTool = defineTool({
   async run(args, call) {
     const files = createNodeFiles(call.ctx);
     const node = await files.sharingNode(args.node);
-    const policy = await files.policyOf(node.id);
 
-    if (policy.writes === 'deny' || policy.disabledRoots.includes(args.root)) {
-      throw forbidden(`drops into ${node.name}:${args.root} are not allowed`);
-    }
+    /**
+     * Refuses a drop that the policy forbids now.
+     *
+     * @returns {Promise<void>}
+     */
+    const assertMayDrop = async () => {
+      const policy = await files.policyOf(node.id);
 
-    const staged = await files.stageSource(args.source);
+      if (
+        policy.writes === 'deny' ||
+        policy.disabledRoots.includes(args.root)
+      ) {
+        throw forbidden(`drops into ${node.name}:${args.root} are not allowed`);
+      }
+    };
+    await assertMayDrop();
+
+    const staged = await files.stageSource(args.source, call.auth);
     const name = args.name ?? staged.name;
 
     /**
@@ -329,9 +358,14 @@ const nodePutTool = defineTool({
      * @returns {Promise<ToolResult>} The name it got
      */
     const act = async () => {
+      // An approval can take an hour, and an owner can forbid it meanwhile.
+      await assertMayDrop();
+      // During the wait the file may have been deleted with its person, and
+      // another drop of the same content takes the staged copy with it.
+      const { uploader } = await files.stageSource(args.source, call.auth);
       const landed = await files.put(
         node.id,
-        { root: args.root, name, sha256: staged.sha256 },
+        { root: args.root, name, sha256: staged.sha256, uploader },
         requesterOf(call.auth, 'mcp')
       );
 
@@ -350,20 +384,29 @@ const nodePutTool = defineTool({
       return putResult(node.name, args.root, landed);
     };
 
-    const approval = await approvalFor(call, {
-      kind: NODE_FILES_PUT_KIND,
-      summary: `Drop ${JSON.stringify(clip(name, 200))} (${formatBytes(staged.size)}, sha256 ${staged.sha256.slice(0, 12)}…) into ${args.root} of node ${nodeLabel(node)} as a new file`,
-      detail: {
-        node: node.id,
-        root: args.root,
-        name,
-        sha256: staged.sha256,
-      },
-      ref: args.approval_ref,
-      waitSec: args.wait_sec,
-    });
+    try {
+      const approval = await approvalFor(call, {
+        kind: NODE_FILES_PUT_KIND,
+        summary: `Drop ${JSON.stringify(clip(name, 200))} (${formatBytes(staged.size)}, sha256 ${staged.sha256.slice(0, 12)}…) into ${args.root} of node ${nodeLabel(node)} as a new file`,
+        detail: {
+          node: node.id,
+          root: args.root,
+          name,
+          sha256: staged.sha256,
+        },
+        ref: args.approval_ref,
+        waitSec: args.wait_sec,
+      });
+      const answer = await onceApproved(call, approval, {
+        tool: 'node_put',
+        act,
+      });
 
-    return onceApproved(call, approval, { tool: 'node_put', act });
+      return answer;
+    } finally {
+      // The next call stages the file again, if it is still there.
+      await unstage(call.ctx, staged.sha256);
+    }
   },
 });
 

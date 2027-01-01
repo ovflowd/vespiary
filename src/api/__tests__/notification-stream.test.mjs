@@ -13,7 +13,7 @@ import { testSession } from '../auth/__tests__/session-case.mjs';
  * @param {TestDaemon} d - Daemon
  * @param {string} name - Signed-in person
  * @param {boolean} [restricted] - Whether the member has limited project access
- * @returns {Promise<{ cookie: string }>}
+ * @returns {Promise<Record<string, string>>}
  */
 const session = async (d, name, restricted = true) => {
   const { id } = await d.services.people.create({
@@ -21,12 +21,12 @@ const session = async (d, name, restricted = true) => {
     roles: ['member'],
     permissions: restricted ? { projects: [], actions: ['request'] } : null,
   });
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId: name,
     personId: id,
     userLabel: name,
   });
-  return { cookie };
+  return signed;
 };
 
 /**
@@ -41,6 +41,7 @@ const first = async response => {
   let text = '';
   let event;
   while (!event) {
+    /** @type {ReadableStreamReadResult<Uint8Array>} */
     const chunk = await reader.read();
     assert.ok(!chunk.done);
     text += decoder.decode(chunk.value, { stream: true });

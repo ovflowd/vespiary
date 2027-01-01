@@ -232,6 +232,44 @@ const addWorkMetrics = async (registry, ctx) => {
 };
 
 /**
+ * What the store's read cache holds and did, when the store keeps reads.
+ *
+ * @param {Registry} registry - The registry to fill
+ * @param {ModuleContext} ctx - The module context
+ * @returns {void}
+ */
+const addCacheMetrics = (registry, ctx) => {
+  const cache = ctx.services.health.cache();
+
+  if (!cache) {
+    return;
+  }
+
+  const node = ctx.nodeId;
+  const reads = registry.family(
+    'vespiary_store_cache_reads_total',
+    "A page's reads by how the read cache answered them",
+    'counter'
+  );
+  reads.set(cache.hits, { node, result: 'hit' });
+  reads.set(cache.misses, { node, result: 'miss' });
+  reads.set(cache.skipped, { node, result: 'never_kept' });
+  reads.set(cache.unconfirmed, { node, result: 'unconfirmed' });
+  registry
+    .family('vespiary_store_cache_entries', 'Results the read cache holds')
+    .set(cache.entries, { node });
+  registry
+    .family('vespiary_store_cache_bytes', 'About what they take')
+    .set(cache.bytes, { node });
+  registry
+    .family(
+      'vespiary_store_cache_off',
+      '1 while the read cache is off because others use the database'
+    )
+    .set(cache.off ? 1 : 0, { node });
+};
+
+/**
  * Renders every metric in the Prometheus text format.
  *
  * @param {ModuleContext} ctx - The module context
@@ -252,6 +290,7 @@ export const renderMetrics = async (ctx, live) => {
   }
 
   addProcessMetrics(registry, ctx.nodeId, live.processes);
+  addCacheMetrics(registry, ctx);
   await addWorkMetrics(registry, ctx);
 
   return registry.render();

@@ -111,7 +111,7 @@ const serveClient = (socket, { maxBytes, sign: signData, warn }) => {
       return;
     }
 
-    chunks.push(chunk);
+    chunks.push(/** @type {Buffer} */ (chunk));
   });
   socket.on('end', async () => {
     try {

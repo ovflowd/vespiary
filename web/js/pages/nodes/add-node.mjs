@@ -179,7 +179,7 @@ export const JoinCommand = ({ created, onDone }) =>
   html`<div class="stack">
     <${Notice} tone="warn" title="Shown once">
       Copy the command now. It adds one machine and stops working after 24
-      hours. If you lose it, revoke the token under Security and add the node
+      hours. If you lose it, revoke the token under System and add the node
       again.
     <//>
     <p>Choose one command for ${created.name || 'the new machine'}.</p>
@@ -188,7 +188,7 @@ export const JoinCommand = ({ created, onDone }) =>
       label="Copy command"
       filename="Linux · installed CLI"
     />
-    <p>These installers join with Files only. Use Node.js 24.12 or newer.</p>
+    <p>These installers join with Files only. Use Node.js 26.13 or newer.</p>
     <${Snippet}
       filename="macOS · Terminal"
       label="Copy macOS installer"

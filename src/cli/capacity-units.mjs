@@ -1,3 +1,6 @@
+import os from 'node:os';
+
+import { limitsProblem, nodeLimitsSchema } from '#config/node-limits.mjs';
 import { swarmSchema } from '#config/sections/agents.mjs';
 import { executorSchema } from '#config/sections/system.mjs';
 import { systemdEscape } from '#core/shell.mjs';
@@ -120,6 +123,38 @@ export const renderCapacityUnits = user => ({
 });
 
 /**
+ * What the dashboard set for this node, so that reinstalled units allow its
+ * memory values.
+ * @param {Client} client - Local daemon client
+ * @returns {Promise<ReturnType<typeof nodeLimitsSchema.parse>>} Nothing
+ * where no daemon answers, or an older one
+ */
+const dashboardLimits = async client => {
+  /** @param {string} path - What to read
+   * @returns {Promise<any>} The answer, or null */
+  const read = async path => {
+    const answer = await client
+      .request('GET', path, { signal: AbortSignal.timeout(3000) })
+      .catch(() => null);
+
+    return answer;
+  };
+  const info = await read('/cluster/info');
+
+  if (!info?.nodeId) {
+    return {};
+  }
+
+  const answer = await read(`/nodes/${encodeURIComponent(info.nodeId)}/limits`);
+
+  const set = nodeLimitsSchema.safeParse(answer?.values).data ?? {};
+  const machine = { memory: os.totalmem(), cpus: os.cpus().length };
+
+  // The node runs with none of values it refuses, and so do its units.
+  return limitsProblem(set, machine) ? {} : set;
+};
+
+/**
  * Read the live settings as root at install time, falling back to bootstrap seed.
  * @param {Client} client - Local daemon client
  * @param {ServiceOptions['settingsSeed']} seed - Bootstrap settings
@@ -136,8 +171,12 @@ export const readInstalledCapacity = async (client, seed) => {
       signal: AbortSignal.timeout(3000),
     })
     .catch(() => null);
-  const { limits } = executorSchema.parse(current?.value ?? seed?.executor);
-  const { memory } = swarmSchema.parse(swarm?.value ?? seed?.swarm);
+  const own = executorSchema.parse(current?.value ?? seed?.executor);
+  const { memory: pool } = swarmSchema.parse(swarm?.value ?? seed?.swarm);
+  const { maxTotal = pool.maxTotal, memoryMax = own.limits.memoryMax } =
+    await dashboardLimits(client);
+  const limits = { ...own.limits, memoryMax };
+  const memory = { ...pool, maxTotal };
   const poolJobMax = memory.maxTotal.endsWith('%')
     ? `${Math.max(1, Math.floor(Number.parseFloat(memory.maxTotal) / 2))}%`
     : `${Number.parseFloat(memory.maxTotal) * (memory.maxTotal.endsWith('G') ? 2 ** 29 : 2 ** 19)}`;

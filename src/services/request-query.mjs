@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-import { whereClause } from '#store/sql.mjs';
+import { sqlList, whereClause } from '#store/sql.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 /** @typedef {z.infer<typeof requestGroup>} Group */
-/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, exceptPersonId?:string, holder?:string, dmReader?:string|null}} RequestQuery */
+/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, exceptPersonId?:string, holder?:string, dmReader?:string|null,ids?:string[],activeSince?:number}} RequestQuery */
 
 export const requestGroup = z.enum([
   'waiting',
@@ -55,11 +55,16 @@ export const oldestFirst = group =>
  */
 export const requestFilter = query =>
   whereClause([
+    query.ids && [`id IN ${sqlList(query.ids)}`, ...query.ids],
     query.group && [groups[query.group]],
     query.waitingOn && ['waiting_on = ?', query.waitingOn],
     query.status && ['status = ?', query.status],
     query.personId && ['person_id = ?', query.personId],
     query.dmReader !== undefined && readableChats(query.dmReader),
+    query.activeSince !== undefined && [
+      "(status = 'open' OR updated_at >= ?)",
+      query.activeSince,
+    ],
     query.exceptPersonId && [WRITTEN_BY_OTHERS, query.exceptPersonId],
     query.before && [
       oldestFirst(query.group) ? 'id > ?' : 'id < ?',

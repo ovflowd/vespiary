@@ -1,11 +1,11 @@
-import type { FileHandle } from 'node:fs/promises';
-
 import type { Logger } from 'pino';
 
 import type { Settings, SettingsSection } from '#config/types.d.ts';
 import type { EventBus } from '#core/events.mjs';
 import type { Clock, Paths, Secrets, VespiaryEvent } from '#core/types.d.ts';
 import type {
+  CacheStats,
+  Row,
   SqlValue,
   Store,
   StoreFileHealth,
@@ -15,7 +15,7 @@ import type {
 import type { createAccountsService } from './accounts.mjs';
 import type { createApprovalsService } from './approvals.mjs';
 import type { createAuditService } from './audit.mjs';
-import type { createBackupService } from './backup.mjs';
+import type { BackupService } from './backup-types.d.ts';
 import type { createBoardService } from './board.mjs';
 import type { ApprovalsDeps } from './decision-types.d.ts';
 import type { createEventsLogService } from './events-log.mjs';
@@ -33,6 +33,9 @@ import type {
   PersonPermissions,
   PersonRole,
 } from './models.d.ts';
+import type { NodeCopiesService } from './node-copy-types.d.ts';
+
+export type * from './node-copy-types.d.ts';
 import type { createNodesService } from './nodes.mjs';
 import type { withAccessFeed } from './people-access.mjs';
 import type { createProjectsService } from './projects.mjs';
@@ -49,6 +52,8 @@ import type {
   SettingsValidator,
 } from './settings-types.d.ts';
 import type { createSourceWritesService } from './source-writes.mjs';
+import type { createTasksService } from './tasks/index.mjs';
+import type { createTokenConversionService } from './token-conversion.mjs';
 import type { createTokensService } from './tokens.mjs';
 import type { createTunnelSessions } from './tunnel-sessions.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
@@ -101,6 +106,8 @@ export interface Transactor {
     subject: Subject | null,
     data?: Record<string, unknown>
   ): Promise<VespiaryEvent>;
+  /** Runs a statement that takes a lock everybody needs just before COMMIT (at once outside a transaction and in a SERIALIZABLE one). */
+  last(statement: () => Promise<unknown>): Promise<void>;
   /**
    * Runs `fn` after the surrounding transaction commits and before its events go out (at once outside a
    * transaction), so in-memory state such as caches is current for every listener.
@@ -142,7 +149,7 @@ export interface CreateServicesOptions extends TransactorDeps {
 export type AccountsService = ReturnType<typeof createAccountsService>;
 export type ApprovalsService = ReturnType<typeof createApprovalsService>;
 export type AuditService = ReturnType<typeof createAuditService>;
-export type BackupService = ReturnType<typeof createBackupService>;
+export type { BackupService };
 export type BoardService = ReturnType<typeof createBoardService>;
 export type EventsLogService = ReturnType<typeof createEventsLogService>;
 export type JobsService = ReturnType<typeof createJobsService>;
@@ -172,6 +179,9 @@ export interface FileRemotesDeps extends ServiceDeps {
   secretsService: SecretsService;
 }
 export type TokensService = ReturnType<typeof createTokensService>;
+export type TokenConversionService = ReturnType<
+  typeof createTokenConversionService
+>;
 export type UsageService = ReturnType<typeof createUsageService>;
 export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
 
@@ -189,6 +199,8 @@ export interface WebSession {
   personPermissions: PersonPermissions | null;
   personGroups: Person['groups'];
   createdAt: number;
+  /** As the window was when last confirmed; null for an older session. */
+  confirmedUntil: number | null;
   expiresAt: number;
   lastSeenAt: number;
   ip: string | null;
@@ -275,12 +287,25 @@ export interface Services extends ReviewServices, MachineServices {
   sourceWrites: SourceWritesService;
   integrationCache: ReturnType<typeof createIntegrationCacheService>;
   webChat: WebChatService;
+  privateText: ReturnType<
+    typeof import('./private-history.mjs').createPrivateChatService
+  >;
   usage: UsageService;
+  tasks: ReturnType<typeof createTasksService>;
   usageWindows: ReturnType<typeof createUsageWindowsService>;
   samples: SamplesService;
+  checkHistory: ReturnType<
+    typeof import('./check-history.mjs').createCheckHistoryService
+  > &
+    BoundOperations<{
+      overview: typeof import('./check-overview.mjs').overview;
+      explain: typeof import('./check-overview.mjs').explain;
+    }>;
   nodes: NodesService;
+  nodeCopies: NodeCopiesService;
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;
+  tokenConversion: TokenConversionService;
   audit: AuditService;
   eventsLog: EventsLogService;
   logs: LogsService;
@@ -295,21 +320,21 @@ export interface Services extends ReviewServices, MachineServices {
     ping(): Promise<void>;
     /** Which of a SQLite store's files the daemon holds unlocked or deleted; null where it cannot tell. */
     files(): Promise<StoreFileHealth | null>;
+    /** Whether searches of jobs and logs have an index: PostgreSQL needs `pg_trgm` and the right to use it. */
+    searchIndex(): Promise<boolean>;
+    /** The version of SQLite, or of the PostgreSQL server. */
+    version(): Promise<string>;
+    /** What the store's read cache holds and did, null without one. */
+    cache(): CacheStats | null;
   };
   backup: BackupService;
-}
-
-/** A copy of the store, deleted from disk and open for reading. */
-export interface StoreBackup {
-  /** The copy; whoever reads it closes it. */
-  handle: FileHandle;
-  size: number;
-  sha256: string;
 }
 
 export interface SettingsDeps extends ServiceDeps {
   secretsService: SecretsService;
   cache: Map<SettingsSection, SettingsEntry>;
+  /** How often settings were saved, as far as this process has heard. */
+  saves: { count: number };
   validators: Set<SettingsValidator>;
   /** Unreadable sections already in the log. */
   warned: Set<SettingsSection>;

@@ -69,15 +69,18 @@ export const gitPolicyTools = [
       const act = async () => {
         if (args.set) {
           if (project) {
+            // The person may have taken a while to answer. The revision is the
+            // condition of the UPDATE that writes all overrides back.
+            const current = await services.projects.get(project.id);
             project = await services.projects.update(
-              project.id,
+              current.id,
               {
                 providerOverrides: {
-                  ...project.providerOverrides,
+                  ...current.providerOverrides,
                   gitPolicy: args.set,
                 },
               },
-              { check: confirmedProject(call) }
+              { revision: current.revision, check: confirmedProject(call) }
             );
           } else {
             await services.settings.update('gitPolicy', args.set, {

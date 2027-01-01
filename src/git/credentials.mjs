@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalid, isVespiaryError } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { readInLine } from '#store/page-reads.mjs';
 
 import { cliAccountToken } from './cli-tokens.mjs';
 import {
@@ -116,9 +117,22 @@ const refreshedTokens = response => {
 };
 
 /**
- * Refreshes an OAuth token that is about to expire, when the host gave a
- * refresh token (GitHub Apps also need the client secret). Stores the new
- * tokens.
+ * Whether an OAuth token is about to expire and can be refreshed: the host gave
+ * a refresh token, and GitHub Apps also need the client secret.
+ *
+ * @param {CredentialDeps} deps - The clock
+ * @param {GitAccountRecord} account - An `oauth` account
+ * @param {OauthSecret} secret - Its tokens
+ * @returns {boolean} True when it is time to refresh it
+ */
+const isDue = (deps, account, secret) =>
+  account.expiresAt !== null &&
+  account.expiresAt - deps.host.now() < REFRESH_BEFORE_MS &&
+  Boolean(secret.refreshToken && account.clientId) &&
+  (account.hostType !== 'github' || Boolean(secret.clientSecret));
+
+/**
+ * Refreshes an OAuth token when it is due. Stores the new tokens.
  *
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - An `oauth` account
@@ -126,16 +140,7 @@ const refreshedTokens = response => {
  * @returns {Promise<{token:string,expiresAt:number|null}>} Current credential
  */
 const refreshed = async (deps, account, secret) => {
-  const due =
-    account.expiresAt !== null &&
-    account.expiresAt - deps.host.now() < REFRESH_BEFORE_MS;
-  const github = account.hostType === 'github';
-  if (
-    !due ||
-    !secret.refreshToken ||
-    !account.clientId ||
-    (github && !secret.clientSecret)
-  ) {
+  if (!isDue(deps, account, secret)) {
     return { token: secret.accessToken, expiresAt: account.expiresAt };
   }
 
@@ -150,8 +155,8 @@ const refreshed = async (deps, account, secret) => {
       method: 'POST',
       form: {
         grant_type: 'refresh_token',
-        refresh_token: secret.refreshToken,
-        client_id: account.clientId,
+        refresh_token: /** @type {string} */ (secret.refreshToken),
+        client_id: /** @type {string} */ (account.clientId),
         ...(secret.clientSecret ? { client_secret: secret.clientSecret } : {}),
       },
     });
@@ -177,6 +182,29 @@ const refreshed = async (deps, account, secret) => {
   );
 
   return { token: next.accessToken, expiresAt: updated.expiresAt };
+};
+
+/**
+ * The token of an OAuth login, refreshed when it is due.
+ *
+ * @param {CredentialDeps} deps - Services and host access
+ * @param {GitAccountRecord} account - An `oauth` account
+ * @returns {ReturnType<typeof refreshed>} Current credential
+ */
+const oauthCredential = async (deps, account) => {
+  const { git } = deps.services;
+  const current = await git.oauthSnapshot(account);
+  const secret = parseOauthSecret(current.secret);
+
+  if (!isDue(deps, current.account, secret)) {
+    return refreshed(deps, current.account, secret);
+  }
+
+  return git.refreshAlone(account.id, async () => {
+    const latest = await git.oauthSnapshot(account);
+
+    return refreshed(deps, latest.account, parseOauthSecret(latest.secret));
+  });
 };
 
 /**
@@ -219,12 +247,8 @@ export const httpsToken = async (deps, account, scope = {}) => {
 
   if (account.method === 'oauth') {
     return refreshLocks.run(account.id, async () => {
-      const current = await deps.services.git.oauthSnapshot(account);
-      const credential = await refreshed(
-        deps,
-        current.account,
-        parseOauthSecret(current.secret)
-      );
+      // A page may ask too, and what it reads decides about a refresh.
+      const credential = await readInLine(() => oauthCredential(deps, account));
       return { apiHost: deps.host, ...credential, minted: false };
     });
   }

@@ -3,8 +3,12 @@ import { stat } from 'node:fs/promises';
 import { hasErrorCode } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { storeReason } from '#store/errors.mjs';
 import { storeFilesProblem } from '#store/files-watch.mjs';
 import { openStore, pingStore } from '#store/index.mjs';
+import { storeExposure } from '#store/postgres-exposure.mjs';
+
+import { databaseCheck } from './database.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Check, Client, DaemonRuntime } from '../types.d.ts' */
@@ -117,6 +121,42 @@ export const storeFilesCheck = status => {
 };
 
 /**
+ * A note for a daemon whose searches read all text, because its PostgreSQL
+ * lacks an extension or may not use it. No check for the others, or from an older daemon.
+ *
+ * @param {any} status - `GET /status`
+ * @returns {Check | null} The check, or null
+ */
+export const searchIndexCheck = status =>
+  status?.store?.searchIndex === false
+    ? {
+        id: 'store-search',
+        label: 'search',
+        status: 'warn',
+        detail:
+          'searching jobs and logs is slow with many of them, as PostgreSQL lacks the extension pg_trgm or the role of Vespiary may not use it. As an administrator, run CREATE EXTENSION IF NOT EXISTS pg_trgm in the database of Vespiary, and GRANT USAGE on the schema of the extension to that role. Then stop every node that shares the database, and start them again',
+      }
+    : null;
+
+/**
+ * The checks of the database, as the daemon sees it.
+ *
+ * @param {Client} client - The daemon
+ * @param {BootstrapConfig | null} config - The bootstrap config
+ * @param {any} status - `GET /status`
+ * @returns {Promise<Check[]>} The checks
+ */
+const storeChecks = async (client, config, status) => {
+  const ready = await readyCheck(client, config);
+  // A satellite's own database holds little that is worth a backup.
+  const database =
+    config?.cluster.mode === 'satellite' ? null : databaseCheck(status);
+  const others = [database, storeFilesCheck(status), searchIndexCheck(status)];
+
+  return [ready, ...others.filter(check => check !== null)];
+};
+
+/**
  * Every settings section's value.
  *
  * @param {Client} client - The daemon
@@ -182,7 +222,7 @@ const directStoreCheck = async config => {
     return {
       ...check,
       status: 'fail',
-      detail: /** @type {Error} */ (error).message,
+      detail: storeReason(error),
     };
   } finally {
     try {
@@ -256,7 +296,7 @@ const readDaemon = async (client, config, state) => {
     body => body.channels
   );
   state.runtime.executor = await optional(
-    client.get('/executor'),
+    client.get('/executor', { probe: true }),
     body => body
   );
   // The daemon tells only its unix socket what it runs with; over --url
@@ -273,8 +313,7 @@ const readDaemon = async (client, config, state) => {
     body => body
   );
 
-  const store = await readyCheck(client, config);
-  const files = storeFilesCheck(state.status);
+  const store = await storeChecks(client, config, state.status);
   const stale = state.status?.requests?.stale;
   if (stale) {
     state.checks.push({
@@ -285,7 +324,7 @@ const readDaemon = async (client, config, state) => {
     });
   }
 
-  state.checks.push(store, ...(files ? [files] : []));
+  state.checks.push(...store);
   const count = await optional(
     client.post('/memories', { action: 'list', limit: 1 }),
     body => body.reviewCount
@@ -305,17 +344,15 @@ const readDaemon = async (client, config, state) => {
 };
 
 /**
- * Warns about tokens with a role instead of a person, of which nobody knows
- * whose they are. The scoped ones and those of machines are Vespiary's own.
+ * Warns about tokens with a role instead of a person that no longer work, until
+ * they are revoked.
  *
  * @param {any[]} tokens - `GET /tokens`
  * @returns {Check[]} The warning, if there are any
  */
 const oldTokensCheck = tokens => {
   const labels = tokens
-    .filter(
-      ({ role, scope, person }) => role && role !== 'node' && !scope && !person
-    )
+    .filter(({ retired }) => retired)
     .map(({ label }) => label);
 
   return labels.length > 0
@@ -324,7 +361,7 @@ const oldTokensCheck = tokens => {
           id: 'old-tokens',
           label: 'API tokens',
           status: 'warn',
-          detail: `${labels.length} with a role belong to nobody and stop working with 0.3.0: ${labels.join(', ')}. Make a new one for each program (vespiary tokens create --for <name> --allow <permissions>) and revoke the old. Let MCP clients that run the queue sign in instead: a new token only reads there.`,
+          detail: `${labels.length} with a role and no person no longer work: ${labels.join(', ')}. Convert them under System → API tokens (vespiary tokens convert <id>), or make a new one for each program (vespiary tokens create --for <name> --allow <permissions>) and revoke the old. Let MCP clients that run the queue sign in instead: a new token only reads there.`,
         },
       ]
     : [];
@@ -369,6 +406,17 @@ export const daemonChecks = async (connect, config) => {
 
       state.checks.push(store);
     }
+  }
+
+  const exposure = config && storeExposure(config.store);
+
+  if (exposure) {
+    state.checks.push({
+      id: 'store-connection',
+      label: 'store connection',
+      status: 'warn',
+      detail: `${exposure}. A later version will not start without either.`,
+    });
   }
 
   return state;

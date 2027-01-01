@@ -556,7 +556,10 @@ describe('words the sender did not write', () => {
           receive(telegram(fields), PHONES.carol)
         );
         assert.equal(Boolean(posted.data.forwarded), 'forward_date' in fields);
-        assert.equal(request.waitingOn, queue, text);
+        // A private chat stays with the orchestrator, which may not answer
+        // what only a person may decide.
+        assert.equal(request.waitingOn, 'agent', text);
+        assert.equal(Boolean(request.escalationReason), queue === 'human');
       }
     }
   });

@@ -13,8 +13,10 @@ import { forwardBody } from '#cluster/schemas.mjs';
 import { reportQuery, runBody } from '#janitor/routes.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
+import { executorQuery } from '../../query-schemas.mjs';
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
+import { NODE_LIMITS } from './node-limits.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -81,6 +83,7 @@ const NODES = [
     roles: READ,
     params: idParams,
   },
+  ...NODE_LIMITS,
   {
     method: 'GET',
     path: `${V1}/nodes/:id/samples`,
@@ -166,9 +169,10 @@ const NODES = [
     tag: 'Nodes',
     summary: "Read this node's executor",
     description:
-      'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.',
+      'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node. With `probe`, an admin also gets `probe`: what a job needs, tried now on a job folder made for this, as the agent user where jobs run as one.',
     roles: READ,
     projects: 'scoped',
+    query: executorQuery,
   },
   {
     method: 'GET',
@@ -177,7 +181,7 @@ const NODES = [
     tag: 'Nodes',
     summary: "Read a node's last disk report",
     description:
-      "This node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
+      "This node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer). `waits` is true while this node cleans up no files because its database does not know the old ones: a real pass keeps the database.",
     roles: READ,
     projects: 'whole',
     query: reportQuery,

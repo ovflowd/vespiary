@@ -1,5 +1,5 @@
 import { actorName } from '#core/actors.mjs';
-import { conflict, forbidden, invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, num, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
@@ -10,14 +10,17 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
 import { changeAccount } from './account.mjs';
 import { lockForResume } from './continuation.mjs';
-import { unfinishedWork } from './metadata.mjs';
+import { releaseHold } from './job-waits.mjs';
+import { dropLandingWait } from './landing-wait.mjs';
+import { requeuers, unfinishedWork } from './metadata.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import {
   endRank,
   jobSubject,
   lockJob,
+  lockProject,
   reload,
-  unparkedMetadata,
+  revokeJobTokens,
 } from './rows.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -54,7 +57,7 @@ const cancelledEnd = (row, reason, now) => {
 export const cancel = async (deps, id, actor) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (!QUEUE_STATES.includes(row.state)) {
@@ -89,6 +92,7 @@ export const cancel = async (deps, id, actor) => {
       ]
     );
     await closeObsolete(deps, id);
+    await revokeJobTokens(deps, id);
     await tx.append('job.cancelled', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,
@@ -97,9 +101,9 @@ export const cancel = async (deps, id, actor) => {
       pid: num(row.pid),
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -114,7 +118,7 @@ export const cancel = async (deps, id, actor) => {
 export const park = async (deps, id, actor) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (row.state !== 'queued') {
@@ -137,43 +141,9 @@ export const park = async (deps, id, actor) => {
       reason: 'held',
       by: actor.by,
     });
+
+    return reload(deps, id);
   });
-
-  return reload(deps, id);
-};
-
-/**
- * Refuses to queue again a job parked behind a remote runner's approval,
- * unless the caller releases it: the approval settling it, or an admin. The
- * orchestrator that queued it may be acting on the runner session's words,
- * so it must not resume or retry the job around the human, before or after a
- * denial.
- *
- * @param {Row} row - The job's row
- * @param {ReleaseOptions} options - Whether the caller may release it
- * @param {string} [by] - Who queues it again
- * @returns {Record<string, unknown>} The metadata to write, with the hold
- * marked released when it was
- * @throws {VespiaryError} `E_FORBIDDEN` for a held job the caller may not
- * release
- */
-export const releaseHold = (row, options, by) => {
-  const metadata = unparkedMetadata(row, by);
-  const hold = /** @type {{ released?: boolean } | undefined} */ (
-    metadata.runnerHold
-  );
-
-  if (!hold || hold.released === true) {
-    return metadata;
-  }
-
-  if (!options.release) {
-    throw forbidden(
-      `job ${row.id} waits for a human to approve a remote runner's work: decide its approval instead`
-    );
-  }
-
-  return { ...metadata, runnerHold: { ...hold, released: true } };
 };
 
 /**
@@ -190,7 +160,7 @@ export const releaseHold = (row, options, by) => {
 export const resume = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockForResume(deps, id);
 
     if (row.state !== 'parked' && row.state !== 'cancelled') {
@@ -200,12 +170,15 @@ export const resume = async (deps, id, actor, options = {}) => {
     }
 
     await assertReviewActive(deps, row.kind, row.id);
-    const metadata = releaseHold(row, options, actor.by);
+    await lockProject(deps, row.project_id);
+    const metadata = await releaseHold(deps, row, options, actor.by);
+    await dropLandingWait(deps, row, metadata);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
       metadata,
       unfinishedWork(row, clock.now(), options.startFresh)
     );
+    metadata.requeuedBy = requeuers(metadata, actor);
 
     await store.run(
       `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, started_at = NULL, finished_at = NULL,
@@ -219,9 +192,9 @@ export const resume = async (deps, id, actor, options = {}) => {
       reason: 'resume',
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -237,7 +210,7 @@ export const resume = async (deps, id, actor, options = {}) => {
 export const retry = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockForResume(deps, id);
 
     if (!['failed', 'parked', 'cancelled'].includes(row.state)) {
@@ -247,12 +220,15 @@ export const retry = async (deps, id, actor, options = {}) => {
     }
 
     await assertReviewActive(deps, row.kind, row.id);
-    const metadata = releaseHold(row, options, actor.by);
+    await lockProject(deps, row.project_id);
+    const metadata = await releaseHold(deps, row, options, actor.by);
+    await dropLandingWait(deps, row, metadata);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
       metadata,
       unfinishedWork(row, clock.now(), options.startFresh)
     );
+    metadata.requeuedBy = requeuers(metadata, actor);
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(
@@ -275,9 +251,9 @@ export const retry = async (deps, id, actor, options = {}) => {
       reason: 'retry',
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**

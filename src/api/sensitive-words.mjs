@@ -1,14 +1,14 @@
 import { grantsOf, isBeyondRoles } from '#access/groups.mjs';
 import {
+  counted,
   gainsRights,
   listed,
   quoted,
   roleWords,
   shown,
 } from '#access/sensitive.mjs';
-import { platformLabel } from '#messaging/model.mjs';
+import { leaveOutAloneWords, sameButAlone } from '#services/check-steps.mjs';
 import { PERSON_ACTIONS } from '#services/constants.mjs';
-import { normalizeId } from '#services/identity-names.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 import {
   protectedProjectFields,
@@ -23,11 +23,9 @@ import { ACTION_TEXT } from './auth/rights.mjs';
 /**
  * @import {
  *   Group,
- *   Identities,
  *   Membership,
  *   Person,
  *   PersonPermissions,
- *   Platform,
  *   Project,
  *   SettingsChange,
  * } from '#services/types.d.ts'
@@ -72,13 +70,70 @@ export const channelSentence = ({ id, options = {} }, names) =>
     : `Change ${fieldWords(names.map(name => [name]))} of the chat channel ${quoted(id)}`;
 
 /**
+ * Whether a path is how long a passkey confirmation counts.
+ *
+ * @param {string[]} path - The path
+ * @returns {boolean} True for `dashboard.confirmationMinutes`
+ */
+const isWindow = path => path.join('.') === 'dashboard.confirmationMinutes';
+
+/**
+ * @param {SettingsChange} change - A section as it is and as it would be
+ * @returns {boolean} Whether it sets another confirmation window
+ */
+const changesWindow = ({ section, before, after }) =>
+  protectedSettings(section, before, after).some(isWindow);
+
+/**
+ * @param {SettingsChange} change - A section that sets another window
+ * @returns {{ before: number, after: number }} The window, in minutes
+ */
+const windowOf = ({ before, after }) => ({
+  before: /** @type {any} */ (before)?.confirmationMinutes,
+  after: /** @type {any} */ (after)?.confirmationMinutes,
+});
+
+/**
+ * @param {SettingsChange} change - A section as it is and as it would be
+ * @returns {string[]} What a new confirmation window means, if it sets one
+ */
+const windowSentence = change => {
+  if (!changesWindow(change)) {
+    return [];
+  }
+
+  const { before, after } = windowOf(change);
+
+  return [
+    `Let a passkey confirmation count for ${counted(after, 'minute')} instead of ${before}`,
+  ];
+};
+
+/**
+ * What the audit log keeps of a new confirmation window: a replaced section
+ * may set it without naming it.
+ *
+ * @param {SettingsChange[]} changes - The sections a write changes
+ * @returns {{ confirmationWindow?: { before: number, after: number } }} The
+ * window as it was and as it is, when it changes
+ */
+export const windowChange = changes => {
+  const change = changes.find(changesWindow);
+
+  return change ? { confirmationWindow: windowOf(change) } : {};
+};
+
+/**
  * What a change of one section does that is for owners.
  *
  * @param {SettingsChange} change - The section as it is and as it would be
  * @returns {string[]} The sentences
  */
-const sectionSentences = ({ section, before, after }) => {
-  const paths = protectedSettings(section, before, after);
+const sectionSentences = change => {
+  const { section, before, after } = change;
+  const paths = protectedSettings(section, before, after).filter(
+    path => !isWindow(path)
+  );
   const [commands, ofChannels, others] = [
     paths.filter(isCommand),
     paths.filter(isChannelOption),
@@ -89,6 +144,7 @@ const sectionSentences = ({ section, before, after }) => {
   );
 
   return [
+    ...windowSentence(change),
     ...commands.map(
       ([, provider = '']) =>
         `Change the command that starts ${humanize(provider)}`
@@ -139,12 +195,40 @@ export const settingsAction = changes => {
   return first === undefined
     ? null
     : {
-        line: 'commands',
+        // No token may set the window, unlike the rest.
+        line: changes.some(changesWindow) ? 'confirmation' : 'commands',
         sentence: listed([
           first,
           ...rest.map(text => text.replace(/^./, start => start.toLowerCase())),
         ]),
       };
+};
+
+/**
+ * The checks a change newly lets be left out of work that lands without a
+ * person, and the fields still to name beside them.
+ *
+ * @param {Project | null} before - The project, or null for a new one
+ * @param {Record<string, unknown>} after - The fields it would have
+ * @param {string[][]} fields - The protected fields that change
+ * @returns {{ alone?: string, named: string[][] }} Its words, and the fields
+ */
+const leftOutAlone = (before, after, fields) => {
+  const next = /** @type {any} */ (after.providerOverrides);
+  const alone = leaveOutAloneWords(
+    String(before?.name ?? after.name),
+    before?.providerOverrides,
+    next
+  );
+  // Where nothing else of the list changes, its sentence says it all.
+  const same =
+    alone &&
+    sameButAlone(before?.providerOverrides.checkSteps, next?.checkSteps);
+
+  return {
+    alone,
+    named: same ? fields.filter(([name]) => name !== 'checkSteps') : fields,
+  };
 };
 
 /**
@@ -163,12 +247,14 @@ export const projectAction = (before, after) => {
     .filter(([name]) => name !== 'source')
     .map(path => (path[0] === 'providerOverrides' ? path.slice(1, 3) : path));
   const project = shown(before?.name ?? after.name);
-  const words = fieldWords(distinct(fields));
+  const { alone, named } = leftOutAlone(before, after, fields);
+  const words = fieldWords(distinct(named));
   const sentences = [
+    ...(alone ? [alone] : []),
     ...(fields.length < paths.length
       ? [`let jobs run in the folder ${shown(after.source)}`]
       : []),
-    ...(fields.length
+    ...(named.length
       ? [
           before
             ? `change ${words} in the project ${project}`
@@ -176,13 +262,25 @@ export const projectAction = (before, after) => {
         ]
       : []),
   ];
+  const sentence = listed(sentences).replace(/^./, start =>
+    start.toUpperCase()
+  );
 
-  return sentences.length
+  if (!sentences.length) {
+    return null;
+  }
+
+  // As loosening the rule of landings: with a passkey, never by the CLI or a
+  // token, which an agent on this server may hold.
+  return alone
     ? {
-        line: 'commands',
-        sentence: listed(sentences).replace(/^./, start => start.toUpperCase()),
+        line: 'landing',
+        sessionOnly: true,
+        page: '/#/projects',
+        where: 'Projects',
+        sentence,
       }
-    : null;
+    : { line: 'commands', sentence };
 };
 
 /**
@@ -194,35 +292,6 @@ export const projectAction = (before, after) => {
 const distinct = paths => [
   ...new Map(paths.map(path => [path.join('.'), path])).values(),
 ];
-
-/**
- * How a chat identity reads in a sentence.
- *
- * @param {{ platform: string, id: string }} identity - The chat identity
- * @returns {string} e.g. `+49 151 1234567 on WhatsApp`
- */
-export const identityWords = ({ platform, id }) =>
-  `${shown(id)} on ${platformLabel(platform)}`;
-
-/**
- * The chat identities a change adds, as they read in a sentence. A number
- * stored before numbers were normalized is no new one.
- *
- * @param {Identities} before - Those a person has
- * @param {Identities} after - Those they would have
- * @returns {string[]} The new ones
- */
-const newIdentities = (before, after) =>
-  Object.entries(after).flatMap(([platform, list]) =>
-    list
-      .filter(
-        id =>
-          !before[/** @type {Platform} */ (platform)]?.some(
-            old => normalizeId(platform, old) === normalizeId(platform, id)
-          )
-      )
-      .map(id => identityWords({ platform, id }))
-  );
 
 /**
  * What a membership lets somebody do and where, with the group it comes from.
@@ -361,9 +430,10 @@ const rightsWords = (before, after, byGroups) => {
 };
 
 /**
- * The fields of a person this list knows: those compared below, and those
- * that give nobody anything. Any other needs the passkey until somebody
- * decides about it.
+ * The fields of a person this list knows: those compared below, those that
+ * give nobody anything, and `identities`, which only the server adds to
+ * (`assertNoTypedChats`). Any other needs the passkey until somebody decides
+ * about it.
  */
 const PERSON_FIELDS = new Set([
   'roles',
@@ -377,8 +447,8 @@ const PERSON_FIELDS = new Set([
 ]);
 
 /**
- * What a change of a person gives them: rights, chat identities, or nothing,
- * for a rename or for taking something away.
+ * What a change of a person gives them: rights, or nothing, for a rename or
+ * for taking something away.
  *
  * @param {Person} before - The person
  * @param {Person} after - The person once changed
@@ -386,7 +456,6 @@ const PERSON_FIELDS = new Set([
  * @returns {SensitiveAction | null} The action
  */
 export const personAction = (before, after, changes) => {
-  const chats = newIdentities(before.identities, after.identities);
   const undecided = Object.keys(changes).some(key => !PERSON_FIELDS.has(key));
   const gains = gainsRights(before, after);
   const rights = gains
@@ -398,18 +467,13 @@ export const personAction = (before, after, changes) => {
     rights.push(`change what ${before.name} may do`);
   }
 
-  if (!rights.length && !chats.length) {
+  if (!rights.length) {
     return null;
   }
 
-  const sentence = listed([
-    ...rights,
-    ...(chats.length ? [`connect ${listed(chats)} to ${before.name}`] : []),
-  ]);
-
   return {
-    line: rights.length ? 'access' : 'waysIn',
-    sentence: sentence.replace(/^./, start => start.toUpperCase()),
+    line: 'access',
+    sentence: listed(rights).replace(/^./, start => start.toUpperCase()),
   };
 };
 
@@ -421,7 +485,6 @@ export const personAction = (before, after, changes) => {
  * @returns {SensitiveAction} The action
  */
 export const addAction = (person, fields) => {
-  const chats = newIdentities({}, person.identities);
   const owner = person.roles.includes('owner');
   const what =
     fields.groups !== undefined && !owner
@@ -430,7 +493,7 @@ export const addAction = (person, fields) => {
 
   return {
     line: 'access',
-    sentence: `Add ${person.name}${what}${chats.length ? `, reachable as ${listed(chats)}` : ''}`,
+    sentence: `Add ${person.name}${what}`,
   };
 };
 

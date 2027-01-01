@@ -10,10 +10,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
+import { uploadName } from '#services/web-chat-uploads.mjs';
+import { StoreAway } from '#store/errors.mjs';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
@@ -193,7 +198,7 @@ describe('what waits for the person on a node', () => {
     await d.services.approvals.decide(asked.ref, {
       approve: true,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
 
@@ -271,10 +276,11 @@ describe('what waits for the person on a node', () => {
 /**
  * A daemon with a satellite that is asleep and shares files.
  *
+ * @param {Record<string, string>} [env] - The daemon's environment
  * @returns {Promise<TestDaemon>} The daemon
  */
-const withSleepy = async () => {
-  const d = await startTestDaemon({ modules: [createClusterModule()] });
+const withSleepy = async (env = {}) => {
+  const d = await startTestDaemon({ modules: [createClusterModule()], env });
 
   await d.services.nodes.register({
     id: 'n_sleepy',
@@ -317,6 +323,15 @@ const neverSent = async () => {
 };
 
 /**
+ * A write while the database is away.
+ *
+ * @returns {Promise<never>} Never
+ */
+const away = async () => {
+  throw new StoreAway(new Error('connect ECONNREFUSED'));
+};
+
+/**
  * A context on a member, at a time.
  *
  * @param {number} at - The time
@@ -346,7 +361,7 @@ describe('drops queued for a node that is asleep', () => {
     await d.services.approvals.decide(asked.ref, {
       approve: true,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
 
@@ -389,6 +404,54 @@ describe('drops queued for a node that is asleep', () => {
     assert.deepEqual(sent, [queued.id]);
   });
 
+  for (const what of ['audit entry', 'removal', 'answer to the removal']) {
+    it(`delivers and audits a drop once although the ${what} gets lost`, async t => {
+      await using d = await withSleepy();
+      if (!supportsAnchoredWalk()) {
+        await assert.rejects(queue(d, 'once'), { code: 'E_FORBIDDEN' });
+        return;
+      }
+      await queue(d, 'once');
+      const { audit, kv } = d.services;
+      let sent = 0;
+      const deliver = async (/** @type {any} */ { name }) => {
+        sent += 1;
+        if (what === 'removal') {
+          t.mock.method(kv, 'compareAndSet', away, { times: 1 });
+        } else if (what === 'answer to the removal') {
+          const { compareAndSet } = kv;
+          const saved = async (
+            /** @type {Parameters<typeof compareAndSet>} */ ...args
+          ) => {
+            await compareAndSet(...args);
+            return away();
+          };
+          t.mock.method(kv, 'compareAndSet', saved, { times: 1 });
+        } else {
+          t.mock.method(audit, 'record', away, { times: 1 });
+        }
+
+        return { name };
+      };
+
+      await assert.rejects(deliverQueued(d.daemon.ctx, deliver, () => true));
+      // Its node may be away again by now.
+      await deliverQueued(d.daemon.ctx, deliver, () => false);
+      await deliverQueued(d.daemon.ctx, deliver, () => true);
+
+      assert.equal(sent, 1);
+      const left = await listQueued(d.daemon.ctx);
+      assert.deepEqual(left, []);
+      const entries = await audit.list({ limit: 50 });
+      const puts = entries.filter(
+        (/** @type {any} */ { action }) => action === 'node.files.put'
+      );
+      assert.equal(puts.length, 1);
+      assert.equal(puts[0].data.name, 'once.txt');
+      assert.equal(puts[0].data.error, undefined);
+    });
+  }
+
   it('expires a drop of a member that left the cluster, and a queued file no drop names', async () => {
     await using d = await withSleepy();
     if (!supportsAnchoredWalk()) {
@@ -415,6 +478,19 @@ describe('drops queued for a node that is asleep', () => {
     );
 
     await writeFile(stray, 'left by a crash');
+    const later = /** @type {any} */ ({
+      ...ctx,
+      clock: { now: () => Date.now() + 2 * HOUR_MS },
+    });
+    await ctx.services.kv.set(
+      'janitor',
+      `empty_store:${ctx.nodeId}`,
+      'waiting'
+    );
+    await deliverQueued(later, neverSent, () => true);
+    const held = await pathExists(stray);
+    assert.ok(held, 'a new database names no drops, so its files wait');
+    await ctx.services.kv.delete('janitor', `empty_store:${ctx.nodeId}`);
     await deliverQueued(ctx, neverSent, () => true);
     const waiting = await listQueued(ctx);
 
@@ -535,6 +611,185 @@ describe('drops queued for a node that is asleep', () => {
           row.data.error?.endsWith('may no longer drop files: dropper')
       )
     );
+  });
+
+  for (const driver of DRIVERS) {
+    it(`deletes the drops of a removed person while the node is away (${driver})`, async () => {
+      await using stack = new AsyncDisposableStack();
+      let env = {};
+      if (driver === 'postgres') {
+        const schema = await createTestSchema(String(PG_URL));
+        stack.use(schema);
+        env = { VESPIARY_STORE_URL: schema.url };
+      }
+      const d = await withSleepy(env);
+      stack.defer(() => d.stop());
+      const { people, tokens } = d.services;
+      const ada = await people.create({ name: 'Ada', roles: ['owner'] });
+      const bo = await people.create({ name: 'Bo', roles: ['owner'] });
+      const his = await tokens.create({
+        label: 'script',
+        role: 'admin',
+        ownerId: bo.id,
+      });
+
+      if (!supportsAnchoredWalk()) {
+        await assert.rejects(queue(d, 'his'), { code: 'E_FORBIDDEN' });
+        return;
+      }
+      const web = { actor: 'web', via: 'web' };
+      await queue(d, 'his', { ...web, personId: bo.id });
+      await queue(d, 'script', {
+        actor: 'token:script',
+        via: 'token',
+        tokenId: his.id,
+      });
+      const hers = await queue(d, 'hers', { ...web, personId: ada.id });
+      // Between the end of one orchestrator's token and the start of the next.
+      const old = await tokens.create({
+        label: 'orchestrator:x',
+        role: 'orchestrator',
+        scope: 'orchestrator:x',
+      });
+      const rotating = await queue(d, 'rotating', {
+        actor: 'token:orchestrator:x',
+        via: 'mcp',
+        tokenId: old.id,
+        scope: 'orchestrator:x',
+      });
+      const ci = await tokens.create({
+        label: 'ci',
+        role: 'admin',
+        scope: 'ci',
+      });
+      await queue(d, 'ci', {
+        actor: 'token:ci',
+        via: 'token',
+        tokenId: ci.id,
+        scope: 'ci',
+      });
+      await tokens.revoke(old.id);
+      await tokens.revoke(ci.id);
+      const local = await queue(d, 'local', { actor: 'local', via: 'socket' });
+      await people.remove(bo.id);
+
+      await deliverQueued(d.daemon.ctx, neverSent, () => false);
+      const dir = join(d.daemon.ctx.paths.files, 'staging', 'queued');
+      const names = await readdir(dir);
+      assert.deepEqual(
+        names.toSorted(),
+        [hers.id, rotating.id, local.id].toSorted()
+      );
+    });
+  }
+
+  it("never sends a removed person's chat file, nor keeps its copies", async () => {
+    await using d = await withSleepy();
+    const { ctx } = d.daemon;
+    const { people, webChat, approvals } = d.services;
+    await people.create({ name: 'Ada', roles: ['owner'] });
+    const bo = await people.create({ name: 'Bo' });
+    const web = join(ctx.paths.files, 'web');
+    const staging = join(ctx.paths.files, 'staging');
+    // One stored under a name that did not say whose it is, as before.
+    const names = ['old.txt', uploadName(bo.id, 'new.txt')];
+    await mkdir(web, { recursive: true });
+    await webChat.addUpload({
+      personId: bo.id,
+      kind: 'file',
+      path: join(web, names[0]),
+      mime: 'text/plain',
+      size: 7,
+      original: 'diagnosis.txt',
+    });
+    const put = async (/** @type {string} */ name, ref = '') => {
+      const answer = await run(d, 'node_put', {
+        node: 'sleepy',
+        root: 'inbox',
+        source: `web/${name}`,
+        ...(ref && { approval_ref: ref }),
+      });
+
+      return answer;
+    };
+    const approved = async (/** @type {string} */ name) => {
+      const asked = await put(name);
+      await approvals.decide(asked.ref, {
+        approve: true,
+        by: 'owner',
+        via: 'socket',
+        roles: ['owner'],
+      });
+
+      return asked.ref;
+    };
+
+    for (const name of names) {
+      await writeFile(join(web, name), `private ${name}`);
+      if (!supportsAnchoredWalk()) {
+        const refused = await put(name);
+        assert.equal(refused.code, 'E_FORBIDDEN');
+        continue;
+      }
+      const ref = await approved(name);
+      const staged = await readdir(join(staging, 'puts'));
+      assert.deepEqual(staged, [], 'no copy waits for the approval');
+      const sent = await put(name, ref);
+      assert.equal(sent.status, 'queued');
+    }
+    if (!supportsAnchoredWalk()) {
+      return;
+    }
+    const queued = await listQueued(ctx);
+    assert.deepEqual(
+      queued.map(entry => entry.name).toSorted(),
+      ['new.txt', 'old.txt'],
+      'the name elsewhere does not say whose it is'
+    );
+    const late = await approved(names[0]);
+    await people.remove(bo.id);
+
+    const refused = await put(names[0], late);
+    assert.equal(refused.code, 'E_NOT_FOUND', 'its file is still there');
+    await deliverQueued(ctx, neverSent, () => true);
+    const waiting = await listQueued(ctx);
+    assert.deepEqual(waiting, []);
+    for (const folder of ['puts', 'queued']) {
+      const left = await readdir(join(staging, folder));
+      assert.deepEqual(left, []);
+    }
+    const audit = await d.services.audit.list({ limit: 50 });
+    const errors = audit.map((/** @type {any} */ row) => row.data?.error);
+    assert.equal(
+      errors.filter(error => error === 'Whoever sent the file was removed')
+        .length,
+      2
+    );
+  });
+
+  it('keeps no copy of a drop that was refused', async () => {
+    await using d = await withSleepy();
+    await createNodeFiles(d.daemon.ctx).setPolicy('sleepy', {
+      queueWhileAsleep: false,
+    });
+    const refused = await call(
+      d,
+      '/nodes/sleepy/files/content?root=inbox&name=late.txt',
+      {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: 'private',
+      }
+    );
+    if (!supportsAnchoredWalk()) {
+      assert.equal(refused.status, 403);
+      return;
+    }
+    assert.equal(refused.body.error.code, 'E_UNAVAILABLE');
+    const left = await readdir(
+      join(d.daemon.ctx.paths.files, 'staging', 'puts')
+    );
+    assert.deepEqual(left, []);
   });
 
   it('refuses to cancel a drop that is being sent', async () => {

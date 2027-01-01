@@ -48,12 +48,14 @@ const cutPoint = (text, room) => {
  *
  * @param {string} text - The text
  * @param {number} limit - The most characters of the result
- * @param {{ where?: string, wrap?: (kept: string) => string }} [options] - Where
- * the whole text is, such as `job_get has the whole text`, and what to do with
- * the part that stays, such as quoting it. The mark stays outside
+ * @param {{ where?: string, trim?: (kept: string) => string,
+ * wrap?: (kept: string) => string }} [options] - Where the whole text is, such as `job_get has the whole text`,
+ * what else to take off the end of the part that stays, such as half a link, and
+ * what to do with that part, such as quoting it. The mark counts what `trim`
+ * takes and stays outside `wrap`
  * @returns {string} The text, or its start and ` … (cut, N more characters)`
  */
-export const cutText = (text, limit, { where = '', wrap } = {}) => {
+export const cutText = (text, limit, { where = '', trim, wrap } = {}) => {
   const put = wrap ?? (kept => kept);
   if (text.length <= limit) {
     return put(text);
@@ -67,10 +69,11 @@ export const cutText = (text, limit, { where = '', wrap } = {}) => {
     return limit >= 1 ? '…' : '';
   }
   // Never half an emoji.
-  const kept = body
+  const whole = body
     .slice(0, cutPoint(body, room))
     .replace(/[\uD800-\uDBFF]$/, '')
     .trimEnd();
+  const kept = trim ? trim(whole).trimEnd() : whole;
   return `${put(kept)}${cutMark(lost + body.length - kept.length, where)}`;
 };
 

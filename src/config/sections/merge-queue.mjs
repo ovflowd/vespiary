@@ -14,6 +14,11 @@ export const repairModels = z
       )
   )
   .max(12);
+/** A model on the node itself; empty for none. */
+const localModel = z
+  .string()
+  .max(200)
+  .regex(/^(?:(?:ollama|mlx):\S+)?$/, 'Expected ollama:model or mlx:model');
 const output = z
   .string()
   .min(1)
@@ -109,6 +114,12 @@ export const landPolicy = z.strictObject({
   maxRetries: z.int().min(0).max(100).default(3),
   conflicts: z.boolean().default(true),
   repairModels: repairModels.default([]),
+  // Optional for the same reason as `jobChecks`. Unset or empty means off; a
+  // project's empty value turns off the one from the global settings.
+  localRepairModel: z.preprocess(
+    value => value ?? undefined,
+    localModel.optional()
+  ),
   maxRepairAttempts: z.int().min(0).max(12).default(4),
   requireLightweightReview: z.boolean().default(true),
   gateRepairAttempts: z.int().min(0).max(5).default(0),
@@ -146,6 +157,10 @@ export const mergeQueueSchema = landPolicy
     firstFixModel: z.preprocess(
       value => (value === '' ? undefined : value),
       landPolicy.shape.firstFixModel
+    ),
+    localRepairModel: z.preprocess(
+      value => (value === '' ? undefined : value),
+      landPolicy.shape.localRepairModel
     ),
     // In a project an empty list replaces the one from here. Here it is none.
     jobChecks: z.preprocess(

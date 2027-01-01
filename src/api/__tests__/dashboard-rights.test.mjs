@@ -54,7 +54,7 @@ const signIn = async (name, person = {}) => {
     d.services.people.create({ name, ...person });
   const { id } = await created;
   const credentialId = `cred-${name}-${++host}`;
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId,
     personId: id,
     userLabel: `${name}'s laptop`,
@@ -64,7 +64,7 @@ const signIn = async (name, person = {}) => {
     id,
     credentialId,
     headers: {
-      cookie,
+      ...signed,
       origin: 'https://hive.example',
     },
   };

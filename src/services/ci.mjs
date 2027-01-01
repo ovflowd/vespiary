@@ -2,18 +2,20 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { branchJob } from '#git/branches/work-target.mjs';
-import { replaced, repositoryKey } from '#git/ci/replaced.mjs';
 import { parseRemote } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
-import { publicationLineage } from './job-branch.mjs';
-import { createKvService } from './kv.mjs';
+import { causeState } from './ci-cause.mjs';
+import { otherRelease } from './ci-repair-limits.mjs';
+import { leaveSteps, unfinished, withRepairs } from './ci-repair-steps.mjs';
+import { repairPass } from './ci-repair.mjs';
+import { incidentsOf, openSteps, readSteps, saveSteps } from './ci-steps.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
-/** @import {Project,Job,ServiceDeps,Services,QueueDeps} from './types.d.ts' */
+/** @import {Project,Job,ServiceDeps,Services} from './types.d.ts' */
+/** @typedef {Parameters<typeof repairPass>[0]} CiDeps */
 /** @import {Watch,Snapshot,Result} from '#git/ci/types.d.ts' */
+/** @typedef {ReturnType<typeof incidentsOf>[number] & {project:string,name:string}} Incident */
 
 export const ciSettings = z.strictObject({
   observe: z.boolean().default(true),
@@ -29,6 +31,7 @@ export const ciSettings = z.strictObject({
 const readCiSettings = value =>
   ciSettings.safeParse(value).data ?? ciSettings.parse({});
 
+/** @typedef {Parameters<typeof saveSteps> extends [any, any, ...infer P] ? P : never} StepPass */
 /** @typedef {Pick<Project,'source'|'defaultBranch'|'providerOverrides'> & {sourceKind:string}} Source */
 /**
  * @param {Source} p - Saved project
@@ -56,6 +59,17 @@ export function settingsFor(p) {
 export const fingerprint = p =>
   JSON.stringify([p.source, p.defaultBranch, settingsFor(p)?.workflows]);
 
+/** What the records of red steps are about. They outlive another default branch,
+ * and `fingerprint` stays as older members of the cluster compute it.
+ * @param {Source} p - Project
+ * @returns {string} A key that changes with the repository or the selection */
+export const stepConfig = p =>
+  JSON.stringify([p.source, settingsFor(p)?.workflows]);
+
+/** @param {Source} p - Project
+ * @returns {string|undefined} What its records are about, while CI is observed */
+const repairConfig = p => (settingsFor(p)?.observe ? stepConfig(p) : undefined);
+
 /** An empty target tracks the moving default branch. Jobs pin the published SHA.
  * @param {Pick<ServiceDeps,'store'>} deps - Transaction
  * @param {string} project - Project id
@@ -81,53 +95,6 @@ export async function published(deps, project, { pushed, commit }) {
     /^[a-f0-9]{40}$/.test(commit)
   ) {
     await schedule(deps, project, commit);
-  }
-}
-
-/** Consume the receipt from this attempt without persisting it in job metadata.
- * @param {QueueDeps} deps - Primary
- * @param {Row} row - Current lease
- * @param {Record<string,unknown>} fields - Executor metadata
- * @returns {Promise<Record<string,unknown>>} Remaining result fields */
-export async function publishedJob(deps, row, { replacedCommit, ...fields }) {
-  await published(deps, row.project_id, fields);
-  if (replacedCommit) {
-    await satelliteUpdate(deps, row, fields, replacedCommit);
-  }
-  return fields;
-}
-
-/** Bind a satellite's receipt to its leased job, source and assigned branch.
- * @param {QueueDeps} deps - Primary
- * @param {Row} row - Locked lease
- * @param {Record<string,unknown>} metadata - This attempt's evidence
- * @param {unknown} previous - Advertised SHA */
-async function satelliteUpdate(deps, row, metadata, previous) {
-  const { branch } = row;
-  const { mergeSource, mergeBranch, commit, pushed } = metadata;
-  const owner = branch && branchJob(branch);
-  if (
-    row.mode !== 'rw' ||
-    !owner ||
-    branch !== mergeBranch ||
-    pushed !== true ||
-    typeof previous !== 'string' ||
-    typeof commit !== 'string' ||
-    previous === commit ||
-    !/^[a-f0-9]{40}$/.test(commit)
-  ) {
-    return;
-  }
-  const project = await deps.projects.get(row.project_id, { idOnly: true });
-  if (
-    project.sourceKind !== 'git' ||
-    repositoryKey(project.source) !== mergeSource
-  ) {
-    return;
-  }
-  const lineage = await publicationLineage(deps, project.id, [row.id]);
-  if (lineage.includes(owner)) {
-    await replaced(createKvService(deps), project, branch, previous);
   }
 }
 
@@ -307,23 +274,42 @@ async function observed({ store }, ids) {
 }
 
 /** Scope before loading any incident details.
- * @param {ServiceDeps} deps - Database
+ * @param {CiDeps} deps - Services
  * @param {string[]|null} ids - Readable projects
- * @param {boolean} notify - Apply notification setting
- * @returns {Promise<(NonNullable<Snapshot['red']> & { project: any, name: any,
- * branch: string | undefined })[]>} The open incidents of failing default
- * branches.
- */
+ * @param {boolean} notify - Only projects that notify
+ * @returns {Promise<Incident[]>} What is red on the branches work lands on */
 async function red(deps, ids, notify) {
   const mains = await observed(deps, ids);
-  return mains.flatMap(({ id, name, settings, snapshot: s }) =>
-    s.red &&
-    s.current?.state === 'failing' &&
-    s.current.sha === s.red.sha &&
-    (!notify || settings.notify)
-      ? [{ ...s.red, project: id, name, branch: s.branch }]
-      : []
+  const snapshots = new Map(mains.map(main => [main.id, main.snapshot]));
+  const steps = await openSteps(deps, ids);
+  const projects = Map.groupBy(steps, step => step.project);
+  const [where, ...params] = inProjects('id', ids) || ['1 = 1'];
+  const rows = await deps.store.all(
+    `SELECT id,name,source,source_kind,default_branch,provider_overrides FROM projects WHERE ${where}`,
+    params
   );
+  const incidents = [];
+  for (const row of rows) {
+    const p = {
+      sourceKind: row.source_kind,
+      source: row.source,
+      defaultBranch: row.default_branch,
+      providerOverrides: fromJson(row.provider_overrides, {}),
+    };
+    const settings = settingsFor(p);
+    if (!settings?.observe || (notify && !settings.notify)) {
+      continue;
+    }
+    const config = stepConfig(p);
+    const own = projects.get(row.id)?.filter(s => s.config === config) ?? [];
+    const shown = await withRepairs(deps, row.id, own);
+    for (const incident of incidentsOf(shown, snapshots.get(row.id))) {
+      if (!notify || !incident.working) {
+        incidents.push({ ...incident, project: row.id, name: row.name });
+      }
+    }
+  }
+  return incidents;
 }
 
 /** Default branches whose CI passes, and since when that is known: every run
@@ -348,19 +334,42 @@ export async function passing(deps, ids) {
 }
 
 /**
- * @param {ServiceDeps} deps - Store
- * @returns {{ schedule: (id: string, sha?: string) => Promise<void>, landed:
+ * @param {CiDeps} deps - Services
+ * @returns {{ repair: (project: string, facts: Parameters<typeof repairPass>[2])
+ * => ReturnType<typeof repairPass>, unfinished: () => Promise<Set<string>>, cause:
+ * (project: Parameters<typeof causeState>[1], failure: Parameters<typeof
+ * causeState>[2]) => ReturnType<typeof causeState>, leave: (project: string, steps: string[])
+ * => Promise<void>, schedule: (id: string, sha?: string) => Promise<void>, landed:
  * (id: string, branch: string) => Promise<void>, decorate: (jobs: Job[]) =>
  * ReturnType<typeof decorate>, save: (watch: Watch, next: Snapshot, due: number
  * | null, result?: Result) => ReturnType<typeof save>, due: () =>
  * Promise<Watch[]>, mains: (id?: string) => Promise<Map<string, Snapshot>>,
  * red: (ids: string[] | null, notify?: boolean) => ReturnType<typeof red>,
+ * repairsWait: () => ReturnType<typeof otherRelease>,
+ * readSteps: (scope: { project: string, config: string }) =>
+ * ReturnType<typeof readSteps>, saveSteps: (scope: { project: string, config:
+ * string }, ...pass: StepPass) => Promise<void>,
  * results: (commits: string[]) => ReturnType<typeof resultsFor> }} The CI
  * operations over this store.
  */
 export function createCiService(deps) {
   const { store, clock } = deps;
   return {
+    /** @param {string} project - Project id
+     * @param {Parameters<typeof repairPass>[2]} facts - What GitHub said so far
+     * @returns {ReturnType<typeof repairPass>} What to ask GitHub next */
+    repair: (project, facts) =>
+      repairPass(deps, { project, configOf: repairConfig }, facts),
+    /** @returns {Promise<Set<string>>} Projects with a repair to end */
+    unfinished: () => unfinished(deps),
+    /** @param {Parameters<typeof causeState>[1]} project - Project
+     * @param {Parameters<typeof causeState>[2]} failure - Failed queue entry
+     * @returns {ReturnType<typeof causeState>} What is known about its cause */
+    cause: (project, failure) => causeState(deps, project, failure),
+    /** @param {string} project - Project id
+     * @param {string[]} steps - Records of red steps
+     * @returns {Promise<void>} Settles once nobody hears of them any more */
+    leave: (project, steps) => leaveSteps(deps, project, steps),
     /** @param {string} id - Project
      * @param {string} [sha] - Published job commit
      * @returns {Promise<void>} Settles once the commit is queued for
@@ -431,6 +440,15 @@ export function createCiService(deps) {
      * @returns {ReturnType<typeof red>} The incidents in scope.
      */
     red: (ids, notify = false) => red(deps, ids, notify),
+    /** @returns {ReturnType<typeof otherRelease>} Why no repair starts in this cluster */
+    repairsWait: () => otherRelease(deps),
+    /** @param {{project:string,config:string}} scope - What the records are about
+     * @returns {ReturnType<typeof readSteps>} What a pass starts from */
+    readSteps: ({ project, config }) => readSteps(deps, project, config),
+    /** @param {{project:string,config:string}} scope - What the records are about
+     * @param {StepPass} pass - What it started from and what it found
+     * @returns {Promise<void>} Settles once all of it is stored */
+    saveSteps: (scope, ...pass) => saveSteps(deps, scope, ...pass),
     /**
      * @param {string[]} commits - Visible merge heads
      * @returns {ReturnType<typeof resultsFor>} CI results by commit.

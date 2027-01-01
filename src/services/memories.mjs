@@ -7,7 +7,9 @@ import {
   isVespiaryError,
 } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
+import { forReference } from '#store/sql.mjs';
 
+import { flakyNotice } from './check-flakes.mjs';
 import { SERIALIZABLE } from './constants.mjs';
 import {
   selection,
@@ -218,13 +220,28 @@ const execute = async (deps, caller, input) => {
 const markUsed = ({ store, clock }, id) =>
   store.run('UPDATE memories SET last_used=? WHERE id=?', [clock.now(), id]);
 
-/** Build transient reference data without changing the saved prompt.
+/** Build transient reference data without changing the saved prompt: the notes
+ * that match, and the tests Vespiary has measured to be flaky.
  * @param {Deps} deps - Services
  * @param {Job} job - Leased job
- * @returns {Promise<string>} Reference text for the prompt, empty when memory
- * is off or nothing matches.
+ * @returns {Promise<string>} Reference text for the prompt, empty without any
  */
 const context = async (deps, job) => {
+  const notes = await noteContext(deps, job);
+  // A merge queue worker that only writes conflict hunks runs no tests.
+  if (job.metadata?.hunkOnly) {
+    return notes;
+  }
+  const flaky = await flakyNotice(deps, job.projectId);
+  return notes + flaky;
+};
+
+/** @param {Deps} deps - Services
+ * @param {Job} job - Leased job
+ * @returns {Promise<string>} The matching notes, empty when memory is off or
+ * nothing matches.
+ */
+const noteContext = async (deps, job) => {
   const { settings, store, tx } = deps;
   const config = await settings.get('swarm');
   if (!config.memoryTokens) {
@@ -246,9 +263,12 @@ const context = async (deps, job) => {
   if (matches.length) {
     await tx.run(async () => {
       await trackPersonal(deps, { ...p, job: job.id }, matches);
-      for (const { id } of matches) {
+      // By id, so that two jobs lock the same notes in one order. One that was
+      // deleted since it was read is not there to be locked.
+      for (const id of matches.map(match => match.id).toSorted()) {
         await store.run(
-          'INSERT INTO memory_jobs(job_id,memory_id) VALUES(?,?) ON CONFLICT DO NOTHING',
+          `INSERT INTO memory_jobs(job_id,memory_id)
+           SELECT ?, id FROM memories WHERE id=?${forReference(store)} ON CONFLICT DO NOTHING`,
           [job.id, id]
         );
         await markUsed(deps, id);

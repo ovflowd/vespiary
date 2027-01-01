@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 import { isNotFound } from '#core/file-entry.mjs';
 import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote, unitText } from '#core/shell.mjs';
-import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
+import { DEFAULT_AGENT_SOCKET, JOBS_CPU_WEIGHT } from '#executor/constants.mjs';
 import { NO_DEBUG_SIGNAL } from '#executor/debug-signal.mjs';
+import { JOBS_SLICE } from '#executor/give-way.mjs';
 import { unitLimits } from '#executor/limits.mjs';
 
 import { renderCapacityUnits } from './capacity-units.mjs';
@@ -20,6 +21,7 @@ import {
   AGENT_SOCKET_UNIT,
   AGENT_UNIT_DOCS,
   AGENT_USER,
+  AGENT_WRITABLE,
   SOCKET_UNIT,
   SYSTEM_BIN_DIRS,
   SYSTEM_HARDENING,
@@ -163,8 +165,9 @@ export const renderSocketUnit = listenStream =>
  * Renders the daemon unit. `KillMode=process` is deliberate: jobs and the tmux
  * orchestrator are separate processes that must survive a daemon stop or
  * restart (they are reattached on start), so only the daemon's main process
- * is signalled. network-online.target exists only in the system manager; a
- * user unit relies on the daemon's own retries.
+ * is signalled. network-online.target and postgresql.service, whose order
+ * counts only where it is installed, exist only in the system manager; a user
+ * unit relies on the daemon's own retries.
  *
  * @param {UnitOptions} options - The unit options
  * @returns {string} The unit file
@@ -182,7 +185,10 @@ export const renderUnit = options => {
     'Description=Vespiary agent orchestrator',
     `Documentation=${UNIT_DOCS}`,
     ...(system
-      ? ['After=network-online.target', 'Wants=network-online.target']
+      ? [
+          'After=network-online.target postgresql.service',
+          'Wants=network-online.target',
+        ]
       : []),
     ...(options.socket
       ? [`Requires=${SOCKET_UNIT}`, `After=${SOCKET_UNIT}`]
@@ -221,6 +227,20 @@ export const renderUnit = options => {
  */
 const pathsLine = (directive, dir, names) =>
   `${directive}=${names.map(name => systemdQuote(`-${join(dir, name)}`)).join(' ')}`;
+
+/**
+ * systemd mounts the folders of the agent CLIs read-only, and a data directory
+ * in one of them with it: what jobs write there is opened again.
+ *
+ * @param {AgentUnitOptions} options - The launcher options
+ * @returns {string[]} The line, none for a data directory elsewhere
+ */
+const writableLines = ({ home, userHome }) =>
+  AGENT_READ_ONLY.some(name =>
+    `${home}/`.startsWith(`${join(userHome, name)}/`)
+  )
+    ? [pathsLine('ReadWritePaths', home, AGENT_WRITABLE)]
+    : [];
 
 /**
  * The launcher socket: only the daemon's user may connect (the agent user is
@@ -303,8 +323,11 @@ const agentServiceLines = options => [
     pathsLine('InaccessiblePaths', options.home, names)
   ),
   pathsLine('InaccessiblePaths', options.userHome, AGENT_HIDDEN_DOTFILES),
-  'InaccessiblePaths=-/run/vespiary-agent -/run/dbus',
+  // No job needs the socket of the machine's PostgreSQL, where the daemon's
+  // database may be.
+  'InaccessiblePaths=-/run/vespiary-agent -/run/dbus -/run/postgresql',
   pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
+  ...writableLines(options),
   '',
 ];
 
@@ -317,6 +340,7 @@ const agentServiceLines = options => [
  */
 export const renderAgentUnits = options => ({
   ...renderCapacityUnits(options.user),
+  [JOBS_SLICE]: `[Unit]\nDescription=Vespiary jobs and runners, which give way to other programs\n\n[Slice]\nCPUWeight=${JOBS_CPU_WEIGHT}\n`,
   'vespiary-agents.slice': `[Unit]\nDescription=Vespiary job memory pool\n\n[Slice]\nMemoryMax=${options.poolMax ?? '75%'}\n\n[Install]\nWantedBy=multi-user.target\n`,
   [AGENT_SOCKET_UNIT]: agentSocketLines(options).join('\n'),
   [AGENT_SERVICE_UNIT]: agentServiceLines(options).join('\n'),

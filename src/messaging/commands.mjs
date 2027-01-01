@@ -1,8 +1,8 @@
 import { can } from '#access/index.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { cutText, truncate } from '#core/text.mjs';
 import { ACTIVE_STATES, PERSON_ROLES } from '#services/constants.mjs';
 
+import { lineExcerpt } from './approval-text.mjs';
 import { statusLines } from './brief.mjs';
 import { jobProjectScope, mayRun, queueReplyNeeds } from './command-access.mjs';
 import { CommandError, refusalFor } from './command-errors.mjs';
@@ -27,6 +27,16 @@ const UNEXPECTED_CODES = new Set(['E_INTERNAL', 'E_UNAVAILABLE']);
  * @returns {string[]} The rows, or one placeholder
  */
 const orNone = rows => (rows.length ? rows : ['_none_']);
+
+/**
+ * A part of a job that somebody else wrote, as `/job` quotes it.
+ *
+ * @param {string} text - The text
+ * @param {number} limit - The most characters of it
+ * @returns {string} The code span
+ */
+const jobText = (text, limit) =>
+  lineExcerpt(text, limit, 'the dashboard has the whole text');
 
 /**
  * The projects a reader may see in chat job listings.
@@ -180,26 +190,22 @@ const COMMANDS = {
 
       ctx.visibility.projectId = job.projectId;
       delete ctx.visibility.requiredProjects;
-      let error = job.error
-        ? `Error: ${cutText(job.error, 300, { where: 'the dashboard has the whole text' })}`
-        : null;
+      let error = job.error ? `Error: ${jobText(job.error, 300)}` : null;
       const gate = await gateFailureInChat(ctx.services, job, job.id);
       if (gate) {
         error = `Error: ${gate}`;
       }
       const optional = [
-        job.branch ? `Branch \`${job.branch}\`` : null,
+        job.branch ? `Branch ${lineExcerpt(job.branch, Infinity)}` : null,
         error,
         job.metadata.cancelled
-          ? `Cancelled: ${cutText(job.metadata.cancelled.reason, 300, { where: 'the dashboard has the whole text' })}`
+          ? `Cancelled: ${jobText(job.metadata.cancelled.reason, 300)}`
           : null,
-        job.resultSummary
-          ? `Result: ${cutText(job.resultSummary, 500, { where: 'the dashboard has the whole text' })}`
-          : null,
+        job.resultSummary ? `Result: ${jobText(job.resultSummary, 500)}` : null,
       ];
 
       return [
-        `**${truncate(job.title, 120)}** \`${job.id}\``,
+        `**Job** \`${job.id}\` ${lineExcerpt(job.title, 120)}`,
         `State ${job.state}, priority ${job.priority}, attempt ${job.attempts}/${job.maxAttempts}, ${job.provider}`,
         ...optional.filter(line => line !== null),
       ].join('\n');

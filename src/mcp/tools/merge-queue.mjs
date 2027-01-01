@@ -270,6 +270,7 @@ export const mergeTools = [
           value = p.providerOverrides.mergeQueue ?? {};
           if (patch) {
             value = { ...value, ...patch };
+            // All overrides are written back, so only at the revision read.
             await projects.update(
               p.id,
               {
@@ -278,7 +279,7 @@ export const mergeTools = [
                   mergeQueue: value,
                 },
               },
-              { check: confirmedProject(call) }
+              { revision: p.revision, check: confirmedProject(call) }
             );
           }
         } else {

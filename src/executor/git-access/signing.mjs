@@ -5,6 +5,7 @@ import { GIT_SIGN_PROGRAM } from '#git/constants.mjs';
 import { writeGitSignProgram } from '#git/sign-client.mjs';
 import { requestSignature } from '#security/signer.mjs';
 import { leavesDrafts } from '#services/job-model.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 
 import { signingConfig } from '../commit-signing.mjs';
 import { chmodNoFollow } from '../files.mjs';
@@ -224,7 +225,7 @@ export const commitSigner = async (runtime, item, grant, legacy) => {
         signature = await runtime.git.sign(item, kind, data);
       } catch (error) {
         // The program that signs is missing. No later try finds it.
-        throw hasErrorCode(error, 'E_UNAVAILABLE')
+        throw hasErrorCode(error, 'E_UNAVAILABLE') && !isStoreAway(error)
           ? conflict(/** @type {Error} */ (error).message, undefined, error)
           : error;
       }

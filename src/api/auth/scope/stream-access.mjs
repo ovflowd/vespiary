@@ -102,6 +102,38 @@ export const accessUnchanged = async (services, auth, scope) => {
 };
 
 /**
+ * Whether who started something as an owner is one still, for what ends long
+ * after its answer, such as a sign-in at a host. Signing out does not end it,
+ * losing the role or the token does. What it lets through runs in the same
+ * transaction: `alone` holds the lock that every change of a role takes.
+ *
+ * @param {Services} services - Tokens and people
+ * @param {Auth} auth - The caller as it was let in
+ * @param {() => Promise<unknown>} [work] - What to do while they are
+ * @returns {Promise<boolean>} True while they are
+ */
+export const whileOwner = (services, auth, work) =>
+  services.people.alone(async () => {
+    let owner = auth.via === 'socket';
+
+    if (auth.via === 'web') {
+      const person = await orNull(
+        services.people.get(auth.personId ?? '', { idOnly: true })
+      );
+      owner = person?.roles.includes('owner') ?? false;
+    } else if (!owner) {
+      const now = await callerNow(services, auth);
+      owner = now?.role === 'admin';
+    }
+
+    if (owner) {
+      await work?.();
+    }
+
+    return owner;
+  });
+
+/**
  * A check of whether a streaming caller may still read what it was let in
  * to: its session or token and its person's roles and permissions are read
  * again about every `EVENT_SCOPE_RECHECK_MS`, and it fails for good once

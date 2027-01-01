@@ -155,6 +155,32 @@ const conclude = async (manager, session, result) => {
   }
 };
 
+/** Why a sign-in ends without a word to the provider. */
+const NO_OWNER = 'who started this sign-in is not an owner any more';
+
+/**
+ * Stores the token of a `token` flow while who started it is an owner still.
+ * Holds because of the lock on people that `holds` takes for both.
+ *
+ * @param {Manager} manager - The sign-ins
+ * @param {LoginSession} session - The session
+ * @param {string} token - The token
+ * @returns {Promise<boolean>} False when they are not
+ */
+const storeToken = async ({ deps }, { account, owner }, token) => {
+  /** @returns {Promise<unknown>} Once the account has it */
+  const store = () =>
+    deps.services.accounts.update(account.id, { secret: token });
+
+  if (owner.holds) {
+    return owner.holds(store);
+  }
+
+  await store();
+
+  return true;
+};
+
 /**
  * After the CLI succeeded: stores a `token` flow's token, then tests the
  * account the way `accounts test` does.
@@ -177,7 +203,14 @@ export const verify = async (manager, session) => {
   /** @type {TestResult | undefined} */
   let result;
   await release(session, async stage => {
-    result = await test(stage);
+    // The file it installs next is no part of a transaction, so this only
+    // narrows the gap.
+    const holds = await session.owner.holds?.();
+    if (holds === false) {
+      result = { ok: false, detail: NO_OWNER };
+    } else {
+      result = await test(stage);
+    }
 
     return result.ok;
   });
@@ -195,7 +228,13 @@ export const verify = async (manager, session) => {
         return;
       }
 
-      await accounts.update(session.account.id, { secret: token });
+      const stored = await storeToken(manager, session, token);
+
+      if (!stored) {
+        await finish(manager, session, 'failed', NO_OWNER);
+
+        return;
+      }
     }
 
     if (!result) {

@@ -264,6 +264,45 @@ it('stops queuing fixes once the tries are used up', async () => {
   assert.deepEqual(last.tries, { used: 2, limit: 2 });
 });
 
+for (const [name, failed] of /** @type {const} */ ([
+  ['fails', red],
+  ['this change cannot run', missing],
+])) {
+  it(`gives a check that ${name} two fixes, then waits for a person`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, policy);
+    const { hooks, drain, work, commit, submit, review, run } = repo;
+    hooks.check = async ref => {
+      const files = await run('ls-tree', '--name-only', ref);
+      return files.split('\n').includes('a') ? failed : 'ok';
+    };
+    const ids = await submitAll(repo, ['a']);
+    let id = ids.a;
+    for (const used of [1, 2]) {
+      await drain(id);
+      const e = await shown(repo, id);
+      assert.ok(e.fix, `no fix ${used}: ${e.reason}`);
+      assert.deepEqual(e.tries, { used, limit: 2 }, e.reason);
+      await t.services.queue.cancel(e.fix, { by: 'test' });
+      await work('switch', '-qC', `fix-${used}`, 'origin/main');
+      await commit(`fix ${used}`, { a: `fix ${used}\n` });
+      const base = await run('rev-parse', 'main');
+      const next = await submit(base, id);
+      await review(next);
+      id = next.id;
+    }
+    await drain(id);
+    const last = await shown(repo, id);
+    assert.equal(last.fix, undefined, last.reason);
+    assert.deepEqual(last.tries, { used: 2, limit: 2 });
+    // The one message about it names what was tried.
+    const [told] = t
+      .eventsOf('alert')
+      .filter(({ data }) => data.kind === 'merge.failure' && data.jobId === id);
+    assert.match(String(told?.data.text), /Fix jobs tried: \S+, \S+/);
+  });
+}
+
 /** One failed entry whose fix is queued.
  * @param {Lab} repo - Fixture
  * @returns {Promise<{ id: string; fix: string; start: () => Promise<LeasedJob>; }>}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
+import { besideDaemon } from '#test/beside.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { createRunnersModule } from '../index.mjs';
@@ -33,12 +33,11 @@ describe('runner routes', () => {
     });
     // As a newer member of the cluster would have stored it: the service
     // refuses a kind it does not know.
-    const db = new DatabaseSync(d.daemon.ctx.paths.db);
-    db.prepare('UPDATE runner_pools SET kind = ? WHERE id = ?').run(
-      'future',
-      pool.id
+    await besideDaemon(d.daemon.ctx.paths.db, db =>
+      db
+        .prepare('UPDATE runner_pools SET kind = ? WHERE id = ?')
+        .run('future', pool.id)
     );
-    db.close();
 
     const listed = await d.adminFetch('/api/v1/runners');
     assert.equal(listed.status, 200);

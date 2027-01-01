@@ -1,5 +1,3 @@
-import { join } from 'node:path';
-
 import { createPaths } from '#core/paths.mjs';
 import { runCommand } from '#core/process.mjs';
 import { POOL_SLICE } from '#executor/pool/cgroup.mjs';
@@ -15,7 +13,7 @@ import {
   SYSTEM_UNIT_DIR,
 } from './constants.mjs';
 import { runSystemctl } from './service-control.mjs';
-import { writeUnit } from './service-units.mjs';
+import { writeAgentUnits } from './service-units.mjs';
 import { renderAgentUnits } from './systemd.mjs';
 /**
  * @import { ServiceOptions } from './types.d.ts'
@@ -109,9 +107,8 @@ export const installAgentLauncher = async ({
     port,
   });
 
-  for (const [name, text] of Object.entries(units)) {
-    await writeUnit(join(SYSTEM_UNIT_DIR, name), text);
-  }
+  const kept = await writeAgentUnits(SYSTEM_UNIT_DIR, units);
+  hints.push(...kept);
 
   const enabled = await runSystemctl(
     [

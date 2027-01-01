@@ -53,6 +53,12 @@ export const issueProvider = (project, writes = []) => {
       kind === 'issue' ? item(key, comments) : null,
     hasComment: async (key, body) => writes.includes(`comment:${key}:${body}`),
     search: async () => [item('1', false), item('12', false)],
+    listOpen: async ({ q, page }) => ({
+      issues: ['12', '1']
+        .map(key => item(key, false))
+        .filter(issue => issue.title.includes(q) && page === 1),
+      more: false,
+    }),
     /** @param {string} key - Issue number @param {string} body - Comment */
     async comment(key, body) {
       writes.push(`comment:${key}:${body}`);

@@ -13,6 +13,8 @@ export interface TokenIdentity {
   expiresAt: number | null;
   /** Who made a token with a role of its own. */
   ownerId?: string;
+  /** When it was turned from a role token into its person's. */
+  convertedAt?: number;
   /** Whom it acts as, with their rights at this moment. */
   person?: Person;
   /** What it may do of what its person may. */
@@ -38,4 +40,8 @@ export interface ApiToken {
   lastUsedAt: number | null;
   expiresAt: number | null;
   revoked: boolean;
+  /** True for one with a role that no longer works. */
+  retired?: boolean;
+  /** Included when listing one that can be converted: what it may get at most. */
+  convertibleTo?: TokenPermission[];
 }

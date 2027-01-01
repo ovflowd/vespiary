@@ -337,6 +337,53 @@ for (const driver of DRIVERS) {
 }
 
 describe('leader election with a stalled store', () => {
+  it('keeps the lead on SQLite when a renewal lands late, as nobody else can take it', async context => {
+    await using t = await createTestServices({ nodeId: 'n_alpha' });
+    const halfTtl = 10_000;
+    let now = 0;
+    const elector = createLeaderElector(
+      {
+        config: /** @type {any} */ ({
+          cluster: { mode: 'standalone' },
+          store: { driver: 'sqlite' },
+        }),
+        services: t.services,
+        log,
+        nodeId: 'n_alpha',
+        clock: t.clock,
+        monotonic: () => now,
+      },
+      { ttlMs: 2 * halfTtl, renewMs: 3_600_000 }
+    );
+    /** @type {boolean[]} */
+    const changes = [];
+    elector.on('change', leader => changes.push(leader));
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+
+    /** @param {number} ms - How long passes */
+    const pass = ms => {
+      now += ms;
+      t.clock.advance(ms);
+      context.mock.timers.tick(ms);
+    };
+
+    await elector.start();
+    const release = Promise.withResolvers();
+    const long = t.store.tx(() => release.promise);
+    const round = elector.refresh();
+    pass(1.5 * halfTtl);
+    assert.deepEqual(changes, []);
+    release.resolve(undefined);
+    await long;
+    await round;
+    pass(1);
+
+    assert.equal(elector.isLeader(), true);
+    assert.equal(elector.epoch(), 1);
+    assert.deepEqual(changes, []);
+    await elector.stop();
+  });
+
   it('does not take the lease back in the round whose renewal landed after the stall stepped down', async context => {
     const t = await createTestServices({ nodeId: 'n_alpha' });
     const halfTtl = 100;

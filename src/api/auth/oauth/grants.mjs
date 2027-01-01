@@ -1,13 +1,12 @@
 import { hash } from 'node:crypto';
 
 import { hasErrorCode } from '#core/errors.mjs';
-import { newId, randomToken } from '#core/ids.mjs';
+import { randomToken } from '#core/ids.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
 import {
   ACCESS_TTL_MS,
   CODE_VERIFIER,
-  GRANT_ID_PREFIX,
   OAUTH_SCOPE_PREFIX,
   REFRESH_TTL_MS,
 } from './constants.mjs';
@@ -108,7 +107,7 @@ const roleNow = async (services, grant) => {
  * stored: a removal or a change of access in between may have come too early
  * to find them. Then both are taken back and issuing starts over, so the
  * client is refused or gets tokens in its new role, not one that is already
- * revoked.
+ * revoked. A grant that ended in between is not started over.
  *
  * @param {GrantDeps} deps - The services, store and clock
  * @param {OAuthClient} client - The client
@@ -164,14 +163,16 @@ const issue = async ({ services, store, clock }, client, grant) => {
 
   const still = await store.getClient(client.id);
   const roleAfter = await roleNow(services, grant);
+  // Read after the refresh token is stored: see `dropGrant`.
+  const ended = await store.grantEnded(grant.grantId);
 
-  if (!still || roleAfter !== role) {
-    const held = await store.deleteRefresh(refresh);
+  if (ended || !still || roleAfter !== role) {
+    await store.deleteRefresh(refresh);
     await revokeQuietly(services, access.id);
 
-    // The client and the person may still have tokens, so a replay revoked
-    // the grant: starting over would bring it back.
-    if (!held && still && roleAfter) {
+    // The client and the person may still have tokens, so a replay or the
+    // client revoked the grant: starting over would bring it back.
+    if (ended && still && roleAfter) {
       throw new OAuthError('invalid_grant', REVOKED);
     }
 
@@ -190,8 +191,8 @@ const issue = async ({ services, store, clock }, client, grant) => {
 };
 
 /**
- * Revokes every token of a grant: its refresh tokens and the access tokens
- * issued with them.
+ * Ends a grant and revokes every token of it: its refresh tokens and the
+ * access tokens issued with them.
  *
  * @param {GrantDeps} deps - The services and store
  * @param {string} grantId - The grant
@@ -272,7 +273,8 @@ const refuseReplay = async (deps, kind, value) => {
 
 /**
  * Redeems an authorization code (RFC 6749 §4.1.3) with its PKCE verifier.
- * A code presented again revokes the tokens it gave (§4.1.2).
+ * A code presented again revokes the tokens it gave (§4.1.2). Like a refresh
+ * token, it is marked used before it is taken.
  *
  * @param {GrantDeps} deps - The services, store and clock
  * @param {OAuthClient} client - The authenticated client
@@ -282,9 +284,21 @@ const refuseReplay = async (deps, kind, value) => {
 export const exchangeCode = async (deps, client, form) => {
   const code = required(form.code, 'code');
   const verifier = required(form.code_verifier, 'code_verifier');
+  const found = await deps.store.findCode(code);
+
+  // Not for another client's try: that would log a code used once as replayed.
+  const own = found?.clientId === client.id;
+  if (own && found?.grantId && found.expiresAt > deps.clock.now()) {
+    await deps.store.putUsed('code', code, {
+      grantId: found.grantId,
+      clientId: found.clientId,
+    });
+  }
+
+  // Taken once, by the delete: whoever loses finds the used record above.
   const record = await deps.store.takeCode(code);
 
-  if (!record || record.clientId !== client.id) {
+  if (!record?.grantId || record.clientId !== client.id) {
     return refuseReplay(deps, 'code', code);
   }
 
@@ -313,11 +327,7 @@ export const exchangeCode = async (deps, client, form) => {
     );
   }
 
-  const grantId = newId(GRANT_ID_PREFIX, deps.clock.now());
-
-  await deps.store.putUsed('code', code, { grantId, clientId: client.id });
-
-  return issue(deps, client, { ...record, grantId });
+  return issue(deps, client, { ...record, grantId: record.grantId });
 };
 
 /**
@@ -380,9 +390,10 @@ export const revokeQuietly = async (services, id) => {
 };
 
 /**
- * Revokes a refresh or access token the client holds (RFC 7009). Unknown
- * tokens and tokens of other clients are left alone, and the answer is the
- * same, so the endpoint tells nobody which tokens exist.
+ * Revokes a refresh or access token the client holds (RFC 7009). A refresh
+ * token ends its grant, also one already replaced: a refresh may be under way
+ * with it. Unknown tokens and tokens of other clients are left alone, and the
+ * answer is the same, so the endpoint tells nobody which tokens exist.
  *
  * @param {GrantDeps} deps - The services, store and clock
  * @param {OAuthClient} client - The authenticated client
@@ -391,12 +402,14 @@ export const revokeQuietly = async (services, id) => {
  */
 export const revokeToken = async (deps, client, form) => {
   const token = required(form.token, 'token');
-  const refresh = await deps.store.findRefresh(token);
+  const held = await deps.store.findRefresh(token);
+  // A token is marked used before it is taken, so one of the two finds it.
+  const used = await deps.store.findUsed('refresh', token);
+  const refresh = held ?? used;
 
   if (refresh) {
     if (refresh.clientId === client.id) {
-      await deps.store.deleteRefresh(token);
-      await revokeQuietly(deps.services, refresh.accessTokenId);
+      await revokeGrant(deps, refresh.grantId);
     }
 
     return;

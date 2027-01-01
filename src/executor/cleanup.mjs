@@ -5,7 +5,12 @@ import { needsCredential } from '#git/credential-wait.mjs';
 
 import { collectCalls } from './catalog.mjs';
 import { FIX_ACCOUNT_DIR, ACCOUNT_DIR } from './constants.mjs';
-import { AccountHoldError, PermanentJobError } from './errors.mjs';
+import { noteRoom } from './disk-room.mjs';
+import {
+  AccountHoldError,
+  DamagedCloneError,
+  PermanentJobError,
+} from './errors.mjs';
 import { errorKind } from './failure-kind.mjs';
 import { requestAgent } from './isolation.mjs';
 import { jailBroke } from './jail-health.mjs';
@@ -119,11 +124,11 @@ export const cleanup = async (runtime, item) => {
     { what: 'remove the scratch directory', jobId },
     () => removeTree(files.scratch)
   );
-  if (runtime.isolated && readsHistory(item.state.job)) {
+  if (readsHistory(item.state.job)) {
     await bestEffort(
       runtime,
       { what: "remove the review's repository", jobId },
-      () => removeHistory(files.dir)
+      () => removeHistory(files.dir, item.state.workspace)
     );
   }
   await bestEffort(
@@ -147,9 +152,22 @@ export const cleanup = async (runtime, item) => {
 };
 
 /**
+ * @param {unknown} error - What stopped a job from starting
+ * @param {FailureKind | undefined} known - What the error or the node tells
+ * @returns {FailureKind} The kind the queue keeps
+ */
+const preparationKind = (error, known) => {
+  if (needsCredential(error)) {
+    return 'git-credentials';
+  }
+  return known ?? (error instanceof PermanentJobError ? 'refused' : 'start');
+};
+
+/**
  * Fails a job that could not be prepared (retryable unless it can never run)
  * and cleans up after it. It keeps its attempt where the node could not start
- * any job: the Git jail does not work, or the agent launcher is away.
+ * any job: the Git jail does not work, or the agent launcher is away. So it
+ * does where the node's clone is damaged.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -166,14 +184,18 @@ export const failPreparation = async (runtime, item, error, kind) => {
   );
 
   const broke = await jailBroke(runtime, error);
-  // Neither says anything about the job, which waits for the node instead.
-  const waits = broke || error instanceof LauncherAway;
+  const full = await noteRoom(runtime, item);
+  const unstarted = full && !permanent ? 'disk' : undefined;
+  // None says anything about the job, which waits for the node instead.
+  const waits =
+    broke ||
+    Boolean(unstarted) ||
+    error instanceof LauncherAway ||
+    error instanceof DamagedCloneError;
   try {
     await runtime.queue.fail(item.id, item.token, {
       error: message,
-      kind: needsCredential(error)
-        ? 'git-credentials'
-        : (kind ?? errorKind(error) ?? (permanent ? 'refused' : 'start')),
+      kind: preparationKind(error, kind ?? errorKind(error) ?? unstarted),
       retryable: !permanent,
       ...((waits || error instanceof AccountHoldError) && {
         usageLimited: { availableAt: runtime.ctx.clock.now() },

@@ -16,8 +16,10 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
-import { ACTIVE_STATES_SQL } from './constants.mjs';
+import { ACTIVE_STATES_SQL, NODE_JOINED } from './constants.mjs';
+import { setValue } from './kv.mjs';
 import { assertTokenLive, revokeNodeTokens } from './tokens.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -144,6 +146,20 @@ export const initialCapabilities = (declared, platform) => {
 export const runsAgents = node =>
   fromJson(node.capabilities, ['agents']).includes('agents');
 
+const appliedJobs = z.object({
+  applied: z.object({ jobs: z.number().int().min(0).max(1000) }),
+});
+
+/**
+ * The number of jobs the dashboard set for a node, as the node says it runs
+ * with it.
+ *
+ * @param {Pick<NodeInfo, 'stats'>} node - The node
+ * @returns {number | undefined} It, when one is in force
+ */
+export const dashboardJobs = node =>
+  appliedJobs.safeParse(node.stats?.nodeLimits).data?.applied.jobs;
+
 /**
  * Maps a `nodes` row.
  *
@@ -172,10 +188,12 @@ const toNode = row => ({
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The node id
+ * @param {{ lock?: boolean }} [options] - Lock the row inside a transaction
  * @returns {Promise<NodeInfo>} The node
  */
-const get = async ({ store }, id) => {
-  const row = await store.get('SELECT * FROM nodes WHERE id = ?', [id]);
+const get = async ({ store }, id, options = {}) => {
+  const lock = options.lock ? forUpdate(store) : '';
+  const row = await store.get(`SELECT * FROM nodes WHERE id = ?${lock}`, [id]);
 
   if (!row) {
     throw notFound(`node ${id} not found`);
@@ -242,6 +260,26 @@ export const lockNodeLeases = async (store, nodeId) => {
 const assertStillAdmitted = async (deps, nodeId, tokenId) => {
   await lockNodeLeases(deps.store, nodeId);
   await assertTokenLive(deps, tokenId);
+};
+
+/**
+ * Writes down that a node was added, in its transaction. When matters: a node
+ * added under the id of a removed one is another node, and what that one ran is
+ * not told to it.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {number} at - When
+ * @param {Record<string, unknown> & { nodeId: string }} node - What the event
+ * says of the node
+ * @returns {Promise<void>}
+ */
+const recordJoin = async (deps, at, node) => {
+  await setValue(deps, {
+    namespace: NODE_JOINED,
+    key: node.nodeId,
+    value: at,
+  });
+  await deps.tx.append('node.joined', { kind: 'node', id: node.nodeId }, node);
 };
 
 /**
@@ -321,11 +359,8 @@ const register = async (deps, input, { tokenId } = {}) => {
          stats, capabilities, platform) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
       [name, ...fields, now, now, data.id, toJson(capabilities), platform]
     );
-    await tx.append(
-      'node.joined',
-      { kind: 'node', id: data.id },
-      { nodeId: data.id, name, role: data.role, capabilities }
-    );
+    const { id: nodeId, role } = data;
+    await recordJoin(deps, now, { nodeId, name, role, capabilities });
   });
 
   return get(deps, data.id);
@@ -365,7 +400,8 @@ const heartbeat = async ({ store, clock }, id, update = {}) => {
  */
 const setDraining = async (deps, id, draining, actor) => {
   await deps.tx.run(async () => {
-    const node = await get(deps, id);
+    // FOR UPDATE: whether this changes anything is told from this read.
+    const node = await get(deps, id, { lock: true });
 
     await deps.store.run('UPDATE nodes SET draining = ? WHERE id = ?', [
       toFlag(draining),
@@ -408,7 +444,8 @@ const setCapabilities = async (deps, id, change, actor) => {
   }
 
   await deps.tx.run(async () => {
-    const node = await get(deps, id);
+    // FOR UPDATE: the whole list is written back, built on this one.
+    const node = await get(deps, id, { lock: true });
     const supported = supportedCapabilities(node.platform);
     const unsupported = enable.filter(
       capability => !supported.includes(capability)

@@ -13,8 +13,10 @@ import { applied, learn, plain, recall } from './recall.mjs';
 import {
   NO_REVIEWER,
   dispatch,
+  noRepairNode,
   otherReviewer,
   retryRepair,
+  reviewerChoice,
 } from './repair-dispatch.mjs';
 import { generate } from './repair-generate.mjs';
 import {
@@ -191,6 +193,7 @@ export async function inspectReplay(request, job) {
   }
   const r = e.repair;
   r.report = report;
+  r.onSatellite ||= Boolean(m.ranOn);
   if (r.cheap && !applied(r)) {
     plain(e, 'Saved answers did not match the replay.');
     return true;
@@ -400,9 +403,13 @@ async function reviewPatch(request, r, job) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    const reviewer = reviewTarget(r);
+    const choose = await reviewerChoice(request, r);
+    const reviewer = choose();
     if (reviewer) {
       await dispatch(request, r, reviewer, true);
+    } else if (!r.cheap && reviewTarget(r)) {
+      // Another writer would throw away an answer that only waits.
+      throw noRepairNode(r.models, 'The repair waits for its review.');
     } else {
       await retryRepair(request, NO_REVIEWER, { rejected: true });
     }

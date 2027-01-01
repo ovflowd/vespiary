@@ -1,22 +1,27 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
-import { fromJson } from '#store/columns.mjs';
+import { recentPool } from '#cluster/pool-reading.mjs';
+import { POOL_REASON } from '#executor/pool/reasons.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
+import { repairHold } from '../ci-repair-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
   NODE_LOSSES,
   OTHER_NODE_WAIT_MS,
 } from '../constants.mjs';
 import { jobSearch } from '../job-search.mjs';
-import { list, runsAgents, runsProviderJobs } from '../nodes.mjs';
+import { list, runsAgents } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
 import { boundToNode } from './job-node.mjs';
+import { LANDING } from './landing-wait.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
+import { hasSlotFor, hasSlots, matching, unmatched } from './node-match.mjs';
 import { possibleTarget } from './node-target.mjs';
+import { runsSomewhere } from './runner-fit.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
@@ -24,36 +29,23 @@ import { possibleTarget } from './node-target.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 
 const USAGE_LIMIT = 'usage limit';
+const NO_ROOM = 'every node disk is almost full';
 
 /**
  * @param {QueueDeps} deps - Queue store
  * @param {Row} candidate - Eligible job
  * @param {boolean} paused - Whether all series are paused
  * @returns {Promise<'review series is paused' | 'review autopilot is paused' |
- * null>} Why the review must wait, or null.
+ * Awaited<ReturnType<typeof repairHold>>>} Why the job must wait, or null.
  */
 export const reviewHold = async (deps, candidate, paused) => {
   const root = await childRoot(deps, candidate);
   if (root?.review_status === 'paused') {
     return 'review series is paused';
   }
-  return root && paused ? 'review autopilot is paused' : null;
-};
-
-/**
- * Only blame a node when every matching executor is blocked.
- * @param {NodeInfo[]} nodes - Live executors
- * @param {Row} row - Queued job
- * @returns {NodeInfo[]} The nodes able to run the job.
- */
-const matching = (nodes, row) => {
-  const labels = /** @type {string[]} */ (fromJson(row.labels, []));
-  return nodes.filter(
-    node =>
-      (!row.node_affinity || node.id === row.node_affinity) &&
-      runsProviderJobs(node.platform, row.provider) &&
-      labels.every(label => node.labels.includes(label))
-  );
+  return root && paused
+    ? 'review autopilot is paused'
+    : repairHold(deps, candidate);
 };
 
 /**
@@ -83,19 +75,10 @@ const NAMED = 5;
  * @returns {Promise<Hold|null>} Why it waits
  */
 const waitsForNode = async (deps, row, { nodes, live }, policy) => {
-  const targets = matching(live, row);
+  const able = matching(live, row);
+  const targets = able.filter(node => hasSlotFor(node, row));
   if (!targets.length) {
-    const node = nodes.find(item => item.id === row.node_affinity);
-    if (row.node_affinity && !node) {
-      return {
-        reason: `waiting for pinned node ${row.node_affinity} to register`,
-      };
-    }
-    if (!node || live.includes(node)) {
-      return null;
-    }
-    const state = runsAgents(node) ? 'is offline' : 'runs no jobs';
-    return { reason: `${node.name} ${state}`, node };
+    return unmatched(row, able, { nodes, live });
   }
   const node = live.length > 1 && targets.length === 1 ? targets[0] : undefined;
   const ready = targets.filter(item => !item.draining);
@@ -105,7 +88,17 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
       node,
     };
   }
-  const reason = await nodeHold(deps, row, ready, {
+  const roomy = ready.filter(
+    item =>
+      recentPool(item.stats?.pool, policy.now)?.reason !== POOL_REASON.disk
+  );
+  if (!roomy.length) {
+    return {
+      reason: node ? `${node.name}'s disk is almost full` : NO_ROOM,
+      node,
+    };
+  }
+  const reason = await nodeHold(deps, row, roomy, {
     ...policy,
     only: node?.name,
   });
@@ -117,10 +110,11 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job
  * @param {NodeInfo[]} nodes - Node heartbeats
+ * @param {ReturnType<typeof offerReader>} [offerOf] - Offers already read
  * @returns {Promise<string | null>} The blocking reason, or null if the job is
  * not stuck.
  */
-export const jobHold = async (deps, id, nodes) => {
+export const jobHold = async (deps, id, nodes, offerOf) => {
   const row = await deps.store.get(
     "SELECT * FROM jobs WHERE id = ? AND state = 'queued'",
     [id]
@@ -136,14 +130,41 @@ export const jobHold = async (deps, id, nodes) => {
     row,
     { nodes, live: liveNodes(nodes, now) },
     {
-      offerOf: offerReader(deps),
+      offerOf: offerOf ?? offerReader(deps),
       hookedOn: hookReader(deps),
       accounts,
       fallbacks,
       now,
+      runs: runsSomewhere.bind(null, deps),
     }
   );
   return hold?.reason ?? null;
+};
+
+/**
+ * Whether a satellite that did not write the reviewed work could take its
+ * review now. One that wrote it, or could not run the job, is nothing to wait
+ * for.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Queued review
+ * @param {{nodes:NodeInfo[],offerOf:ReturnType<typeof offerReader>,nodeId:string,now:number,authors:Set<string>}} asked
+ * Heartbeats and offers, the node that asks, the time and who wrote the work
+ * @returns {Promise<boolean>} Whether another node could take it
+ */
+export const hasOtherNode = async (deps, row, asked) => {
+  const { nodes, offerOf, nodeId, now, authors } = asked;
+  const others = matching(liveNodes(nodes, now), row).filter(
+    node =>
+      node.id !== nodeId &&
+      !(node.role === 'satellite' && authors.has(node.id)) &&
+      !node.draining &&
+      hasSlots(node)
+  );
+  if (!others.length) {
+    return false;
+  }
+  const hold = await jobHold(deps, String(row.id), others, offerOf);
+  return !hold;
 };
 
 /**
@@ -251,7 +272,8 @@ export async function holds(deps, nodes, query = {}) {
   const fleet = { nodes, live: liveNodes(nodes, now) };
   const { review, fallbacks } = await deps.settings.get('swarm');
   const limits = await providerLimits(deps, now);
-  const policy = { ...limits, now, fallbacks };
+  const runs = runsSomewhere.bind(null, deps);
+  const policy = { ...limits, now, fallbacks, runs };
   const waiting = [];
   for (const row of rows) {
     const hold = await holdReason(deps, row, fleet, {
@@ -293,13 +315,16 @@ const queuedRows = async (deps, query) => {
   }
   const { where, params } = whereClause([
     ["state = 'queued'"],
+    // Waiting for a landing is what was asked for, not a hold to act on.
+    ["COALESCE(followup_wait_for, '') <> ?", LANDING],
     project ? ['project_id = ?', project.id] : null,
     inProjects('project_id', query.projectIds),
     jobSearch(query.q),
   ]);
   return deps.store.all(
-    `SELECT id, title, project_id, kind, mode, parent_id, review_root, labels,
-      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
+    `SELECT id, title, project_id, kind, mode, created_by, parent_id, review_root, labels,
+      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at,
+      created_at
       FROM jobs ${where}`,
     params
   );

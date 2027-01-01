@@ -17,9 +17,15 @@ import {
 import { configured, supportedProperties } from './controls.mjs';
 import { recordWrapper, beginFinishing } from './job-end.mjs';
 import { newTrackedJob, readPid, resetAttempt } from './job-files.mjs';
-import { askToLaunch } from './launcher-health.mjs';
+import { noteFailedStart } from './launch-breaker.mjs';
+import {
+  askToLaunch,
+  LaunchBlocked,
+  LauncherAway,
+} from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
 import { jobCpu } from './limits.mjs';
+import { limitsInForce } from './node-limits.mjs';
 import {
   POOL_SLICE,
   startIsolatedLimits,
@@ -31,6 +37,7 @@ import { assertServer } from './provider-server.mjs';
 import { watchResources } from './resource-events.mjs';
 import { freshState, saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
+import { reclaiming } from './worktree-use.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /**
@@ -129,6 +136,11 @@ const startIsolated = async (runtime, item, env, cpu) => {
    * @returns {Promise<string | undefined>} The key it signs its status with
    */
   const beforeStart = async agent => {
+    if (agent.problem) {
+      throw new LaunchBlocked(
+        `the job's wrapper cannot start on this node: ${agent.problem}. \`vespiary doctor\` there says what to fix`
+      );
+    }
     if (agent.uid !== flags.agentUid) {
       flags.ready = false;
       throw unavailable(
@@ -249,6 +261,7 @@ const startWrapper = async (
  */
 const startPrepared = async (runtime, item, prepared) => {
   const executor = await runtime.ctx.services.settings.get('executor');
+  const { limits } = await limitsInForce(runtime.ctx);
   const launcher = await chooseLauncher(runtime, executor, prepared.env);
   const { queue } = runtime;
   const { job, attempt } = item.state;
@@ -292,7 +305,7 @@ const startPrepared = async (runtime, item, prepared) => {
   await saveState(runtime.paths, item);
   item.pid = await startWrapper(runtime, item, {
     launcher,
-    limits: executor.limits,
+    limits,
     env: prepared.env,
   });
   await watchResources(item);
@@ -346,6 +359,19 @@ const markStarted = async (runtime, item, prepared) => {
 };
 
 /**
+ * Whether how this node is set up stopped a launch, or its wrapper did not
+ * start. A launcher that is away stops the node's leasing by itself.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {unknown} error - What stopped it
+ * @returns {boolean} True when it counts against the node
+ */
+const failedToStart = (item, error) =>
+  !item.stopping &&
+  (error instanceof LaunchBlocked ||
+    (item.state.phase === 'launched' && !(error instanceof LauncherAway)));
+
+/**
  * Runs a newly leased job: tracks it, prepares it, starts its wrapper and
  * records that it runs. A failure before the wrapper starts fails the lease.
  *
@@ -358,10 +384,18 @@ export const launch = async (runtime, job) => {
   runtime.tracked.set(job.id, item);
   let prepared;
   try {
+    // The janitor may still be deleting folders in this job's worktree.
+    await reclaiming(job.id);
     await assertServer(runtime, job.provider);
     const inputs = await prepare(runtime, item);
     prepared = await startPrepared(runtime, item, inputs);
   } catch (error) {
+    if (failedToStart(item, error)) {
+      // Before the slot frees up, so that no further job is leased into it.
+      const { message } = /** @type {Error} */ (error);
+      const own = error instanceof LaunchBlocked ? undefined : item.id;
+      await noteFailedStart(runtime, message, own);
+    }
     const ending = beginFinishing(runtime, item);
     if (!ending) {
       return;

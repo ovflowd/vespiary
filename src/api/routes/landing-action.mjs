@@ -1,3 +1,4 @@
+import { answerRule } from '#access/answers.mjs';
 import { commandWords, listed, shown } from '#access/sensitive.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { commandText } from '#web/lib/policy-draft.mjs';
@@ -8,8 +9,9 @@ import { commandText } from '#web/lib/policy-draft.mjs';
 
 /**
  * What choosing an option of one decision does that is on the list: adding
- * checks. Those run in every later job, and only an owner's own session may
- * add them, as they came from an agent. An option that lands is not asked
+ * checks, and what this version does not know. Checks run in every later job,
+ * and only an owner's own session may add them, as they came from an agent. An
+ * option that lands is not asked
  * about here: a landing is asked about in `answerDecision`, since the CLI on the
  * server is refused it too.
  *
@@ -21,9 +23,19 @@ import { commandText } from '#web/lib/policy-draft.mjs';
 export const optionAction = async (ctx, decision, label) => {
   const { options } = decisionDetail(decision);
   const action = options.find(option => option.label === label)?.action;
+  const place = {
+    page: `/approvals/${encodeURIComponent(decision.ref)}`,
+    where: 'Approvals',
+  };
 
   if (action?.type !== 'add_checks') {
-    return null;
+    return answerRule(decision, { option: label }).line === 'approvals'
+      ? {
+          line: 'approvals',
+          ...place,
+          sentence: `Choose “${shown(label)}” for ${decision.ref}`,
+        }
+      : null;
   }
 
   const project = await ctx.services.projects.get(action.project);
@@ -36,8 +48,7 @@ export const optionAction = async (ctx, decision, label) => {
 
   return {
     line: 'commands',
-    page: `/approvals/${encodeURIComponent(decision.ref)}`,
-    where: 'Approvals',
+    ...place,
     sessionOnly: true,
     sentence: `Run ${listed(commands)} before every commit in ${shown(project.name)}${setup}`,
   };

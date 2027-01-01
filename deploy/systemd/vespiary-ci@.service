@@ -44,4 +44,4 @@ RestrictSUIDSGID=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 LockPersonality=yes
-InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml -/var/lib/vespiary-runners/config -/var/lib/vespiary-runners/orders
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/run/postgresql -/etc/vespiary/bootstrap.yaml -/var/lib/vespiary-runners/config -/var/lib/vespiary-runners/orders

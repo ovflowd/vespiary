@@ -8,11 +8,12 @@ import { checkEnvironment } from './check-environment.mjs';
 import { XML_LIMIT, compactTests, failuresOf } from './check-evidence.mjs';
 import { checkOutput } from './check-output.mjs';
 import { evidenceOf, judgeTests, readTests } from './check-report.mjs';
+import { seenTests } from './seen-tests.mjs';
 import { checkoutProbe } from './workspace-context.mjs';
 
 /** @import {WrapperRun,Supervisor,AgentIo} from './types.d.ts' */
 /** @import {CheckRun} from './check-report.mjs' */
-/** @typedef {{run:WrapperRun,supervisor:Supervisor,output:AgentIo['output']}} Context */
+/** @typedef {{run:WrapperRun,supervisor:Supervisor,output:AgentIo['output'],gateRound?:number}} Context */
 
 /** Read a path query under the wrapper's supervisor.
  * @param {Context} ctx - Same identity and environment as the checks
@@ -115,9 +116,11 @@ export async function changedFiles(ctx, tests = []) {
 /** Bound both the diagnostic tail and the XML input.
  * @param {Context} ctx - Launch
  * @param {boolean} reader - Whether to collect a report
- * @returns {{report:ReturnType<typeof checkOutput>,capture:(child:ChildProcess)=>void,end:()=>{tail:string,cut:boolean,xml:string,oversize:boolean}}} Output handlers */
-function captureOutput({ run: { spec }, output }, reader) {
+ * @returns {{report:ReturnType<typeof checkOutput>,seen?:ReturnType<typeof seenTests>,capture:(child:ChildProcess)=>void,end:()=>{tail:string,cut:boolean,xml:string,oversize:boolean}}} Output handlers */
+function captureOutput({ run, output }, reader) {
+  const { spec } = run;
   const report = checkOutput();
+  const seen = reader ? undefined : seenTests(run.seenMs);
   const limit = XML_LIMIT;
   let tail = '';
   let cut = false;
@@ -128,6 +131,10 @@ function captureOutput({ run: { spec }, output }, reader) {
   const capture = child => {
     child.stdout?.on('data', report.output);
     child.stderr?.on('data', report.error);
+    if (seen) {
+      child.stdout?.on('data', seen.output);
+      child.stderr?.on('data', seen.error);
+    }
     for (const stream of [child.stdout, child.stderr]) {
       stream?.on('data', (/** @type {Buffer} */ chunk) => {
         if (
@@ -149,6 +156,7 @@ function captureOutput({ run: { spec }, output }, reader) {
   return {
     capture,
     report,
+    seen,
     /** @returns {{tail:string,cut:boolean,xml:string,oversize:boolean}} Complete output or empty XML on overflow */
     end: () => ({
       tail,
@@ -161,7 +169,84 @@ function captureOutput({ run: { spec }, output }, reader) {
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ChildExit } from './types.d.ts' */
 /** @import { Tests } from './check-report.mjs' */
+/** @import { Slow } from './check-evidence.mjs' */
 /** @typedef {{record:CheckRun,exit:ChildExit,report:ReturnType<typeof checkOutput>,tail:string,cut:boolean}} Attempt */
+
+/** @param {CheckRun} record - Check evidence
+ * @param {ChildExit} result - Process outcome
+ * @param {Supervisor} supervisor - Run controls
+ * @returns {string} Reason for the failure */
+export function checkOutcome(record, result, supervisor) {
+  return record.state === 'blocked'
+    ? 'new failure or incomplete test report'
+    : String(
+        result.spawnError ?? result.code ?? result.signal ?? supervisor.reason
+      );
+}
+
+/** @param {CheckRun[]} runs - Attempts of the job
+ * @returns {boolean} Whether the wrapper's status has room for them */
+const fits = runs => Buffer.byteLength(JSON.stringify(runs)) <= 950000;
+
+/** @param {CheckRun[]} runs - Attempts of the job, which lose what was seen if they do not fit
+ * @returns {boolean} Whether they fit now */
+function fitsWithoutSeen(runs) {
+  if (fits(runs)) {
+    return true;
+  }
+  for (const run of runs) {
+    delete run.seen;
+  }
+  return fits(runs);
+}
+
+/** What was only seen gives way first, that of every attempt, and then the times.
+ * Both leave the reports that decide alone.
+ * @param {CheckRun[]} runs - Attempts of the job
+ * @returns {boolean} Whether they fit, maybe without the slow tests */
+function fitted(runs) {
+  if (fitsWithoutSeen(runs)) {
+    return true;
+  }
+  if (!runs.some(run => run.slow)) {
+    return false;
+  }
+  for (const run of runs) {
+    delete run.slow;
+  }
+  return fits(runs);
+}
+
+/** Keep what the report of a run says, or all of it is left out.
+ * @param {CheckRun[]} runs - Earlier attempts
+ * @param {CheckRun} record - This one
+ * @param {{xml:string,oversize:boolean}} output - Its report
+ * @param {{reader:'node'|'junit',place:Parameters<typeof readTests>[3]}} how - Format and context */
+function keepReport(runs, record, { xml, oversize }, { reader, place }) {
+  /** @type {Slow} */
+  let slow = [];
+  const tests = readTests(xml, reader, record.code, {
+    ...place,
+    /** A result count overflow uses the same fallback as a byte overflow. */
+    overLimit: () => {
+      record.oversize = true;
+    },
+    /** @param {Slow} found - Slowest tests */
+    slow: found => {
+      slow = found;
+    },
+  });
+  record.compact = tests && compactTests(tests);
+  if (record.compact && slow.length) {
+    record.slow = slow;
+  }
+  // Too big to keep is not the same as a report that nobody can read.
+  if (!fitted([...runs, record]) || oversize) {
+    delete record.compact;
+    delete record.slow;
+    record.oversize = true;
+  }
+}
 
 /** Measure every attempt, keeping legacy fingerprints independent of timings.
  * @param {Context} ctx - Launch and streams
@@ -169,14 +254,12 @@ function captureOutput({ run: { spec }, output }, reader) {
  * @param {boolean} target - Before the agent, or a target check job
  * @returns {Promise<Attempt>} Result and diagnostics
  */
-async function execute({ run, supervisor, output }, index, target) {
+async function execute(ctx, index, target) {
+  const { run, supervisor, output, gateRound } = ctx;
   const { spec } = run;
   const { argv, reader, env } = commandInputs(run, index);
   const [command, ...args] = argv;
-  const { capture, report, end } = captureOutput(
-    { run, supervisor, output },
-    Boolean(reader)
-  );
+  const { capture, report, seen, end } = captureOutput(ctx, Boolean(reader));
   output.write(
     `${(spec.gate ? '[vespiary] gate ' : '') + JSON.stringify(argv)}\n`
   );
@@ -192,6 +275,8 @@ async function execute({ run, supervisor, output }, index, target) {
     },
     capture
   );
+  // Reading along is no part of the check, and only its end can wait for it.
+  const tookMs = performance.now() - start - (seen?.heldUpMs() ?? 0);
   /** @param {string} value - Whole diagnostic
    * @returns {string} Masked text */
   const mask = value =>
@@ -199,35 +284,25 @@ async function execute({ run, supervisor, output }, index, target) {
   /** @type {CheckRun} */
   const record = {
     index,
+    gateRound,
     base: spec.checkBase,
     commandId: hash('sha256', JSON.stringify(argv)),
     command: mask(JSON.stringify(argv)).slice(0, 250),
-    durationMs: Math.round(performance.now() - start),
+    durationMs: Math.max(0, Math.round(tookMs)),
     code: exit.code,
     reason: stopReason(supervisor, exit),
   };
   const runs = (run.checkRuns ??= []);
   const { xml, tail, cut, oversize } = end();
   if (reader && record.reason === 'exit') {
-    const tests = readTests(xml, reader, exit.code, {
-      cwd: spec.cwd,
-      mask,
-      tmp: env.TMPDIR,
-      /** A result count overflow uses the same fallback as a byte overflow. */
-      overLimit: () => {
-        record.oversize = true;
-      },
-    });
-    record.compact = tests && compactTests(tests);
-    // Too big to keep is not the same as a report that nobody can read.
-    if (
-      oversize ||
-      Buffer.byteLength(JSON.stringify([...runs, record])) > 950000
-    ) {
-      delete record.compact;
-      record.oversize = true;
-    }
+    const place = { cwd: spec.cwd, mask, tmp: env.TMPDIR };
+    keepReport(runs, record, { xml, oversize }, { reader, place });
   }
+  if (seen && record.reason === 'exit') {
+    record.seen = seen.end(record.code, { cwd: spec.cwd, mask });
+    fitsWithoutSeen([...runs, record]);
+  }
+  run.seenMs = (run.seenMs ?? 0) + (seen?.spentMs() ?? 0);
   if (target) {
     record.state = 'target';
   }

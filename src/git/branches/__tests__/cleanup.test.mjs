@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { git, gitTry } from '#executor/git.mjs';
@@ -19,14 +20,19 @@ import {
   recoverable,
 } from '#git/branches/archive.mjs';
 import { cleanup, sweepBranches } from '#git/branches/cleanup.mjs';
+import { watchPush } from '#git/branches/ownership.mjs';
 import { batchSize } from '#git/branches/plan.mjs';
 import { pending } from '#git/ci/replaced.mjs';
-import { cleanupDestination } from '#git/github-repository.mjs';
+import {
+  cleanupDestination,
+  githubRepository,
+} from '#git/github-repository.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { finishedWork, saveFinished } from '#git/queue/finished-work.mjs';
 import { registerGitRoutes } from '#git/routes.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
+import { meet } from '#test/meet.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -1020,5 +1026,169 @@ for (const [checkout, expected] of [
     t.clock.advance(3 * DAY_MS);
     const plan = await f.scan();
     assert.equal(reasons(plan).get(work.name), expected);
+  });
+}
+
+for (const driver of DRIVERS) {
+  for (const [kind, look] of [
+    ['approved work', 'the branches are listed'],
+    ['the work of a job', 'the branches are listed'],
+    ['the work of a satellite', 'the branches are listed'],
+    ['the work of a job', 'its branch is looked up'],
+  ]) {
+    it(`keeps the review of ${kind} pushed while ${look} (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const f = await setup(t);
+      const { jobs, nodes, queue } = t.services;
+      await nodes.register({
+        id: 'node',
+        name: 'n',
+        role: 'standalone',
+        version: '1',
+        platform: 'linux',
+      });
+      const { id } = await queue.enqueue(
+        { project: f.project.id, title: 'work', prompt: 'edit' },
+        { by: 'cli' }
+      );
+      const name = `vespiary/${id}`;
+      const { leaseToken } = /** @type {any} */ (
+        await queue.lease({ nodeId: 'node' })
+      );
+      await queue.markRunning(id, leaseToken, { branch: name });
+      const complete = (pushed = true) =>
+        queue.complete(id, leaseToken, {
+          resultSummary: 'done',
+          metadata: {
+            commit: f.sha,
+            baseCommit: f.base,
+            commits: 1,
+            pushed,
+            mergeBranch: name,
+          },
+        });
+      const approved = kind === 'approved work';
+      if (approved) {
+        await complete(false);
+        await t.store.run(
+          "UPDATE jobs SET review_status='approved', review_data=? WHERE id=?",
+          [JSON.stringify({ workId: id, approvedSha: f.sha, history: [] }), id]
+        );
+      }
+      const satellite = kind === 'the work of a satellite';
+      if (satellite) {
+        // Its branch is known from an earlier push of the primary.
+        await t.services.kv.set(
+          'git-created',
+          JSON.stringify([f.project.id, source, name]),
+          { commit: f.base, pushedAt: 1, observedAt: 1 }
+        );
+      }
+      const single = look === 'its branch is looked up';
+      const route = single
+        ? `${root}/branches/${encodeURIComponent(name)}`
+        : `${root}/branches`;
+      const listing = /** @type {any} */ (f.routes[route]);
+      let pushed = false;
+      f.routes[route] = async call => {
+        const answer = single
+          ? { status: 404, body: { message: 'Branch not found' } }
+          : structuredClone(listing(call));
+        if (!pushed) {
+          pushed = true;
+          const note = watchPush(
+            /** @type {any} */ (t.services),
+            { projectId: f.project.id, jobId: id, now: t.clock.now },
+            /** @type {any} */ ({
+              pushProject: { sourceKind: 'git', source },
+              transport: null,
+            })
+          );
+          t.clock.advance(1);
+          if (!satellite) {
+            await note?.(name, f.sha, Date.now());
+          }
+          const job = await jobs.get(id);
+          await (approved
+            ? jobs.recordPush(job, null, { branch: name })
+            : complete());
+        }
+        return answer;
+      };
+      if (single) {
+        const { get } = await githubRepository(
+          /** @type {any} */ (f.ctx),
+          f.project
+        );
+        await get(`/branches/${encodeURIComponent(name)}`).catch(() => null);
+      } else {
+        await f.scan();
+      }
+      assert.ok(pushed);
+      const after = await jobs.get(id);
+      assert.equal(after.autopilot?.status, approved ? 'approved' : 'pending');
+    });
+  }
+}
+
+for (const [driver, when] of DRIVERS.flatMap(name =>
+  ['the first', 'later'].map(order => /** @type {const} */ ([name, order]))
+)) {
+  it(`remembers both of two branches restored at once, ${when} (${driver})`, async context => {
+    await using t = await createTestServices({ driver });
+    const f = await setup(t);
+    const earlier = await f.add();
+    const one = await f.add();
+    const two = await f.add();
+    await f.publish();
+    await f.scan();
+    t.clock.advance(8 * DAY_MS);
+    const plan = await f.scan();
+    await f.scan({ confirm: plan.confirm });
+    f.branches.splice(0);
+    f.routes[graphql] = classic([]);
+    for (const { name } of [earlier, one, two]) {
+      f.routes[`${root}/rules/branches/${encodeURIComponent(name)}`] = {
+        body: [],
+      };
+    }
+    const before = when === 'later' ? [earlier.name] : [];
+    for (const restore of before) {
+      await f.scan({ restore });
+    }
+    // Both read the list before one of them writes it, unless a lock keeps the
+    // second one out.
+    meet(context, t.store, [
+      ['FROM kv', 'git.restored'],
+      ['FROM kv', 'git.restored'],
+    ]);
+    const { get } = t.services.kv;
+    const both = Promise.withResolvers();
+    let read = 0;
+    context.mock.method(
+      t.services.kv,
+      'get',
+      async (/** @type {Parameters<typeof get>} */ ...args) => {
+        const value = await get(...args);
+        if (args[0] === 'git.restored' && !t.store.inTx()) {
+          read += 1;
+          if (read === 2) {
+            both.resolve(undefined);
+          }
+          await Promise.race([both.promise, sleep(1000)]);
+        }
+        return value;
+      }
+    );
+    await Promise.all([
+      f.scan({ restore: one.name }),
+      f.scan({ restore: two.name }),
+    ]);
+    const [key] = await t.services.kv.keys('git.restored');
+    const restored = await get('git.restored', key);
+    assert.deepEqual(
+      Object.keys(restored).toSorted(),
+      [...before, one.name, two.name].toSorted()
+    );
   });
 }

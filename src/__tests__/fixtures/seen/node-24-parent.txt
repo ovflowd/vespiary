@@ -1,0 +1,26 @@
+▶ parent
+  ✔ fine (0.617799ms)
+  ✖ breaks (0.276918ms)
+✖ parent (2.117522ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 111.937136
+
+✖ failing tests:
+
+test at parent/a.test.mjs:2:69
+✖ breaks (0.276918ms)
+  Error: no
+      at TestContext.<anonymous> (file:///work/shop/parent/a.test.mjs:2:98)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1325:25)
+      at Test.start (node:internal/test_runner/test:1191:17)
+      at TestContext.test (node:internal/test_runner/test:382:20)
+      at TestContext.<anonymous> (file:///work/shop/parent/a.test.mjs:2:69)
+      at async Test.run (node:internal/test_runner/test:1332:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)

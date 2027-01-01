@@ -25,8 +25,17 @@ const summaries = new Map([
   ['agent_unit', 'The agent unit is from an earlier release'],
   ['branch.conflict', 'Branch conflicts with its target'],
   ['branch.unsaved', 'Branch not pushed'],
+  ['chat_key', 'Private chats are not encrypted: wrong master key'],
+  ['clone.damaged', 'A git clone is damaged'],
+  ['clone.damaged_works', 'The damaged git clones are sound again'],
+  ['clone.repaired', 'A damaged git clone was repaired'],
+  ['empty_store', 'This may be the wrong database'],
+  ['executor.disk_full', 'No jobs start: the disk is almost full'],
+  ['executor.disk_full_works', 'The disk has room again'],
   ['executor.git_sandbox', 'No jobs start: the Git sandbox does not work'],
   ['executor.git_sandbox_works', 'The Git sandbox works again'],
+  ['executor.launch', 'No jobs start: a node cannot launch them'],
+  ['executor.launch_works', 'Jobs start again'],
   ['git_version', 'Git is missing or too old'],
   ['home', "Access of jobs to the daemon's files"],
   ['hooks', 'Security hooks need repair'],
@@ -72,6 +81,9 @@ const recoveries = new Map([
   ['runner.recovered', 'runner.down'],
   ['updates.security.resolved', 'updates.security'],
   ['executor.git_sandbox_works', 'executor.git_sandbox'],
+  ['executor.disk_full_works', 'executor.disk_full'],
+  ['executor.launch_works', 'executor.launch'],
+  ['clone.damaged_works', 'clone.damaged'],
 ]);
 
 /** Alerts about one lasting condition, whatever their text says this time. */
@@ -79,12 +91,14 @@ const conditions = new Set([...recoveries.values(), ...screenStates.keys()]);
 
 /** Keep legacy diagnostics out of human-facing labels.
  * @param {unknown} value - Producer message
- * @returns {string} The message without ids and job prefix, with hashes
+ * @param {number} [shown] - How many of an id's last characters stay
+ * @returns {string} The message without a job prefix, with ids and hashes
  * shortened.
  */
-const readable = value =>
+const readable = (value, shown = 6) =>
   String(value ?? '')
-    .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, '')
+    .replace(/^Job\s+j_[a-z0-9]{20,}\s*:\s*/i, '')
+    .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, id => id.slice(id.length - shown))
     .replaceAll(/\b[\da-f]{40,64}\b/gi, sha => sha.slice(0, 7))
     .replace(/^Job\s*:\s*/, '')
     .trim();
@@ -141,6 +155,15 @@ function titleOf(kind, message) {
     : cutText(message, TITLE_CHARS, { where: 'the alert says it all' });
 }
 
+/** What tells one alert of a kind from another. It leaves ids out, as the keys
+ * of alerts did before titles kept a part of them.
+ * @param {string} kind - Producer
+ * @param {Record<string,unknown>} data - Producer fields
+ * @returns {{} | undefined} The title without ids
+ */
+const identityOf = (kind, data) =>
+  data.alertTitle ?? titleOf(kind, readable(data.text, 0));
+
 /** Normalize before persistence so bus and history consumers see the same fields.
  * @param {Subject|null} subject - Event reference
  * @param {Record<string,unknown>} data - Producer fields
@@ -168,7 +191,7 @@ export function structuredAlert(subject, data) {
       kind,
       ref,
       data.accountId,
-      data.status ?? (conditions.has(kind) ? kind : title),
+      data.status ?? (conditions.has(kind) ? kind : identityOf(kind, data)),
     ]),
     ...(recovered ? { resolves: recovered } : {}),
   };

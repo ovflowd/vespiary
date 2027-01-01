@@ -33,11 +33,14 @@ import {
   reportPreview,
 } from './job-read.mjs';
 import { tree, setStack } from './job-relations.mjs';
+import { forgetDeleted } from './job-search.mjs';
 import {
   checkJobs,
   deleteJobRows,
   jobDigest,
+  knowsAny,
   removeSchema,
+  wasDeleted,
 } from './job-set.mjs';
 import {
   independentReview,
@@ -427,6 +430,7 @@ const removeOne = async (deps, id, actor, options) => {
  * readFile, readResult: typeof readResult, reportPreview: typeof reportPreview,
  * progress: typeof progress, unacked: typeof unacked, ack: typeof ack, preview:
  * typeof preview, remove: typeof remove, removeOne: typeof removeOne,
+ * wasDeleted: typeof wasDeleted, forgetDeleted: typeof forgetDeleted, knowsAny: typeof knowsAny,
  * recordPush: typeof recordPush, recordPullState: typeof recordPullState,
  * hasPull: typeof hasPull }>} The job
  * operations bound to these dependencies.
@@ -465,6 +469,9 @@ export const createJobsService = (deps, { projects }) =>
       preview,
       remove,
       removeOne,
+      wasDeleted,
+      forgetDeleted,
+      knowsAny,
       recordPush,
       recordPullState,
       hasPull,

@@ -259,6 +259,56 @@ it('keeps a late personal message with the orchestrator and tells only other peo
   assert.equal(count, 0);
 });
 
+it('returns an answered hand-off to the orchestrator, never to the person again', async () => {
+  const { requests } = t.services;
+  const posted = await requests.post({
+    text: 'Which name do you prefer?',
+    source: 'mcp',
+    fromLabel: 'agent',
+  });
+  await requests.handOff(posted.id, 'A person knows', {
+    by: 'token:orchestrator',
+  });
+  await requests.reply(posted.id, 'The short one', {
+    by: 'Owner',
+    agentOnly: false,
+  });
+  t.clock.advance(3_600_000);
+  await requests.checkStale();
+  const later = await requests.get(posted.id);
+  assert.equal(later.waitingOn, 'agent');
+  assert.equal(later.status, 'open');
+});
+
+it('returns a hand-off that was routed to a person at once, and every later word of theirs', async () => {
+  const { requests } = t.services;
+  const posted = await requests.post({
+    text: 'May I delete the old branch?',
+    source: 'mcp',
+    fromLabel: 'token:orchestrator',
+  });
+  assert.equal(posted.waitingOn, 'human');
+  const announced = () =>
+    t.store.all(
+      "SELECT 1 FROM events WHERE type='request.escalated' AND subject_id=?",
+      [posted.id]
+    );
+  await requests.handOff(posted.id, 'The orchestrator asks.', {
+    by: 'token:orchestrator',
+  });
+  // Its posting already told them.
+  const told = await announced();
+  assert.deepEqual(told, []);
+  const person = { by: 'Owner', agentOnly: false };
+  await requests.reply(posted.id, 'Yes', person);
+  const first = await requests.get(posted.id);
+  assert.equal(first.waitingOn, 'agent');
+  await requests.reply(posted.id, 'No, wait', person);
+  const second = await requests.get(posted.id);
+  assert.equal(second.waitingOn, 'agent');
+  assert.ok(Number(second.revision) > Number(first.revision));
+});
+
 it('gives back messages an earlier version took from the orchestrator', async () => {
   const { people, requests } = t.services;
   const owner = await people.create({ name: 'Robin', roles: ['owner'] });

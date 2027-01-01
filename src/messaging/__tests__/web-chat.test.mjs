@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { basename, join } from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { besideDaemon } from '#test/beside.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { storeNewerChat } from '#test/newer-chat.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { webHeaders } from '../../api/auth/__tests__/session-case.mjs';
 import {
   REQUEST_MESSAGE_NAMESPACE,
   WEB_CHANNEL_ID,
@@ -22,6 +22,7 @@ import { deliverInbox } from '../notification-delivery.mjs';
 import { validateMessagingSettings } from '../platforms/index.mjs';
 import {
   channelsWithWeb,
+  dropUnknownUploads,
   pruneWebChat,
   webChatOn,
   webUploadDir,
@@ -77,7 +78,7 @@ const signIn = async (name, person = {}) => {
   return {
     id,
     headers: {
-      cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+      ...webHeaders(d.services, session.sessionId),
       origin: ORIGIN,
     },
   };
@@ -87,15 +88,14 @@ const signIn = async (name, person = {}) => {
  * Marks rows as stored before access metadata existed.
  * @param {string} personId - Thread owner
  */
-const makeLegacy = personId => {
-  const db = new DatabaseSync(join(d.home, 'vespiary.db'));
-  try {
-    db.prepare(
-      'UPDATE web_chat_messages SET required_projects = NULL WHERE person_id = ?'
-    ).run(personId);
-  } finally {
-    db.close();
-  }
+const makeLegacy = async personId => {
+  await besideDaemon(join(d.home, 'vespiary.db'), db =>
+    db
+      .prepare(
+        'UPDATE web_chat_messages SET required_projects = NULL WHERE person_id = ?'
+      )
+      .run(personId)
+  );
 };
 
 /**
@@ -895,7 +895,7 @@ describe('dashboard chat', () => {
     assert.equal(back.body.readId, answer.id, 'never moves back');
   });
 
-  it('asks another owner, never the sender, to act on an unanswered message', async () => {
+  it('tells another owner, never the sender, that a message waits, and opens none of it', async () => {
     const sender = await signIn('Sender', { roles: ['owner'] });
     const other = await signIn('Other', { roles: ['owner'] });
     await send(sender.headers, 'POST', '/messages', {
@@ -921,7 +921,8 @@ describe('dashboard chat', () => {
 
       return {
         bell: inbox.body.items.some(
-          (/** @type {any} */ item) => item.path === `/requests/${request.id}`
+          (/** @type {any} */ item) =>
+            item.title === request.title && item.path === '/requests'
         ),
         badge: status.body.requests.waitingForHuman,
       };
@@ -929,7 +930,7 @@ describe('dashboard chat', () => {
     const mine = await asked(sender.headers);
     const theirs = await asked(other.headers);
     assert.deepEqual(mine, { bell: false, badge: 0 });
-    assert.deepEqual(theirs, { bell: true, badge: 1 });
+    assert.deepEqual(theirs, { bell: true, badge: 0 });
     await d.services.requests.close(request.id, { by: 'test' });
   });
 
@@ -1027,6 +1028,10 @@ describe('dashboard chat', () => {
       await d.services.webChat.upload(owner.id, upload.body.id)
     );
     assert.ok(request.text.includes(stored.path), 'stored once, not twice');
+    assert.ok(
+      basename(stored.path).startsWith(`${owner.id}.`),
+      'the name says whose it is'
+    );
   });
 
   it('refuses a file over the attachment limit before reading it', async () => {
@@ -1049,7 +1054,7 @@ describe('dashboard chat', () => {
     }
   });
 
-  it('deletes unsent uploads and files nobody knows', async () => {
+  it('deletes unsent uploads, and files nobody knows after the retention', async () => {
     const owner = await signIn('Pia', { roles: ['owner'] });
     const { upload, stored } = await uploadPng(owner, 'pixel.png');
     const stray = join(webUploadDir(d.daemon.ctx.paths), 'stray.png');
@@ -1066,19 +1071,19 @@ describe('dashboard chat', () => {
 
     const later = Date.now() + 2 * 3_600_000;
     const messaging = await d.services.settings.get('messaging');
-    await pruneWebChat(
-      {
-        services: d.services,
-        paths: d.daemon.ctx.paths,
-        clock: { now: () => later },
-        log: d.daemon.ctx.log,
-      },
-      messaging
-    );
+    const at = (/** @type {number} */ now) => ({
+      ...d.daemon.ctx,
+      clock: { ...d.daemon.ctx.clock, now: () => now },
+    });
+    await pruneWebChat(at(later), messaging);
 
     const forgotten = await d.services.webChat.upload(owner.id, upload.body.id);
     assert.equal(forgotten, null);
     await assert.rejects(stat(stored.path), { code: 'ENOENT' });
+    await dropUnknownUploads(at(later));
+    const kept = await readFile(stray);
+    assert.deepEqual(kept, PNG);
+    await dropUnknownUploads(at(later + 90 * 24 * 3_600_000));
     await assert.rejects(readFile(stray), { code: 'ENOENT' });
   });
 
@@ -1298,7 +1303,7 @@ describe('dashboard chat', () => {
     const listen = async headers => {
       const controller = new AbortController();
       const response = await d.httpFetch('/api/v1/events', {
-        headers: { cookie: headers.cookie ?? '' },
+        headers,
         signal: controller.signal,
       });
       let text = '';
@@ -1363,21 +1368,14 @@ describe('dashboard chat with chat settings of a newer version', () => {
     const path = join(daemon.home, 'vespiary.db');
     /**
      * @param {string} sql - A statement to run past the services
-     * @returns {Record<string, SQLOutputValue>[]}
+     * @returns {Promise<Record<string, SQLOutputValue>[]>}
      */
-    const query = sql => {
-      const db = new DatabaseSync(path);
-      try {
-        return db.prepare(sql).all();
-      } finally {
-        db.close();
-      }
-    };
+    const query = sql => besideDaemon(path, db => db.prepare(sql).all());
     /** Waits for a whole pruning pass that starts after this call. */
     const pruned = async () => {
       for (const id of ['r_1', 'r_2']) {
         await kv.set(REQUEST_MESSAGE_NAMESPACE, id, {});
-        query(
+        await query(
           `UPDATE kv SET updated_at = 1 WHERE namespace = '${REQUEST_MESSAGE_NAMESPACE}'`
         );
         await waitUntil(async () => {
@@ -1386,7 +1384,7 @@ describe('dashboard chat with chat settings of a newer version', () => {
         });
       }
     };
-    storeNewerChat(path, { web: { retentionDays: 3650 } });
+    await storeNewerChat(path, { web: { retentionDays: 3650 } });
     settings.invalidate();
     await chat.hub()?.reconcile();
     const { id: personId } = await people.create({ name: 'Ana' });
@@ -1396,15 +1394,17 @@ describe('dashboard chat with chat settings of a newer version', () => {
       kind: 'text',
       text: 'keep me',
     });
-    query('UPDATE web_chat_messages SET created_at = 1');
+    await query('UPDATE web_chat_messages SET created_at = 1');
     const messages = 'SELECT id FROM web_chat_messages';
 
     await pruned();
-    assert.equal(query(messages).length, 1);
+    const kept = await query(messages);
+    assert.equal(kept.length, 1);
 
     await settings.update('messaging', {}, { replace: true });
     await pruned();
-    assert.equal(query(messages).length, 0);
+    const left = await query(messages);
+    assert.equal(left.length, 0);
   });
 });
 

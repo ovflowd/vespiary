@@ -25,7 +25,7 @@ import { ADMIN, ORCHESTRATOR, ORCHESTRATOR_OR_AGENT, READ } from '../roles.mjs';
 /** @import { Operation } from '../types.d.ts' */
 
 const ACCEPTS =
-  ' Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation newer than the request and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.';
+  ' Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation that still counts and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.';
 
 /**
  * Approving, denying and cancelling share their shape.
@@ -149,7 +149,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'List approvals',
     description:
-      'By state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for, and `approveDenied` why nobody can approve a file edit that does not show its change. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.',
+      'By state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `serverFiled` says that Vespiary filed it itself, and an answered one carries `answered`: `how` the answer was given and, when a person gave it, `person`. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for. `changesProtected` names, as `path`, a file of that work which decides how work is checked; a null `path` means that could not be checked. `approveDenied` why nobody can approve a file edit that does not show its change. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.',
     roles: READ,
     projects: 'scoped',
     query: approvalsQuery,
@@ -196,7 +196,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation of the last ten minutes covers the batch. The review action with `reviewChoice: land` takes `manage` in each project and a dashboard session with a passkey confirmation newer than the selected requests, and queues the accepted commits for checks.',
+      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation that still counts covers the batch, or a person’s own token as for one. The review action is for stuck reviews only. With `reviewChoice: land` it takes `manage` in each project and a dashboard session with a passkey confirmation that still counts, and queues the accepted commits for checks.',
     roles: ADMIN,
     action: 'approve',
     person: 'may `steer` in the project',
@@ -266,7 +266,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Answer a decision by choosing an option',
     description:
-      'Answers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, one that adds checks an owner’s. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
+      'Answers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, or a person’s own token with `approve` and `steer` in its list for work that person did not ask for; one that adds checks an owner’s session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
     roles: ADMIN,
     projects: 'scoped',
     params: refParams,

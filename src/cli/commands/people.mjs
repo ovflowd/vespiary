@@ -64,7 +64,8 @@ const checkRoles = roles => {
 };
 
 /**
- * A person's chat identities as `platform:id` words.
+ * A person's chat identities as `platform:id` words, marking those that cannot
+ * approve from chat. A server from before proofs marks none.
  *
  * @param {any} row - The person
  * @returns {string} The identities, space-separated
@@ -73,6 +74,9 @@ const identitiesCell = row =>
   Object.entries(row.identities)
     .flatMap(([platform, ids]) =>
       /** @type {string[]} */ (ids).map(id => `${platform}:${id}`)
+    )
+    .map(key =>
+      row.provenIdentities?.includes(key) === false ? `${key} (unproven)` : key
     )
     .join(' ');
 
@@ -244,7 +248,7 @@ const registerAdd = (io, people) => {
     )
     .option(
       '--identity <platform:id>',
-      'chat identity, e.g. telegram:123456 (repeatable)',
+      'chat identity, e.g. telegram:123456 (repeatable; on the server only)',
       identityArg
     )
     .option('--prefer-dm', 'accepted for older scripts, has no effect')

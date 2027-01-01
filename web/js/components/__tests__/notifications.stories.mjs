@@ -512,7 +512,7 @@ const longProject = {
 
 const destinations = [
   ['ci', '/queue', 'View CI failure', 'Production build failed'],
-  ['security', '/security', 'View security alert', 'Dependency advisory'],
+  ['security', '/system', 'View security alert', 'Dependency advisory'],
   ['approval', '/approvals', 'Review approval', 'Approve emergency rollout'],
   ['request', '/requests/one', 'View request', 'Choose a release branch'],
   ['job', '/jobs/j_1', 'Open job', 'Publish release binaries'],
@@ -564,6 +564,7 @@ const layoutItems = destinations.map(([kind, path, , title], index) => {
         name: longProject.name,
         sha: 'abc123',
         url: 'https://example.org/runs/1',
+        steps: ['s_1'],
       },
     }),
     ...(kind === 'activity' && { history: [{ ...item, key: 'earlier' }] }),

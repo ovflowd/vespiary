@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { CONFIRMED_MS } from '#access/sensitive.mjs';
+import { DEFAULT_CONFIRM_MINUTES } from '#config/constants.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
+import { forUpdate } from '#store/sql.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -46,7 +49,245 @@ const raceFirstPasskeys = async (t, owners) => {
     .toSorted();
 };
 
+/** @typedef {Awaited<ReturnType<typeof createTestServices>>} Services */
+
+/**
+ * Runs `change` and keeps its transaction open.
+ *
+ * @param {Services} t - The services
+ * @param {() => Promise<unknown>} change - What to do in it
+ * @returns {Promise<() => Promise<void>>} Commits it
+ */
+const holdOpen = async (t, change) => {
+  const changed = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const finished = t.store.tx(async () => {
+    await change();
+    changed.resolve(undefined);
+    await release.promise;
+  });
+  await Promise.race([changed.promise, finished]);
+
+  return async () => {
+    release.resolve(undefined);
+    await finished;
+  };
+};
+
+/**
+ * Holds a session's row while `first` and then `second` get under way, so that
+ * both run at once when it is let go.
+ *
+ * @param {Services} t - The services
+ * @param {string} sessionId - Whose row
+ * @param {[() => Promise<unknown>, () => Promise<unknown>]} both - The two
+ * @returns {Promise<PromiseSettledResult<unknown>[]>} How each ended
+ */
+const atOnce = async (t, sessionId, [first, second]) => {
+  const commit = await holdOpen(t, () =>
+    t.store.get(
+      `SELECT id_hash FROM web_sessions WHERE id_hash = ?${forUpdate(t.store)}`,
+      [hash('sha256', sessionId)]
+    )
+  );
+  const one = Promise.allSettled([first()]);
+  await sleep(100);
+  const two = Promise.allSettled([second()]);
+  await sleep(100);
+  await commit();
+  const ended = await Promise.all([one, two]);
+
+  return ended.flat();
+};
+
+/**
+ * Two owners; the first holds the passkeys `cred-1` and `cred-2`, both just
+ * used.
+ *
+ * @param {Services} t - The services
+ * @returns {Promise<{ ana: string, bob: string }>} Their ids
+ */
+const twoPasskeys = async t => {
+  const { people, webSessions } = t.services;
+  const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+  const bob = await people.create({ name: 'Bob', roles: ['owner'] });
+
+  for (const id of ['cred-1', 'cred-2']) {
+    await webSessions.addCredential({
+      id,
+      userLabel: id,
+      personId: ana.id,
+      publicKey: new Uint8Array([1]),
+    });
+    await webSessions.touchCredential(id, 1);
+  }
+
+  return { ana: ana.id, bob: bob.id };
+};
+
 for (const driver of DRIVERS) {
+  describe(`web sessions and passkeys changed at once (${driver})`, () => {
+    /** @type {Services} */
+    let t;
+    /** @type {string} */
+    let ana;
+    /** @type {string} */
+    let bob;
+    const ttlMs = 60_000;
+
+    beforeEach(async () => {
+      t = await createTestServices({ driver });
+      ({ ana, bob } = await twoPasskeys(t));
+    });
+    afterEach(() => t.cleanup());
+
+    /**
+     * Signs in with a passkey.
+     *
+     * @param {string} credentialId - Which
+     * @param {string} [previous] - The session the browser still had
+     * @returns {Promise<string>} The new session's id
+     */
+    const signIn = async (credentialId, previous) => {
+      const session = await t.services.webSessions.create({
+        credentialId,
+        previous,
+        ttlMs,
+      });
+
+      return session.sessionId;
+    };
+
+    for (const [what, change] of /** @type {const} */ ([
+      ['removed', () => t.services.webSessions.removeCredential('cred-2')],
+      [
+        'moved',
+        () =>
+          t.services.webSessions.updateCredential('cred-2', { personId: bob }),
+      ],
+    ])) {
+      it(`takes no confirmation from a passkey that is being ${what}`, async () => {
+        const session = await signIn('cred-1');
+        const commit = await holdOpen(t, change);
+        const confirming = t.services.webSessions.confirm(session, {
+          personId: ana,
+          credentialId: 'cred-2',
+          ttlMs,
+        });
+        await sleep(100);
+        await commit();
+        const confirmed = await confirming;
+        assert.equal(confirmed, null);
+      });
+    }
+
+    it('takes no sign-in with a passkey that is being removed', async () => {
+      const commit = await holdOpen(t, () =>
+        t.services.webSessions.removeCredential('cred-2')
+      );
+      const refused = assert.rejects(signIn('cred-2'), {
+        code: 'E_UNAUTHENTICATED',
+      });
+      await sleep(100);
+      await commit();
+      await refused;
+    });
+
+    it('takes no sign-in with a passkey that was removed since it was checked', async () => {
+      const session = await signIn('cred-1');
+      await t.services.webSessions.removeCredential('cred-2');
+
+      await assert.rejects(signIn('cred-2', session), {
+        code: 'E_UNAUTHENTICATED',
+      });
+      const left = await t.services.webSessions.list();
+      assert.equal(left.length, 1);
+    });
+
+    for (const [what, remove] of /** @type {const} */ ([
+      ['passkey', () => t.services.webSessions.removeCredential('cred-1')],
+      ['person', () => t.services.people.remove(ana)],
+    ])) {
+      it(`removes a ${what} while its browser signs in again`, async () => {
+        const session = await signIn('cred-1');
+        const [removed, signedIn] = await atOnce(t, session, [
+          remove,
+          () => signIn('cred-1', session),
+        ]);
+        assert.equal(removed?.status, 'fulfilled');
+        // It may find its passkey gone, but neither may wait for the other.
+        assert.notEqual(
+          signedIn?.status === 'rejected' && signedIn.reason.code,
+          '40P01'
+        );
+        const left = await t.services.webSessions.list();
+        assert.deepEqual(left, []);
+      });
+    }
+
+    it('removes a passkey while a browser changes over to it', async () => {
+      const session = await signIn('cred-2');
+      const ended = await atOnce(t, session, [
+        () => signIn('cred-1', session),
+        () => t.services.webSessions.removeCredential('cred-1'),
+      ]);
+      assert.deepEqual(
+        ended.map(result => result.status),
+        ['fulfilled', 'fulfilled']
+      );
+      const left = await t.services.webSessions.list();
+      assert.deepEqual(left, []);
+    });
+
+    it('looks up a browser for notifications while it signs in again', async () => {
+      const session = await signIn('cred-1');
+      const ended = await atOnce(t, session, [
+        () =>
+          t.services.pushDevices.check(
+            ana,
+            hash('sha256', session),
+            'https://push.example/endpoint'
+          ),
+        () => signIn('cred-1', session),
+      ]);
+      assert.deepEqual(
+        ended.map(result => result.status),
+        ['fulfilled', 'fulfilled']
+      );
+    });
+
+    it('moves a passkey while its browser signs out', async () => {
+      const session = await signIn('cred-1');
+      await t.store.run(
+        `INSERT INTO push_devices (id, person_id, credential_id, session_hash, label, endpoint_digest, sealed, sent, created_at)
+         VALUES ('device', ?, 'cred-1', ?, 'browser', 'digest', 'sealed', '[]', 0)`,
+        [ana, hash('sha256', session)]
+      );
+      const ended = await atOnce(t, session, [
+        () => t.services.webSessions.revoke(session),
+        () =>
+          t.services.webSessions.updateCredential('cred-1', { personId: bob }),
+      ]);
+      assert.deepEqual(
+        ended.map(result => result.status),
+        ['fulfilled', 'fulfilled']
+      );
+    });
+
+    it('removes a passkey while every session is ended', async () => {
+      await signIn('cred-2');
+      const session = await signIn('cred-1');
+      const ended = await atOnce(t, session, [
+        () => t.services.webSessions.removeCredential('cred-1'),
+        () => t.services.webSessions.revokeAll(),
+      ]);
+      assert.deepEqual(
+        ended.map(result => result.status),
+        ['fulfilled', 'fulfilled']
+      );
+    });
+  });
+
   describe(`web sessions service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
     let t;
@@ -54,6 +295,55 @@ for (const driver of DRIVERS) {
       t = await createTestServices({ driver });
     });
     afterEach(() => t.cleanup());
+
+    it('ends link codes with the passkey that may have confirmed them', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      const bob = await people.create({ name: 'Bob', roles: ['owner'] });
+      for (const end of [
+        () => webSessions.removeCredential('gone'),
+        () => webSessions.updateCredential('gone', { personId: bob.id }),
+      ]) {
+        await webSessions.addCredential({
+          id: 'gone',
+          userLabel: 'laptop',
+          personId: ana.id,
+          publicKey: new Uint8Array([1]),
+        });
+        const { code } = await people.createLinkCode(ana.id);
+        await end();
+        const linked = await people.redeemLinkCode(code, 'telegram', '42');
+        assert.equal(linked, null);
+        await webSessions.removeCredential('gone').catch(() => {});
+      }
+    });
+
+    it('keeps what a page sends beside its cookie across confirmations and members', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      await webSessions.addCredential({
+        id: 'key',
+        userLabel: 'laptop',
+        personId: ana.id,
+        publicKey: new Uint8Array([1]),
+      });
+      const { sessionId } = await webSessions.create({
+        credentialId: 'key',
+        ttlMs: 60_000,
+      });
+      const renewed = await webSessions.confirm(sessionId, {
+        personId: ana.id,
+        ttlMs: 60_000,
+      });
+      assert.ok(renewed);
+      const held = webSessions.browserKeys(sessionId);
+      assert.deepEqual(webSessions.browserKeys(renewed.sessionId), held);
+      assert.notEqual(held.key, held.view);
+      // Nothing of it is kept, so a restart or another member finds the same.
+      const again = await createTestServices({ driver });
+      assert.deepEqual(again.services.webSessions.browserKeys(sessionId), held);
+      await again.cleanup();
+    });
 
     it('hashed sessions with sliding expiry, setup code, invites and credentials', async () => {
       const owner = await t.services.people.create({
@@ -241,7 +531,9 @@ for (const driver of DRIVERS) {
       await webSessions.touchCredential('cred-2', 1);
       await webSessions.removeCredential('cred-2');
       const left = await webSessions.verify(mine.sessionId, { ttlMs });
-      assert.ok(left && now - left.createdAt > CONFIRMED_MS);
+      assert.ok(
+        left && now - left.createdAt > DEFAULT_CONFIRM_MINUTES * MINUTE_MS
+      );
       const apart = await webSessions.verify(theirs.sessionId, { ttlMs });
       assert.equal(apart?.createdAt, now);
 
@@ -253,7 +545,9 @@ for (const driver of DRIVERS) {
       await webSessions.touchCredential('cred-3', 1);
       await webSessions.updateCredential('cred-3', { personId: other.id });
       const moved = await webSessions.verify(confirmed.sessionId, { ttlMs });
-      assert.ok(moved && now - moved.createdAt > CONFIRMED_MS);
+      assert.ok(
+        moved && now - moved.createdAt > DEFAULT_CONFIRM_MINUTES * MINUTE_MS
+      );
       await webSessions.removeCredential('cred-1');
       const ended = await webSessions.verify(confirmed.sessionId, { ttlMs });
       assert.equal(ended, null);

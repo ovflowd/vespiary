@@ -45,6 +45,9 @@ export interface LandingChange {
   after: Settings['landing'];
   /** Set for the rule of one project. */
   project?: { id: string | null; name: string };
+  /** Set for a change of the rule of an existing project, which whoever
+   * manages it may confirm. */
+  ownRule?: boolean;
 }
 
 export type ConfirmLoosening = (

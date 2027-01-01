@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { DEFAULT_DENY } from '../constants.mjs';
@@ -210,7 +212,24 @@ describe('rootProblem', () => {
       /own files/
     );
     assert.ok(own.includes('/srv/data/vespiary.db-shm'));
-    assert.deepEqual(shared, ['/home/me/.vespiary']);
+    assert.deepEqual(shared, [
+      '/home/me/.vespiary',
+      join(homedir(), '.claude', 'projects'),
+      join(homedir(), '.codex', 'sessions'),
+    ]);
+    // Sessions there hold private chats, so no share reaches them. These are
+    // this machine's paths, so its platform's rules compare them.
+    assert.match(
+      String(
+        rootProblem(join(homedir(), '.claude'), {
+          ...where,
+          home: homedir(),
+          platform: process.platform,
+          protectedPaths: shared,
+        })
+      ),
+      /own files/
+    );
   });
 
   it('refuses a Windows drive root and the profile folder', () => {

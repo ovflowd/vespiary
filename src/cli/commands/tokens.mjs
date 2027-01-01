@@ -105,7 +105,7 @@ const lifetime = value => {
 const kindOf = ({ role, allow, for: person, scope }) => {
   if (Boolean(role) === Boolean(allow)) {
     throw invalid(
-      `say what it may do with --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for one that belongs to nobody)`
+      `say what it may do with --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for a machine)`
     );
   }
 
@@ -143,6 +143,69 @@ const createToken = async ctx => {
     ctx.out.line(data.token);
     ctx.io.stderr.write(`${note}\n`);
   });
+};
+
+/**
+ * Turns an old role token into a person's and says what that gave.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} id - The token
+ * @returns {Promise<void>}
+ */
+const convertToken = async (ctx, id) => {
+  const { for: person, allow, ttl } = ctx.opts;
+  const client = await ctx.client();
+  const done = await client.post(`/tokens/${enc(id)}/convert`, {
+    person,
+    permissions: allow,
+    ...(ttl !== undefined && { ttlSec: ttl || null }),
+  });
+
+  ctx.out.result(done, data => {
+    const ends = data.expiresAt
+      ? `ends ${formatTime(data.expiresAt)}`
+      : 'never ends';
+
+    ctx.out.success(
+      `token ${data.id} now acts as ${data.person.name}: ${data.permissions.join(',') || 'only read'}, ${ends}`
+    );
+    ctx.out.line(
+      `Its program keeps the same value. Whoever holds it reads ${data.person.name}'s private chats and, where the list allows, approves as them, landings included.`
+    );
+    ctx.out.line(
+      `Ended with it: ${data.joinCodes} unused join code(s), ${data.drops} queued file drop(s).`
+    );
+  });
+};
+
+/**
+ * Registers `vespiary tokens convert`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} tokens - `vespiary tokens`
+ * @returns {void}
+ */
+const registerConvert = (io, tokens) => {
+  const convert = tokens
+    .command('convert')
+    .argument('<id>', 'token id (see vespiary tokens ls)')
+    .option(
+      '--for <name>',
+      'whose it becomes: whoever made it, if a person did (default: the owner, if only one)'
+    )
+    .option(
+      '--allow <permissions>',
+      'what it may do as them, or none (default, and at most: none for observer; ask,request,queue,steer,operate for operator; owner for admin)',
+      permissionList
+    )
+    .option(
+      '--ttl <duration>',
+      'how long it lives from now, such as 30d, or never: not past the end it had (default: 90d)',
+      lifetime
+    )
+    .description('turn an old token with a role into a person’s; same value');
+
+  bind(io, clientOptions(convert), convertToken);
 };
 
 /**
@@ -188,13 +251,15 @@ export const registerTokenCommands = (io, program) => {
     )
     .option(
       '--role <role>',
-      `instead of --allow, one that belongs to nobody: ${HAND_TOKEN_ROLES.join('|')} (node: for a machine; the others stop working with 0.3.0)`,
+      `instead of --allow, for a machine: ${HAND_TOKEN_ROLES.join('|')}`,
       choice(HAND_TOKEN_ROLES, 'role')
     )
     .option('--scope <scope>', 'optional scope with --role, e.g. node:<id>')
     .description('create a token (shown once)');
 
   bind(io, clientOptions(create), createToken);
+
+  registerConvert(io, tokens);
 
   const revoke = tokens
     .command('revoke')

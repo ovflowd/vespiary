@@ -10,7 +10,7 @@ import { invalid } from '#core/errors.mjs';
 import { MAX_LS_DEPTH } from './constants.mjs';
 import { createNodeFiles } from './primary.mjs';
 import { requesterOf } from './requester.mjs';
-import { verifiedFile } from './transfer.mjs';
+import { unstage, verifiedFile } from './transfer.mjs';
 import { waitingFileRoutes } from './waiting-routes.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -178,11 +178,17 @@ const upload = async (ctx, request) => {
   const node = await files.sharingNode(id);
   const staged = await files.stageBytes(request.body);
   const auth = authOf(request);
-  const landed = await files.put(
-    node.id,
-    { root: query.root, name: query.name, sha256: staged.sha256 },
-    requesterOf(auth, auth.via)
-  );
+  let landed;
+
+  try {
+    landed = await files.put(
+      node.id,
+      { root: query.root, name: query.name, sha256: staged.sha256 },
+      requesterOf(auth, auth.via)
+    );
+  } finally {
+    await unstage(ctx, staged.sha256);
+  }
 
   await audit(ctx.services, request, {
     action: landed.queued ? 'node.files.queue' : 'node.files.put',
@@ -255,6 +261,7 @@ const nodeFileRoutes = () => {
     {
       method: 'GET',
       url: '/nodes/:id/files/content',
+      config: { sessionProof: 'view' },
       preHandler: admin,
       handler: download,
     },

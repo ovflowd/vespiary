@@ -425,7 +425,7 @@ describe('updates on a satellite', () => {
     await primary.services.approvals.decide(request.approval.ref, {
       approve: true,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
     await runner.sync(ctx);

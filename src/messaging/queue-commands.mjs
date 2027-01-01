@@ -1,5 +1,4 @@
-import { truncate } from '#core/text.mjs';
-
+import { lineExcerpt } from './approval-text.mjs';
 import { queueProjectScope } from './command-access.mjs';
 import { actorOf, auditCommand } from './command-audit.mjs';
 import { CommandError } from './command-errors.mjs';
@@ -86,7 +85,7 @@ export const QUEUE_COMMANDS = {
       });
       await auditCommand(ctx, 'queue.cancel', job.id);
 
-      return `Cancelled \`${shortId(job.id)}\` ${truncate(job.title, 80)}.`;
+      return `Cancelled \`${shortId(job.id)}\` ${lineExcerpt(job.title, 80)}.`;
     },
   },
 

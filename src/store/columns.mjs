@@ -1,3 +1,5 @@
+/** @import { SqlValue } from './types.d.ts' */
+
 /**
  * An escaped NUL (`\u0000` not preceded by an escaping backslash), which
  * postgres JSONB rejects (22P05).
@@ -5,13 +7,22 @@
 const JSON_NUL = /(?<!\\)((?:\\\\)*)\\u0000/g;
 
 /**
- * Serializes a value for a JSON column, dropping NUL characters.
+ * An escaped half of a character, which a text cut in the wrong place leaves
+ * and postgres JSONB rejects (22P02). Whole characters are never escaped.
+ */
+const JSON_HALF = /(?<!\\)((?:\\\\)*)\\ud[89a-f][\da-f]{2}/g;
+
+/**
+ * Serializes a value for a JSON column, dropping NUL characters and marking
+ * halves of characters as unreadable.
  *
  * @param {unknown} value - The value to store; undefined stores null
  * @returns {string} The JSON text
  */
 export const toJson = value =>
-  JSON.stringify(value ?? null).replaceAll(JSON_NUL, '$1');
+  JSON.stringify(value ?? null)
+    .replaceAll(JSON_NUL, '$1')
+    .replaceAll(JSON_HALF, String.raw`$1\ufffd`);
 
 /**
  * Reads a JSON column: postgres hands back parsed values, SQLite text.
@@ -71,3 +82,15 @@ export const toBuffer = value =>
   Buffer.isBuffer(value)
     ? value
     : Buffer.from(/** @type {Uint8Array} */ (value));
+
+/**
+ * A value read from one database as another takes it: PostgreSQL gives JSON
+ * columns back as objects.
+ *
+ * @param {unknown} value - The column
+ * @returns {SqlValue} It
+ */
+export const asColumn = value =>
+  value !== null && typeof value === 'object' && !ArrayBuffer.isView(value)
+    ? toJson(value)
+    : /** @type {SqlValue} */ (value);

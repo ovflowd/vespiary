@@ -239,6 +239,7 @@ describe('the settings of a repository', () => {
       const info = await lstat(redirect);
       assert.ok(info.isFile() && info.nlink === 1);
       assert.equal(info.mode & 0o222, 0);
+      /** @type {string[]} */
       const names = await readdir(h.home);
       assert.ok(!names.includes('made'));
     }

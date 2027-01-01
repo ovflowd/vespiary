@@ -1,7 +1,9 @@
 import { VespiaryError, isVespiaryError } from '#core/errors.mjs';
 
+import { declinedAfter } from './declined.mjs';
 import { needsReconciliation, resetEntry } from './edit-entry.mjs';
 import { unapprove } from './entry-approvals.mjs';
+import { settled } from './grant-basis.mjs';
 import { laneFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
@@ -66,6 +68,15 @@ export function underTerms(lane, terms) {
     ...lane,
     terms,
     grant: undefined,
+    ...(lane.grant && {
+      grantEnded: {
+        why: 'settings',
+        basis: lane.grant.basis,
+        until: lane.grant.until,
+        by: lane.grant.actor,
+      },
+    }),
+    declined: declinedAfter(lane, lane.grant),
     entries: entries.map(e =>
       e.state === 'waiting' ||
       busy.has(e) ||
@@ -74,6 +85,18 @@ export function underTerms(lane, terms) {
         : restart(e)
     ),
   };
+}
+
+/** At the save that drops a grant for other settings, names them.
+ * @param {LaneContext} ctx - Leader
+ * @param {Lane} next - Queue about to be stored */
+export async function settleGrantEnd(ctx, next) {
+  if (!next.grantEnded?.until) {
+    return;
+  }
+  const project = await ctx.services.projects.get(next.project);
+  const { basis } = await laneFor(ctx, project, next.base);
+  next.grantEnded = settled(next.grantEnded, basis, ctx.clock.now());
 }
 
 /** @param {LaneContext} ctx - Leader

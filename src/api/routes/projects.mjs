@@ -5,6 +5,7 @@ import { conflict, forbidden, notFound } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
 import { commitRoot } from '#git/queue/policy.mjs';
 import { repositoryOf } from '#git/remote.mjs';
+import { checkChoices, chosenOverrides } from '#services/check-choices.mjs';
 import { withCi } from '#services/ci.mjs';
 import { createSchema } from '#services/projects.mjs';
 import {
@@ -28,7 +29,11 @@ import { expectedVersion } from '../revision.mjs';
 import { projectAction } from '../sensitive-words.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { followupScope } from './followups.mjs';
-import { confirmLoosening, ownerLoosening } from './landing-confirm.mjs';
+import {
+  confirmLoosening,
+  ownerLoosening,
+  projectLoosening,
+} from './landing-confirm.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -57,11 +62,18 @@ const listProjects = async (ctx, request) => {
   const checks = await ctx.services.followups.checks(
     followupScope(auth, scope)
   );
+  const shown = scope
+    ? projects.filter(project => scope.includes(project.id))
+    : projects;
+  const switches = await ctx.services.projects.orchestratorApprovals(
+    shown.map(project => project.id)
+  );
   return {
-    projects: (scope
-      ? projects.filter(project => scope.includes(project.id))
-      : projects
-    ).map(p => ({ ...withCi(p, mains), knownChecks: checks.get(p.id) })),
+    projects: shown.map(p => ({
+      ...withCi(p, mains),
+      knownChecks: checks.get(p.id),
+      orchestratorApproval: switches.get(p.id),
+    })),
   };
 };
 
@@ -78,8 +90,16 @@ const getProject = async (ctx, request) => {
   const project = await visibleProject(ctx.services, authOf(request), id);
   const mains = await ctx.services.ci.mains(project.id);
   const install = await installCommand(ctx, project);
+  const shown = withCi(project, mains);
+  const red = await ctx.services.ci.red([project.id]);
+  const repairsWait = await ctx.services.ci.repairsWait();
+  const switches = await ctx.services.projects.orchestratorApprovals([
+    project.id,
+  ]);
   return {
-    ...withCi(project, mains),
+    ...shown,
+    orchestratorApproval: switches.get(project.id),
+    ...('ci' in shown && { ci: { ...shown.ci, red, repairsWait } }),
     commitRoot:
       project.sourceKind === 'git' ? commitRoot(project.source) : null,
     installCommand: install,
@@ -157,11 +177,17 @@ const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
   const auth = authOf(request);
 
-  if (auth.role !== 'admin') {
-    await assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
-  }
+  const check =
+    auth.role === 'admin'
+      ? undefined
+      : () => assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
+
+  // Before the folder or the Git host is looked at. The write checks again,
+  // as only its SERIALIZABLE transaction holds against another one.
+  await check?.();
 
   const project = await registerProject(ctx, body, {
+    check,
     confirmLoosening: ownerLoosening(ctx, auth),
   });
 
@@ -242,7 +268,7 @@ const updateProject = async (ctx, request) => {
   const project = await ctx.services.projects.update(current.id, body, {
     revision: expectedVersion(request),
     check: confirmedChange(ctx, auth),
-    confirmLoosening: ownerLoosening(ctx, auth),
+    confirmLoosening: projectLoosening(ctx, auth),
   });
 
   await audit(ctx.services, request, {
@@ -253,8 +279,76 @@ const updateProject = async (ctx, request) => {
       ...(rules && { rulesBefore: rules }),
     },
   });
+  const switches = await ctx.services.projects.orchestratorApprovals([
+    project.id,
+  ]);
 
-  return project;
+  return { ...project, orchestratorApproval: switches.get(project.id) };
+};
+
+export const checkChoiceBody = z.strictObject({
+  mode: z.enum(['everything', 'needed']).optional(),
+  runs: z
+    .record(
+      z.string().regex(/^[0-9a-f]{64}$/),
+      z.enum(['always', 'when-it-matters', 'after-landing'])
+    )
+    .optional(),
+  alone: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.boolean()).optional(),
+});
+
+/**
+ * What a project checks before it lands work, and what it can leave out.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The level and the checks
+ */
+const getCheckSteps = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const project = await visibleProject(ctx.services, authOf(request), id);
+  return checkChoices(ctx.services, project);
+};
+
+/**
+ * Changes what may be left out. It writes the list of steps of the project, so
+ * it is for who may write that: an owner with a passkey.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The level and the checks
+ */
+const setCheckSteps = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const choice = validate(checkChoiceBody, request.body, 'body');
+  const auth = authOf(request);
+  const current = await visibleProject(ctx.services, auth, id);
+
+  assertMayIn(auth, 'manage', current);
+
+  const providerOverrides = await chosenOverrides(
+    ctx.services,
+    current,
+    choice
+  );
+  if (!providerOverrides) {
+    return checkChoices(ctx.services, current);
+  }
+  const project = await ctx.services.projects.update(
+    current.id,
+    { providerOverrides: /** @type {any} */ (providerOverrides) },
+    {
+      revision: current.revision,
+      check: confirmedChange(ctx, auth),
+      confirmLoosening: ownerLoosening(ctx, auth),
+    }
+  );
+  await audit(ctx.services, request, {
+    action: 'project.update',
+    target: project.id,
+    data: { checkSteps: providerOverrides.checkSteps },
+  });
+  return checkChoices(ctx.services, project);
 };
 
 /**
@@ -319,6 +413,20 @@ const ROUTES = [
     // Compared with the project as it is, inside the write.
     sensitive: { lines: ['commands', 'landing'] },
     handler: updateProject,
+  },
+  {
+    method: 'GET',
+    url: '/projects/:id/check-steps',
+    preHandler: requireRead(),
+    handler: getCheckSteps,
+  },
+  {
+    method: 'PUT',
+    url: '/projects/:id/check-steps',
+    preHandler: requireAction('manage'),
+    // As a change of the project: compared inside the write.
+    sensitive: { lines: ['commands', 'landing'] },
+    handler: setCheckSteps,
   },
   {
     method: 'DELETE',

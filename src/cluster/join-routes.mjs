@@ -6,6 +6,7 @@ import { validate } from '#api/validation.mjs';
 import { ownBuild } from '#core/build.mjs';
 import { conflict } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
+import { storedLimits } from '#executor/node-limits.mjs';
 import { accountsToSend } from '#providers/node-accounts.mjs';
 import { TOKEN_PLATFORMS } from '#services/constants.mjs';
 
@@ -22,6 +23,7 @@ import { getTunnelHub } from './tunnel/hub.mjs';
 /** @import { Auth, RouteSpec } from '#api/types.d.ts' */
 /** @import { AccountsAnswer } from '#providers/primary-accounts.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { NodeLimits } from '#config/node-limits.mjs' */
 /** @import { PrimaryRules } from './rules-types.d.ts' */
 /** @import { PrimaryInfo } from './types.d.ts' */
 
@@ -245,14 +247,17 @@ const joinCluster = async (ctx, request) => {
 
   const bound = await boundNode(services, auth);
 
-  await assertJoinable(ctx, { nodeId: body.nodeId, tokenId, bound });
+  const claim = { nodeId: body.nodeId, tokenId, bound };
+  await assertJoinable(ctx, claim);
 
   const platform = await joinPlatform(ctx, { auth, body });
 
   // Also when bound: a member that knew no join codes may have done that, and
   // left the code's day on the token.
   if (tokenId) {
-    await services.joinCodes.bind(tokenId, body.nodeId);
+    await services.joinCodes.bind(tokenId, body.nodeId, () =>
+      assertJoinable(ctx, claim)
+    );
   }
 
   const node = await services.nodes.register(
@@ -295,9 +300,10 @@ const joinCluster = async (ctx, request) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ draining: boolean, capabilities: string[], features: string[], rules: PrimaryRules, accounts: AccountsAnswer }>}
+ * @returns {Promise<{ draining: boolean, capabilities: string[], features: string[], rules: PrimaryRules, accounts: AccountsAnswer, limits: NodeLimits }>}
  * Whether the node should drain, what it does, what this primary serves, the
- * rules it sets for the node's jobs and how it has the accounts reported
+ * rules it sets for the node's jobs, how it has the accounts reported and what
+ * its dashboard set for the node
  */
 const nodeHeartbeat = async (ctx, request) => {
   const body = validate(nodeBody, request.body, 'body');
@@ -311,6 +317,7 @@ const nodeHeartbeat = async (ctx, request) => {
   const node = await ctx.services.nodes.get(nodeId);
   const rules = await rulesToSend(ctx.services.settings);
   const accounts = await accountsToSend(ctx, body.stats?.logins);
+  const limits = await storedLimits(ctx.services, nodeId);
 
   return {
     draining: node.draining,
@@ -318,6 +325,7 @@ const nodeHeartbeat = async (ctx, request) => {
     features: [...PRIMARY_FEATURES],
     rules,
     accounts,
+    limits,
   };
 };
 

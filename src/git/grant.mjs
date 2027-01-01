@@ -1,4 +1,5 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { SERIALIZABLE } from '#services/constants.mjs';
 import {
   currentBranchRules,
   projectJobBranches,
@@ -13,7 +14,7 @@ import {
   installationBase,
   relativeRepository,
 } from './hosts.mjs';
-import { jobChecksFor } from './job-checks.mjs';
+import { jobChecksFor, jobStepsFor } from './job-checks.mjs';
 import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
 import { laneFor } from './queue/policy.mjs';
 import { parseRemote } from './remote.mjs';
@@ -38,7 +39,7 @@ import { checkTransportExpiry } from './transport.mjs';
 
 /**
  * @typedef {object} GrantDeps
- * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings' | 'jobs'>}
+ * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings' | 'jobs' | 'checkHistory'>}
  * services - Accounts, secrets, minted tokens, jobs and the audit log
  * @property {string} [grantKey] - Satellite attempt key, otherwise the local job id
  * @property {HostDeps} host - fetch, the clock and binaries
@@ -129,12 +130,16 @@ export const resolveProject = async (services, project) => {
  * @returns {Promise<void>}
  */
 const remember = async (deps, jobId, record) => {
+  const { kv } = deps.services;
   const key = deps.grantKey ?? jobId;
-  const stored = await deps.services.kv.get(MINTED_NAMESPACE, key);
-  const list = Array.isArray(stored) ? stored : [];
-  await deps.services.kv.set(MINTED_NAMESPACE, key, [...list, record], {
-    encrypt: true,
-  });
+
+  // SERIALIZABLE: of two tokens minted at once, the second reads the list again
+  // and keeps the first, or nobody would ever revoke that one.
+  await kv.transaction(async () => {
+    const stored = await kv.get(MINTED_NAMESPACE, key);
+    const list = Array.isArray(stored) ? stored : [];
+    await kv.set(MINTED_NAMESPACE, key, [...list, record], { encrypt: true });
+  }, SERIALIZABLE);
 };
 
 export { matchesAccountHost } from './hosts.mjs';
@@ -293,6 +298,16 @@ async function publicationChecks(services, project, target, grant) {
   }
 }
 
+/** What a job's grant says about its target and its own checks.
+ * @param {GrantDeps['services']} services - Settings, jobs and history
+ * @param {{project:Project,baseRef?:string|null,job?:Job}} about - The job
+ * @param {GitGrant} grant - Filled for the executor */
+async function jobRules(services, { project, baseRef, job }, grant) {
+  await publicationChecks(services, project, baseRef, grant);
+  grant.jobChecks = await jobChecksFor(services, project, job);
+  grant.jobSteps = await jobStepsFor(services, project, job);
+}
+
 /**
  * Build the executor's transport, identity and signing grant on the primary.
  * The legacy tools field stays null for satellites running older releases.
@@ -324,8 +339,7 @@ export const buildGrant = async (
   };
   const { settings } = deps.services;
   if (purpose === 'job') {
-    await publicationChecks(deps.services, project, baseRef, grant);
-    grant.jobChecks = await jobChecksFor(deps.services, project, job);
+    await jobRules(deps.services, { project, baseRef, job }, grant);
   } else {
     grant.branchRules = await currentBranchRules(project, settings);
   }

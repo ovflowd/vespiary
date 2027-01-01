@@ -9,7 +9,7 @@ import {
   SOCKET_UNIT,
   UNIT_NAME,
 } from './constants.mjs';
-import { systemAccount } from './service-account.mjs';
+import { assertAgentReaches, systemAccount } from './service-account.mjs';
 import { lingerHints } from './service-control.mjs';
 import { staleSocketHints, writeUnits } from './service-units.mjs';
 import { stableNodePath } from './system.mjs';
@@ -25,7 +25,7 @@ import {
 
 /**
  * Renders a system unit and collects the hints it needs. Unless printing, it
- * first installs the agent launcher.
+ * first checks that jobs reach what they need, and installs the agent launcher.
  *
  * @param {ServiceOptions} options - The install options
  * @param {{ user: string, userHome: string, hints: string[] }} account - The
@@ -37,6 +37,9 @@ const prepareSystemUnit = async (options, account, socket) => {
   const { env, home } = options;
   const { user, userHome } = account;
   const nodePath = await stableNodePath(env);
+  if (!options.print) {
+    await assertAgentReaches({ home, user, nodePath, env });
+  }
   const launcher = await installAgentLauncher({
     home,
     user,

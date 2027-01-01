@@ -775,6 +775,48 @@ describe('file share drops', () => {
 
     assert.deepEqual(got6, []);
   });
+
+  it('lands a drop once that is committed again while it lands', async () => {
+    await using node = await setup();
+    const data = Buffer.from('hello');
+    await node.share['files.write']({
+      root: 'inbox',
+      upload: 'upload-0001',
+      offset: 0,
+      size: data.length,
+      data: data.toString('base64'),
+    });
+    const commit = () =>
+      node.share['files.commit']({
+        root: 'inbox',
+        upload: 'upload-0001',
+        name: 'once.txt',
+        size: data.length,
+        sha256: sha(data),
+      });
+    const [first, again] = await Promise.all([commit(), commit()]);
+    assert.deepEqual(again, first);
+    const files = await readdir(node.inbox);
+    assert.deepEqual(files, ['once.txt']);
+  });
+
+  it('counts drops that land at once against the quota together', async () => {
+    await using node = await setup({ limits: { inboxQuotaBytes: 6 } });
+    const drops = ['aaaaa', 'bbbbb'].map((text, index) =>
+      drop(node.share, {
+        name: `${text}.txt`,
+        data: Buffer.from(text),
+        upload: `upload-000${index}`,
+      })
+    );
+    const landed = await Promise.allSettled(drops);
+    assert.deepEqual(landed.map(({ status }) => status).toSorted(), [
+      'fulfilled',
+      'rejected',
+    ]);
+    const files = await readdir(node.inbox);
+    assert.equal(files.length, 1);
+  });
 });
 
 describe('file share holds', () => {

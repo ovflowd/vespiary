@@ -41,6 +41,7 @@ const STARTS = Object.freeze({
   'core/process.mjs': 'own',
   'executor/git-jail/remote.mjs': 'own',
   'executor/group-leader.mjs': 'in a job',
+  'executor/hook-relay.mjs': 'in a job',
   'executor/launcher.mjs': 'the wrapper of a job',
   'executor/pool/index.mjs': 'reads the memory, starts nothing',
   'executor/supervisor.mjs': 'in a job',

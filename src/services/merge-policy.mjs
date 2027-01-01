@@ -14,6 +14,7 @@ import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 import { acceptsEnrollment, enrollmentTarget } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { ciRepairSchema } from './ci-repair-limits.mjs';
 import { ciSettings } from './ci.mjs';
 import { workRoot } from './decisions.mjs';
 import { issuePolicy } from './issues/references.mjs';
@@ -21,7 +22,7 @@ import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { get as getJob } from './job-read.mjs';
 import { getValue, keys, setValue } from './kv.mjs';
-import { clearHistory, readReview } from './merge-history.mjs';
+import { clearHistory, commissioned, readReview } from './merge-history.mjs';
 import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
 import { workBases } from './work-base.mjs';
@@ -91,8 +92,11 @@ export async function latestReview({ store }, id) {
  * a clear history for both the published commit and the work it continues.
  * @param {ServiceDeps} deps - Job store
  * @param {{id:string,head:string,review:string}} entry - Reviewed work
+ * @param {boolean} [fixRounds] - Whether blockers of earlier rounds that its
+ * own loop got past are fine
  * @returns {Promise<boolean>} Whether this review can stand on its own */
-export async function independentReview(deps, { id, head, review }) {
+export async function independentReview(deps, entry, fixRounds) {
+  const { id, head, review } = entry;
   // The daemon queues check repair reviews as merge-queue. A review
   // attached to a loop later keeps its original creator.
   const latest = await latestReview(deps, id);
@@ -102,16 +106,11 @@ export async function independentReview(deps, { id, head, review }) {
     latest.state !== 'succeeded' ||
     latest.metadata.verdict !== 'APPROVED' ||
     latest.metadata.reviewedSha !== head ||
-    !(
-      latest.createdBy === 'review-autopilot' ||
-      latest.createdBy === 'merge-queue' ||
-      // A program of theirs could ask for the review of its own work.
-      (/^person:[^:]+$/.test(latest.createdBy) && !latest.metadata.tokenId)
-    )
+    !commissioned(latest)
   ) {
     return false;
   }
-  return clearHistory(deps.store, latest, id, head);
+  return clearHistory(deps.store, latest, { id, head, fixRounds });
 }
 
 /** @param {ServiceDeps['store']} store - Job store
@@ -270,11 +269,17 @@ export const singleCiOverride = z.refine(
 );
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
- * this one out instead of being stored.
+ * `jobChecks` out instead of being stored.
  * @param {Record<string, unknown>} overrides - Validated overrides
  * @returns {Record<string, unknown>} What is stored */
 function withoutUnset(overrides) {
   const kept = { ...overrides };
+  // Stored values of 0.3.0 development builds remain, so never use this name again.
+  delete kept.checkSelection;
+  // An older release would read a stored `null` as a list it cannot read.
+  if (kept.checkSteps === null) {
+    delete kept.checkSteps;
+  }
   for (const key of ['mergeQueue', 'land']) {
     const policy = kept[key];
     if (isPlainObject(policy) && policy.jobChecks === null) {
@@ -322,6 +327,12 @@ export function storedOverrides(raw, includeLegacyCi = false) {
     return parsed;
   }
   const value = storedProjectReview({ ...parsed });
+  // A setting of development builds of 0.3.0, which nothing reads any more.
+  delete value.checkSelection;
+  // Anything but an object stays unreadable instead of hiding the project.
+  if (value.checkSteps !== undefined && !isPlainObject(value.checkSteps)) {
+    value.checkSteps = { unreadable: value.checkSteps };
+  }
   // Before CPU limits, projects could store arbitrary data under this key.
   if (
     value.cpu !== undefined &&
@@ -356,6 +367,7 @@ export const projectSettings = z.looseObject({
   cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
+  ciRepair: ciRepairSchema.nullish(),
   spawn: spawnPolicy.partial().optional(),
   stall: z.strictObject({ timeoutMin: stallTimeoutMin }).nullish(),
   review: reviewPolicy.optional(),

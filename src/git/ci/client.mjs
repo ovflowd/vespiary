@@ -5,7 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
-import { scrubError, scrubText } from '#core/scrub.mjs';
+import { maskPrivateKeys, scrubError, scrubText } from '#core/scrub.mjs';
 import { collapseWhitespace, cutStart, parseJsonOrNull } from '#core/text.mjs';
 
 import { GITHUB_API, HOST_TIMEOUT_MS } from '../constants.mjs';
@@ -105,6 +105,40 @@ const bounded = async (response, limit) => {
   return Buffer.concat(chunks).toString();
 };
 
+/** How much of a log is held at once. Real ones of failed tests have 500 KB. */
+const LOG_MAX = 4 * 1024 * 1024;
+
+/** Read a log up to the end of its failed step, and hold only the newest part.
+ * `HOST_TIMEOUT_MS` ends one that never stops.
+ * @param {Response} response - Plain job log
+ * @param {Failure['steps'][number]|undefined} step - Its failed step
+ * @returns {Promise<string>} The step or its end, with what came before. The end
+ * of the log if the step has no times */
+async function readLog({ body }, step) {
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let size = 0;
+  let begun = false;
+  for await (const chunk of body ?? []) {
+    chunks.push(chunk);
+    size += chunk.length;
+    while (size - chunks[0].length >= LOG_MAX) {
+      size -= Number(chunks.shift()?.length);
+    }
+    if (step?.end) {
+      const last = lastOf(step.end);
+      // The first line of a chunk can be half of one.
+      const lines = Buffer.from(chunk).toString('latin1').split('\n').slice(1);
+      const times = lines.map(timeOf).filter(Number.isFinite);
+      begun ||= times.some(time => time < last);
+      if (begun && Number(times.at(-1)) >= last) {
+        break;
+      }
+    }
+  }
+  return Buffer.concat(chunks).subarray(-LOG_MAX).toString();
+}
+
 /** Download only the signed artifact, without the API bearer.
  * @param {Context} ctx - Daemon
  * @param {Response} response - GitHub redirect
@@ -137,26 +171,120 @@ const download = async (ctx, response) => {
   return res;
 };
 
-/** Scrub the entire diagnostic before selecting lines in the failed step.
+/** What a job gets of a log, and how much of that goes to the first error. */
+const EXCERPT_MAX = 4000;
+/** Room for error lines that a header before them would hide. */
+const MARKS_MAX = 1000;
+const ERROR_MAX = EXCERPT_MAX / 2;
+/** Scrubbed with a part but not shown, as a cut can split a credential. */
+const MARGIN = 16000;
+/** How GitHub marks an error in a log. */
+const ERROR_MARK = '##[error]';
+
+/** GitHub writes the time first, but not in further lines of one message.
+ * @param {string} line - Line of a log
+ * @returns {number} Its time, or NaN */
+const timeOf = line =>
+  Date.parse(/^\d{4}-\d\d-\d\dT[\d:.]+Z/.exec(line)?.[0] ?? '');
+
+/** GitHub gives whole seconds.
+ * @param {number} end - End of a step
+ * @returns {number} Before when it wrote its last line */
+const lastOf = end => end + 1000;
+
+/** The failed step alone, before anything is masked: the scrubber hides all
+ * that follows a header, and checking out the repository prints one.
  * @param {string} raw - Plain job log
  * @param {Failure} failure - Step boundaries
  * @param {string} token - Daemon credential
- * @returns {string} A bounded excerpt from the relevant failed step.
- */
-export function excerpt(raw, failure, token) {
-  const text = scrubText(stripVTControlCharacters(raw), Infinity, token);
-  const step = failure.steps[0];
-  const lines = text.split('\n').filter(line => {
-    if (!step?.start || !step.end) {
-      return true;
+ * @returns {string} A bounded, scrubbed excerpt: around its first error, and
+ * its end */
+export function excerpt(raw, { steps: [step] }, token) {
+  const lines = maskPrivateKeys(stripVTControlCharacters(raw)).split('\n');
+  const { start, end } = step ?? {};
+  let inside = false;
+  const own = lines.filter(line => {
+    const time = timeOf(line);
+    if (start && end && Number.isFinite(time)) {
+      inside = time >= start && time < lastOf(end);
     }
-    const time = Date.parse(line.split(' ', 1)[0]);
-
-    return time >= step.start && time < step.end + 1000;
+    return inside;
   });
-
-  return cutStart(lines.join('\n'), 4000);
+  const text = (own.length ? own : lines).join('\n');
+  const shown = aroundError(text, token);
+  if (shown.includes(ERROR_MARK) || !text.includes(ERROR_MARK)) {
+    return shown;
+  }
+  // An ordinary word such as "basic" can look like a header, which hides all
+  // that follows. Only lines with the mark, each masked whole before any cut.
+  const marks = text
+    .split('\n')
+    .filter(line => line.includes(ERROR_MARK))
+    .map(line => scrubText(line, Infinity, token))
+    .join('\n')
+    .slice(0, MARKS_MAX);
+  return `${marks}\n${cutStart(shown, EXCERPT_MAX - marks.length - 1)}`;
 }
+
+/** @param {string} text - Log of the failed step, without private keys
+ * @param {string} token - Daemon credential
+ * @returns {string} Its scrubbed part around the first error, and its end */
+function aroundError(text, token) {
+  const at = text.indexOf(ERROR_MARK);
+  if (at === -1 || at >= text.length - ERROR_MAX) {
+    return endOf(text, EXCERPT_MAX, token);
+  }
+  // Mostly what follows the mark, where the message is.
+  const before = ERROR_MAX / 4;
+  const part = cutOut(text, at - before - MARGIN, at + ERROR_MAX + MARGIN);
+  const mark = part.indexOf(ERROR_MARK);
+  const from = Math.max(0, mark - before);
+  const first = shownOf(part, from, mark - before + ERROR_MAX, token);
+  if (!first.includes(ERROR_MARK)) {
+    return endOf(text, EXCERPT_MAX, token);
+  }
+  const rest = EXCERPT_MAX - first.length - 1;
+  return `${first}\n${endOf(text, rest, token)}`;
+}
+
+/** Whole lines, or whole words of one long line: half a credential looks like
+ * none.
+ * @param {string} text - Log of a step
+ * @param {number} from - Where to start
+ * @param {number} to - Where to end
+ * @returns {string} Less than that, unless it is one word */
+const cutOut = (text, from, to) => {
+  let part = text.slice(Math.max(0, from), to);
+  const gap = part.includes('\n') ? '\n' : ' ';
+  if (to < text.length && part.includes(gap)) {
+    part = part.slice(0, part.lastIndexOf(gap));
+  }
+  return from > 0 ? part.slice(part.indexOf(gap) + 1) : part;
+};
+
+/** Masking makes a text shorter, so what is around the shown part is measured
+ * after it was masked too. Else that part would move into view.
+ * @param {string} part - Shown text with its margins
+ * @param {number} from - Where the shown text starts
+ * @param {number} to - Where it ends
+ * @param {string} token - Daemon credential
+ * @returns {string} The scrubbed text between them */
+const shownOf = (part, from, to, token) => {
+  const clean = scrubText(part, Infinity, token);
+  const head = scrubText(part.slice(0, from), Infinity, token);
+  const tail = scrubText(part.slice(to), Infinity, token);
+  return clean.slice(head.length, Math.max(0, clean.length - tail.length));
+};
+
+/** @param {string} text - Log of a step
+ * @param {number} limit - Longest result
+ * @param {string} token - Daemon credential
+ * @returns {string} Its scrubbed end */
+const endOf = (text, limit, token) => {
+  const part = cutOut(text, text.length - limit - MARGIN, text.length);
+  const from = text.length > limit + MARGIN ? part.length - limit : 0;
+  return cutStart(shownOf(part, from, part.length, token), limit);
+};
 
 /** @param {Context} ctx - Daemon
  * @param {string} id - Git account */
@@ -342,7 +470,7 @@ function readers(ctx, { id, path, token, request }) {
     async log(failure) {
       const res = await request(`/actions/jobs/${failure.id}/logs`);
       const body = await download(ctx, res);
-      const raw = await bounded(body, 256 * 1024);
+      const raw = await readLog(body, failure.steps[0]);
 
       return excerpt(raw, failure, token);
     },

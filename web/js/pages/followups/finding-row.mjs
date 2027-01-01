@@ -22,6 +22,14 @@ import { followupEvents } from './events.mjs';
 import { classLabel, siteOf, statusOf } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+
+/** Rules of bugs that no review filed, so there is no review to open. */
+const NOTICED = new Set([
+  'learned',
+  'noticed',
+  'noticed-by-job',
+  'outside-report',
+]);
 /**
  * @typedef {{id: string; groupId?: string; site?: string; project: string; projectId: string;
  * privateContext?: boolean; canExport?: boolean}} FindingSelection
@@ -203,6 +211,19 @@ const Summary = ({ item, decide }) =>
   </td>`;
 
 /**
+ * @param {string} rule - Why the finding was filed
+ * @returns {Markup | string} Where it is from
+ */
+const filedBy = rule => {
+  if (rule === 'learned') {
+    return 'Learned from the checks';
+  }
+  return NOTICED.has(rule)
+    ? 'Noticed outside a review'
+    : html`Filed by <${UserLink} actor="review-autopilot" />`;
+};
+
+/**
  * @param {{id:string,expanded:boolean,item:any,file:string,colspan:number}} props - Evidence and history
  * @returns {Markup} The expandable row with the finding's context
  */
@@ -227,13 +248,11 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
         ><${Markdown} source=${f.reproduction || 'Unavailable'} />
         <strong>Suggestion</strong><${Markdown} source=${f.suggestion} />
         <div class="row control-row">
-          <a href=${href(jobPath(item.workId))}>Work item</a
-          ><${RelatedRunAgain} id=${item.workId} />
-          <a href=${href(jobPath(item.reviewId))}>Review report</a
-          ><${RelatedRunAgain} id=${item.reviewId} />
+          ${item.workId && html`<a href=${href(jobPath(item.workId))}>Work item</a><${RelatedRunAgain} id=${item.workId} />`}
+          ${!NOTICED.has(item.rule) && html`<a href=${href(jobPath(item.reviewId))}>Review report</a><${RelatedRunAgain} id=${item.reviewId} />`}
         </div>
         <div class="row">
-          Filed by <${UserLink} actor="review-autopilot" />
+          ${filedBy(item.rule)}
           <${Time} at=${item.createdAt} />
           ${item.reports > 1 && html`<span>Reported ${item.reports} times, last <${Time} at=${item.seenAt} /></span>`}
           ${item.dismissedAt && html`Closed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} />`}
@@ -250,14 +269,21 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
 function FindingSource({ item }) {
   return html`<td class="finding-source">
     <div class="row-actions">
-      <${JobTitle}
-        job=${{ title: item.workTitle || 'Work item' }}
-        href=${href(jobPath(item.workId))}
-        class="badge"
-      />
-      <a href=${href(jobPath(item.reviewId))} aria-label="Review report"
-        ><${Badge} plain>Review<//></a
-      >
+      ${
+        item.workId
+          ? html`<${JobTitle}
+              job=${{ title: item.workTitle || 'Work item' }}
+              href=${href(jobPath(item.workId))}
+              class="badge"
+            />`
+          : html`<span class="muted">No job</span>`
+      }
+      ${
+        !NOTICED.has(item.rule) &&
+        html`<a href=${href(jobPath(item.reviewId))} aria-label="Review report"
+          ><${Badge} plain>Review<//></a
+        >`
+      }
     </div>
   </td>`;
 }

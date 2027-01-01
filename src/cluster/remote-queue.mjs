@@ -4,20 +4,25 @@ import { randomUUID } from 'node:crypto';
 
 import { BODY_LIMIT } from '#api/constants.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { withoutReports } from '#executor/check-report.mjs';
+import { withoutReports, withoutSeen } from '#executor/check-report.mjs';
 
 import {
   ACCOUNT_USE_FEATURE,
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
   CHECK_RUNS_FEATURE,
+  COPY_TIMEOUT_MS,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
+  SEEN_TESTS_FEATURE,
+  RECORD_BATCHES_FEATURE,
+  RECORD_TIMEOUT_MS,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
   MEMORY_POOL_FEATURE,
   CPU_FEATURE,
+  HELD_PROJECTS_FEATURE,
   PRIMARY_RULES_FEATURE,
   TERMS_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
@@ -25,8 +30,10 @@ import {
 import { termsOffer, recordHeldTerms } from './lease-terms.mjs';
 import { addedChecks, withOwnRules } from './primary-rules.mjs';
 import { createPrimaryClient } from './primary.mjs';
+import { createRecordBatch } from './record-batch.mjs';
 
 /** @import { CheckRun } from '#executor/check-report.mjs' */
+/** @import { RecordMessage } from './record-types.d.ts' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
 /** @import { Job, JobResult, NodeInfo } from '#services/types.d.ts' */
 /**
@@ -44,27 +51,50 @@ import { createPrimaryClient } from './primary.mjs';
  */
 
 /** @param {Record<string, unknown>} body - A request to the primary
- * @returns {Record<string, unknown>} The request, without test reports when the
- * primary would refuse it for its size */
-const fitted = body => {
-  if (Buffer.byteLength(JSON.stringify(body)) <= BODY_LIMIT) {
-    return body;
-  }
+ * @param {(runs: CheckRun[]) => CheckRun[]} change - What to do with its check runs
+ * @returns {Record<string, unknown>} The request with the others */
+const withRuns = (body, change) => {
   const { checkRuns, metadata } =
     /** @type {{ checkRuns?: CheckRun[], metadata?: { checkRuns?: CheckRun[] } }} */ (
       body
     );
   return {
     ...body,
-    ...(checkRuns && { checkRuns: withoutReports(checkRuns) }),
+    ...(checkRuns && { checkRuns: change(checkRuns) }),
     ...(metadata?.checkRuns && {
-      metadata: {
-        ...metadata,
-        checkRuns: withoutReports(metadata.checkRuns),
-      },
+      metadata: { ...metadata, checkRuns: change(metadata.checkRuns) },
     }),
   };
 };
+
+/** @param {Record<string, unknown>} body - A request to the primary
+ * @returns {boolean} Whether the primary takes one of its size */
+const fits = body => Buffer.byteLength(JSON.stringify(body)) <= BODY_LIMIT;
+
+/** @param {Record<string, unknown>} body - A request to the primary
+ * @returns {Record<string, unknown>} The request, without test reports when the
+ * primary would refuse it for its size, and before that without what was only
+ * seen of tests */
+const fitted = body => {
+  if (fits(body)) {
+    return body;
+  }
+  const unseen = withRuns(body, withoutSeen);
+  return fits(unseen) ? unseen : withRuns(unseen, withoutReports);
+};
+
+/** An older primary would store what was only seen, and show it to agents.
+ * @template {object} T
+ * @param {T} result - How a job ended
+ * @param {(feature: string) => boolean} serves - Whether the primary accepts
+ * what a feature adds
+ * @returns {T} What the primary may get of it */
+const forPeople = (result, serves) =>
+  serves(SEEN_TESTS_FEATURE)
+    ? result
+    : /** @type {T} */ (
+        withRuns(/** @type {Record<string, unknown>} */ (result), withoutSeen)
+      );
 
 /**
  * The body of a fenced call on a leased job.
@@ -101,6 +131,37 @@ const remoteRecorder = (primary, path) => ({
     return id;
   },
 });
+
+/**
+ * What the node records on the primary: together in batches, which an older
+ * primary does not take.
+ *
+ * @param {PrimaryClient} primary - The primary's client
+ * @param {(feature: string) => boolean} serves - Whether the primary accepts
+ * what a feature adds
+ * @returns {Pick<RemoteQueueClient, 'records' | 'usage' | 'samples'>} The
+ * recorders
+ */
+const recorders = (primary, serves) => {
+  /** @param {RecordMessage} message - The batch
+   * @returns {Promise<unknown>} The primary's answer */
+  const send = message =>
+    primary.request('POST', '/cluster/records', message, {
+      timeoutMs: RECORD_TIMEOUT_MS,
+    });
+  /** @returns {boolean} Whether the primary takes batches */
+  const supported = () => serves(RECORD_BATCHES_FEATURE);
+  const records = createRecordBatch({
+    send,
+    direct: {
+      usage: remoteRecorder(primary, '/cluster/usage').record,
+      samples: remoteRecorder(primary, '/cluster/samples').record,
+    },
+    supported,
+  });
+
+  return { records, usage: records.usage, samples: records.samples };
+};
 
 /**
  * The fenced calls on a leased job, which fail with E_CONFLICT once the
@@ -140,14 +201,10 @@ const leaseCalls = (primary, serves) => ({
       return null;
     }
 
-    return primary.request(
-      'POST',
-      '/cluster/waits',
-      leaseBody(id, leaseToken),
-      {
-        timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
-      }
-    );
+    const body = leaseBody(id, leaseToken);
+    return primary.request('POST', '/cluster/waits', body, {
+      timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
+    });
   },
 
   /**
@@ -188,7 +245,7 @@ const leaseCalls = (primary, serves) => ({
       'POST',
       '/cluster/complete',
       leaseBody(id, leaseToken, {
-        ...result,
+        ...forPeople(result, serves),
         memory: serves(MEMORY_POOL_FEATURE) ? result.memory : undefined,
         ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),
       })
@@ -209,7 +266,9 @@ const leaseCalls = (primary, serves) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
-        checkRuns: serves(CHECK_RUNS_FEATURE) ? failure.checkRuns : undefined,
+        checkRuns: serves(CHECK_RUNS_FEATURE)
+          ? forPeople(failure, serves).checkRuns
+          : undefined,
         gateFailureSummary: serves(GATE_FAILURE_SUMMARY_FEATURE)
           ? failure.gateFailureSummary
           : undefined,
@@ -235,6 +294,20 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
 
   return result;
 };
+
+/**
+ * @param {LeaseRequest} request - Which projects the node asks for
+ * @param {string[] | null} features - What the primary serves; an older one
+ * refuses a lease that names held projects
+ * @returns {Pick<LeaseRequest, 'projects' | 'heldProjects'>} What it is told
+ */
+const projectsOffer = ({ projects, heldProjects }, features) => ({
+  projects,
+  heldProjects:
+    features?.includes(HELD_PROJECTS_FEATURE) && heldProjects?.length
+      ? heldProjects
+      : undefined,
+});
 
 /**
  * A leased job's agent access, at the address this node joined through. Only
@@ -398,7 +471,7 @@ const leaseRequests = (baseUrl, call, seen, { memorySupported, fail }) => {
         capacity: request.capacity ?? null,
         gpuCapacity: request.gpuCapacity ?? null,
         labels: request.labels,
-        projects: request.projects,
+        ...projectsOffer(request, seen.features),
         unavailable: request.unavailable,
         signedOut: request.signedOut,
       };
@@ -500,6 +573,20 @@ export const createRemoteQueueClient = options => {
       seen.features === null ? null : seen.features.includes(feature),
 
     /**
+     * Asks for what this node keeps of the primary's projects and jobs.
+     *
+     * @param {string} [have] - The digest of the copy it has
+     * @returns {Promise<unknown>} The primary's answer, to be checked
+     */
+    copy: have =>
+      primary.request(
+        'POST',
+        '/cluster/copy',
+        { have },
+        { timeoutMs: COPY_TIMEOUT_MS }
+      ),
+
+    /**
      * Exercises the authenticated lease path without user jobs.
      * @returns {Promise<{ smoke: boolean }>} The primary's smoke acknowledgment.
      */
@@ -571,8 +658,7 @@ export const createRemoteQueueClient = options => {
         leaseBody(id, leaseToken)
       ),
 
-    usage: remoteRecorder(primary, '/cluster/usage'),
-    samples: remoteRecorder(primary, '/cluster/samples'),
+    ...recorders(primary, serves),
   };
 };
 

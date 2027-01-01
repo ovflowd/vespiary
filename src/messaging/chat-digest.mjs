@@ -11,6 +11,7 @@ import {
   remember,
   reminderKey,
   silent,
+  withDefault,
 } from './schedule.mjs';
 import { headerKey, marked, todo } from './style.mjs';
 
@@ -45,7 +46,7 @@ const entry = ({ message, person, decision }, publicUrl) => {
   if (person && decision) {
     text = decisionNotice(decision, publicUrl, message.reminder === true);
   } else if (person && !message.approvalId) {
-    text = message.text;
+    text = [message.title, message.text].filter(Boolean).join(' · ');
   }
   return marked(
     headerKey(message),
@@ -125,7 +126,11 @@ function* digestLines(deps, items, publicUrl) {
       yield { originals, line };
       continue;
     }
-    const counted = `${line} (${originals.length} occurrences)`;
+    // Behind what happened: the lines after it end with a link.
+    const counted = line.replace(
+      /\n|$/,
+      end => ` (${originals.length} occurrences)${end}`
+    );
     if (fits(deps, item, counted) && !originals.some(deliveredOffset)) {
       yield { originals, line: counted };
       continue;
@@ -233,7 +238,7 @@ const alternate = (deps, item) => {
   for (const [index, runtime] of routes.entries()) {
     const frequency = frequencyFor(
       deps.hub.messagingSettings(),
-      item.message,
+      withDefault(item.message, item.person),
       runtime.id,
       false
     );

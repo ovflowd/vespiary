@@ -90,6 +90,23 @@ import * as chatConversations from './091_chat_conversations.mjs';
 import * as pushDevices from './092_push_devices.mjs';
 import * as firstFix from './093_first_fix.mjs';
 import * as approvalJobIndex from './094_approval_job_index.mjs';
+import * as ciSteps from './095_ci_steps.mjs';
+import * as ciRepairs from './097_ci_repairs.mjs';
+import * as checkHistory from './100_check_history.mjs';
+import * as followupFilers from './101_followup_filers.mjs';
+import * as jobWaits from './102_job_waits.mjs';
+import * as textSearch from './103_text_search.mjs';
+import * as pageSums from './104_page_sums.mjs';
+import * as checkHistoryStopped from './105_check_history_stopped.mjs';
+import * as encryptedChats from './106_encrypted_chats.mjs';
+import * as retiredRoleTokens from './107_retired_role_tokens.mjs';
+import * as newInstallGateRepair from './108_new_install_gate_repair.mjs';
+import * as storedTasks from './109_stored_tasks.mjs';
+import * as taskLinks from './110_task_links.mjs';
+import * as confirmationWindow from './111_confirmation_window.mjs';
+import * as convertedTokens from './112_converted_tokens.mjs';
+import * as identityProofs from './113_identity_proofs.mjs';
+import * as linkedJobStatistics from './114_linked_job_statistics.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -187,4 +204,21 @@ export const MIGRATIONS = [
   pushDevices,
   firstFix,
   approvalJobIndex,
+  ciSteps,
+  ciRepairs,
+  checkHistory,
+  followupFilers,
+  jobWaits,
+  textSearch,
+  pageSums,
+  checkHistoryStopped,
+  encryptedChats,
+  retiredRoleTokens,
+  newInstallGateRepair,
+  storedTasks,
+  taskLinks,
+  confirmationWindow,
+  convertedTokens,
+  identityProofs,
+  linkedJobStatistics,
 ];

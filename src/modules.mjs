@@ -15,6 +15,8 @@ import { createRunnersModule } from '#runners/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';
 import { createAlertsModule } from '#services/alert-watch.mjs';
 import { createSourcesModule } from '#sources/index.mjs';
+import { isStoreAway } from '#store/errors.mjs';
+import { untilStoreAnswers } from '#store/until-answers.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
 
 import { LEADER_STOP_TIMEOUT_MS, STOP_TIMEOUT_MS } from './constants.mjs';
@@ -181,9 +183,10 @@ class ModuleRegistry {
    * @returns {Promise<void>}
    */
   stop() {
-    return this.#serialize(async () => {
-      this.#closed = true;
+    // At once, for a start that waits for the database.
+    this.#closed = true;
 
+    return this.#serialize(async () => {
       for (const module of this.modules.toReversed()) {
         await this.#stopOne(module, this.#stopTimeoutMs);
       }
@@ -221,8 +224,38 @@ class ModuleRegistry {
   }
 
   /**
+   * Whether this node should run a module now.
+   *
+   * @param {Module} module - The module
+   * @returns {boolean} False for one of the leader elsewhere, and once closed
+   */
+  #shouldRun({ leaderOnly }) {
+    return !this.#closed && (!leaderOnly || this.#ctx.isLeader());
+  }
+
+  /**
+   * Starts a module once. When the database goes away under it, what it had
+   * begun is taken back, for the next try.
+   *
+   * @param {Module} module - The module
+   * @returns {Promise<void>}
+   */
+  async #tryStart(module) {
+    try {
+      await module.start?.(this.#ctx);
+    } catch (error) {
+      if (isStoreAway(error)) {
+        await runStop(module).catch(() => {});
+      }
+
+      throw error;
+    }
+  }
+
+  /**
    * Starts a module unless it runs or is still stopping; a failure is
-   * logged.
+   * logged. While the database is away it tries again, as long as this node
+   * should run the module.
    *
    * @param {Module} module - The module
    * @returns {Promise<void>}
@@ -244,7 +277,16 @@ class ModuleRegistry {
     }
 
     try {
-      await module.start?.(this.#ctx);
+      await untilStoreAnswers(() => this.#tryStart(module), {
+        log: this.#log,
+        failure: `module ${name} failed to start`,
+        /**
+         * Asked between two tries.
+         *
+         * @returns {boolean} Whether to try again
+         */
+        wanted: () => this.#shouldRun(module),
+      });
       this.#running.add(name);
       this.#log.info({ module: name }, 'module started');
     } catch (error) {

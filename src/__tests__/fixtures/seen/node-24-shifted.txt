@@ -1,0 +1,12 @@
+▶ cart
+  ✔ waits a bit (31100.966235ms)
+  ✔ is empty (0.249695ms)
+  ✔ cart (31172.600135ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31205.137997

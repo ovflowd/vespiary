@@ -42,6 +42,11 @@ A job links to the current versions you can still read. Deleting a note
 removes its links. Orchestrator direct messages receive shared and personal
 context when the daemon's orchestrator reads open chat requests.
 
+Beside the notes, a job is told up to ten of its project's
+[known flaky tests](ci-observe.md#tests-that-failed-by-chance), up to 2,000 bytes. These are
+measured, not suggested, so they need no yes, and `swarm.memoryTokens` does not change them. They
+are marked as untrusted data, and checks decide as before.
+
 ## History
 
 An edit keeps the text it replaces: title, body and tags, up to the 20 newest.

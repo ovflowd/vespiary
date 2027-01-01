@@ -42,11 +42,13 @@ const tokenActor = label => {
 
 /** Actors that name themselves with one word. */
 const FIXED = new Map([
+  ['ci-repair', 'CI repair'],
   ['vespiary', 'Vespiary'],
   ['cli', 'the CLI'],
   ['doctor', 'the doctor'],
   ['janitor', 'the janitor'],
   ['merge-queue', 'the merge queue'],
+  ['orchestrator', 'the orchestrator'],
   ['review-autopilot', 'review autopilot'],
   ['seed', 'the config file'],
   ['updates', 'the updater'],

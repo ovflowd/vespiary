@@ -50,6 +50,8 @@ export interface BootstrapConfig {
     url: string;
     /** SQLite only: `PRAGMA synchronous`. */
     synchronous?: 'FULL' | 'NORMAL';
+    /** Whether the dashboard's pages may be answered from memory. */
+    cache?: boolean;
   };
   cluster: {
     mode: (typeof CLUSTER_MODES)[number];
@@ -108,7 +110,10 @@ export interface PlainConfig extends Pick<
 /** What `applySeed` uses of the services, so the CLI's REST facade can implement exactly this. */
 export interface SeedServices {
   settings: Pick<Services['settings'], 'get' | 'isWritten' | 'updateMany'>;
-  projects: Pick<Services['projects'], 'find' | 'create' | 'update'>;
+  projects: Pick<
+    Services['projects'],
+    'find' | 'create' | 'update' | 'setOrchestratorApproval'
+  >;
   people: Pick<Services['people'], 'list' | 'create' | 'update'>;
   accounts: Pick<Services['accounts'], 'list' | 'create' | 'update'>;
 }
@@ -121,6 +126,8 @@ export interface SeedReport {
   people: string[];
   /** `provider/label` of each account. */
   accounts: string[];
+  /** People who can sign in, whose seeded chat ids were not written. */
+  chatAccountsLeftOut?: string[];
 }
 
 export interface ApplySeedOptions {

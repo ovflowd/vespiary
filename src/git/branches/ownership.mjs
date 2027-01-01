@@ -57,7 +57,7 @@ const creationId = async (get, branch, sha, since) => {
  * @param {Services} services - Primary
  * @param {Repository} project - Repository
  * @param {string} branch - Short name
- * @param {{sha:string|null,maxMinutes:number,get?:Reader}} observation - Live tip or absence, maximum gap and optional activity check
+ * @param {{sha:string|null,maxMinutes:number,get?:Reader,askedAt?:number}} observation - Live tip or absence, maximum gap, optional activity check and when the host was asked, unless Vespiary just pushed
  * @returns {Promise<any>}
  * The updated observation with its verification flag, or undefined without a saved record.
  */
@@ -65,10 +65,11 @@ export const observe = async (
   { kv, reviews },
   project,
   branch,
-  { sha, maxMinutes, get }
+  { sha, maxMinutes, get, askedAt }
 ) => {
   const key = JSON.stringify([project.id, project.source, branch]);
-  await reviews.observe(project.id, branch, sha);
+  const asked = askedAt === undefined ? undefined : { key, at: askedAt };
+  await reviews.observe(project.id, branch, sha, asked);
   let event = null;
   if (get && sha) {
     event = await creationId(get, branch, sha);
@@ -103,14 +104,16 @@ export const observe = async (
 /** @param {Services['kv']} kv - Shared store
  * @param {Repository} remote - Granted source
  * @param {Reader} get - GitHub API
- * @param {{branch:string,sha:string,since:number,jobId:string}} creation - Published tip */
-async function saveCreation(kv, remote, get, { branch, sha, since, jobId }) {
+ * @param {{branch:string,sha:string,since:number,jobId:string,pushedAt:number}} creation - Published tip */
+async function saveCreation(kv, remote, get, creation) {
+  const { branch, sha, since, jobId, pushedAt } = creation;
   const key = JSON.stringify([remote.id, remote.source, branch]);
   const pending = {
     source: remote.source,
     branch,
     commit: sha,
     jobId,
+    pushedAt,
     observedAt: Date.now(),
     observedSha: sha,
     creationId: null,
@@ -128,15 +131,15 @@ async function saveCreation(kv, remote, get, { branch, sha, since, jobId }) {
 /**
  * Track both executor publication and an owner's deferred push.
  * @param {Services} services - Primary
- * @param {string} projectId - Job project
- * @param {string} jobId - Publishing job
+ * @param {{projectId:string,jobId:string,now:() => number}} job - Its project,
+ * the publishing job and the clock the servers share, for `pushedAt`: only a
+ * push writes that, while `observedAt` moves with every look
  * @param {GitGrant} grant - Daemon transport
  * @returns {Observer|undefined} Branch observer
  */
 export const watchPush = (
   services,
-  projectId,
-  jobId,
+  { projectId, jobId, now },
   { pushProject, transport }
 ) => {
   if (pushProject?.sourceKind !== 'git') {
@@ -193,7 +196,9 @@ export const watchPush = (
       });
       return saved?.verified === true;
     }
-    await saveCreation(services.kv, remote, get, { branch, sha, since, jobId });
+    const pushedAt = now();
+    const creation = { branch, sha, since, jobId, pushedAt };
+    await saveCreation(services.kv, remote, get, creation);
   };
 };
 

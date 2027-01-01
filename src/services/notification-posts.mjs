@@ -12,7 +12,7 @@ const paths = new Map([
   ['ci', '/queue'],
   ['terms', '/integrations/installed'],
   ['request', '/requests'],
-  ['security', '/security'],
+  ['security', '/system'],
   ['activity', '/queue'],
 ]);
 const live = new Set([
@@ -224,6 +224,24 @@ export const alertProject = async (services, event) => {
 };
 
 /**
+ * Which alerts a person is allowed to receive, looked up together.
+ * @param {Services} services - Current jobs and projects
+ * @param {VespiaryEvent[]} events - Alerts being read
+ * @param {NonNullable<Scope['person']>} person - Current caller
+ * @returns {Promise<Set<VespiaryEvent>>} Those they may read
+ */
+export const readableAlerts = async (services, events, person) => {
+  const projectOf = await alertProjects(services, events);
+  const readable = events.filter(event => {
+    const { kind, text, level } = event.data;
+    const category = classify(String(kind), String(text), String(level));
+    const scope = { person, projectIds: null };
+    return alertVisible(scope, category, projectOf(event));
+  });
+  return new Set(readable);
+};
+
+/**
  * @param {Services} services - Current jobs and projects
  * @param {VespiaryEvent} event - Alert being read
  * @param {NonNullable<Scope['person']>} person - Current caller
@@ -231,13 +249,8 @@ export const alertProject = async (services, event) => {
  * alert.
  */
 export const canReadAlert = async (services, event, person) => {
-  const project = await alertProject(services, event);
-  const kind = classify(
-    String(event.data.kind),
-    String(event.data.text),
-    String(event.data.level)
-  );
-  return alertVisible({ person, projectIds: null }, kind, project);
+  const readable = await readableAlerts(services, [event], person);
+  return readable.has(event);
 };
 
 /**

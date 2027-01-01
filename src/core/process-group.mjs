@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { KILL_GRACE_MS, KILL_POLL_MS } from './constants.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
-/** @import { ExecFileException } from 'node:child_process' */
+/** @import { ExecFailure } from './process.mjs' */
 
 let leads = false;
 
@@ -199,7 +199,7 @@ const collect = (child, { encoding, maxBuffer }, output, onOverflow) => {
  * @param {string[]} args - Its arguments
  * @param {{ env: NodeJS.ProcessEnv, cwd?: string, timeout: number, encoding: BufferEncoding, maxBuffer: number, windowsHide: boolean, signal?: AbortSignal }} options
  * - As of `execFile`
- * @param {(error: ExecFileException | null, stdout: string, stderr: string) => void} callback
+ * @param {(error: ExecFailure | null, stdout: string, stderr: string) => void} callback
  * - Gets the outcome
  * @returns {ChildProcess} The child
  */
@@ -208,7 +208,7 @@ export const execGroup = (file, args, options, callback) => {
   const child = spawn(file, args, { env, cwd, detached: true });
   const group = track(child);
   const output = { stdout: '', stderr: '' };
-  /** @type {ExecFileException | null} */
+  /** @type {ExecFailure | null} */
   let failure = null;
   let killed = false;
 

@@ -104,6 +104,7 @@ describe('promptMissing', () => {
       [/^Data directory/, home],
       [/^How does this node run/, 'standalone'],
       [/^Listen address/, '127.0.0.1:7700'],
+      [/^Where should Vespiary keep its data/, 'sqlite'],
       [/^Public dashboard URL/, ''],
       [/^Orchestrator agent/, 'claude'],
       [/^Orchestrator model/, ''],
@@ -123,7 +124,7 @@ describe('promptMissing', () => {
 
     await promptMissing(contextFor(prompt, dir), input);
 
-    assert.equal(asked.length, 17);
+    assert.equal(asked.length, 18);
     assert.deepEqual(
       validated.filter(result => result !== undefined),
       []
@@ -212,6 +213,7 @@ describe('promptMissing', () => {
     const answered = {
       home: join(dir, 'explicit'),
       cluster: /** @type {const} */ ('standalone'),
+      store: { driver: /** @type {const} */ ('sqlite'), url: null },
       listen: { host: '127.0.0.1', port: 7700 },
       publicUrl: '',
       orchestrator: { provider: 'claude', model: null },

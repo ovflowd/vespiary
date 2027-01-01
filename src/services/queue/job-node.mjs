@@ -5,6 +5,7 @@ import { sqlList } from '#store/sql.mjs';
 import { hasUnpushedCommit, toJob } from '../job-model.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { possibleTarget, targetOn } from './node-target.mjs';
+import { noteRetarget } from './review-retarget.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -244,7 +245,7 @@ export const freeNodes = async deps => {
  */
 export const setNode = async (deps, id, nodeId, { by }) => {
   const { store, tx, clock } = deps;
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
     if (row.state !== 'queued' && row.state !== 'parked') {
       throw conflict(
@@ -254,7 +255,7 @@ export const setNode = async (deps, id, nodeId, { by }) => {
     const metadata = schedulingMetadata(row);
     const leaves = row.node_affinity !== nodeId;
     if (!leaves && isChosen(metadata)) {
-      return;
+      return reload(deps, id);
     }
     const names = await nodeNames(deps, [row.node_affinity, nodeId]);
     const bound = await boundToNode(deps, row);
@@ -271,13 +272,15 @@ export const setNode = async (deps, id, nodeId, { by }) => {
     delete metadata.keptOnNode;
     delete metadata.keptForCommit;
     metadata.nodeChosen = true;
+    noteRetarget(row, metadata, { ...target, node_affinity: nodeId });
     await store.run(
       'UPDATE jobs SET node_affinity = ?, model = ?, effort = ?, node_targets = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [nodeId, model, effort, targets, toJson(metadata), clock.now(), id]
     );
     await tx.append('job.updated', jobSubject(row), { ...changed(row), by });
+
+    return reload(deps, id);
   });
-  return reload(deps, id);
 };
 
 /**

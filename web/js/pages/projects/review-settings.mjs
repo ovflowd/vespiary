@@ -8,6 +8,7 @@ import { ModelPicker } from '../../components/model-picker.mjs';
 import { queueDefaults } from '../../lib/default-model.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
+import { settingName } from '../../lib/setting-names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -81,6 +82,7 @@ export function ReviewSettings({ values, onChange }) {
         value=${String(review.maxRounds ?? '')}
         onInput=${(/** @type {string} */ v) => set('maxRounds')(v ? Number(v) : undefined)}
       />
+      <${RoundLimits} review=${review} set=${set} />
       <${ConvergenceSettings} review=${review} set=${set} />
       <${Locked} locked=${locked}>
         <${CheckField}
@@ -110,6 +112,42 @@ export function ReviewSettings({ values, onChange }) {
     </div>
   </details>`;
 }
+
+/** The two limits of the rounds Vespiary adds by itself, by setting. */
+const ROUND_LIMITS = /** @type {[string, number][]} */ ([
+  ['autoExtendRounds', 8],
+  ['maxTotalRounds', 20],
+]);
+
+/**
+ * @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project round limits
+ * @returns {Markup} Whether rounds come without asking, and how many
+ */
+const RoundLimits = ({ review, set }) => html`
+  <${SelectField}
+    label="Give more rounds without asking"
+    value=${String(review.autoExtend ?? '')}
+    options=${[
+      { value: '', label: 'Use swarm settings' },
+      { value: 'true', label: 'Until the fixes get nowhere' },
+      { value: 'false', label: 'Ask at every limit' },
+    ]}
+    onChange=${(/** @type {string} */ v) => set('autoExtend')(v ? v === 'true' : undefined)}
+  />
+  ${ROUND_LIMITS.map(
+    ([key, max]) =>
+      html`<${TextField}
+        key=${key}
+        label=${settingName(`swarm.review.${key}`)}
+        type="number"
+        min=${1}
+        max=${max}
+        placeholder="Use swarm settings"
+        value=${String(review[key] ?? '')}
+        onInput=${(/** @type {string} */ v) => set(key)(v ? Number(v) : undefined)}
+      />`
+  )}
+`;
 
 /**
  * @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project prompt overrides

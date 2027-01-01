@@ -203,10 +203,15 @@ export const startOf = async (context, workspace) => {
 /**
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
+ * @param {boolean} sealed - Whether final commits replace the drafts. Only then
+ * can a pending merge have to come back
  * @returns {Promise<Position>} Where it is
  */
-export const position = async (context, options) => {
+export const position = async (context, options, sealed) => {
   const head = await headOf(context, options);
+  if (!sealed) {
+    return { head };
+  }
   const merge = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
     options

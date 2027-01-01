@@ -94,12 +94,17 @@ const resolveDatabase = async path => {
  */
 const openFilesOf = async files => {
   const fds = await readdir(PROC_FD_DIR);
+  // All at once: one after another, a daemon with hundreds of descriptors
+  // keeps every status page waiting for them.
+  const targets = await Promise.all(
+    fds.map(fd => readlink(join(PROC_FD_DIR, fd)).catch(() => null))
+  );
   /** @type {OpenFile[]} */
   const found = [];
 
-  for (const fd of fds) {
+  for (const [index, fd] of fds.entries()) {
     const link = join(PROC_FD_DIR, fd);
-    const target = await readlink(link).catch(() => null);
+    const target = targets[index];
     const deleted = target?.endsWith(DELETED_LINK_SUFFIX) ?? false;
     const file = deleted
       ? target?.slice(0, -DELETED_LINK_SUFFIX.length)
@@ -191,6 +196,21 @@ export const inspectSqliteFiles = async path => {
 };
 
 /**
+ * Refuses a copy that `PRAGMA quick_check` found fault with.
+ *
+ * @param {Array<Record<string, unknown>>} rows - What it answered
+ * @returns {void}
+ * @throws {Error} When the copy is damaged
+ */
+export const assertSoundCopy = rows => {
+  const result = rows.map(row => String(row.quick_check)).join('; ');
+
+  if (result !== 'ok') {
+    throw new Error(`the copy failed its check: ${result}`);
+  }
+};
+
+/**
  * Checks a copy of the database with `PRAGMA quick_check`, on a connection
  * of its own that only reads it.
  *
@@ -202,12 +222,7 @@ export const checkSqliteCopy = file => {
   const copy = new DatabaseSync(file, { readOnly: true });
 
   try {
-    const rows = copy.prepare('PRAGMA quick_check').all();
-    const result = rows.map(row => String(row.quick_check)).join('; ');
-
-    if (result !== 'ok') {
-      throw new Error(`the copy failed its check: ${result}`);
-    }
+    assertSoundCopy(copy.prepare('PRAGMA quick_check').all());
   } finally {
     copy.close();
   }

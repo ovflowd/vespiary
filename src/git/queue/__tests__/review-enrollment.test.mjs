@@ -708,10 +708,10 @@ for (const scenario of [
     await queue.enqueue({ ...input, kind: 'review', parentId: fix.id }, actor);
     const review = await finish('APPROVED', { baseCommit: head });
     const pending = await kv.keys('merge.reviews');
-    assert.equal(
-      pending.length,
-      scenario === 'automatic' || scenario === 'manual at pickup' ? 1 : 0
-    );
+    // A node does not move work, also not out of a queue: the job asks for
+    // `main`, so a checkout it reports as `origin/main` changes nothing.
+    const joins = ['automatic', 'manual at pickup', 'wrong checkout'];
+    assert.equal(pending.length, joins.includes(scenario) ? 1 : 0);
     if (scenario === 'manual at pickup') {
       await control(
         ctx,
@@ -727,14 +727,9 @@ for (const scenario of [
     }
     const after = await readLane(ctx, p, 'main');
     const predecessor = after.entries.find(entry => entry.id === work.id);
-    assert.equal(
-      predecessor?.state,
-      scenario === 'automatic' ? 'superseded' : 'failed'
-    );
-    assert.equal(
-      predecessor?.supersededBy,
-      scenario === 'automatic' ? fix.id : undefined
-    );
+    const replaces = ['automatic', 'wrong checkout'].includes(scenario);
+    assert.equal(predecessor?.state, replaces ? 'superseded' : 'failed');
+    assert.equal(predecessor?.supersededBy, replaces ? fix.id : undefined);
     const literal = await readLane(ctx, p);
     assert.deepEqual(literal.entries, []);
   });

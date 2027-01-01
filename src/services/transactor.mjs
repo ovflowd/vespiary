@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { bindOperations } from '#core/operations.mjs';
 import { deliveryData } from '#services/logs/redaction.mjs';
 import { toJson } from '#store/columns.mjs';
+import { CommitUnknown } from '#store/errors.mjs';
 
 import { isNotice, structuredAlert } from './alerts.mjs';
 import { CHANGE_AREAS, emitChange, markChange } from './changes.mjs';
-import { PG_EVENTS_LOCK } from './constants.mjs';
+import { COMMIT_RETRY_MS, PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -15,6 +17,8 @@ import { levelOf } from './log-levels.mjs';
 
 /**
  * @typedef {object} PendingCommit
+ * @property {boolean} serializable Whether it is a SERIALIZABLE one
+ * @property {(() => Promise<unknown>)[]} last Statements to run before those events
  * @property {VespiaryEvent[]} events Events to write and emit on commit
  * @property {(() => void)[]} commits Callbacks to run on commit
  * @property {Set<string>} areas Areas to signal as changed on commit
@@ -71,6 +75,73 @@ const insertEvent = async ({ store, nodeId }, event) => {
 };
 
 /**
+ * Tells this process what a transaction did, now that it is saved.
+ *
+ * @param {TransactorState} state - The bus and this node's id
+ * @param {PendingCommit} pending - What the transaction left to do
+ * @returns {void}
+ */
+const announce = (state, { commits, events, areas }) => {
+  for (const commit of commits) {
+    commit();
+  }
+
+  for (const event of events) {
+    state.events.emit(event.type, event);
+  }
+
+  for (const area of areas) {
+    emitChange(state, { area, nodeId: state.nodeId });
+  }
+};
+
+/**
+ * Tells this process what a transaction did whose COMMIT got no answer, if it
+ * was saved: its event is there once the database answers, or never will be.
+ * Of one without an event nobody can know.
+ *
+ * @param {TransactorState} state - The store, the bus and this node's id
+ * @param {PendingCommit} pending - What the transaction left to do
+ * @returns {Promise<void>}
+ */
+const announceIfSaved = async (state, pending) => {
+  const [first] = pending.events;
+
+  if (!first) {
+    return;
+  }
+
+  for (;;) {
+    try {
+      const saved = await state.store.tx(async db => {
+        // The transaction has this lock until it ended one way or the other.
+        await db.get('SELECT pg_advisory_xact_lock(?)', [PG_EVENTS_LOCK]);
+        // A server that took over can give the same id to another event.
+        const event = await db.get(
+          'SELECT id FROM events WHERE id = ? AND node_id = ? AND type = ? AND at = ?',
+          [first.id, state.nodeId, first.type, first.at]
+        );
+
+        return event;
+      });
+
+      if (saved) {
+        announce(state, pending);
+      }
+
+      return;
+    } catch (error) {
+      // Only a store that was closed fails without a code.
+      if (!(/** @type {{ code?: string }} */ (error).code)) {
+        return;
+      }
+    }
+
+    await sleep(COMMIT_RETRY_MS, undefined, { ref: false });
+  }
+};
+
+/**
  * Runs `fn` in one store transaction; the events it appends are written
  * last, then emitted once the transaction committed. Inside an open
  * transaction `fn` just joins it.
@@ -86,12 +157,28 @@ const run = async (state, fn, options) => {
     return fn();
   }
 
-  /** @type {PendingCommit} */
-  let pending = { events: [], commits: [], areas: new Set() };
-  const result = await state.store.tx(async () => {
-    pending = { events: [], commits: [], areas: new Set() };
-
+  const serializable = Boolean(options?.serializable);
+  /** @returns {PendingCommit} Nothing to do yet */
+  const nothing = () => ({
+    serializable,
+    last: [],
+    events: [],
+    commits: [],
+    areas: new Set(),
+  });
+  let pending = nothing();
+  /**
+   * The whole transaction, from its start again on a retry.
+   *
+   * @returns {Promise<T>} What `fn` returned
+   */
+  const body = async () => {
+    pending = nothing();
     const value = await state.pending.run(pending, fn);
+
+    for (const statement of pending.last) {
+      await statement();
+    }
 
     if (state.store.driver === 'postgres') {
       // In one order, so two transactions never wait for each other.
@@ -107,21 +194,20 @@ const run = async (state, fn, options) => {
     }
 
     return value;
-  }, options);
+  };
 
-  for (const commit of pending.commits) {
-    commit();
+  try {
+    const result = await state.store.tx(body, options);
+    announce(state, pending);
+
+    return result;
+  } catch (error) {
+    if (error instanceof CommitUnknown) {
+      void announceIfSaved(state, pending);
+    }
+
+    throw error;
   }
-
-  for (const event of pending.events) {
-    state.events.emit(event.type, event);
-  }
-
-  for (const area of pending.areas) {
-    emitChange(state, { area, nodeId: state.nodeId });
-  }
-
-  return result;
 };
 
 /**
@@ -168,6 +254,28 @@ const append = async (state, type, subject, data = {}) => {
 };
 
 /**
+ * Runs a statement that takes a lock everybody needs, such as the one for the
+ * order of the audit log, just before the surrounding transaction commits: held
+ * earlier, it would be in no one order with the locks taken after it. Runs it
+ * at once outside a transaction, and in a SERIALIZABLE one: there it fails when
+ * another commit changed the row since the transaction began, which a long one
+ * would meet at every attempt if it took the row last.
+ *
+ * @param {TransactorState} state - The pending statements
+ * @param {() => Promise<unknown>} statement - Runs it
+ * @returns {Promise<void>}
+ */
+const last = async (state, statement) => {
+  const pending = state.pending.getStore();
+
+  if (pending && !pending.serializable) {
+    pending.last.push(statement);
+  } else {
+    await statement();
+  }
+};
+
+/**
  * Runs `fn` after the surrounding transaction commits and before its events
  * go out (at once outside a transaction), so in-memory state such as caches
  * is current for every listener.
@@ -211,6 +319,6 @@ export const createTransactor = deps =>
   /** @type {Transactor} */ (
     bindOperations(
       { ...deps, pending: new AsyncLocalStorage() },
-      { run, append, onCommit, changed }
+      { run, append, last, onCommit, changed }
     )
   );

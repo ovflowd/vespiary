@@ -449,7 +449,26 @@ vespiary accounts login claude/me --node gpu-box --qr      # paste the code the 
 vespiary accounts login codex/me --node gpu-box --cancel   # stop the one running there
 ```
 
-In the dashboard, open the account's page and choose **Sign in** under **Other nodes**.
+In the dashboard of the [lead node](cluster.md#how-leadership-works), go to **Integrations**, then
+**Agents**. Under **Agent CLIs on other nodes**, each satellite that runs agents has a closed row
+that says whether it is offline, has not reported, or how many CLIs need a sign-in. Those that need
+attention come first; from 11 satellites on there is a search, and beyond 50 there are pages. Open a
+row for which CLIs it has, their versions and whether its jobs find a login. Choose **Sign in** or
+**Sign in again** on a row (Claude Code, Codex, Grok and Copilot; owners only). The dashboard uses
+the provider's account, asks which one when there are several, and adds one when there is none.
+Where the primary runs that provider too, it has you sign a new account in on the primary first:
+once a node has an account, its jobs use it instead of the CLI's own login. The same sign-in is on
+the account's own page, under **Other nodes**.
+
+- A satellite reports its CLIs with its heartbeat and looks again about every 10 minutes, so one you
+  installed or signed in by hand there can take that long to show.
+- A satellite that is offline shows what it last reported, without **Sign in**. One that runs an older
+  Vespiary has no report: update it to see its CLIs.
+- From then on, its jobs of that provider use the account, not the satellite's own CLI login.
+- Installing a missing CLI is done on the satellite itself; the copy button gives the command.
+- Only the lead node lists other nodes. A member's own dashboard shows its own CLIs alone.
+  Members of a PostgreSQL cluster have no tunnel: use their own dashboard. They share the accounts,
+  so sign a new one in on each of them too, or their jobs of that provider can wait.
 
 The satellite runs the provider's CLI and keeps the login. Only the link, the code and the outcome
 travel over its [tunnel](cluster.md#the-tunnel). Once the sign-in works, the satellite adds the
@@ -536,8 +555,9 @@ Read-write jobs use `providers.codex.sandbox` (default `workspace-write`, with n
 `providers.codex.networkAccess` is off), and read-only jobs use `read-only`. The sandbox keeps
 `.git` read-only, and for a worktree also the git directory its `.git` file points to, so Codex
 agents cannot commit: their prompt tells them to leave changes uncommitted, and Vespiary commits
-(and pushes, when it pushes the branch) when the job ends. Only `danger-full-access` lets them
-commit themselves. On a node with an [agent user](security.md#agent-user), Vespiary's own
+(and pushes, when it pushes the branch) when the job ends. Nothing that writes the index works for
+them either, such as `git add`, `git merge` or lint-staged: the prompt says so, and Vespiary stages
+their resolution of a merge conflict. Only `danger-full-access` lets them commit themselves. On a node with an [agent user](security.md#agent-user), Vespiary's own
 bubblewrap takes the place of `workspace-write`, which needs `providers.codex.networkAccess` on.
 
 `codex exec` (jobs and the headless orchestrator) always runs with `-c approval_policy="never"`:

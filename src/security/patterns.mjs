@@ -56,6 +56,7 @@ export const SENSITIVE_PATH = new RegExp(
     String.raw`/\.ssh/id_[a-z0-9]+\b(?!\.pub)`,
     String.raw`/lib/vespiary-signer\b`,
     String.raw`vespiary[^\s]*/master\.key`,
+    String.raw`vespiary[^\s]*/(?:backup\.key|restore-pending\.json)`,
     String.raw`vespiary[^\s]*/git/key-`,
     String.raw`vespiary[^\s]*/gate\.json`,
     String.raw`\$\{?VESPIARY_GATE_CONFIG\b`,
@@ -111,6 +112,14 @@ export const DENY = [
   [
     /\bvespiary\b[^|;&]*\bmerge[-_]?queue\b|\/api\/v1\/(?:settings\/)?merge[-_]?queue\b/i,
     'using the merge queue from a shell (use the merge_queue tools)',
+  ],
+  // Over the socket the CLI writes a chat account down, or makes a link code,
+  // for anybody: an agent asked in chat would hand one person another's.
+  [
+    new RegExp(
+      String.raw`\bvespiary\b[^|;&]*\bpeople(?:["']?${GAP}["']?link(?:-code)?(?![\w-])|\b[^|;&]*\s["']?--identity\b)`
+    ),
+    'linking a chat account (its person does, with a link code from the dashboard)',
   ],
   [/vespiary\.sock\b/, REASONS.adminSocket],
   // `mcp serve` relays MCP to the socket, as an operator or any role asked.
@@ -174,6 +183,9 @@ const VESPIARY_ADMIN = [
   'auth',
   // Only with a file, which the command needs: `cp -r vespiary backup` passes.
   String.raw`backup(?=\s+[^\s|;&])`,
+  'backup-key',
+  String.raw`restore(?=\s+[^\s|;&])`,
+  'store (?:move|undo)',
   'config (?:add|edit|import|remove|reset|set|unset)',
   'git accounts (?:add|login|remove|rm|set)',
   'git hosts (?:connect|disable-ci-write|enable-ci-write|oauth-finish|replace)',

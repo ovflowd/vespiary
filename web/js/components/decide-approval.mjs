@@ -104,7 +104,7 @@ const confirmed = (approval, decision, facts) => {
     return confirmAction({
       title: `Accept the findings on ${approval.detail.head}?`,
       body: 'File follow-ups and queue this exact commit. Required checks and landing approvals still apply.',
-      confirmLabel: 'Confirm with passkey',
+      confirmLabel: 'Accept findings',
       danger: true,
     });
   }

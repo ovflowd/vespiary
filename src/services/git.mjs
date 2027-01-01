@@ -2,6 +2,7 @@ import { invalid, notFound } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { toFlag } from '#store/columns.mjs';
+import { forReference } from '#store/sql.mjs';
 
 import {
   createAccount,
@@ -40,6 +41,7 @@ import {
   updateProfile,
 } from './git-profiles.mjs';
 import { changed, mappingSet, toMapping } from './git-records.mjs';
+import { refreshAlone } from './git-refresh.mjs';
 
 /** @import { input } from 'zod' */
 
@@ -89,21 +91,32 @@ const getMapping = async ({ store }, projectId) => {
  * Sets the account, profile and gh/glab access of a project.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {string} projectId - The project id (checked by the caller)
+ * @param {string} projectId - The project id
  * @param {input<typeof mappingSet>} input - The mapping
  * @returns {Promise<GitMapping>} The mapping
  */
-const setMapping = async (deps, projectId, input) => {
+const setMapping = (deps, projectId, input) => {
   const data = parseInput(mappingSet, input, 'git mapping');
-  const accountId = await accountRef(deps, data.accountId);
-  let profileId = null;
-  if (data.profileId) {
-    const profile = await getProfile(deps, data.profileId);
-    profileId = profile.id;
-  }
-
   const now = deps.clock.now();
-  await deps.tx.run(async () => {
+
+  const lock = forReference(deps.store);
+
+  return deps.tx.run(async () => {
+    const project = await deps.store.get(
+      `SELECT id FROM projects WHERE id = ?${lock}`,
+      [projectId]
+    );
+    if (!project) {
+      throw notFound(`project ${projectId} not found`);
+    }
+
+    const accountId = await accountRef(deps, data.accountId);
+    let profileId = null;
+    if (data.profileId) {
+      const profile = await getProfile(deps, data.profileId, lock);
+      profileId = profile.id;
+    }
+
     await deps.store.run('DELETE FROM git_mappings WHERE project_id = ?', [
       projectId,
     ]);
@@ -112,15 +125,15 @@ const setMapping = async (deps, projectId, input) => {
       [projectId, accountId ?? null, profileId, toFlag(data.tools), now]
     );
     await changed(deps, 'mapping', projectId);
-  });
 
-  return {
-    projectId,
-    accountId: accountId ?? null,
-    profileId,
-    tools: data.tools,
-    updatedAt: now,
-  };
+    return {
+      projectId,
+      accountId: accountId ?? null,
+      profileId,
+      tools: data.tools,
+      updatedAt: now,
+    };
+  });
 };
 
 /**
@@ -157,6 +170,7 @@ const ACCOUNTS = {
   listProfiles,
   getProfile,
   removeProfile,
+  refreshAlone,
 };
 
 /**
@@ -180,15 +194,16 @@ const ACCOUNTS = {
  * typeof updateProfile, recordProfileCheck: typeof recordProfileCheck,
  * listMappings: typeof listMappings, getMapping: typeof getMapping, setMapping:
  * typeof setMapping, removeMapping: typeof removeMapping, disconnectedBy:
- * typeof disconnectedBy, forgetRemoved: typeof forgetRemoved }> & { of:
+ * typeof disconnectedBy, forgetRemoved: typeof forgetRemoved, refreshAlone:
+ * typeof refreshAlone }> & { of:
  * (personId: string) => BoundOperations<{ listAccounts: typeof listAccounts,
  * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
  * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
  * updateAccount: typeof updateAccount, refreshCliSecret: typeof
  * refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
  * listProfiles: typeof listProfiles, getProfile: typeof getProfile,
- * removeProfile: typeof removeProfile, ownAccounts: typeof ownAccounts,
- * ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
+ * removeProfile: typeof removeProfile, refreshAlone: typeof refreshAlone,
+ * ownAccounts: typeof ownAccounts, ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
  * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
  * makeDefault: typeof makeDefault, disconnect: typeof disconnect, passkeyGiven:
  * typeof passkeyGiven, assertPasskeysSame: typeof assertPasskeysSame }> }} The
@@ -226,7 +241,8 @@ export const createGitService = (deps, { secrets }) => {
      * updateAccount: typeof updateAccount, refreshCliSecret: typeof
      * refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
      * listProfiles: typeof listProfiles, getProfile: typeof getProfile,
-     * removeProfile: typeof removeProfile, ownAccounts: typeof ownAccounts,
+     * removeProfile: typeof removeProfile, refreshAlone: typeof refreshAlone,
+     * ownAccounts: typeof ownAccounts,
      * ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
      * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
      * makeDefault: typeof makeDefault, disconnect: typeof disconnect,

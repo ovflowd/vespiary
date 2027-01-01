@@ -478,7 +478,10 @@ for (const driver of DRIVERS) {
   });
   it(`discards speculative work after failed checks on ${driver}`, async () => {
     await using t = await createTestServices({ driver });
-    await t.services.settings.update('mergeQueue', { checks: [['test']] });
+    await t.services.settings.update('mergeQueue', {
+      checks: [['test']],
+      gateRepairAttempts: 0,
+    });
     const { add, step, finish, base, head, moved, run } = await setup(t);
     await run('branch', 'other', moved);
     const first = await add();

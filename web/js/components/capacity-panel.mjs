@@ -111,6 +111,13 @@ const MemoryByJob = ({ pool }) => {
 /** Why a node has no job slot, by the reason the server names. */
 const NO_SLOTS = { paused: 'Paused', runners: 'Runners take every slot' };
 
+/**
+ * @param {CapacityNode} node - A node
+ * @returns {string | null} That its disk holds it, if it does
+ */
+const fullDisk = node =>
+  node.pool?.reason === 'Disk almost full' ? node.pool.reason : null;
+
 /** @param {CapacityNode} node - One scheduler
  * @returns {string|null} What keeps a job off it, empty where the server does
  * not say, or null when it can take one */
@@ -128,7 +135,7 @@ function constraint(node) {
     return node.limitReason ? NO_SLOTS[node.limitReason] : '';
   }
   if (node.limit !== null && node.running >= node.limit) {
-    return 'Job limit';
+    return fullDisk(node) ?? 'Job limit';
   }
   if (!node.pool || node.limit === null) {
     return 'Unknown';

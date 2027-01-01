@@ -165,6 +165,9 @@ const nodeGrant = async (ctx, request, reply) => {
     reply.header('cache-control', 'no-store');
     return publications(ctx.services.kv, project.id, project.source);
   }
+  if (body.purpose === 'push' && job.mode !== 'rw') {
+    throw conflict('Only writable jobs can push');
+  }
   const grant = await buildGrant(grantDeps(ctx, nodeId, body), {
     jobId: body.jobId,
     projectId: job.projectId,

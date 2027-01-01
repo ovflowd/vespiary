@@ -6,19 +6,28 @@ import { forbidden } from '#core/errors.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
 import { removeOwnAccount } from '#git/routes-personal.mjs';
 import { assertMayGrant } from '#services/members.mjs';
+import { SERVER } from '#services/private-chats.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import {
+  assertChatAccountChange,
+  assertMayRemoveChats,
+  assertOwnOrOwner,
+  ownLinkCode,
+} from '../auth/chat-accounts.mjs';
+import {
   requireAdmin,
   requireEverywhere,
+  requireInPerson,
+  requireServer,
   requireWholeRead,
 } from '../auth/guard.mjs';
 import { gitRemoved } from '../auth/passkeys.mjs';
 import { isPerson, principalOf } from '../auth/rights.mjs';
 import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
-import { addAction, identityWords, personAction } from '../sensitive-words.mjs';
+import { addAction, personAction } from '../sensitive-words.mjs';
 import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -47,24 +56,6 @@ export const linkCodeBody = z.strictObject({
 });
 
 /**
- * A chat identity linked to a person.
- *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
- * @returns {Promise<SensitiveAction>} The action
- */
-const links = async (ctx, request) => {
-  const { id } = validate(idParams, request.params, 'params');
-  const body = validate(identityBody, request.body, 'body');
-  const person = await ctx.services.people.get(id);
-
-  return {
-    line: 'waysIn',
-    sentence: `Connect ${identityWords(body)} to ${person.name}`,
-  };
-};
-
-/**
  * A code whose first sender is linked to a person.
  *
  * @param {RouteContext} ctx - The route context
@@ -73,6 +64,7 @@ const links = async (ctx, request) => {
  */
 const makesLinkCode = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  assertOwnOrOwner(authOf(request), id);
   const person = await ctx.services.people.get(id);
 
   return {
@@ -88,15 +80,20 @@ const makesLinkCode = async (ctx, request) => {
  *
  * @param {Auth} auth - The caller
  * @param {Person} person - The person
- * @returns {unknown} The person, or the person without `identities` and
- * `identityNames`
+ * @returns {unknown} The person, or the person without `identities`,
+ * `identityNames` and `provenIdentities`
  */
 const personView = (auth, person) => {
   if (auth.role === 'admin') {
     return person;
   }
 
-  const { identities, identityNames: _names, ...rest } = person;
+  const {
+    identities,
+    identityNames: _names,
+    provenIdentities: _proven,
+    ...rest
+  } = person;
 
   return { ...rest, platforms: Object.keys(identities) };
 };
@@ -187,6 +184,7 @@ const assertGrants = (auth, change, projects) => {
  * @returns {NewcomerCheck} The check
  */
 const confirmedAdd = (ctx, auth, projects) => async (person, fields) => {
+  assertChatAccountChange(auth, {}, person.identities);
   assertGrants(auth, { before: null, after: person }, projects);
   await assertConfirmed(ctx, auth, addAction(person, fields));
 };
@@ -232,8 +230,11 @@ const createPerson = async (ctx, request, reply) => {
  * @param {Auth} auth - The caller
  * @returns {PersonCheck} The check
  */
-const confirmedChange = (ctx, auth) => (before, after, changes) =>
-  assertConfirmed(ctx, auth, personAction(before, after, changes));
+const confirmedChange = (ctx, auth) => (before, after, changes) => {
+  assertChatAccountChange(auth, before.identities, after.identities);
+
+  return assertConfirmed(ctx, auth, personAction(before, after, changes));
+};
 
 /**
  * Updates a person; the service validates the body. The last owner stays one,
@@ -314,7 +315,7 @@ const deletePerson = async (ctx, request, reply) => {
 };
 
 /**
- * Links a chat identity to a person.
+ * Links a chat identity to a person, for the CLI on the server.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -345,6 +346,7 @@ const linkIdentity = async (ctx, request, reply) => {
  * @returns {Promise<unknown>} The person
  */
 const unlinkIdentity = async (ctx, request) => {
+  assertMayRemoveChats(authOf(request));
   const params = validate(identityParams, request.params, 'params');
   const person = await ctx.services.people.unlink(
     params.id,
@@ -372,8 +374,12 @@ const unlinkIdentity = async (ctx, request) => {
 const createLinkCode = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(linkCodeBody, request.body, 'body');
+  const auth = authOf(request);
+  assertOwnOrOwner(auth, id);
   const code = await ctx.services.people.createLinkCode(id, {
     ttlMs: body.ttlSec === undefined ? undefined : body.ttlSec * 1000,
+    by: auth.via === 'socket' ? SERVER : (auth.personId ?? undefined),
+    check: ownLinkCode(ctx, auth),
   });
 
   await audit(ctx.services, request, {
@@ -403,6 +409,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/people',
+    noToken: true,
     preHandler: requireEverywhere('manage'),
     // Named as the service found them, inside the write.
     sensitive: { lines: ['access'] },
@@ -411,40 +418,46 @@ const ROUTES = [
   {
     method: 'PATCH',
     url: '/people/:id',
+    noToken: true,
     preHandler: requireAdmin(),
     // Compared with the person as they are, inside the write.
-    sensitive: { lines: ['access', 'waysIn'] },
+    sensitive: { lines: ['access'] },
     handler: updatePerson,
   },
   {
     method: 'DELETE',
     url: '/people/:id',
+    noToken: true,
     preHandler: requireEverywhere('manage'),
     handler: deletePerson,
   },
   {
     method: 'DELETE',
     url: '/people/:id/git/:item',
+    noToken: true,
     preHandler: requireAdmin(),
     handler: removeGit,
   },
   {
     method: 'POST',
     url: '/people/:id/identities',
-    preHandler: requireAdmin(),
-    sensitive: { lines: ['waysIn'], action: links },
+    noToken: true,
+    preHandler: requireServer(),
     handler: linkIdentity,
   },
   {
     method: 'DELETE',
     url: '/people/:id/identities/:platform/:platformId',
+    noToken: true,
     preHandler: requireAdmin(),
     handler: unlinkIdentity,
   },
   {
     method: 'POST',
     url: '/people/:id/link-code',
-    preHandler: requireAdmin(),
+    // Also anybody signed in, for themselves (`assertOwnOrOwner`).
+    noToken: true,
+    preHandler: requireInPerson(),
     sensitive: { lines: ['waysIn'], action: makesLinkCode },
     handler: createLinkCode,
   },

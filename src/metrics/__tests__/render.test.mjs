@@ -16,6 +16,17 @@ const fakeContext = () =>
     /** @type {unknown} */ ({
       nodeId: 'n_1',
       services: {
+        health: {
+          cache: () => ({
+            hits: 3,
+            misses: 1,
+            skipped: 2,
+            unconfirmed: 0,
+            entries: 1,
+            bytes: 100,
+            off: null,
+          }),
+        },
         jobs: { counts: async () => ({ queued: 2, running: 1 }) },
         nodes: {
           list: async () => [
@@ -85,6 +96,11 @@ describe('prometheus rendering', () => {
       /^vespiary_usage_tokens_total\{provider="claude",kind="reasoning"\} 1$/m
     );
     assert.match(text, /^vespiary_approvals_pending 3$/m);
+    assert.match(
+      text,
+      /^vespiary_store_cache_reads_total\{node="n_1",result="hit"\} 3$/m
+    );
+    assert.match(text, /^vespiary_store_cache_off\{node="n_1"\} 0$/m);
   });
 
   it('leaves the host families out before the first host sample', async () => {

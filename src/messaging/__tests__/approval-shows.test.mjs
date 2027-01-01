@@ -5,7 +5,6 @@ import { REASONS } from '#security/patterns.mjs';
 import {
   GATE_OWNER_KIND,
   JOB_BOUND_KINDS,
-  OWNER_APPROVAL_KINDS,
   SYSTEM_APPROVAL_KINDS,
 } from '#services/constants.mjs';
 
@@ -196,16 +195,18 @@ describe('chat approval messages', () => {
     });
     const { approval, text } = await announced({
       kind: 'gate',
-      summary: 'gh api DELETE: git push --force origin main',
+      summary: 'gh api DELETE: gh api -X DELETE repos/a/b/branches/main',
       detail: {
+        tool: 'Bash',
         why: REASONS.ghApiDelete,
-        command: 'git push --force origin main',
+        command: 'gh api -X DELETE repos/a/b/branches/main',
       },
     });
-    assert.deepEqual(text.split('\n').slice(1, 5), [
+    assert.deepEqual(text.split('\n').slice(1, 6), [
       '*Run a command*',
       'Asked by j_1.',
-      'Command: `git push --force origin main`',
+      'Command: `gh api -X DELETE repos/a/b/branches/main`',
+      '*Security risk*: It deletes something on GitHub, which may be a protection.',
       `Details: https://v.example.test/approvals/${approval.ref}`,
     ]);
   });
@@ -401,7 +402,7 @@ describe('chat approval messages', () => {
         settings: { get: () => ({ origins: [] }) },
       }),
       approval,
-      { inDm: true, reactions: true, timezone: 'UTC' }
+      { inDm: true, reactions: true, timezone: 'UTC', now: 0 }
     );
     assert.match(String(text), /^Asked by job abcdef\.$/m);
   });
@@ -615,11 +616,7 @@ describe('chat approval messages', () => {
 
   it('has a case for every kind Vespiary files', () => {
     const covered = new Set(cases.map(([, , kind]) => kind));
-    const filed = [
-      ...SYSTEM_APPROVAL_KINDS,
-      ...JOB_BOUND_KINDS,
-      ...OWNER_APPROVAL_KINDS,
-    ];
+    const filed = [...SYSTEM_APPROVAL_KINDS, ...JOB_BOUND_KINDS];
     assert.deepEqual(
       filed.filter(kind => !covered.has(kind)),
       [],

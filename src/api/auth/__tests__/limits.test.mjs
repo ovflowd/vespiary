@@ -3,12 +3,17 @@ import { after, before, describe, it } from 'node:test';
 
 import { createManualClock } from '#test/clock.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 
+import { createAuthContext } from '../context.mjs';
 import { createAuthModule } from '../index.mjs';
 import { createFailureThrottle } from '../throttle.mjs';
 import { createAuthenticator } from './fixtures/authenticator.mjs';
 import { createBrowser } from './fixtures/browser.mjs';
 
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 describe('failure throttle', () => {
@@ -63,6 +68,39 @@ describe('failure throttle', () => {
     throttle.check('10.0.0.1');
   });
 });
+
+for (const driver of DRIVERS) {
+  it(`lets no more guesses of the setup code in at once (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { webSessions } = t.services;
+    const made = await webSessions.createSetupCode();
+    const { checkSetupCode } = createAuthContext(
+      /** @type {ModuleContext} */ (/** @type {unknown} */ (t))
+    );
+    const request = /** @type {FastifyRequest} */ ({ ip: '10.0.0.1' });
+    /** @param {number} times - How many @param {string} code - The guess
+     * @returns {Promise<Map<string, number>>} How often each answer came */
+    const send = async (times, code) => {
+      const ended = await Promise.allSettled(
+        Array.from({ length: times }, () => checkSetupCode(request, code))
+      );
+      const answers = Map.groupBy(ended, one =>
+        one.status === 'rejected' ? one.reason.code : 'let in'
+      );
+      return new Map([...answers].map(([answer, all]) => [answer, all.length]));
+    };
+
+    // Right ones take no room from the guesses.
+    const right = await send(15, String(made?.code));
+    const wrong = await send(50, 'AAAA-AAAA');
+
+    assert.deepEqual([...right], [['let in', 15]]);
+    assert.deepEqual(Object.fromEntries(wrong), {
+      E_UNAUTHENTICATED: 20,
+      E_RATE_LIMITED: 30,
+    });
+  });
+}
 
 describe('auth endpoints behind configured origins', () => {
   /** @type {TestDaemon} */
@@ -156,6 +194,28 @@ describe('setup code guesses from strangers', () => {
     });
   });
   after(() => d.stop());
+
+  it('do not count while the store does not answer', async context => {
+    const { webSessions } = d.services;
+    const made = await webSessions.createSetupCode();
+    const browser = createBrowser(d.url);
+    const check = (/** @type {number} */ client) =>
+      browser.json('/api/v1/auth/setup/check', {
+        body: { code: made?.code },
+        // The limit per minute is another one.
+        headers: { 'x-forwarded-for': `198.51.100.${client}` },
+      });
+    const broken = context.mock.method(webSessions, 'verifySetupCode', () =>
+      Promise.reject(new Error('the store is busy'))
+    );
+    for (let i = 0; i < 200; i++) {
+      const failed = await check(i % 40);
+      assert.equal(failed.status, 500);
+    }
+    broken.mock.restore();
+    const right = await check(50);
+    assert.equal(right.status, 200, JSON.stringify(right.body));
+  });
 
   it('do not lock the owner out of first-run setup', async () => {
     const created = await d.adminFetch('/api/v1/auth/setup-code', {

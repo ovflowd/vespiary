@@ -146,7 +146,14 @@ const baseCandidates = ({ baseRef, remote, start }) => {
 export const resolveBase = async (context, repoDir, options) => {
   const { baseRef, remote } = options;
   for (const candidate of baseCandidates(options)) {
-    const commit = await resolveCommit(context, repoDir, candidate);
+    // A branch counts as the host named it. The clone, where jobs can write,
+    // does not get to pass it over for the next candidate.
+    let commit = candidate.startsWith(TRACKING)
+      ? context.tips.get(repoDir)?.get(candidate)
+      : null;
+    if (!commit) {
+      commit = await resolveCommit(context, repoDir, candidate);
+    }
     if (commit) {
       const checkedOutBase =
         remote &&

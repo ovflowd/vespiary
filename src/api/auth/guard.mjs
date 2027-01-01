@@ -1,9 +1,12 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import { forbidden, TOKEN_REFUSED, unauthenticated } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
 import { withoutChatIdentities } from '#services/chat-identities.mjs';
 
 import {
   BASIC_AUTH_PREFIX,
+  PAGE_KEY_HEADER,
   READ_ROLES,
   SAFE_METHODS,
   SESSION_COOKIE,
@@ -25,7 +28,7 @@ import {
   isPersonToken,
   refusal,
 } from './rights.mjs';
-import { dmReaderOf, isProjectLimited } from './scope/visibility.mjs';
+import { dmKnownBy, isProjectLimited } from './scope/visibility.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -111,15 +114,59 @@ const sessionAuth = async (sessionId, deps) => {
     return null;
   }
 
-  return authOfSession(session);
+  const { confirmationMinutes } = await deps.services.settings.get('dashboard');
+
+  return authOfSession(session, confirmationMinutes);
+};
+
+/**
+ * Whether what a request sent is the key it should have.
+ *
+ * @param {unknown} given - The header or query value
+ * @param {string} expected - The key
+ * @returns {boolean} True when they are the same
+ */
+export const matchesKey = (given, expected) => {
+  const sent = Buffer.from(typeof given === 'string' ? given : '');
+  const wanted = Buffer.from(expected);
+
+  return sent.length === wanted.length && timingSafeEqual(sent, wanted);
+};
+
+/**
+ * Whether a request with a session cookie comes from the dashboard's own
+ * page: it sends the page's key. A route the browser loads by itself names in
+ * `config.sessionProof` what will do instead: `view`, the key in its address
+ * that only such reads take, or `cookie`, for what gives nothing away or asks
+ * for the key itself.
+ *
+ * @param {FastifyRequest} request - The request
+ * @param {string} sessionId - The raw session id from its cookie
+ * @param {Services} services - The service layer
+ * @returns {boolean} True when the cookie may count
+ */
+const fromOwnPage = (request, sessionId, services) => {
+  const { sessionProof } = request.routeOptions.config;
+
+  if (sessionProof === 'cookie') {
+    return true;
+  }
+
+  const { key, view } = services.webSessions.browserKeys(sessionId);
+  const { query } = /** @type {{ query?: { view?: unknown } }} */ (request);
+
+  return (
+    matchesKey(request.headers[PAGE_KEY_HEADER], key) ||
+    (sessionProof === 'view' && matchesKey(query?.view, view))
+  );
 };
 
 /**
  * Resolves who is calling. Unix socket → admin. `Authorization: Bearer` →
  * that token's role (an invalid bearer is rejected outright, never downgraded
- * to anonymous; a token OAuth issued works on `/mcp` only). Session cookie →
- * admin for an owner's passkey, else an observer with its person's actions
- * (`rights.mjs`). Otherwise null.
+ * to anonymous; a token OAuth issued works on `/mcp` only). Session cookie
+ * with its page's key (`fromOwnPage`) → admin for an owner's passkey, else an
+ * observer with its person's actions (`rights.mjs`). Otherwise null.
  *
  * @param {FastifyRequest} request - The request
  * @param {AuthDeps} deps - The service layer, whether the request came over
@@ -162,7 +209,9 @@ export const resolveAuth = async (request, deps) => {
 
   const sessionId = sessionIdOf(request);
 
-  return sessionId ? sessionAuth(sessionId, deps) : null;
+  return sessionId && fromOwnPage(request, sessionId, deps.services)
+    ? sessionAuth(sessionId, deps)
+    : null;
 };
 
 /**
@@ -378,6 +427,22 @@ export const requireSelf = () => {
 export const requireAdmin = () => requireRole('admin');
 
 /**
+ * Fastify preHandler for what only the CLI on the server does: whoever reaches
+ * its socket has the server. No session or token may, an owner's neither.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireServer = () => async request => {
+  const auth = authOf(request);
+
+  if (auth.via !== 'socket') {
+    throw forbidden(
+      'only the CLI on the server can do this: from here, the person links their chat account with a link code'
+    );
+  }
+};
+
+/**
  * Fastify preHandler allowing admins, and anybody signed in to the dashboard
  * for what is their own. A person's token is refused, though it acts as them:
  * whoever stole one should not learn of the others, nor end them.
@@ -512,7 +577,7 @@ export const requireReadOrOwnJob = () => {
  * @returns {T} The request for this caller
  */
 export const requestView = (auth, request) => {
-  const reader = dmReaderOf(auth);
+  const reader = dmKnownBy(auth);
 
   if (
     reader === undefined ||

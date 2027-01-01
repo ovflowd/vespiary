@@ -29,7 +29,9 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     assert.equal(ci?.person.name, 'Tess');
     assert.deepEqual(ci?.permissions, ['approve', 'queue']);
     assert.doesNotMatch(JSON.stringify(list), new RegExp(token));
-    await ok(['tokens', 'create', '--role', 'observer', '--label', 'graphs']);
+    const made = await fails(['tokens', 'create', '--role', 'observer']);
+    assert.match(made, /role must be one of node/);
+    await ok(['tokens', 'create', '--role', 'node', '--label', 'graphs']);
     const kept = await ok([
       'tokens',
       'create',
@@ -45,7 +47,7 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     assert.match(table.stdout, /label +whose +may +scope/i);
     assert.match(table.stdout, / ci +Tess +approve,queue /);
     assert.match(table.stdout, / Tess +only read /);
-    assert.match(table.stdout, / graphs +nobody +role observer /);
+    assert.match(table.stdout, / graphs +- +role node /);
     await ok(['tokens', 'revoke', ci.id]);
     const badRole = await fails(['tokens', 'create', '--role', 'god']);
     assert.match(badRole, /role/);
@@ -57,7 +59,7 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
       '--allow',
       'none',
       '--role',
-      'observer',
+      'node',
     ]);
     const neither = await fails(['tokens', 'create', '--label', 'x']);
 
@@ -66,7 +68,7 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     }
 
     for (const mixed of [
-      ['--role', 'admin', '--for', 'tess'],
+      ['--role', 'node', '--for', 'tess'],
       ['--allow', 'none', '--for', 'tess', '--scope', 'job:j_1'],
     ]) {
       const text = await fails(['tokens', 'create', ...mixed]);
@@ -76,7 +78,7 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
       'tokens',
       'create',
       '--role',
-      'admin',
+      'node',
       '--scope',
       'oauth:oc_1',
     ]);

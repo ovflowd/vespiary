@@ -226,18 +226,22 @@ const listenInherited = async (app, listen, fd) => {
 };
 
 /**
- * What is kept of a route: its methods, its path and the lines of the list
- * of sensitive actions it names.
+ * What is kept of a route: its methods, its path, the lines of the list of
+ * sensitive actions it names and whether it refuses tokens.
  *
  * @param {RouteOptions} route - The route, as Fastify registers it
  * @returns {RouteEntry} The entry
  */
 const routeEntry = ({ method, url, config }) => {
-  const { sensitive } = /** @type {Pick<RouteEntry, 'sensitive'>} */ (
-    config ?? {}
-  );
+  const { sensitive, noToken } =
+    /** @type {Pick<RouteEntry, 'sensitive' | 'noToken'>} */ (config ?? {});
 
-  return { method: [method].flat(), url, ...(sensitive && { sensitive }) };
+  return {
+    method: [method].flat(),
+    url,
+    ...(sensitive && { sensitive }),
+    ...(noToken && { noToken }),
+  };
 };
 
 /**

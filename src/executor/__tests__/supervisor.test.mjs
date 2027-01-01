@@ -144,7 +144,8 @@ it(
          import { createSupervisor } from ${module('../supervisor.mjs')};
          using supervisor = createSupervisor({ cancelGraceMs: 1000, stopFile: '/nonexistent-stop-file' });
          const { error } = await runCommand('/bin/sh', ['-c', ': > "$0"; exec sleep 20', ${JSON.stringify(started)}]);
-         console.log(JSON.stringify({ error, reason: supervisor.reason }));`,
+         const reason = await supervisor.settled();
+         console.log(JSON.stringify({ error, reason }));`,
       ],
       { detached: true, stdio: ['ignore', 'pipe', 'inherit'] }
     );
@@ -162,6 +163,38 @@ it(
     assert.deepEqual(JSON.parse(output), {
       error: 'terminated by SIGTERM',
       reason: 'cancelled',
+    });
+  }
+);
+
+it(
+  'hears a signal that is already there before it settles',
+  { skip: process.platform === 'win32' && 'no signals on Windows' },
+  async () => {
+    const wrapper = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { createSupervisor } from ${module('../supervisor.mjs')};
+         using supervisor = createSupervisor({ cancelGraceMs: 1000, stopFile: '/nonexistent-stop-file' });
+         process.kill(process.pid, 'SIGTERM');
+         const before = supervisor.reason;
+         const after = await supervisor.settled();
+         console.log(JSON.stringify({ before, after }));`,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] }
+    );
+    let output = '';
+    wrapper.stdout.on('data', data => {
+      output += data;
+    });
+
+    await once(wrapper, 'close');
+
+    assert.deepEqual(JSON.parse(output), {
+      before: 'exit',
+      after: 'cancelled',
     });
   }
 );

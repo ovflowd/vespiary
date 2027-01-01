@@ -606,3 +606,102 @@ for (const removed of [false, true]) {
     assert.equal(result.testsKept, !removed);
   });
 }
+
+/** Leaves a conflict as an agent's own command does, without a pending merge.
+ * @type {Record<string,(at:{root:string,save:(file:string,text:string)=>Promise<void>,branch:()=>void,back:()=>string}) => Promise<string[]>>} */
+const unsettled = {
+  'cherry-pick': async ({ save, branch, back }) => {
+    branch();
+    await save('README.md', 'theirs');
+    const commit = back();
+    await save('README.md', 'ours');
+    return ['cherry-pick', commit];
+  },
+  revert: async ({ save }) => {
+    await save('README.md', 'first');
+    await save('README.md', 'second');
+    return ['revert', '--no-edit', 'HEAD~1'];
+  },
+  'stash pop': async ({ root, save }) => {
+    await writeFile(join(root, 'README.md'), 'stashed\n');
+    git(root, ['stash', 'push', '--quiet']);
+    await save('README.md', 'ours');
+    return ['stash', 'pop'];
+  },
+  'merge --squash': async ({ save, branch, back }) => {
+    branch();
+    await save('README.md', 'theirs');
+    const commit = back();
+    await save('README.md', 'ours');
+    return ['merge', '--squash', commit];
+  },
+  rebase: async ({ save, branch, back }) => {
+    branch();
+    await save('README.md', 'theirs');
+    const commit = back();
+    await save('README.md', 'ours');
+    await save('second', 'second');
+    return ['rebase', commit];
+  },
+  'merge in a queue repair': async ({ save, branch, back }) => {
+    branch();
+    await save('README.md', 'theirs');
+    const commit = back();
+    await save('README.md', 'ours');
+    return ['merge', commit];
+  },
+};
+
+for (const [name, prepare] of Object.entries(unsettled)) {
+  it(`commits no conflict that ${name} left`, async t => {
+    const { source, manager } = await setup(t);
+    const queue = name === 'merge in a queue repair';
+    const task = job('j_unsettled', {
+      title: 'edit',
+      metadata: queue ? { mergeHead: 'head' } : {},
+      ...(queue && { createdBy: 'merge-queue' }),
+    });
+    const workspace = await manager.prepare(task, project(source));
+    const { root } = workspace;
+    const own = String(workspace.branch);
+    const command = await prepare({
+      root,
+      save: async (file, text) => {
+        await writeFile(join(root, file), `${text}\n`);
+        git(root, ['add', '-A']);
+        git(root, ['commit', '--quiet', '-m', text]);
+      },
+      branch: () => git(root, ['checkout', '--quiet', '-b', 'side']),
+      back: () => {
+        const commit = git(root, ['rev-parse', 'HEAD']);
+        git(root, ['checkout', '--quiet', own]);
+        return commit;
+      },
+    });
+    const tip = git(root, ['rev-parse', own]);
+    assert.throws(() => git(root, command));
+    const finish = () =>
+      manager.finalize({ workspace, job: task, ...completion });
+    const reason =
+      name === 'rebase'
+        ? /A rebase is unfinished, so nothing is committed/
+        : /files in conflict, so nothing is committed: README\.md\./;
+    const refused = await finish();
+    assert.match(refused.error ?? '', reason);
+    assert.equal(refused.committed, false);
+    assert.equal(refused.retryable, true);
+    assert.equal(git(root, ['rev-parse', own]), tip);
+    await writeFile(join(root, 'README.md'), 'resolved\n');
+    git(root, ['add', 'README.md']);
+    if (name === 'rebase') {
+      // The second commit is still to replay.
+      const early = await finish();
+      assert.match(early.error ?? '', reason);
+      assert.equal(git(root, ['rev-parse', own]), tip);
+      git(root, ['-c', 'core.editor=true', 'rebase', '--continue']);
+    }
+    const settled = await finish();
+    assert.equal(settled.error, null);
+    assert.equal(git(root, ['show', `${own}:README.md`]), 'resolved');
+  });
+}

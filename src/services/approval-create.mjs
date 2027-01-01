@@ -12,6 +12,7 @@ import {
   editChangeSchema,
   maskChange,
 } from '#security/edit-change.mjs';
+import { confirmsReason } from '#security/gate-claim.mjs';
 import { MASKED_TOKEN } from '#security/patterns.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
@@ -135,6 +136,23 @@ const shownChange = ({ kind, detail }) => {
   }
 
   return shown;
+};
+
+/**
+ * Marks a gate question whose reason the server cannot confirm from its
+ * command. Only the server sets the mark.
+ *
+ * @param {z.output<typeof createApprovalSchema>} data - Masked input, its
+ * command as shown
+ * @returns {void}
+ */
+const markReason = ({ kind, detail }) => {
+  delete detail.unconfirmedReason;
+  const gate = kind === 'gate' || kind === GATE_OWNER_KIND;
+
+  if (gate && !confirmsReason(detail)) {
+    detail.unconfirmedReason = true;
+  }
 };
 
 /**
@@ -336,6 +354,7 @@ export const create = async (deps, input, origin = {}) => {
 
   if (!origin.system) {
     scrubRequest(data);
+    markReason(data);
   }
   assertKindFiled(data, origin);
   await assertJobExists(deps, data.jobId);
@@ -357,7 +376,7 @@ export const create = async (deps, input, origin = {}) => {
 
     const inserted = await store.run(
       `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
-         expires_at, decision_key, review_series_id, decision_recipient, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+         expires_at, decision_key, review_series_id, decision_recipient, project_id, server_filed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (decision_key) DO NOTHING`,
       [
         id,
@@ -376,6 +395,7 @@ export const create = async (deps, input, origin = {}) => {
         origin.reviewSeriesId ?? null,
         origin.decisionRecipient ?? null,
         origin.projectId ?? null,
+        origin.system ? 1 : 0,
       ]
     );
     if (!inserted.changes) {

@@ -1,3 +1,4 @@
+import { KV_NODE_LIMITS } from '#config/node-limits.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
 import { audit } from '../audit.mjs';
@@ -11,6 +12,7 @@ import { mountRoutes } from '../mount-routes.mjs';
 import { samplesQuery } from '../query-schemas.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { JOIN_ROUTES } from './node-join.mjs';
+import { NODE_LIMIT_ROUTES } from './node-limits.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -124,6 +126,8 @@ const removeNode = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
   const tokens = await ctx.services.nodes.remove(id, actorOf(request));
+  // A node that joins again under this id starts with its own limits.
+  await ctx.services.kv.delete(KV_NODE_LIMITS, id);
   await audit(ctx.services, request, {
     action: 'node.remove',
     target: id,
@@ -178,12 +182,13 @@ const ROUTES = [
     preHandler: requireAdmin(),
     handler: removeNode,
   },
+  ...NODE_LIMIT_ROUTES,
   ...JOIN_ROUTES,
 ];
 
 /**
- * Cluster nodes: reads, samples, draining, capabilities, removal, and the
- * tokens new nodes join with.
+ * Cluster nodes: reads, samples, draining, capabilities, limits, removal, and
+ * the tokens new nodes join with.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

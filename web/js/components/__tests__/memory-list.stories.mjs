@@ -180,7 +180,7 @@ export const Repeated = {
         /Merge puts this text below that one and archives this note\.$/
       )
     ).toHaveLength(2);
-    const [merge] = canvas.getAllByRole('button', { name: 'Merge' });
+    const [merge] = canvas.getAllByRole('button', { name: /^Merge / });
     await userEvent.click(merge);
     await expect(args.change).toHaveBeenCalledWith(
       'merge',
@@ -231,6 +231,72 @@ export const PrivateSuggestion = {
   },
 };
 export const Reader = { args: { admin: false, personal: false } };
+
+const long = {
+  ...suggestion,
+  title:
+    'Vinext and Next.js builds share route types, so the order of the two builds decides what CI checks',
+  body: 'The Cloudflare script runs Vite with vite.cloudflare.mjs first, then the Next.js build. Both generate next-env.d.ts and .next/types/routes.d.ts. '.repeat(
+    4
+  ),
+  sourceJobId: 'j_0000000000000000000002',
+  sourceJobTitle:
+    'build(website): move the Cloudflare build before the Next.js build and keep the route types',
+  author: 'token:job j_0000000000000000000002',
+};
+
+/** Every state has the same row of icon buttons, and the words before a long
+ * job name stay whole while the name is cut short.
+ * @type {StoryObj<typeof MemoryList>} */
+export const LongText = {
+  decorators: [
+    (/** @type {() => unknown} */ Story) =>
+      html`<div style="max-width: 22rem"><${Story} /></div>`,
+  ],
+  args: {
+    items: [
+      long,
+      {
+        ...long,
+        id: 'active',
+        title: `${long.title}, in use`,
+        status: 'active',
+        versions: 2,
+        uses: 3,
+      },
+      {
+        ...long,
+        id: 'archived',
+        title: `${long.title}, set aside`,
+        status: 'archived',
+        tags: [],
+      },
+    ],
+    history: fn(),
+    change: fn(),
+  },
+  play: async ({ canvas }) => {
+    const actions = canvas.getAllByRole('button', {
+      name: new RegExp(long.title),
+    });
+    for (const button of actions) {
+      await expect(button).toHaveClass('icon');
+      await expect(button.textContent?.trim()).toBe('');
+    }
+    for (const words of canvas.getAllByText('Suggested by')) {
+      // A range has one rectangle for each line its text takes.
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      await expect(range.getClientRects()).toHaveLength(1);
+      const source = /** @type {HTMLElement} */ (words.parentElement);
+      await expect(source.scrollWidth).toBeLessThanOrEqual(source.clientWidth);
+      const name = /** @type {HTMLElement} */ (source.querySelector('a'));
+      await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    }
+    const [discard] = canvas.getAllByRole('button', { name: /^Discard / });
+    await expect(discard).toHaveClass('destructive');
+  },
+};
 export const EmptyList = { args: { items: [] } };
 
 /** Refuse a text the reviewer did not see, as the API does.
@@ -464,8 +530,10 @@ export const SuggestionsPending = {
     await openFilters(canvasElement);
     const pending = await canvas.findByRole('button', { name: /Suggested 1/ });
     await userEvent.click(pending);
-    await canvas.findByRole('button', { name: 'Discard' });
-    await expect(canvas.getByRole('button', { name: 'Accept' })).toBeVisible();
+    await canvas.findByRole('button', { name: 'Discard Package layout' });
+    await expect(
+      canvas.getByRole('button', { name: 'Accept Package layout' })
+    ).toBeVisible();
   },
 };
 
@@ -1041,13 +1109,13 @@ export const ReviewFirstSuggestion = {
       name: 'Review suggestions',
     });
     await userEvent.click(review);
-    const accept = await canvas.findByRole('button', { name: 'Accept' });
+    const accept = await canvas.findByRole('button', { name: /^Accept / });
     await userEvent.click(accept);
     await confirmAccept(canvas, suggestion.body);
     const reset = await canvas.findByRole('button', { name: 'Reset filters' });
     await userEvent.click(reset);
     await canvas.findByText(suggestion.title);
-    await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Accept / })).toBeNull();
   },
 };
 
@@ -1063,15 +1131,15 @@ export const SuggestionChanged = {
     });
     await userEvent.click(review);
     await canvas.findByText(suggestion.body);
-    await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^Accept / }));
     const asked = await confirmAccept(canvas, suggestion.body);
     await waitFor(() => expect(asked).not.toBeVisible());
     await canvas.findByText('Run the setup script first.');
     await expect(canvas.queryByText(suggestion.body)).toBeNull();
-    await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^Accept / }));
     await confirmAccept(canvas, 'Run the setup script first.');
     await canvas.findByRole('button', { name: 'Reset filters' });
-    await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Accept / })).toBeNull();
   },
 };
 
@@ -1086,7 +1154,7 @@ const several = ['Tests', 'Deploys', 'Reviews', 'Checks'].map((title, i) => ({
  * @returns {number} Suggestions that still wait */
 const waiting = canvas =>
   canvas
-    .queryAllByRole('button', { name: 'Accept' })
+    .queryAllByRole('button', { name: /^Accept / })
     .filter((/** @type {HTMLElement} */ button) => !button.closest('dialog'))
     .length;
 
@@ -1107,7 +1175,7 @@ export const AcceptAsksFirst = {
     });
     await userEvent.click(review);
     await waitFor(() => expect(waiting(canvas)).toBe(4));
-    const [accept] = canvas.getAllByRole('button', { name: 'Accept' });
+    const [accept] = canvas.getAllByRole('button', { name: /^Accept / });
     accept.focus();
     await user.keyboard('{Enter>12/}');
     await expect(waiting(canvas)).toBe(4);
@@ -1143,7 +1211,7 @@ export const DiscardAsksFirst = {
     });
     await userEvent.click(review);
     await waitFor(() => expect(waiting(canvas)).toBe(4));
-    const [discard] = canvas.getAllByRole('button', { name: 'Discard' });
+    const [discard] = canvas.getAllByRole('button', { name: /^Discard / });
     await userEvent.dblClick(discard);
     const dialog = await canvas.findByRole('dialog', {
       name: 'Discard this suggestion?',
@@ -1155,6 +1223,112 @@ export const DiscardAsksFirst = {
     );
     await waitFor(() => expect(waiting(canvas)).toBe(3));
     await expect(canvas.queryByText('Tests')).toBeNull();
+  },
+};
+
+/** The question shows the suggestion as its card does.
+ * @type {StoryObj<typeof MemoryPage>} */
+export const AskedAboutLongText = {
+  ...page([
+    {
+      ...suggestion,
+      title:
+        'Vinext and Next.js builds share route types, so the order of the two builds decides what CI checks',
+      body: 'Both builds generate next-env.d.ts and .next/types/routes.d.ts. '.repeat(
+        8
+      ),
+      sourceJobTitle:
+        'build(website): move the Cloudflare build before the Next.js build and keep the route types',
+    },
+  ]),
+  play: async ({ canvas }) => {
+    const review = await canvas.findByRole('button', {
+      name: 'Review suggestions',
+    });
+    await userEvent.click(review);
+    const accept = await canvas.findByRole('button', { name: /^Accept / });
+    await userEvent.click(accept);
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Accept this suggestion?',
+    });
+    const asked = within(dialog);
+    await expect(
+      asked.getByRole('heading', { name: /^Vinext and Next.js/ })
+    ).toBeVisible();
+    await expect(asked.getByText('Suggested by')).toBeVisible();
+    await expect(asked.getByRole('link', { name: /^job / })).toHaveAttribute(
+      'target',
+      '_blank'
+    );
+    // The question is shared by all stories and would stay up for the next.
+    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** The editor has the card's meta line and buttons, and closes after one.
+ * @type {StoryObj<typeof MemoryPage>} */
+export const ActionsInEditor = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const edit = await canvas.findByRole('button', {
+      name: 'Edit Running tests',
+    });
+    await userEvent.click(edit);
+    const dialog = await canvas.findByRole('dialog', { name: 'Edit memory' });
+    const editor = within(dialog);
+    await expect(editor.getByText('Mine')).toBeVisible();
+    await expect(
+      editor.queryByRole('button', { name: 'Edit Running tests' })
+    ).toBeNull();
+    const title = editor.getByRole('textbox', { name: 'Title' });
+    await userEvent.type(title, '!');
+    const archive = editor.getByRole('button', {
+      name: 'Archive Running tests',
+    });
+    await expect(archive).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.type(title, '{Backspace}');
+    await waitFor(() =>
+      expect(
+        editor.getByRole('button', { name: 'Unpin Running tests' })
+      ).not.toHaveAttribute('aria-disabled')
+    );
+    await userEvent.click(
+      editor.getByRole('button', { name: 'Archive Running tests' })
+    );
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+  },
+};
+
+/** Wherever Accept is offered, what to check first is beside it.
+ * @type {StoryObj<typeof MemoryPage>} */
+export const WarnedBeforeAccept = {
+  ...page([
+    {
+      ...suggestion,
+      reviewerId: 'pe_01ma4x5v3pxxekvtdmf97q',
+      repeats: { id: 'base', revision: 'original', title: 'Build order' },
+    },
+  ]),
+  play: async ({ canvas }) => {
+    const review = await canvas.findByRole('button', {
+      name: 'Review suggestions',
+    });
+    await userEvent.click(review);
+    const edit = await canvas.findByRole('button', { name: /^Edit / });
+    await userEvent.click(edit);
+    const dialog = await canvas.findByRole('dialog', { name: 'Edit memory' });
+    const editor = within(dialog);
+    await expect(editor.getByText(/Only you can see this/)).toBeVisible();
+    await expect(editor.getByText(/Says nearly the same as/)).toBeVisible();
+    await userEvent.click(editor.getByRole('button', { name: /^Accept / }));
+    const question = await canvas.findByRole('dialog', {
+      name: 'Accept this suggestion?',
+    });
+    const asked = within(question);
+    await expect(asked.getByText(/Only you can see this/)).toBeVisible();
+    await expect(asked.getByText(/Says nearly the same as/)).toBeVisible();
+    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(editor.getByRole('button', { name: 'Cancel' }));
   },
 };
 

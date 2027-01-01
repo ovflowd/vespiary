@@ -78,6 +78,7 @@ const permissions = /** @type {const} */ ({
   job_create_followup: 'owner',
   job_split: 'owner',
   report_progress: 'owner',
+  followups_add: 'owner',
   ack_jobs: 'owner',
   claim_work: 'owner',
   release_work: 'owner',

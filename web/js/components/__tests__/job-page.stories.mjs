@@ -9,24 +9,21 @@ import { html } from '../../lib/html.mjs';
 import { MergeContext } from '../../lib/queue-resource.mjs';
 import { jobPath, location, navigate } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
-import {
-  JobError,
-  JobFileTabs,
-  JobPage,
-  ResultBody,
-} from '../../pages/job.mjs';
+import { JobFileTabs, JobPage, ResultBody } from '../../pages/job.mjs';
 import { JobComments } from '../../pages/job/comments.mjs';
 import {
   JobDetails,
   JobDetailsCard,
   JobTimeline,
 } from '../../pages/job/job-details.mjs';
+import { JobError } from '../../pages/job/job-error.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
 import { ReviewHistory } from '../autopilot.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { Shell } from '../layout.mjs';
+import { flaky } from './check-fixtures.mjs';
 import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { lane, refused } from './merge-fixtures.mjs';
 import { restoreSpies } from './restore-spies.mjs';
@@ -947,6 +944,29 @@ export const WaitingForAccount = {
 };
 
 /** @type {StoryObj<typeof JobHeader>} */
+export const WaitingForLanding = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{
+        ...JOB,
+        state: 'queued',
+        accountId: null,
+        leaseNode: null,
+        pid: null,
+        attempts: 0,
+        metadata: {},
+        waitsForLanding: '“Add the discount field to the order API” to land',
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Waits for')).toBeVisible();
+    await expect(
+      canvas.getByText('“Add the discount field to the order API” to land')
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
 export const QueuedDetails = {
   render: () => html`<${JobDetailsCard} job=${{ ...JOB, state: 'queued' }} />`,
   play: async ({ canvas }) => {
@@ -1130,6 +1150,34 @@ export const FailedCheck = {
     const output = await canvas.findByRole('region', { name: 'Agent output' });
     await expect(output.textContent).toContain(GATE_OUTPUT);
     await expect(output.querySelector('img')).toBeNull();
+  },
+};
+
+/** The label of the check is beside its failure, and changes nothing about it.
+ * @type {StoryObj<typeof JobHeader>} */
+export const FailedFlakyCheck = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      checks: [flaky],
+      failures: [],
+    });
+    return () => get.mockRestore();
+  },
+  render: () => {
+    const run = { index: 0, durationMs: 4000, code: 1, reason: 'exit' };
+    const checkRuns = [{ ...run, command: 'npm test', commandId: flaky.id }];
+    return html`<${JobError}
+      job=${{ ...JOB, state: 'failed', error: GATE_ERROR, metadata: { checkRuns } }}
+    />`;
+  },
+  play: async ({ canvas }) => {
+    const badge = await canvas.findByText('Known flaky');
+    await expect(badge).toBeVisible();
+    const notice = canvas.getByRole('status');
+    await expect(notice).toHaveTextContent('2 tests failed');
+    await expect(notice).toHaveTextContent(
+      'This check also failed by chance on 2 commits.'
+    );
   },
 };
 

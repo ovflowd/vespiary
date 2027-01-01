@@ -1,0 +1,123 @@
+import type { ServiceDeps, Services } from '../types.d.ts';
+
+export type TaskStage = 'open' | 'done' | 'dropped';
+
+/** How far a task is, worked out from its jobs when it is read. */
+export type TaskProgress =
+  | 'todo'
+  | 'queued'
+  | 'running'
+  | 'review'
+  | 'landing'
+  | 'needs-you'
+  | 'done'
+  | 'left-out';
+
+export interface TaskIssue {
+  url: string;
+  key: string;
+  path: string;
+}
+
+/** A task somebody wrote down. */
+export interface PlannedTask {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  stage: TaskStage;
+  /** Who does it, in which case Vespiary never starts it. */
+  personId: string | null;
+  issue: TaskIssue | null;
+  /** The job its last Start queued. */
+  jobId: string | null;
+  /** Added from an issue, whose title is the Git host's words. */
+  fromIssue: boolean;
+  createdBy: string;
+  /** `vespiary` once its work landed, else who marked it. */
+  doneBy: string | null;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
+/** A task with how far it is, and why it waits. */
+export interface TaskView extends PlannedTask {
+  state: TaskProgress;
+  reason: string | null;
+  /** The job the state comes from. */
+  workId: string | null;
+  /** Whether Start would queue a job now, as far as the task goes. */
+  startable: boolean;
+  /** Whether it is the first or last open task of its project. */
+  first: boolean;
+  last: boolean;
+}
+
+/** A job of a task that stands for itself. */
+export interface TaskJob {
+  id: string;
+  title: string;
+  state: string;
+  /** Somebody added it, so it can be taken out again. */
+  linked: boolean;
+}
+
+export interface TaskDetail extends TaskView {
+  /** The newest ones; `jobCount` has them all. */
+  jobs: TaskJob[];
+  jobCount: number;
+}
+
+/** The columns of the board, and what the list can be narrowed to. */
+export type TaskColumn = 'todo' | 'active' | 'needs-you';
+export type TaskShown = TaskColumn | 'open' | 'done' | 'left-out';
+export type TaskSort = 'order' | 'updated' | 'title';
+
+export interface TaskPage {
+  /** Those of a board come without their `body`. */
+  tasks: (Omit<TaskView, 'body'> & { body?: string })[];
+  total: number;
+  offset: number;
+  /** The open tasks under the filters. */
+  open: number;
+  done: number;
+  leftOut: number;
+  /** How many tasks each column of the board has, when it was asked for. */
+  columns?: Record<TaskColumn, number>;
+}
+
+export interface TaskQuery {
+  scope: readonly string[] | null;
+  project?: string;
+  q?: string;
+  state?: TaskShown;
+  sort?: TaskSort;
+  view?: 'board';
+  offset?: number;
+  limit?: number;
+}
+
+/** Who writes a task. */
+export interface TaskWriter {
+  /** `person:<id>`, or `cli` for the command on the server. */
+  by: string;
+  personId: string | null;
+  /** Whether they may steer work in the task's project. */
+  steer: boolean;
+}
+
+/** What Start shows. Characters nobody would see are written out. */
+export type TaskStartPreview = {
+  revision: number;
+  startable: boolean;
+  title: string;
+  body: string;
+  /** The issue a task was added from. */
+  issue: { key: string; url: string } | null;
+  /** That issue's words as a job would get them, or null when unreadable. */
+  written: { title: string; body: string } | null;
+};
+
+export type TaskDeps = ServiceDeps &
+  Pick<Services, 'projects' | 'settings' | 'issues' | 'people' | 'queue'>;

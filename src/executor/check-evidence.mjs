@@ -2,11 +2,15 @@ import { hash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { DAY_MS } from '#core/constants.mjs';
+
 export const XML_LIMIT = 16 * 1024 * 1024;
 export const CASE_LIMIT = 50000;
 export const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const fileSchema = z.string().min(1).max(400);
-const nameSchema = z.string().min(1).max(300);
+export const FILE_MAX = 400;
+export const NAME_MAX = 300;
+const fileSchema = z.string().min(1).max(FILE_MAX);
+const nameSchema = z.string().min(1).max(NAME_MAX);
 export const testsSchema = z
   .array(
     z.object({
@@ -20,6 +24,78 @@ export const testsSchema = z
   .min(1)
   .max(CASE_LIMIT);
 /** @typedef {z.output<typeof testsSchema>} Tests */
+
+export const SLOW_MS = 30_000;
+export const SLOW_KEPT = 5;
+/** Beside the report, so that what is compared stays the same. */
+export const slowSchema = z
+  .array(
+    z.object({
+      id: digest,
+      file: fileSchema,
+      name: nameSchema,
+      durationMs: z.int().positive(),
+    })
+  )
+  .max(SLOW_KEPT);
+/** @typedef {z.output<typeof slowSchema>} Slow */
+
+export const FAILED_KEPT = 20;
+/** Stored while a job settles, in a column of 32 bits. */
+const smallCount = z.int().min(0).max(1_000_000_000);
+/** What a check without a report printed about its tests. It is no evidence:
+ * only the history and the pages for people use it. */
+export const seenSchema = z
+  .object({
+    format: z.enum(['node', 'vitest', 'playwright']),
+    ran: smallCount,
+    failed: smallCount,
+    flaky: smallCount,
+    // The runner printed no times, so nobody knows which tests were slow.
+    untimed: z.boolean().optional(),
+    // Of the names of all that passed or failed: another run with the same one
+    // ran the same tests.
+    names: digest.optional(),
+    tests: z
+      .array(
+        z.object({
+          id: digest,
+          // Not every runner prints the file of a test that passed.
+          file: z.string().max(FILE_MAX),
+          name: nameSchema,
+          result: z.enum(['failed', 'flaky', 'passed']),
+          durationMs: z.int().positive().max(DAY_MS).optional(),
+          // Such a run need not have run this one.
+          shared: z.boolean().optional(),
+        })
+      )
+      .max(FAILED_KEPT + SLOW_KEPT),
+  })
+  .refine(({ failed, flaky, tests }) => {
+    /** @param {string} result - How a test went
+     * @returns {number} How many are named */
+    const named = result => tests.filter(test => test.result === result).length;
+    return (
+      new Set(tests.map(test => test.id)).size === tests.length &&
+      named('failed') <= failed &&
+      named('flaky') <= flaky
+    );
+  });
+/** @typedef {z.output<typeof seenSchema>} Seen */
+
+/** @param {Tests} tests - Complete local report
+ * @param {(number|undefined)[]} times - Milliseconds of each, if known
+ * @returns {Slow} The slowest over 30 seconds that ran */
+export const slowestTests = (tests, times) =>
+  tests
+    .flatMap(({ id, file, name, status }, i) => {
+      const durationMs = times[i] ?? 0;
+      return status !== 'skipped' && durationMs > SLOW_MS
+        ? [{ id, file, name, durationMs }]
+        : [];
+    })
+    .toSorted((a, b) => b.durationMs - a.durationMs)
+    .slice(0, SLOW_KEPT);
 
 // Six bytes encode as eight characters without padding. A failure keeps both
 // full SHA-256 values, packed together to leave room for names in status.json.
@@ -123,6 +199,22 @@ export function failuresOf(report) {
 }
 
 /** @param {Tests|Compact} report - One attempt
+ * @returns {(id:string)=>boolean} Whether a test is known to have run and passed. One that was skipped, or is not there, is not */
+export function passedTests(report) {
+  if (Array.isArray(report)) {
+    const passed = new Set(
+      report.filter(t => t.status === 'passed').map(t => t.id)
+    );
+    return id => passed.has(id);
+  }
+  const passed = keys(report.ran);
+  for (const [encoded] of report.failures) {
+    passed.delete(encoded.slice(0, 8));
+  }
+  return id => passed.has(key(id));
+}
+
+/** @param {Tests|Compact} report - One attempt
  * @param {boolean} legacy - Both sides still have full names
  * @returns {{ran:Set<string>,skipped:Set<string>,all:string,failed:Map<string,Tests[number]>}|undefined} Comparable evidence */
 function view(report, legacy) {
@@ -158,18 +250,27 @@ function view(report, legacy) {
 }
 /** @typedef {NonNullable<ReturnType<typeof view>>} View */
 
-/** @param {View} first - First candidate
- * @param {View} retry - Second candidate
- * @param {Tests} known - Failures allowed to remain
- * @returns {boolean} Whether the same suite ran and every new failure passed */
-function recovered(first, retry, known) {
+/**
+ * @param {View} first - First candidate
+ * @param {View} retry - Retry
+ * @returns {boolean} Whether the retry covered the same tests */
+function sameCoverage(first, retry) {
   return (
     first.all === retry.all &&
     first.ran.isSubsetOf(retry.ran) &&
     retry.skipped.isSubsetOf(first.skipped) &&
     first.ran.union(first.skipped).isSupersetOf(retry.ran) &&
-    first.ran.size + first.skipped.size ===
-      retry.ran.size + retry.skipped.size &&
+    first.ran.size + first.skipped.size === retry.ran.size + retry.skipped.size
+  );
+}
+
+/** @param {View} first - First candidate
+ * @param {View} retry - Retry
+ * @param {Tests} known - Failures allowed to remain
+ * @returns {boolean} Whether the same suite ran and every new failure passed */
+function recovered(first, retry, known) {
+  return (
+    sameCoverage(first, retry) &&
     [...retry.failed.values()].every(test =>
       known.some(t => t.id === test.id && t.message === test.message)
     )

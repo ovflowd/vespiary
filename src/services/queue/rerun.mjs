@@ -9,10 +9,10 @@ import {
 import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { manualReviewStatuses } from '../review/state.mjs';
-import { rerunSource } from './continuation.mjs';
-import { releaseHold } from './control.mjs';
+import { assertRepeatable, rerunSource } from './continuation.mjs';
 import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
+import { assertReleasable } from './job-waits.mjs';
 import { unfinishedWork } from './metadata.mjs';
 import { chosenTarget } from './node-target.mjs';
 import { assertReviewActive } from './review-stop.mjs';
@@ -68,6 +68,21 @@ const copyPlace = async (deps, row) => {
   return { nodeAffinity, ...chosen };
 };
 
+/** A parent deleted from the history since would make enqueue reject the copy,
+ * so it runs without one.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {Job} job - The finished job
+ * @returns {Promise<string | null>} Its parent, if that is still there */
+const keptParent = async ({ store }, { parentId }) => {
+  if (!parentId) {
+    return null;
+  }
+
+  const found = await store.get('SELECT id FROM jobs WHERE id = ?', [parentId]);
+  return found ? parentId : null;
+};
+
 /**
  * The job a rerun of a finished job queues: same project, prompt and
  * options, linked to the original by `metadata.rerunOf`. Callers queue it
@@ -99,6 +114,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     );
   }
 
+  assertRepeatable(job);
   if (job.createdBy === 'review-triage') {
     throw conflict(
       `The review loop starts triage itself, so job ${id} cannot run again`
@@ -107,19 +123,10 @@ export const rerunInput = async (deps, id, options = {}) => {
 
   // A job cancelled because its runner approval was denied or expired must
   // not come back as a copy, or a rerun would get around the human.
-  releaseHold(row, options);
+  await assertReleasable(deps, row, options);
   await assertReviewActive(deps, job.kind, job.id);
 
-  // A parent deleted from the history since would make enqueue reject the
-  // copy, so it runs without one.
-  let parent = null;
-
-  if (job.parentId) {
-    parent = await deps.store.get('SELECT id FROM jobs WHERE id = ?', [
-      job.parentId,
-    ]);
-  }
-
+  const parentId = await keptParent(deps, job);
   const dependencies = await deps.store.all(
     "SELECT related_id FROM job_relations WHERE job_id=? AND relation='dependsOn'",
     [id]
@@ -138,7 +145,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     [rerunLinks]: job.links,
     prompt: job.prompt,
     kind: job.kind,
-    parentId: parent ? job.parentId : null,
+    parentId,
     provider: /** @type {z.input<typeof enqueueSchema>['provider']} */ (
       job.provider
     ),
@@ -151,10 +158,14 @@ export const rerunInput = async (deps, id, options = {}) => {
     priority: job.priority,
     maxAttempts: job.maxAttempts,
     dependsOn: dependencies.map(edge => edge.related_id),
+    ...(job.metadata.startAfter === 'landed' &&
+      dependencies.length > 0 && { startAfter: 'landed' }),
     cpu: jobCpuSchema.safeParse(job.metadata.cpu).data,
     metadata: {
       rerunOf: id,
       ...(job.metadata.providerLocked === true && { providerLocked: true }),
+      ...(job.metadata.providerChosen === true && { providerChosen: true }),
+      ...(job.metadata.byHand === true && { byHand: true }),
     },
   };
 };

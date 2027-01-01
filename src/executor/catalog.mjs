@@ -2,8 +2,10 @@ import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { isOpencodeV1 } from '#providers/opencode/models.mjs';
+import { cannotCallTools, catalogFor } from '#services/catalog/for-job.mjs';
 import { readCatalog } from '#services/catalog/index.mjs';
 
 import { ACCOUNT_DIR } from './constants.mjs';
@@ -22,6 +24,13 @@ const homes = new Map([
   ['copilot', 'COPILOT_HOME'],
   ['opencode', 'OPENCODE_CONFIG_DIR'],
 ]);
+
+/** @param {string} provider - Provider of a job
+ * @returns {string} The agent program that runs it */
+const agentOf = provider =>
+  [...LOCAL_PROVIDER_IDS, 'perplexity'].includes(provider)
+    ? 'opencode'
+    : provider;
 
 /** @param {Invocation} run - Job invocation
  * @param {{provider:string,v1:boolean}} options - Agent
@@ -88,8 +97,13 @@ export function configure(run, { provider, v1 }, home, entries) {
  * @param {Invocation} run - Provider files and flags
  * @param {string|null|undefined} version - Detected provider */
 export async function deliver(runtime, item, run, version) {
-  const { job } = item.state;
-  if (!runtime.isolated || !homes.has(job.provider)) {
+  const { job, model } = item.state;
+  const agent = agentOf(job.provider);
+  if (
+    !runtime.isolated ||
+    !homes.has(agent) ||
+    cannotCallTools(job.provider, model)
+  ) {
     return;
   }
   const { services } = runtime.ctx;
@@ -97,15 +111,7 @@ export async function deliver(runtime, item, run, version) {
   if (!catalog) {
     return;
   }
-  const servers = Object.values(catalog.servers).filter(
-    ({ approved, server: s }) =>
-      approved &&
-      (s.jobs[job.id] ?? s.projects[job.projectId] ?? s.global) &&
-      !(s.transport === 'stdio' && Object.keys(s.env).length)
-  );
-  const skills = Object.values(catalog.skills).filter(
-    s => s.approved && (s.projects[job.projectId] ?? s.global)
-  );
+  const { servers, skills } = catalogFor(catalog, job);
   if (!servers.length && !skills.length) {
     return;
   }
@@ -129,7 +135,7 @@ export async function deliver(runtime, item, run, version) {
   const delivery = await deliverSkills(skills, root, home);
   configure(
     run,
-    { provider: job.provider, v1: isOpencodeV1(version ?? undefined) },
+    { provider: agent, v1: isOpencodeV1(version ?? undefined) },
     home,
     entries
   );

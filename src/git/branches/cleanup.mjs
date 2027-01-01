@@ -78,7 +78,7 @@ function grouped(rows) {
 
 /** Read host and local policy again after preserving the confirmed tips.
  * @param {Session} session - Pinned remote
- * @returns {Promise<{ project: Project; policy: { deleteMerged: boolean; ownershipMaxAgeMinutes: number; retentionDays: number; delivery: 'branch' | 'pull-request' | 'merge-queue' | 'rules'; rules: { action: 'branch' | 'pull-request' | 'merge-queue'; kind?: 'review' | 'agent' | undefined; label?: string | undefined; minFiles?: number | undefined; minLines?: number | undefined; approved?: boolean | undefined; target?: string | undefined; requester?: 'agent' | 'owner' | undefined; path?: string | undefined; human?: boolean | undefined; }[]; fallback: 'branch' | 'pull-request' | 'merge-queue'; pullRequest: { draft: boolean; template: string; labels: string[]; reviewers: string[]; assignees: string[]; requiredReviewers: { path: string; reviewers: string[]; }[]; autoMerge: boolean; base?: string | undefined; }; landing: { checks: string[][]; baseBranches: string[]; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; requeueOnMovedBase: boolean; maxRetries: number; mergeMethod: 'squash' | 'rebase' | 'keep' | 'ff-only' | 'merge'; message: 'file' | 'job' | 'pr'; }; prePush: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; preMerge: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; postMerge: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; repoPrePush: boolean; }; rules: string[]; base: string; skip: string | null; now: number; }>}
+ * @returns {Promise<{ project: Project; policy: { deleteMerged: boolean; ownershipMaxAgeMinutes: number; retentionDays: number; delivery: 'branch' | 'pull-request' | 'merge-queue' | 'rules'; rules: { action: 'branch' | 'pull-request' | 'merge-queue'; kind?: 'review' | 'agent' | undefined; label?: string | undefined; minFiles?: number | undefined; minLines?: number | undefined; approved?: boolean | undefined; target?: string | undefined; requester?: 'agent' | 'owner' | undefined; path?: string | undefined; human?: boolean | undefined; }[]; fallback: 'branch' | 'pull-request' | 'merge-queue'; pullRequest: { draft: boolean; template: string; labels: string[]; reviewers: string[]; assignees: string[]; requiredReviewers: { path: string; reviewers: string[]; }[]; autoMerge: boolean; base?: string | undefined; }; landing: { checks: string[][]; baseBranches: string[]; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; requeueOnMovedBase: boolean; maxRetries: number; mergeMethod: 'squash' | 'rebase' | 'keep' | 'ff-only' | 'merge'; message: 'file' | 'job' | 'pr'; }; prePush: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; preMerge: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; postMerge: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; repoPrePush: boolean; hookNetwork: 'none' | 'allowlist' | 'all'; hookHosts: string[]; }; rules: string[]; base: string; skip: string | null; now: number; }>}
  * The policy and repository state to revalidate before deleting refs.
  */
 async function readPolicy({ ctx: { services, clock }, get, project, path }) {
@@ -146,10 +146,17 @@ async function restore(
     [{ name: row.name, commit: { sha: row.sha } }],
     true
   );
-  const restored = await services.kv.get('git.restored', restoreKey);
-  await services.kv.set('git.restored', restoreKey, {
-    ...restored,
-    [row.name]: clock.now(),
+  await services.kv.transaction(async () => {
+    // The row is made first, so that the first restore has one to lock too: the
+    // list is written back whole.
+    await services.kv.compareAndSet('git.restored', restoreKey, undefined, {});
+    const restored = await services.kv.get('git.restored', restoreKey, {
+      lock: true,
+    });
+    await services.kv.set('git.restored', restoreKey, {
+      ...restored,
+      [row.name]: clock.now(),
+    });
   });
   await services.audit.record({
     actor,
@@ -229,14 +236,16 @@ async function apply(session, config, remove) {
 
 /** An approval ends once its branch moved or disappeared outside Vespiary.
  * @param {Session} session - Pinned remote
- * @param {Branch[]} inventory - Live refs */
-async function observeAll({ ctx: { services }, project }, inventory) {
+ * @param {Branch[]} inventory - Live refs
+ * @param {number} at - When the host was asked for them */
+async function observeAll({ ctx: { services }, project }, inventory, at) {
   const heads = new Map(inventory.map(b => [b.name, b.commit.sha]));
   const keys = await services.kv.keys('git-created');
   for (const key of keys) {
     const [id, source, name] = JSON.parse(key);
     if (id === project.id && source === project.source) {
-      await services.reviews.observe(id, name, heads.get(name) ?? null);
+      const head = heads.get(name) ?? null;
+      await services.reviews.observe(id, name, head, { key, at });
     }
   }
 }
@@ -255,8 +264,9 @@ async function run(session, input) {
     return { restored };
   }
   const saved = await recoverable(options, clock.now());
+  const askedAt = clock.now();
   const inventory = await pages(get, '/branches?', branchSchema);
-  await observeAll(session, inventory);
+  await observeAll(session, inventory, askedAt);
   const names = new Set(inventory.map(b => b.name));
   const backups = saved.filter(row => !names.has(row.name));
   const { remove, keep, seen } = await plan(
@@ -282,9 +292,7 @@ async function run(session, input) {
     await apply(session, config, remove);
   }
   await services.kv.set('git.cleanup.errors', project.id, 0);
-  for (const b of remove) {
-    names.delete(b.name);
-  }
+  remove.forEach(b => names.delete(b.name));
   const restoredTips = await recoverable(options, clock.now());
   return {
     deleted: remove,

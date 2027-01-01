@@ -12,7 +12,6 @@ import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
   DM_CONTEXT_CHARS,
   DM_CONTEXT_MS,
-  DM_CONTEXT_NAMESPACE,
   OWNER_PRIORITY,
   QUOTE_CHARS,
   RECEIVED,
@@ -52,8 +51,11 @@ const transcribe = async ({ transcriber, log }, sent, file) => {
   try {
     transcript = await transcriber.transcribe(file.path, file.mime);
   } catch (error) {
+    // The error of a failed command names the file, and owners read the log.
+    const why = sent.message.chatKind === 'dm' ? {} : { err: error };
+
     log.warn(
-      { err: error, channel: sent.runtime.id },
+      { ...why, channel: sent.runtime.id },
       'voice note transcription failed'
     );
 
@@ -150,7 +152,8 @@ const collectOne = async (deps, sent, attachment) => {
 
   await auditChat(deps, sent, {
     action: 'attachment.save',
-    target: file.name,
+    // The name of a file sent in private is the way to it.
+    target: sent.message.chatKind === 'dm' ? null : file.name,
     data: { mime: file.mime, size: file.size },
   });
 
@@ -188,7 +191,7 @@ const collectAttachments = async (deps, sent) => {
 const dmContext = async ({ services, clock }, { runtime, person, message }) => {
   const last = await (runtime.id === WEB_CHANNEL_ID
     ? services.webChat.chatContext(person.id, message.messageId)
-    : services.kv.get(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`));
+    : services.privateText.lastDm(`${runtime.id}:${person.id}`));
 
   if (!last?.text || clock.now() - Number(last.at) > DM_CONTEXT_MS) {
     return '';

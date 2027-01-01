@@ -13,6 +13,16 @@ process.on('SIGUSR1', () => {});
  */
 const exit = code => process.exit(code);
 
+// Before the store is opened: its migrations have no way back. The root helper
+// of an older release checks no version, and undoes its update when this fails.
+const { oldNodeProblem } = await import('../src/core/node-version.mjs');
+const oldNode = oldNodeProblem(process.versions.node, process.argv);
+
+if (oldNode) {
+  console.error(`vespiary: ${oldNode}`);
+  exit(1);
+}
+
 try {
   if (
     process.env.VESPIARY_IMAGE_SUPERVISOR === '1' &&

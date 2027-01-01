@@ -32,6 +32,7 @@ import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
+import { HINTS } from '../../lib/settings-labels.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import {
@@ -68,6 +69,7 @@ const queueGroups = {
   Conflicts: [
     'conflicts',
     'regenerate',
+    'localRepairModel',
     'repairModels',
     'maxRepairAttempts',
     'parkStoppedConflicts',
@@ -177,13 +179,19 @@ export const ProjectPolicy = ({
   ><//>`;
 };
 
-/** @typedef {{minApprovals?:number,countOwnApprovals?:boolean}} Rules */
+/** @typedef {{minApprovals?:number,countOwnApprovals?:boolean,orchestratorApproves?:boolean}} Rules */
+
+/** @type {[boolean, string][]} */
+const YES_NO = [
+  [true, 'Yes'],
+  [false, 'No'],
+];
 
 /** One rule of a project: its own value, or that of all projects.
- * @param {{label:string,name:keyof Rules,choices:[number|boolean,string][],rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - The rule
+ * @param {{label:string,hint?:string,name:keyof Rules,choices:[number|boolean,string][],rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - The rule
  * @returns {any} Markup for the rule's field.
  */
-const RuleField = ({ label, name, choices, rules, defaults, edit }) => {
+const RuleField = ({ label, hint, name, choices, rules, defaults, edit }) => {
   const shared = choices.find(([value]) => value === defaults[name])?.[1];
   /** @param {string} text - Chosen value, empty to follow the default */
   const choose = text => {
@@ -193,6 +201,7 @@ const RuleField = ({ label, name, choices, rules, defaults, edit }) => {
   };
   return html`<${SelectField}
     label=${label}
+    hint=${hint}
     value=${String(rules[name] ?? '')}
     onChange=${choose}
     options=${[{ value: '', label: `Default (${shared})` }, ...choices.map(([value, text]) => ({ value: String(value), label: text }))]}
@@ -200,7 +209,7 @@ const RuleField = ({ label, name, choices, rules, defaults, edit }) => {
 };
 
 /** Who has to approve a landing of one project.
- * @param {{rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - Its own values and those of all projects
+ * @param {{rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void,orchestrator:boolean|null,editOrchestrator:(on:boolean|null)=>void}} props - Its own values and those of all projects
  * @returns {any} Markup for the project's approval rules.
  */
 export const ProjectRules = props =>
@@ -208,8 +217,9 @@ export const ProjectRules = props =>
     <div class="stack">
       <p class="muted small">
         What you don’t change follows the
-        <a href="#/settings/landing">global defaults</a>. Setting a value of its
-        own asks for your passkey, unless it is the strictest one.
+        <a href="#/settings/landing">global defaults</a>. Owners and whoever
+        manages this project can change it here, stricter or looser. Setting a
+        value of its own asks for your passkey, unless it is the strictest one.
       </p>
       <${RuleField}
         ...${props}
@@ -221,17 +231,23 @@ export const ProjectRules = props =>
         ...${props}
         label=${settingName('landing.countOwnApprovals')}
         name="countOwnApprovals"
-        choices=${[
-          [true, 'Yes'],
-          [false, 'No'],
-        ]}
+        choices=${YES_NO}
+      />
+      <${RuleField}
+        label=${settingName('landing.orchestratorApproves')}
+        hint=${HINTS['landing.orchestratorApproves']}
+        name="orchestratorApproves"
+        choices=${YES_NO}
+        rules=${props.orchestrator === null ? {} : { orchestratorApproves: props.orchestrator }}
+        defaults=${props.defaults}
+        edit=${(/** @type {Rules} */ own) => props.editOrchestrator(own.orchestratorApproves ?? null)}
       />
     </div>
   <//>`;
 
 /**
  * Share a schema request between both cards in the project editor.
- * @param {QueueProps & {locked?:boolean,rules?:Rules,editRules?:(rules:Rules)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue, and whether the viewer may change only the landing approvals
+ * @param {QueueProps & {locked?:boolean,rules?:Rules,editRules?:(rules:Rules)=>void,orchestrator?:boolean|null,editOrchestrator?:(on:boolean|null)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue, and whether the viewer may change only the landing approvals
  * @returns {Markup} The selected project's merge queue overrides or a loading
  * error
  */
@@ -239,6 +255,8 @@ export function ProjectPolicies({
   git,
   rules,
   editRules,
+  orchestrator = null,
+  editOrchestrator = () => {},
   locked = false,
   ...queue
 }) {
@@ -270,10 +288,23 @@ export function ProjectPolicies({
           defaults=${merge.value}
       /><//>`
     }
-    ${landing && editRules && html`<${ProjectRules} rules=${rules ?? {}} defaults=${landing.value} edit=${editRules} />`}
+    ${landing && editRules && html`<${ProjectRules} rules=${rules ?? {}} defaults=${landing.value} edit=${editRules} orchestrator=${orchestrator} editOrchestrator=${editOrchestrator} />`}
     ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} locked=${locked} />`}
   `;
 }
+
+/** What this card edits of a project. */
+const SHOWN = ['mergeQueue', 'rules', 'orchestratorApproves'];
+
+/** @param {ReturnType<typeof useProjectDraft>} form - Project draft
+ * @returns {{rules:Rules,editRules:(rules:Rules)=>void,orchestrator:boolean|null,editOrchestrator:(on:boolean|null)=>void}} Its
+ * landing approval rules, to show and change */
+export const ruleProps = ({ values, set }) => ({
+  rules: values.rules,
+  editRules: set('rules'),
+  orchestrator: values.orchestratorApproves,
+  editOrchestrator: set('orchestratorApproves'),
+});
 
 /** Select a Git project without editing the global draft.
  * @returns {Markup} The project picker and selected merge queue overrides
@@ -286,7 +317,7 @@ export function MergeProjects() {
   const options = all.filter(p => p.sourceKind === 'git');
   const folders = all.some(p => p.sourceKind === 'path');
   const project = options.find(p => p.id === id);
-  const draft = useProjectDraft(project, '', ['mergeQueue', 'rules']);
+  const draft = useProjectDraft(project, '', SHOWN);
   /** @param {string} next - Selected project */
   const choose = next => {
     select(next);
@@ -322,8 +353,7 @@ export function MergeProjects() {
             project=${project}
             patch=${draft.values.mergeQueue ?? {}}
             edit=${draft.set('mergeQueue')}
-            rules=${draft.values.rules}
-            editRules=${draft.set('rules')}
+            ...${ruleProps(draft)}
             draftForm=${draft}
           />
           <${DraftStatus} form=${draft} />

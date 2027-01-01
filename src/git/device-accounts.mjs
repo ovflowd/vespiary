@@ -1,4 +1,4 @@
-import { conflict, invalid } from '#core/errors.mjs';
+import { conflict, forbidden, hasErrorCode, invalid } from '#core/errors.mjs';
 import { isVendorUrl } from '#core/net.mjs';
 import { recordTerms } from '#integrations/terms.mjs';
 import {
@@ -229,6 +229,45 @@ const recordSignIn = (services, owner, input, { id, again }) => {
 };
 
 /**
+ * Why a sign-in failed for good, or null when the next poll may still store it.
+ *
+ * @param {{input:DeviceStart}} session - The sign-in
+ * @param {unknown} error - What storing it threw
+ * @returns {string | null} The reason, for who started it
+ */
+export const lastingFailure = ({ input }, error) => {
+  if (hasErrorCode(error, 'E_FORBIDDEN')) {
+    return /** @type {Error} */ (error).message;
+  }
+
+  return input.connection &&
+    (hasErrorCode(error, 'E_INVALID') || hasErrorCode(error, 'E_CONFLICT'))
+    ? 'The credential could not be verified or the connection changed. Start a new sign-in.'
+    : null;
+};
+
+/**
+ * Refuses what a sign-in brings once who started it lost that right: the code
+ * can be entered minutes after they were let in. Call it first inside the
+ * transaction that stores it, as it takes the lock on people.
+ *
+ * @param {Pick<Services, 'git'>} services - A person's accounts
+ * @param {DeviceOwner} owner - Who started it
+ * @returns {Promise<void>}
+ */
+const assertOwnerHolds = async (services, owner) => {
+  if (owner.personId) {
+    await services.git.of(owner.personId).assertPasskeysSame(owner.given);
+  }
+
+  const holds = await owner.holds?.();
+
+  if (holds === false) {
+    throw forbidden('who started this sign-in is not an owner any more');
+  }
+};
+
+/**
  * Commit the account, terms and history before retiring an old CLI login.
  *
  * @param {Pick<Services, 'git' | 'kv' | 'terms' | 'audit'>} services - Account services
@@ -241,9 +280,7 @@ const recordSignIn = (services, owner, input, { id, again }) => {
  */
 export const saveSignIn = (services, owner, input, login) =>
   services.kv.transaction(async () => {
-    if (owner.personId) {
-      await services.git.of(owner.personId).assertPasskeysSame(owner.given);
-    }
+    await assertOwnerHolds(services, owner);
     const { id, expectedDir, secret, expiresAt, state, identity } = login;
     const { replacement } = input;
     const { label, host, hostType, method = 'oauth', apiUrl = null } = input;

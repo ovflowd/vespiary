@@ -1,3 +1,4 @@
+import { pendingRisk } from '../lib/approval-risk.mjs';
 import {
   approvalEffect,
   excerpt,
@@ -22,6 +23,7 @@ import {
 } from './approval-answers.mjs';
 import { Lock, reasonFor, refusals } from './approval-refusals.mjs';
 import { Evidence, ReviewDetails } from './approval-review.mjs';
+import { RiskBadge, RiskLine } from './approval-risk.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
@@ -36,6 +38,7 @@ import { Badge } from './ui/badge.mjs';
 import { StateBadge } from './ui/state-badge.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { ApprovalRisk } from '../lib/approval-risk.mjs' */
 /** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
 /** @import { Project } from './project-link.mjs' */
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -283,10 +286,10 @@ const Landing = ({ approval: a }) =>
   />`;
 
 /** Who asked, for what kind of action when the title does not say it, and when.
- * @param {{id:string,approval:any,titled:boolean}} props - Request and where its requester shows
+ * @param {{id:string,approval:any,titled:boolean,risk:ApprovalRisk|null}} props - Request, where its requester shows and what a yes risks
  * @returns {Markup} Markup for the approval meta.
  */
-const Meta = ({ id, approval: a, titled }) =>
+const Meta = ({ id, approval: a, titled, risk }) =>
   html`<div class="approval-meta muted small">
     <span id=${id}>
       ${
@@ -296,6 +299,7 @@ const Meta = ({ id, approval: a, titled }) =>
         ><//>`
       }
       ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} />`}
+      <${RiskBadge} risk=${risk} />
     </span>
     <span>
       <${Ago} at=${a.createdAt} />
@@ -335,11 +339,12 @@ const RowBody = ({ id, expanded, aside, children }) => {
 };
 
 /**
- * @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,aside?:Markup|null|false,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, what answers it beside the evidence, why an action is missing, whether it is open and what turns that
+ * @param {{approval:any,risk?:ApprovalRisk|null,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,aside?:Markup|null|false,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, what answers it beside the evidence, why an action is missing, whether it is open and what turns that
  * @returns {Markup} Markup for the truncated text.
  */
 export function ApprovalRow({
   approval: a,
+  risk = null,
   check,
   title,
   actions,
@@ -369,7 +374,12 @@ export function ApprovalRow({
             <code class="ref">${a.ref}</code>
           </h3>
           ${!title && !expanded && html`<${Quote} approval=${a} />`}
-          <${Meta} id=${`${id}-by`} approval=${a} titled=${Boolean(title)} />
+          <${Meta}
+            id=${`${id}-by`}
+            approval=${a}
+            titled=${Boolean(title)}
+            risk=${risk}
+          />
         </div>
       </div>
       ${actions}
@@ -457,8 +467,10 @@ export const ApprovalCard = ({
   const review = a.kind === 'approval';
   const effect = approvalEffect(a, facts);
   const title = a.title || facts.job?.title;
+  const risk = pendingRisk(a, facts);
   return html`<${ApprovalRow}
     approval=${a}
+    risk=${risk}
     check=${check}
     title=${title}
     tone=${open ? effect.tone : undefined}
@@ -467,6 +479,7 @@ export const ApprovalCard = ({
     reason=${a.approveDenied}
     actions=${html`<${Actions} approval=${a} main=${opened} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} />`}
   >
+    <${RiskLine} risk=${risk} />
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}
     ${open && !review && html`<${AnswerHelp} may=${a.may} />`}

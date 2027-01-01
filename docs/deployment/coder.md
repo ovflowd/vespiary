@@ -32,11 +32,11 @@ identity, a service principal in `ARM_*` variables, or the Azure CLI. Other vari
 
 | Template   | Variable           | Default                           | Notes                                                                                                      |
 | ---------- | ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.2.2` to use a specific release                        |
+| `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.3.0` to use a specific release                        |
 | `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                       |
 | `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                             |
-| `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.2.2`), installed from its GitHub release tarball, or `main`, packed from a clone |
-| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
+| `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.3.0`), installed from its GitHub release tarball, or `main`, packed from a clone |
+| `vm-azure` | `node_version`     | `26.15.1`                         | An exact version, 26.13.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
 
 ## Parameters
 
@@ -238,7 +238,7 @@ finish, drain first with `vespiary nodes drain <id>`, and stop Vespiary yourself
 
 The store is `/home/vespiary/vespiary.db` on the managed disk. Never open it with `sqlite3` or copy
 it while the daemon runs, not even for an upgrade: back it up with
-`vespiary backup /home/vespiary/vespiary-$(date +%F).db` (the `vespiary` function runs it as
+`vespiary backup /home/vespiary/vespiary-$(date +%F).vbak` (the `vespiary` function runs it as
 `vespiary`, so the copy is that user's, mode 0600) and restore it as in
 [bare-metal.md](bare-metal.md#backups). `vespiary doctor` warns when the daemon holds no lock on
 the database, and fails when a file of it was deleted under it: then restart `vespiary.service`
@@ -310,6 +310,7 @@ page cache already keeps what the VM reads again.
 ## Upgrades
 
 If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+On Azure, a template that installs Node.js 24 [needs an update first](../updates.md#move-to-nodejs-26).
 
 A workspace installs Vespiary when it starts. On Azure, that is the release `vespiary_version`
 names, and `latest` installs the newest one, so a node that restarts for any reason can upgrade
@@ -331,7 +332,7 @@ before the satellites. See [Several nodes](bare-metal.md#several-nodes).
 
    ```sh
    coder templates push vespiary-azure --variable azure_subscription_id=<subscription-id> \
-     --variable vespiary_version=0.2.2
+     --variable vespiary_version=0.3.0
    ```
 
    If your workspaces take the active template version whenever they start (automatic updates),

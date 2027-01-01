@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 import { grantsOf } from '#access/groups.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
@@ -10,15 +8,16 @@ import { parseInput } from '#core/validation.mjs';
 import { fromJson, toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import {
-  MAX_PERSON_ALIASES,
-  PERSON_DESCRIPTION_MAX,
-  PERSON_ROLES,
-} from './constants.mjs';
+import { assertMayType, removalOperations } from './chat-removal.mjs';
 import { forgetGitOf } from './git-personal.mjs';
-import { learnIdentityName, normalizeId } from './identity-names.mjs';
+import {
+  heldFirst,
+  learnIdentityName,
+  normalizeId,
+} from './identity-names.mjs';
+import { proofOperations, recordIdentities } from './identity-proofs.mjs';
 import { endAuthority } from './landing-revisions.mjs';
-import { accessValues, membershipList, nextAccess } from './memberships.mjs';
+import { accessValues, nextAccess } from './memberships.mjs';
 import {
   assertAliasesFree,
   assertOwnerLeft,
@@ -28,7 +27,8 @@ import {
   projectRef,
 } from './people-checks.mjs';
 import { toPeople, withAccess } from './people-read.mjs';
-import { describeRights, may, permissionsSchema } from './permissions.mjs';
+import { createSchema, platformId, updateSchema } from './people-schemas.mjs';
+import { describeRights, may } from './permissions.mjs';
 import {
   endLinkCodes,
   forgetRemoved,
@@ -36,8 +36,10 @@ import {
   verifiedDm,
 } from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
+import { deleteUploadsOf } from './web-chat-uploads.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
+/** @import { z } from 'zod' */
 /** @import { GitGone } from './git-personal.mjs' */
 /** @import { AccessColumns } from './memberships.mjs' */
 /**
@@ -70,44 +72,6 @@ import { removeAccessOf } from './web-credentials.mjs';
  *
  * @typedef {(person: Person) => Promise<void> | void} RemovalCheck
  */
-
-const platformId = z.string().trim().min(1).max(200);
-const identityList = z.array(platformId).max(16);
-const roleList = z.array(z.enum(PERSON_ROLES)).min(1).max(4);
-
-const personName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .regex(
-    /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u,
-    "letters, digits, spaces, . _ ' - only"
-  );
-const aliasList = z.array(personName).max(MAX_PERSON_ALIASES);
-const description = z.string().trim().max(PERSON_DESCRIPTION_MAX);
-
-export const createSchema = z.strictObject({
-  name: personName,
-  roles: roleList.optional(),
-  groups: membershipList.optional(),
-  aliases: aliasList.default([]),
-  description: description.default(''),
-  permissions: permissionsSchema.nullable().default(null),
-  identities: z.partialRecord(z.enum(PLATFORMS), identityList).default({}),
-  preferDm: z.boolean().default(false),
-});
-
-export const updateSchema = z.strictObject({
-  name: personName.optional(),
-  roles: roleList.optional(),
-  groups: membershipList.optional(),
-  aliases: aliasList.optional(),
-  description: description.optional(),
-  permissions: permissionsSchema.nullable().optional(),
-  identities: z.partialRecord(z.enum(PLATFORMS), identityList).optional(),
-  preferDm: z.boolean().optional(),
-});
 
 /**
  * Drops repeated ids and platforms left without any.
@@ -259,11 +223,12 @@ const assertIdentitiesFree = async (deps, identities, selfId) => {
  * @param {Identities} identities - The new identities
  * @returns {Promise<void>}
  */
-const writeIdentities = async ({ store }, id, identities) => {
-  await store.run('UPDATE people SET identities = ? WHERE id = ?', [
+const writeIdentities = async (deps, id, identities) => {
+  await deps.store.run('UPDATE people SET identities = ? WHERE id = ?', [
     toJson(dedupe(identities)),
     id,
   ]);
+  await recordIdentities(deps, id, dedupe(identities));
 };
 
 /** Whom a new person starts as: a member, unless something else is given. */
@@ -317,6 +282,7 @@ const create = async (deps, input, options = {}) => {
         deps.clock.now(),
       ]
     );
+    await recordIdentities(deps, id, identities, true);
   });
 
   return get(deps, id);
@@ -337,8 +303,10 @@ const writeUpdate = async (deps, person, data, access) => {
   }
 
   if (data.identities !== undefined) {
+    await assertMayType(deps.store, person, data.identities);
     await assertIdentitiesFree(deps, dedupe(data.identities), person.id);
     await forgetRemoved(deps, person, data.identities);
+    await recordIdentities(deps, person.id, dedupe(data.identities));
   }
 
   const name = data.name ?? person.name;
@@ -387,9 +355,11 @@ const update = async (deps, idOrName, patch, options = {}) => {
     const person = await get(deps, idOrName, { lock: true });
     const access = await nextAccess(deps, person, data);
 
-    const identities = data.identities
-      ? dedupe(data.identities)
-      : person.identities;
+    if (data.identities) {
+      data.identities = heldFirst(person.identities, dedupe(data.identities));
+    }
+
+    const identities = data.identities ?? person.identities;
     const after = await withAccess(
       deps.store,
       { ...person, identities },
@@ -422,9 +392,10 @@ const update = async (deps, idOrName, patch, options = {}) => {
 
 /**
  * Removes a person, looked up by id or name, with their passkeys, the
- * sessions those started, their open invites, their own Git accounts and their
- * API tokens; removing an owner ends every open link code too: whoever is gone from People can no longer sign in. The last owner
- * stays; with `keepLastPasskey`, so does whoever holds every passkey left, or
+ * sessions those started, their open invites, their own Git accounts, their
+ * dashboard chat with its files and their API tokens; removing an owner ends
+ * every open link code too: whoever is gone from People can no longer sign in.
+ * The last owner stays; with `keepLastPasskey`, so does whoever holds every passkey left, or
  * the owners' last ones.
  *
  * @param {ServiceDeps} deps - The store and transactor
@@ -458,6 +429,7 @@ const remove = (deps, personId, options = {}) =>
       await endLinkCodes(deps);
     }
 
+    await deleteUploadsOf(deps, person.id);
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
     const tokens = await revokeOwnedBy(deps, person.id, { gone: true });
@@ -466,7 +438,7 @@ const remove = (deps, personId, options = {}) =>
   });
 
 /**
- * Links a chat identity to a person.
+ * Links a chat identity to the person whose account sent a link code.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
@@ -474,7 +446,7 @@ const remove = (deps, personId, options = {}) =>
  * @param {string} platformUserId - The person's id on that platform
  * @returns {Promise<Person>} The updated person
  */
-const link = async (deps, idOrName, platform, platformUserId) => {
+const linkSender = async (deps, idOrName, platform, platformUserId) => {
   if (!PLATFORMS.includes(platform)) {
     throw invalid(`unknown platform ${platform}`);
   }
@@ -497,6 +469,25 @@ const link = async (deps, idOrName, platform, platformUserId) => {
     return get(deps, person.id);
   });
 };
+
+/**
+ * Writes a chat identity down for a person who has no passkey.
+ *
+ * @param {ServiceDeps} deps - The store and transactor
+ * @param {string} idOrName - The person's id or name
+ * @param {Platform} platform - The chat platform
+ * @param {string} platformUserId - The person's id on that platform
+ * @returns {Promise<Person>} The updated person
+ */
+const link = (deps, idOrName, platform, platformUserId) =>
+  deps.tx.run(async () => {
+    await lockPeople(deps);
+    const person = await get(deps, idOrName, { lock: true });
+
+    await assertMayType(deps.store, person, { [platform]: [platformUserId] });
+
+    return linkSender(deps, person.id, platform, platformUserId);
+  });
 
 /**
  * Unlinks a chat identity from a person.
@@ -600,8 +591,8 @@ const authorize = async (deps, idOrName, action, scope = {}) => {
  * typeof create, update: typeof update, remove: typeof remove, link: typeof
  * link, unlink: typeof unlink, findByIdentity: typeof findByIdentity,
  * learnIdentityName: typeof learnIdentityName, withRoles: typeof withRoles,
- * authorize: typeof authorize, verifiedDm: typeof verifiedDm } &
- * ReturnType<typeof linkCodes>>} The bound people operations
+ * authorize: typeof authorize, verifiedDm: typeof verifiedDm } & typeof
+ * proofOperations & typeof removalOperations & ReturnType<typeof linkCodes>>} The bound people operations
  */
 export const createPeopleService = deps =>
   bindOperations(deps, {
@@ -616,6 +607,8 @@ export const createPeopleService = deps =>
     learnIdentityName,
     withRoles,
     authorize,
-    ...linkCodes(get, link),
+    ...linkCodes(get, linkSender),
     verifiedDm,
+    ...proofOperations,
+    ...removalOperations,
   });

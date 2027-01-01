@@ -9,6 +9,7 @@ import { finish } from './finish.mjs';
 import { lazyProcesses } from './job-activity.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
+import { noteStart } from './launch-breaker.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { alert } from './save-branch.mjs';
@@ -17,6 +18,8 @@ import { saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
 
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
+
+/** @typedef {{ sentAt: number, answer: Promise<{ leaseTtlMs?: number }> }} Renewal When a lease was asked for, and what the queue says */
 
 /** How long a status that does not count is left alone: reading it takes time. */
 const STATUS_RETRY_MS = 10_000;
@@ -149,6 +152,9 @@ const checkLaunched = async (runtime, item, now) => {
   if (!item.pid?.agentPid) {
     const info = await readPid(runtime.paths, item);
     item.pid = info ?? item.pid;
+    if (info?.agentPid) {
+      await noteStart(runtime);
+    }
   }
 
   if (!item.pid) {
@@ -253,12 +259,12 @@ const isLeaseLost = error =>
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
+ * @param {Renewal} renewal - Its answer
  * @returns {Promise<void>}
  */
-const renew = async (runtime, item) => {
-  const sentAt = runtime.ctx.clock.now();
+const renew = async (runtime, item, { sentAt, answer }) => {
   try {
-    const beat = await runtime.queue.heartbeat(item.id, item.token);
+    const beat = await answer;
     item.state.job.leaseTtlMs = beat.leaseTtlMs;
     item.renewedAt = sentAt;
   } catch (error) {
@@ -288,12 +294,12 @@ const renew = async (runtime, item) => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {ExecJob} job - The waiting job
+ * @param {Renewal} renewal - Its answer
  * @returns {Promise<void>}
  */
-const renewDeferred = async (runtime, job) => {
+const renewDeferred = async (runtime, job, { sentAt, answer }) => {
   try {
-    const sentAt = runtime.ctx.clock.now();
-    const beat = await runtime.queue.heartbeat(job.id, job.leaseToken);
+    const beat = await answer;
     job.leaseTtlMs = beat.leaseTtlMs;
     job.leaseSentAt = sentAt;
   } catch (error) {
@@ -306,17 +312,36 @@ const renewDeferred = async (runtime, job) => {
 };
 
 /**
- * Renews every lease this node holds, all at once.
+ * Renews every lease this node holds, all at once: with one write where the
+ * queue is in this node's own store.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
  */
 export const heartbeat = async runtime => {
+  const { queue, ctx } = runtime;
   const items = runtime.tracked.values().filter(holdsLease).toArray();
   const deferred = runtime.deferred.values().toArray();
+  const leases = [
+    ...items.map(({ id, token }) => ({ id, token })),
+    ...deferred.map(({ id, leaseToken }) => ({ id, token: leaseToken })),
+  ];
+  const sentAt = ctx.clock.now();
+  const answers =
+    'heartbeats' in queue && leases.length > 1
+      ? queue.heartbeats(leases)
+      : leases.map(({ id, token }) => queue.heartbeat(id, token));
 
-  await Promise.all([
-    ...items.map(item => renew(runtime, item)),
-    ...deferred.map(job => renewDeferred(runtime, job)),
-  ]);
+  await Promise.all(
+    answers.map((answer, index) => {
+      const item = items[index];
+
+      return item
+        ? renew(runtime, item, { sentAt, answer })
+        : renewDeferred(runtime, deferred[index - items.length], {
+            sentAt,
+            answer,
+          });
+    })
+  );
 };

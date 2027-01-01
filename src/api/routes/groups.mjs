@@ -56,6 +56,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/groups',
+    noToken: true,
     preHandler: requireAdmin(),
     sensitive: { lines: ['access'], action: makesGroup },
     /**
@@ -84,6 +85,7 @@ const ROUTES = [
   {
     method: 'PATCH',
     url: '/groups/:id',
+    noToken: true,
     preHandler: requireAdmin(),
     // Compared with the group as it is, inside the write.
     sensitive: { lines: ['access'] },
@@ -114,6 +116,7 @@ const ROUTES = [
   {
     method: 'DELETE',
     url: '/groups/:id',
+    noToken: true,
     preHandler: requireAdmin(),
     /**
      * Deletes a group nobody is in, and audits it under its name.

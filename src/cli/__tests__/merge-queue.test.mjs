@@ -273,7 +273,8 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   /** @type {object[]} */
   const bodies = [];
   await using http = createServer(async (request, response) => {
-    assert.match(String(request.headers.cookie), /fake-session/);
+    assert.match(String(request.headers.cookie), /fake-session$/);
+    assert.equal(request.headers['x-vespiary-key'], 'fake-key');
     const parts = [];
     for await (const part of request) {
       parts.push(part);
@@ -310,7 +311,7 @@ it('sends an owner session only to the selected dashboard for grants and waiting
     ],
   ]) {
     const result = await cli([...command, ...args], {
-      stdin: 'fake-session\n',
+      stdin: 'fake-session~fake-key\n',
     });
     assert.equal(result.code, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /fake-session/);
@@ -326,6 +327,15 @@ it('sends an owner session only to the selected dashboard for grants and waiting
     { action: 'land', ids: ['ONE', 'TWO'] },
     { action: 'review', ids: ['ONE', 'TWO'], reviewChoice: 'land' },
   ]);
+  // The cookie's value alone is not a session.
+  const half = await cli(
+    ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO', ...args],
+    { stdin: 'fake-session' }
+  );
+  assert.notEqual(half.code, 0);
+  assert.match(half.stderr, /<cookie>~<key>/);
+  assert.doesNotMatch(half.stderr, /fake-session/);
+  assert.equal(bodies.length, 3);
 });
 
 it('previews waiting reviews only for the owner who can grant them', async test => {
@@ -395,7 +405,8 @@ it('previews waiting reviews only for the owner who can grant them', async test 
           ttlMs: 3600000,
         });
         const args = ['--url', url, '--session', '-', '--json'];
-        const input = { stdin: `${sessionId}\n` };
+        const { key } = t.services.webSessions.browserKeys(sessionId);
+        const input = { stdin: `${sessionId}~${key}\n` };
         const preview = await cli(
           [...listing, ...target, '--session', '-'],
           input
@@ -406,6 +417,7 @@ it('previews waiting reviews only for the owner who can grant them', async test 
         assert.equal(choice.id, change);
         assert.equal(choice.reason, reason);
         assert.ok(!preview.stdout.includes(sessionId));
+        assert.ok(!preview.stdout.includes(key));
         const grant = await cli(
           [
             'merge-queue',
@@ -467,7 +479,7 @@ for (const ref of ['ONE', 'one', 'ap_0123456789abcdefghjkmn']) {
         '--session',
         '-',
       ],
-      { stdin: 'fake-session\n' }
+      { stdin: 'fake-session~fake-key\n' }
     );
     assert.equal(result.code, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /fake-session/);

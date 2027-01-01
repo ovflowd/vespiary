@@ -4,7 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
-import { TokensPanel } from '../../pages/security/tokens-panel.mjs';
+import { TokensPanel } from '../../pages/system/tokens-panel.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -140,7 +140,7 @@ export const Everybodys = {
     // Not the revoked one, which needs nothing any more.
     await expect(nobody).toHaveLength(2);
     await expect(nobody[0]).toHaveTextContent(
-      /stops working with .* Make a new one .* revoke this one/
+      /no longer works\. Make a new one .* revoke this one/
     );
   },
 };
@@ -264,5 +264,137 @@ export const CreateAsOwner = {
       await expect(tick).toBeChecked();
       await expect(tick).toBeDisabled();
     }
+  },
+};
+
+/**
+ * A token with a role that no longer works, as the list says it.
+ *
+ * @param {string} label - What it was for
+ * @param {string} role - Its role
+ * @param {string[]} convertibleTo - What it may get at most
+ * @returns {Record<string, unknown>} The token
+ */
+const old = (label, role, convertibleTo) =>
+  token(label, {
+    role,
+    retired: true,
+    convertibleTo,
+    createdBy: frank.name,
+    person: frank,
+    expiresAt: now + 30 * DAY,
+  });
+
+const MADE_BY_LEA = { person: lea, createdBy: lea.name };
+
+const OLD = [
+  old('deploys', 'admin', ['owner']),
+  old('runner-watch', 'operator', [
+    'ask',
+    'request',
+    'queue',
+    'steer',
+    'operate',
+  ]),
+  old('metrics', 'observer', []),
+];
+
+/**
+ * Opens the dialog that converts a token.
+ *
+ * @param {HTMLElement} root - The story
+ * @param {string} label - The token
+ * @returns {Promise<ReturnType<typeof within>>} The dialog
+ */
+const openConvert = async (root, label) => {
+  const convert = await within(root).findByRole('button', {
+    name: `Convert ${label}`,
+  });
+  await userEvent.click(convert);
+  const dialog = await within(root).findByRole('dialog');
+
+  return within(dialog);
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const ConvertAnAdminToken = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: [...OWN, ...OLD] }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openConvert(root, 'deploys');
+    await expect(
+      dialog.getByRole('checkbox', { name: 'Everything an owner can do' })
+    ).toBeChecked();
+    await expect(dialog.getByText(/Whoever holds its value/)).toBeVisible();
+    await expect(dialog.queryByText(/more than before/)).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: 'Convert' }));
+    await expect(api.post).toHaveBeenCalledWith('/tokens/t_deploys/convert', {
+      permissions: ['owner'],
+      ttlSec: 90 * 86_400,
+    });
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const ConvertAnOperatorToken = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: [...OWN, ...OLD] }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openConvert(root, 'runner-watch');
+    const ticks = dialog.getAllByRole('checkbox');
+    await expect(ticks).toHaveLength(5);
+    for (const tick of ticks) {
+      await expect(tick).toBeChecked();
+    }
+    await expect(dialog.getByText(/more than before/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const ConvertAnObserverToken = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: [...OWN, ...OLD] }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openConvert(root, 'metrics');
+    await expect(dialog.queryAllByRole('checkbox')).toHaveLength(0);
+    await expect(dialog.getByText(/^\s*It only reads/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const ConvertAnothersToken = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => {
+    const theirs = {
+      ...old('deploys', 'admin', ['owner']),
+      ...MADE_BY_LEA,
+    };
+
+    return signedIn({ ...OWNER, tokens: [theirs] });
+  },
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openConvert(root, 'deploys');
+    await expect(dialog.getByText(/only\s+Lea can convert it/)).toBeVisible();
+    await expect(
+      dialog.getByRole('button', { name: 'Convert' })
+    ).toBeDisabled();
+    await expect(dialog.queryAllByRole('checkbox')).toHaveLength(0);
+    await expect(api.post).not.toHaveBeenCalled();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const OldTokensForMembers = {
+  render: () => html`<${TokensPanel} personId=${lea.id} />`,
+  beforeEach: () =>
+    signedIn({
+      actions: ['ask', 'request'],
+      tokens: OLD.map(item => ({ ...item, ...MADE_BY_LEA })),
+    }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('deploys'));
+    await expect(
+      within(root).queryByRole('button', { name: /Convert/ })
+    ).toBeNull();
   },
 };

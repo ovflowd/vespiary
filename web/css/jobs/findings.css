@@ -54,6 +54,89 @@
 .known-checks li {
   display: grid;
 }
+/* A check's own tick box stands a little apart from its menu. */
+.known-checks li > .field + .field {
+  margin-top: 0.4rem;
+}
+/* The first lines of all the rows are in one column. */
+.check-history-row > summary > .disclosure-label {
+  display: grid;
+  gap: 0.1rem;
+}
+.check-history-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--text);
+}
+.check-history-name > .badge {
+  flex: none;
+  margin-inline-end: 0;
+}
+.check-history-line {
+  font-weight: 400;
+}
+/* An open row has room for the whole name. */
+.check-history-row[open] .check-history-name {
+  flex-wrap: wrap;
+}
+.check-history-row[open] .check-history-name > .truncate {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A file says its name once, its folder beside it or below. Files that open
+   and files with one problem read the same. */
+.known-files .known-file {
+  flex-wrap: wrap;
+  row-gap: 0;
+  font-size: 1rem;
+}
+.known-file > strong {
+  min-width: 0;
+  font-weight: 700;
+}
+.known-files .known-file > .truncate {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.known-problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.known-problem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(4.5rem, auto);
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-block: 0.15rem;
+}
+.known-problem > :last-child {
+  justify-self: end;
+}
+.known-files .paging-footer {
+  min-height: 0;
+  padding: 0.25rem 0;
+}
+/* On a phone the search has a line, and the two choices share one. */
+.known-list .filters > .field {
+  flex-basis: 8rem;
+}
+.known-list .filters > .field:has(input[type='search']) {
+  flex-basis: 12rem;
+}
+/* A long name may break anywhere, but not where a shorter column does it. */
+.check-history-branch {
+  min-width: 7.5rem;
+}
+.check-note {
+  margin-top: 0.25rem;
+}
 .held-jobs {
   margin-top: 0.35rem;
 }

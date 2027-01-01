@@ -5,8 +5,13 @@ This page lists the values. The guide is
 [docs/deployment/kubernetes.md](https://github.com/ovflowd/vespiary/blob/main/docs/deployment/kubernetes.md).
 
 ```sh
-helm install vespiary ./deploy/helm/vespiary --namespace vespiary --create-namespace --wait -f my-values.yaml
+helm install vespiary ./deploy/helm/vespiary --namespace vespiary --create-namespace --wait \
+  --set postgresql.enabled=true -f my-values.yaml
 ```
+
+A new installation of one pod keeps its data in PostgreSQL with `postgresql.enabled=true`, and in
+SQLite without it. The default stays `false` so that an upgrade never moves a release to an empty
+database.
 
 `values.schema.json` validates the values, so a typo fails at install time instead of being
 ignored. The chart also refuses combinations that cannot work:
@@ -15,6 +20,7 @@ ignored. The chart also refuses combinations that cannot work:
   binds to one node.
 - `member` mode without a PostgreSQL store, or without `masterKey.existingSecret`.
 - A PostgreSQL store with neither persistence nor `masterKey.existingSecret`.
+- `postgresql.enabled` with a `store` of your own, or outside `standalone` mode.
 - `satellite` mode without `cluster.primaryUrl` and `cluster.nodeToken.existingSecret`.
 - A `store.url` that is not `postgres://`, or an ingress without a host.
 
@@ -35,6 +41,8 @@ ignored. The chart also refuses combinations that cannot work:
 | `cluster.primaryUrl`                                                   | `""`                                                                      | Satellite: the primary's URL                                                                                                                        |
 | `cluster.nodeToken.existingSecret`, `.key`                             | `""`, `node-token`                                                        | Satellite: Secret with a `node` token                                                                                                               |
 | `store.url`                                                            | `""`                                                                      | Empty: SQLite on the volume. Or `postgres://...`                                                                                                    |
+| `postgresql.enabled`                                                   | `false`                                                                   | New installations: PostgreSQL beside the daemon, its password made in the pod                                                                       |
+| `postgresql.image`, `.size`, `.resources`                              | pinned `postgres:18`, `10Gi`, `{}`                                        | The sidecar's image, its volume with `persistence.enabled`, and resources                                                                           |
 | `store.existingSecret`, `.existingSecretKey`                           | `""`, `uri`                                                               | The URL from a Secret (for example CloudNativePG's `<cluster>-app`)                                                                                 |
 | `masterKey.existingSecret`, `.key`                                     | `""`, `master.key`                                                        | Empty: the daemon writes the key to the volume. Required for `member` mode                                                                          |
 | `logLevel`                                                             | `info`                                                                    |                                                                                                                                                     |

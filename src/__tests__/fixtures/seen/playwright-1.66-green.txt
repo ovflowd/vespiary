@@ -1,0 +1,12 @@
+
+Running 5 tests using 1 worker
+
+  ✓  1 green/cart.spec.mjs:5:3 › cart › is empty (1ms)
+  ✓  2 green/cart.spec.mjs:6:3 › cart › waits for the bank (31.0s)
+  -  3 green/cart.spec.mjs:7:8 › cart › is shared
+  ✘  4 green/cart.spec.mjs:8:3 › cart › is known (3ms)
+  no end
+  ✓  5 green/cart.spec.mjs:13:1 › says a word (0ms)
+
+  1 skipped
+  4 passed (31.3s)

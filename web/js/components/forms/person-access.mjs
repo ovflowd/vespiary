@@ -28,7 +28,6 @@ import { isAdmin } from '../../lib/rights.mjs';
  * @property {string} description - What the orchestrator reads about them
  * @property {OwnList | null} own - Their own list of actions, or null
  * @property {ChatLimits} limits - The chats they are heard in
- * @property {Record<string, string[]>} identities - Chat ids by platform
  */
 
 /** The group each of the old roles is. */
@@ -113,7 +112,6 @@ export const initialDraft = person => {
       chats: [...(stored?.chats ?? CHAT_KINDS)],
       channels: stored?.channels ?? null,
     },
-    identities: structuredClone(person?.identities ?? {}),
   };
 };
 
@@ -213,12 +211,11 @@ const savePlaces = async (person, groups) => {
  * @returns {Promise<any>} The saved person
  */
 export const save = async (person, draft) => {
-  const { name, groups, own, limits, identities, ...about } = draft;
+  const { name, groups, own, limits, ...about } = draft;
   const body = {
     ...about,
     name: name.trim(),
     description: draft.description.trim(),
-    ...(isAdmin() && { identities }),
   };
 
   if (!person) {

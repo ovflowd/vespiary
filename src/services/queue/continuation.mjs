@@ -1,4 +1,5 @@
 import { conflict, invalid } from '#core/errors.mjs';
+import { isProofRun } from '#executor/integration-job.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
@@ -9,8 +10,10 @@ import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
 import { holdsOnlyCopy } from './job-node.mjs';
-import { assertReviewActive } from './review-stop.mjs';
+import { wasApproved } from './own-review.mjs';
+import { lockActiveSeries } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
+import { standInFor } from './stand-in.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -118,9 +121,20 @@ const recordReview = async (deps, data, work) => {
     }
     data.parentId = work?.id ?? data.parentId;
     const commit = work?.metadata.commit;
-    data.metadata.reviewBase = await pinnedReviewBase(deps, work);
+    const base = await pinnedReviewBase(deps, work);
+    const reviewed = await wasApproved(deps, work, base);
+    data.metadata.reviewBase = base;
+    // A node reports where its checkout started. The reviewing node takes such
+    // a start only if the target or an approval already has the commit.
+    data.metadata.checkReviewBase = !reviewed;
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
     data.metadata.reviewBaseRef = work?.baseRef ?? null;
+    if (work) {
+      const { projectId } = work;
+      const project = await deps.projects.get(projectId, { idOnly: true });
+      const standIn = await standInFor(deps, project, work);
+      data.metadata.reviewStandIn = standIn;
+    }
     data.baseRef = typeof commit === 'string' ? commit : null;
   } else {
     data.baseRef ??= data.branch;
@@ -134,6 +148,16 @@ const recordReview = async (deps, data, work) => {
  * continue */
 const namesTarget = (data, defaultBranch) =>
   Boolean(data.parent || data.followUpOf) || data.baseRef === defaultBranch;
+
+/** @param {QueueDeps} deps - The store
+ * @param {string} projectId - Project
+ * @param {string} branch - Work branch
+ * @returns {Promise<Row|undefined>} The latest job that changed it */
+export const branchOwner = ({ store }, projectId, branch) =>
+  store.get(
+    "SELECT * FROM jobs WHERE project_id = ? AND branch = ? AND mode = 'rw' ORDER BY created_at DESC LIMIT 1",
+    [projectId, branch]
+  );
 
 /**
  * Separates the branch being continued from the new job's output branch.
@@ -153,7 +177,6 @@ const resolveWork = async (
   data,
   { integration, rerunId, defaultBranch }
 ) => {
-  const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
     const work = source && toJob(source);
@@ -171,10 +194,7 @@ const resolveWork = async (
     if (!requested) {
       continue;
     }
-    const owner = await store.get(
-      "SELECT * FROM jobs WHERE project_id = ? AND branch = ? AND mode = 'rw' ORDER BY created_at DESC LIMIT 1",
-      [projectId, requested]
-    );
+    const owner = await branchOwner(deps, projectId, requested);
     if (owner) {
       source = owner;
       break;
@@ -263,7 +283,7 @@ async function seriesOf(deps, projectId, data, rerunId) {
     return null;
   }
   return data.kind === 'review'
-    ? assertReviewActive(deps, data.kind, source.id)
+    ? lockActiveSeries(deps, source.id, data.parentId)
     : workRoot(deps, source.id);
 }
 
@@ -295,7 +315,7 @@ async function keepLocal(deps, data, work) {
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{managed:boolean, rerunId?:string, defaultBranch?:string|null, by?:string}} origin - Managed continuation, verified rerun source, the project's default branch and creator
- * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, publicationSources: string[], loopRoot: string | null }>}
+ * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, publicationSources: (string|undefined)[], loopRoot: string | null }>}
  * Jobs this one continues, its review series and, for a fix of a review loop,
  * the work whose loop it is.
  */
@@ -310,6 +330,8 @@ export const linkWork = async (
   if (requested) {
     delete data.metadata.fixOf;
   }
+  // Nodes and the merge queue take this from the daemon alone.
+  delete data.metadata.reviewStandIn;
   const work = await resolveWork(deps, projectId, data, {
     integration,
     rerunId,
@@ -338,9 +360,7 @@ export const linkWork = async (
   }
   const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
   const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  const publicationSources = [work?.id, rerunId].filter(
-    id => typeof id === 'string'
-  );
+  const publicationSources = [work?.id, rerunId];
   return { sources, reviewSeries, publicationSources, loopRoot, kept };
 };
 
@@ -388,6 +408,7 @@ export async function lockForResume(deps, id) {
     }
   }
   const row = await lockJob(deps, id);
+  assertRepeatable(toJob(row));
   assertRetryFix(root, row);
   if (row.kind === 'review') {
     const triage = row.created_by === 'review-triage';
@@ -397,6 +418,16 @@ export async function lockForResume(deps, id) {
     await resumeSeries(deps, root, id);
   }
   return row;
+}
+
+/** Its copy would run as ordinary work.
+ * @param {Job} job - Job to run again */
+export function assertRepeatable(job) {
+  if (isProofRun(job)) {
+    throw conflict(
+      'This job was to prove a check rule. Vespiary no longer does that, so it cannot run again'
+    );
+  }
 }
 
 /** @param {Row|null|undefined} root - Locked work item

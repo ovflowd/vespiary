@@ -148,6 +148,9 @@ const waitingForMemory = pool => pool.reason === 'Insufficient memory';
  * @returns {{label:string,tone:Tone}} Header status
  */
 const health = pool => {
+  if (pool.reason === 'Disk almost full') {
+    return { label: 'Disk almost full', tone: 'danger' };
+  }
   if (
     pool.reason === 'Paused for memory' ||
     pool.jobs.some(job => job.paused)

@@ -8,7 +8,7 @@ import { createProject } from '#test/services.mjs';
 
 import { createAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs';
 import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 
 /** @import { TokenPermission } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -83,7 +83,7 @@ const signIn = async (group, projects = null) => {
     id,
     name,
     headers: {
-      cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+      ...webHeaders(d.services, sessionId),
       origin: ORIGIN,
     },
   };
@@ -536,7 +536,8 @@ describe('projects', () => {
         ],
       ]);
 
-      assert.deepEqual(found, [200, 403, 403, 403, 403]);
+      // The last one is the admin's to loosen, having just signed in.
+      assert.deepEqual(found, [200, 403, 403, 403, 200]);
     }
 
     const labels = ['gpu'];

@@ -9,6 +9,7 @@ import {
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
+import { ChoicesField } from './choices-field.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { FieldRow } from './field-row.mjs';
 import { Fieldset } from './fields/fieldset.mjs';
@@ -494,6 +495,9 @@ function Commands({ label, value = [], onChange, hint }) {
 function arrayField(schema) {
   if (schema.items?.type === 'array' && schema.items.items?.type === 'string') {
     return Commands;
+  }
+  if (schema.items?.enum) {
+    return ChoicesField;
   }
   return LIST_ITEM_TYPES.has(schema.items?.type) ? ListField : UnsupportedField;
 }

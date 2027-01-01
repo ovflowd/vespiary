@@ -92,7 +92,7 @@ export const checkNodeVersion = value =>
  * @returns {number} Below 0 when a is older, 0 when the same, above when
  * newer
  */
-const compareNodeVersions = (a, b) => {
+export const compareNodeVersions = (a, b) => {
   const left = a.split('.').map(Number);
   const right = b.split('.').map(Number);
 

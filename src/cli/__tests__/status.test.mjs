@@ -67,14 +67,10 @@ describe('status and version', () => {
   });
 
   it('talks to a remote daemon with --url and a token', async () => {
-    const created = await json([
-      'tokens',
-      'create',
-      '--role',
-      'observer',
-      '--label',
-      'remote-cli',
-    ]);
+    const created = await d.services.tokens.create({
+      label: 'remote-cli',
+      role: 'observer',
+    });
     const remote = await cli(['status', '--json', '--url', d.url], {
       env: { VESPIARY_TOKEN: created.token },
     });

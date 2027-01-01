@@ -166,7 +166,7 @@ export interface AuthState {
     /** What the dashboard lets them do: their person's roles decide. */
     rights: Rights;
   } | null;
-  session: { expiresAt: number } | null;
+  session: { expiresAt: number; confirmationMinutes?: number } | null;
   instance: { name: string; rpName: string };
 }
 
@@ -183,7 +183,7 @@ export interface PasskeyInput {
   setupCode?: string;
   invite?: string;
   /** Whose passkey it is: a person's id or name, or the owner to add. */
-  person?: string | { name: string; identities?: Record<string, string[]> };
+  person?: string | { name: string };
 }
 
 /** POST /auth/register/verify. */
@@ -220,7 +220,7 @@ export interface WaitingJob {
 
 /** GET /status. */
 export interface Status {
-  redMain?: { project: string; name: string; branch: string; detail: string }[];
+  redMain?: import('./components/ci.mjs').RedBranch[];
   held?: {
     total: number;
     reasons: Record<string, number>;

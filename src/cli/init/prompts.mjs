@@ -15,16 +15,13 @@ import {
   parseAgentList,
 } from '#providers/install-plan.mjs';
 
-import {
-  DEFAULT_LISTEN,
-  PLATFORM_SECRETS,
-  POSTGRES_URL,
-} from '../constants.mjs';
+import { DEFAULT_LISTEN, PLATFORM_SECRETS } from '../constants.mjs';
 import { ROOT_INIT } from '../root.mjs';
 import { which } from '../system.mjs';
 import { parseListen, parseProjectArg } from './arguments.mjs';
 import { askCapabilities, jobAgents } from './capabilities.mjs';
 import { initConfigFile } from './config-file.mjs';
+import { askDatabase, postgresUrl } from './database.mjs';
 
 /**
  * @import {
@@ -37,7 +34,7 @@ import { initConfigFile } from './config-file.mjs';
  */
 
 const CLUSTER_OPTIONS = /** @type {const} */ ([
-  { value: 'standalone', label: 'Standalone', hint: 'one machine, sqlite' },
+  { value: 'standalone', label: 'Standalone', hint: 'one machine' },
   {
     value: 'satellite',
     label: 'Satellite worker',
@@ -93,17 +90,6 @@ const httpUrl = value => {
  * @returns {string | undefined} The problem, or undefined when valid
  */
 const optionalHttpUrl = value => (value ? httpUrl(value) : undefined);
-
-/**
- * Accepts a PostgreSQL URL or a value reference.
- *
- * @param {string | undefined} value - The answer
- * @returns {string | undefined} The problem, or undefined when valid
- */
-const postgresUrl = value =>
-  value && POSTGRES_URL.test(value)
-    ? undefined
-    : 'postgres://..., env:NAME or file:/path';
 
 /**
  * Accepts a listen address.
@@ -538,6 +524,7 @@ export const promptMissing = async (ctx, input) => {
     return;
   }
 
+  await askDatabase(ctx, input);
   await askInstance(ctx, input);
   await askProjects(ctx, input);
   await askAccounts(ctx, input);

@@ -1,12 +1,13 @@
 import { listensTo } from '#services/permissions.mjs';
 
 import { notOpen, verdictText } from './approval-text.mjs';
-import { tryDecide } from './chat-approvals.mjs';
 import { recordInbound } from './chat-audit.mjs';
+import { tryDecide } from './chat-decide.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
 import { mayApprove, platformReactionSchema } from './model.mjs';
 
+/** @import { Answerer } from './chat-decide.mjs' */
 /**
  * @import {
  *   Approval,
@@ -51,10 +52,24 @@ const readReaction = ({ hub }, { config }, raw) => {
 };
 
 /**
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {Answerer['person']} person - Who reacted
+ * @param {{ sender: { platformId: string }, chatKind: string }} reaction - Their
+ * reaction
+ * @returns {Answerer} Who answers, and from which account
+ */
+const answererFor = (runtime, person, { sender, chatKind }) => ({
+  runtime,
+  person,
+  account: sender.platformId,
+  chatKind,
+});
+
+/**
  * Decides an approval by a reaction, or says why it did not.
  *
  * @param {RouterDeps} deps - Router dependencies
- * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
+ * @param {Answerer} who - Channel, person and where they reacted
  * @param {Approval} approval - The approval the message announced
  * @param {boolean} approve - Their answer
  * @returns {Promise<string | null>} Null when it decided, else why not, empty
@@ -124,7 +139,7 @@ export const handleReaction = async (deps, runtime, raw) => {
     channel: runtime.id,
     recipientIds: [person.id],
   };
-  const who = { runtime, person };
+  const who = answererFor(runtime, person, reaction);
   const refused = await decideOrExplain(deps, who, approval, approve);
 
   if (refused !== null) {

@@ -1,8 +1,10 @@
 import { GPU_LABEL } from '#config/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { Actor } from '../types.d.ts' */
 
 /**
  * Only queue operations may supply scheduling history.
@@ -44,10 +46,24 @@ export const initialMetadata = input => {
   delete metadata.finalCommits;
   delete metadata.tokenId;
   delete metadata.askedFor;
+  delete metadata.byOrchestrator;
+  delete metadata.requeuedBy;
   delete metadata.gateChecks;
+  delete metadata.checksLeftOut;
   delete metadata.checkedOutBase;
+  delete metadata.agentTries;
+  delete metadata.startAfter;
   return metadata;
 };
+
+/** Whoever puts a job back in the queue asked for it too, so no token of
+ * theirs may approve landing it.
+ * @param {Record<string, any>} metadata - The job's
+ * @param {Actor} actor - Who queues it again
+ * @returns {string[]} Everyone who has */
+export const requeuers = ({ requeuedBy = [] }, { by, personId }) => [
+  ...new Set([...requeuedBy, personId ? `person:${personId}` : by]),
+];
 
 /**
  * Older jobs may contain arbitrary client JSON. Preserve valid entries even
@@ -123,6 +139,14 @@ export const jobLabels = ({ labels, gpu }, projectLabels) => {
  */
 export const providerPinned = (row, metadata) =>
   Boolean(row.account_id) || metadata.providerLocked === true;
+
+/** A person signs in as one, through the dashboard, a token, a chat or the
+ * CLI. Vespiary, agents and orchestrators do not.
+ * @param {{by:string,principal?:string}} actor - Who asks
+ * @returns {boolean} Whether a person is behind it */
+export const byPerson = ({ by, principal }) =>
+  /^(?:person|passkey|token|chat):|^cli$/.test(by) &&
+  !orchestratorOfScope(principal);
 
 /**
  * Checks an account or provider edit and drops the pin that a switch leaves behind.

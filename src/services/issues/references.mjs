@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { scrubText } from '#core/scrub.mjs';
-import { truncate } from '#core/text.mjs';
+import { quoteData, truncate } from '#core/text.mjs';
 
 /** @import { IssueItem, IssueRepository, ItemKind } from './types.d.ts' */
 
@@ -134,6 +134,15 @@ export const closingRefs = text =>
   ].slice(0, 20);
 
 /**
+ * @param {Pick<IssueItem,'title'|'body'>} item - Fresh issue details
+ * @returns {{title:string,body:string}} As much of them as an agent is given
+ */
+export const quotedWords = ({ title, body }) => ({
+  title: truncate(scrubText(title, Infinity), 250),
+  body: scrubText(body, 3000),
+});
+
+/**
  * Frame remote issue data as escaped JSON on a single line.
  * @param {IssueItem[]} items - Fresh issue details
  * @returns {string} A prompt section marked as untrusted, or an empty string.
@@ -144,10 +153,9 @@ export const issueContext = items => {
   }
 
   const entries = items.slice(0, 5).map(item =>
-    JSON.stringify({
+    quoteData({
       key: item.key,
-      title: truncate(scrubText(item.title, Infinity), 250),
-      body: scrubText(item.body, 3000),
+      ...quotedWords(item),
       comments: item.comments.slice(0, 3).map(text => scrubText(text, 500)),
     })
       .replaceAll('<', '\\u003c')

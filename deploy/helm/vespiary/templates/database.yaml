@@ -1,0 +1,13 @@
+{{- if (.Values.postgresql).enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vespiary.fullname" . }}-database
+  labels:
+    {{- include "vespiary.labels" . | nindent 4 }}
+data:
+  postgres.sh: |
+    {{- .Files.Get "files/postgres.sh" | nindent 4 }}
+  postgres-role.sql: |
+    {{- .Files.Get "files/postgres-role.sql" | nindent 4 }}
+{{- end }}

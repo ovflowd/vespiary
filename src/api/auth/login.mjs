@@ -12,7 +12,7 @@ import {
 
 import { audit } from '../audit.mjs';
 import { validate } from '../validation.mjs';
-import { sessionIdOf } from './guard.mjs';
+import { assertAllowedOrigin, sessionIdOf } from './guard.mjs';
 import { recordFailedLogin } from './login-failures.mjs';
 import {
   clearSessionCookies,
@@ -43,8 +43,8 @@ import {
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request carrying the cookie
  * @param {FastifyReply} reply - The reply that refreshes the cookie
- * @returns {Promise<{ expiresAt: number } | null>} The session's expiry, or
- * null when it ended
+ * @returns {Promise<{ expiresAt: number, confirmationMinutes: number } | null>}
+ * The session's expiry and how long a confirmation counts, or null when it ended
  */
 const currentSession = async (ctx, request, reply) => {
   const sessionId = /** @type {string} */ (sessionIdOf(request));
@@ -55,13 +55,17 @@ const currentSession = async (ctx, request, reply) => {
     return null;
   }
 
+  const { origins, confirmationMinutes } = await ctx.dashboardSettings();
+
   setSessionCookie(reply, {
     request,
     sessionId,
+    keys: ctx.services.webSessions.browserKeys(sessionId),
     ttlMs: current.expiresAt - ctx.clock.now(),
+    origins,
   });
 
-  return { expiresAt: current.expiresAt };
+  return { expiresAt: current.expiresAt, confirmationMinutes };
 };
 
 /**
@@ -178,14 +182,13 @@ const authState = async (ctx, request, reply) => {
 
 /**
  * Checks a setup code before the browser starts a registration. A right code
- * also tells who the owners are, so the first passkey can be one of theirs,
- * and which chat platforms have a channel, for the owner's chat identity.
+ * also tells who the owners are, so the first passkey can be one of theirs.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
  * @returns
- * {Promise<{ ok: true, expiresAt: number | null, owners: { id: string, name: string }[], platforms: string[] }>}
- * When the code expires, the owners and the platforms
+ * {Promise<{ ok: true, expiresAt: number | null, owners: { id: string, name: string }[] }>}
+ * When the code expires, and the owners
  */
 const checkSetup = async (ctx, request) => {
   const body = validate(codeBody, request.body, 'body');
@@ -194,15 +197,11 @@ const checkSetup = async (ctx, request) => {
 
   const state = await ctx.services.webSessions.setupState();
   const owners = await ctx.services.people.withRoles(['owner']);
-  const messaging = await ctx.services.settings.get('messaging');
 
   return {
     ok: true,
     expiresAt: state.codeExpiresAt,
     owners: owners.map(person => ({ id: person.id, name: person.name })),
-    platforms: [
-      ...new Set(messaging.channels.map(channel => channel.platform)),
-    ],
   };
 };
 
@@ -356,17 +355,24 @@ const verifyAssertion = async (request, { ceremony, stored, response }) => {
 const renewSession = async (ctx, request, reply, credentialId) => {
   const { sessionId, personId } = confirmingSession(request);
   const ttlMs = await ctx.sessionTtlMs();
+  const { confirmationMinutes } = await ctx.dashboardSettings();
   const renewed = await ctx.services.webSessions.confirm(sessionId, {
     personId,
     credentialId,
     ttlMs,
+    confirmationMinutes,
   });
 
   if (!renewed) {
     throw unauthenticated('your session ended: sign in again');
   }
 
-  setSessionCookie(reply, { request, sessionId: renewed.sessionId, ttlMs });
+  setSessionCookie(reply, {
+    request,
+    sessionId: renewed.sessionId,
+    keys: ctx.services.webSessions.browserKeys(renewed.sessionId),
+    ttlMs,
+  });
 
   return renewed.expiresAt;
 };
@@ -492,17 +498,21 @@ const loginVerify = async (ctx, request, reply) => {
  */
 const logout = async (ctx, request, reply) => {
   const sessionId = sessionIdOf(request);
+  const { origins } = await ctx.dashboardSettings();
 
-  if (sessionId) {
+  if (request.auth?.via === 'web' && sessionId) {
     await ctx.services.webSessions.revoke(sessionId);
-  }
-
-  if (request.auth?.via === 'web') {
     await audit(ctx.services, request, {
       action: 'auth.logout',
       target: request.auth.credentialId,
       data: {},
     });
+  }
+
+  // Without the page's key, another port of this host name may be asking: its
+  // browser names it in `Origin`, and it may not take the cookie away.
+  if (request.headers.origin) {
+    assertAllowedOrigin(request, origins);
   }
 
   clearSessionCookies(request, reply);

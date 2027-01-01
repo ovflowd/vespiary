@@ -23,6 +23,7 @@ import { createReconciler } from '#runners/reconciler.mjs';
 import { watchRunners } from '#runners/watch.mjs';
 import { createCodexDriver } from '#test/codex-driver.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
+import { holdAfter } from '#test/hold-after.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -211,6 +212,31 @@ describe('codex runner reconciler', () => {
       /experimental and off/
     );
     requireKindEnabled(runnerKind('claude'), settings, 'never refused');
+  });
+
+  it('gives an instance of a pool that was removed meanwhile no token', async context => {
+    await enable();
+    const pool = await addPool();
+    await t.services.runners.setDesired(pool.id, { desired: 'running' });
+    const removed = holdAfter(
+      context,
+      t.store,
+      sql => sql.startsWith('INSERT INTO api_tokens'),
+      async () => {
+        await t.store.run('DELETE FROM runner_slots WHERE pool_id = ?', [
+          pool.id,
+        ]);
+        await t.store.run('DELETE FROM runner_pools WHERE id = ?', [pool.id]);
+      }
+    );
+    await createReconciler(ctx, deps).tick();
+    const { status } = await removed;
+    assert.equal(status, 'fulfilled');
+    const live = await t.services.tokens.list();
+    assert.deepEqual(
+      live.filter(({ role }) => role === 'runner'),
+      []
+    );
   });
 
   it('writes flags, config and a runner token, and fails without a login', async () => {
@@ -658,7 +684,7 @@ describe('codex runner reconciler', () => {
       what: 'the server',
     });
     await t.services.runners.recordStatus(
-      pool.id,
+      { ...pool, desired: 'running' },
       { state: 'down', busy: 0, downSince: t.clock.now() },
       []
     );

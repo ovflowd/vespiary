@@ -11,6 +11,7 @@ import { STOP_TIMEOUT_MS } from './constants.mjs';
  */
 export class Shutdown {
   #log;
+  #begin;
 
   /** @type {(() => unknown)[]} */
   #cleanups = [];
@@ -24,9 +25,11 @@ export class Shutdown {
    * Creates an empty teardown.
    *
    * @param {Logger} log - Where shutdown progress and failures go
+   * @param {() => void} [begin] - Called when the teardown begins
    */
-  constructor(log) {
+  constructor(log, begin) {
     this.#log = log;
+    this.#begin = begin;
   }
 
   /**
@@ -72,6 +75,7 @@ export class Shutdown {
 
     this.#done = true;
     this.#log.info({ reason }, 'shutting down');
+    this.#begin?.();
 
     await withTimeout(stopTimers(this.#timers), STOP_TIMEOUT_MS);
 

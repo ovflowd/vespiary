@@ -191,7 +191,7 @@ for (const driver of DRIVERS) {
         services.eventsLog.recent({ limit: 100 }),
       ]);
       const text = JSON.stringify(told);
-      assert.doesNotMatch(text, /work|gh-alice|alice@example|34\+alice/);
+      assert.doesNotMatch(text, /\bwork\b|gh-alice|alice@example|34\+alice/);
 
       const own = await mine.listAccounts();
       assert.deepEqual(

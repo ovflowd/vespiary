@@ -1,14 +1,15 @@
+/** @import { Job } from '#services/types.d.ts' */
 import { conflict, hasErrorCode } from '#core/errors.mjs';
+import { standsOnNote } from '#services/queue/stand-in.mjs';
+import { isIssueWork } from '#services/tasks/words.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
 import { turnedDownBy } from './approvals.mjs';
-import {
-  candidateGrantReason,
-  carried,
-  commitKey,
-  reviewKey,
-} from './grant-cover.mjs';
+import { commitKey, reviewKey } from './declined.mjs';
+import { candidateGrantReason, carried } from './grant-cover.mjs';
+import { digest } from './policy.mjs';
+import { standsOn, unapprovedBelow } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { group } from './summary.mjs';
 
@@ -25,12 +26,100 @@ export const canInclude = entry =>
  * @returns {Entry[]} Active work that still awaits personal approval */
 export const waitingReviews = lane => lane.entries.filter(canInclude);
 
+/** The lease notes which satellites ran a job. A job that is gone proves nothing.
+ * @param {ModuleContext['services']['jobs']} jobs - Jobs
+ * @param {Entry} entry - Repaired work
+ * @returns {Promise<boolean>} Whether one ran a part of the repair */
+async function ranOnSatellite(jobs, { integration, repair }) {
+  if (!repair || repair.onSatellite) {
+    return Boolean(repair);
+  }
+  const writers = repair.attempts.map(attempt => attempt.id);
+  for (const id of [integration, repair.review, ...writers]) {
+    if (!id) {
+      continue;
+    }
+    try {
+      const job = await jobs.get(id);
+      if (job.metadata.ranOn) {
+        return true;
+      }
+    } catch (error) {
+      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+        throw error;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<string|undefined>} A job whose work has not landed, below
+ * it or below what lands with it */
+const jobBelow = async (ctx, lane, entry) => {
+  for (const part of [entry, ...carried(lane, entry)]) {
+    const below = await standsOn(ctx, lane, part.review);
+    if (below) {
+      return below.job;
+    }
+  }
+};
+
+/** The displayed warning can be redacted. Compare its version, branch identities
+ * and the job below independently of the text stored for a person. A request a
+ * job filed itself names none of them, so the queue replaces it.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<{warning?:string,marker?:{version:number,branches:string}}>}
+ * What the request warns about, and the identity of that */
+export async function landingWarning(ctx, lane, entry) {
+  const project = await ctx.services.projects.get(lane.project);
+  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
+  const source = bases.get(entry.id);
+  const branch = branchWarning(source, lane.base);
+  const below = await jobBelow(ctx, lane, entry);
+  // Without a job below, the identity stays that of earlier releases.
+  const facts = [source, lane.base, ...(below ? [below] : [])];
+  const marker =
+    branch || below
+      ? { version: 1, branches: digest(JSON.stringify(facts)) }
+      : undefined;
+  const note = below && standsOnNote(below);
+  const warning = [branch, note].filter(Boolean).join(' ');
+  return { warning, marker };
+}
+
+/** @param {Job|undefined|null} latest - Newest review of the work
+ * @param {{review?:string}} part - Work a grant would rely on
+ * @returns {string} Why its review cannot stand on its own */
+function heldReason(latest, part) {
+  if (latest?.metadata.verdict === 'CHANGES REQUESTED') {
+    return 'A later review asked for changes.';
+  }
+  if (latest && latest.id !== part.review) {
+    return 'A newer review superseded this approval.';
+  }
+  if (latest?.metadata.ownWork) {
+    return 'The node that wrote the work also reviewed it.';
+  }
+  return latest?.metadata.byHand
+    ? 'Somebody queued or changed its review by hand.'
+    : 'Review history requires individual approval.';
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work whose reviews a grant would rely on
+ * @param {boolean} [orchestrator] - Whether the orchestrator's approval would.
+ * For the entry itself it accepts fix rounds its own loop got past
  * @returns {Promise<{warning?:string,reason?:string}|undefined>} Why the work
- * needs a person: the branch it was built for, or its review history */
-export async function reviewDecisionReason(ctx, lane, entry) {
+ * needs a person: the branch it was built for, the issue it is for, or its
+ * review history */
+export async function reviewDecisionReason(ctx, lane, entry, orchestrator) {
   const { jobs, projects } = ctx.services;
   const project = await projects.get(lane.project);
   const parts = new Set([entry, ...carried(lane, entry)]);
@@ -40,16 +129,29 @@ export async function reviewDecisionReason(ctx, lane, entry) {
     if (warning) {
       return { warning };
     }
-    const independent = await jobs.independentReview(part);
+    // A job can be added to a task from an issue after it was queued.
+    const outside = await isIssueWork(jobs, part.id);
+    if (outside) {
+      part.issueTask = true;
+      return {
+        reason: 'This work is for an issue that anybody may have written.',
+      };
+    }
+    const onSatellite = await ranOnSatellite(jobs, part);
+    if (onSatellite) {
+      return { reason: 'A satellite took part in repairing this work.' };
+    }
+    const independent = await jobs.independentReview(
+      part,
+      orchestrator && part === entry
+    );
     if (!independent) {
       const latest = await jobs.latestReview(part.id);
-      if (latest?.metadata.verdict === 'CHANGES REQUESTED') {
-        return { reason: 'A later review asked for changes.' };
-      }
-      if (latest && latest.id !== part.review) {
-        return { reason: 'A newer review superseded this approval.' };
-      }
-      return { reason: 'Review history requires individual approval.' };
+      return { reason: heldReason(latest, part) };
+    }
+    const below = await unapprovedBelow(ctx, project, lane, part.review);
+    if (below) {
+      return { reason: standsOnNote(below) };
     }
     for (const origin of origins(lane, part)) {
       parts.add(origin);

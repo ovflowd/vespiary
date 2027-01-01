@@ -160,8 +160,8 @@ const channelOptions = command =>
 const clusterOptions = command =>
   command
     .option(
-      '--store <sqlite|postgres-url>',
-      'store: sqlite (default) or postgres://... (env:NAME works)'
+      '--store <sqlite|postgres|postgres-url>',
+      'store: sqlite, postgres (on this machine) or postgres://... (env:NAME works); a new installation is asked, else sqlite'
     )
     .option(
       '--cluster <mode>',

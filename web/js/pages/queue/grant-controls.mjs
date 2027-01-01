@@ -14,6 +14,8 @@ import { lastMissingGrantCheck } from '../../lib/merge-reasons.mjs';
 import { isAdmin, may } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { activateGrant, checkPolicy, grantDateTime } from './grant-dialog.mjs';
+import { GrantNote } from './grant-note.mjs';
+import { GrantOff } from './grant-off.mjs';
 import { laneRights } from './merge-actions.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
@@ -47,15 +49,26 @@ function grantLabel(lane, active, now = Date.now()) {
   return `Approve for ${lane.approvalHours} h`;
 }
 
-/** @param {any} entry - Candidate and its saved check result
- * @returns {boolean} Whether the queue is waiting for GitHub checks */
-function awaitsGitHubChecks(entry) {
-  const reason = entry.reason ?? '';
-  return (
-    reason.startsWith(
-      'The standing approval waits for the required checks of '
-    ) || reason.startsWith('Waiting for successful GitHub checks')
+/** How the reason of work that waits for checks begins. */
+const CHECK_WAITS = [
+  'The standing approval waits for the required checks of ',
+  "The orchestrator's approval waits for the required checks of ",
+  'Waiting for successful GitHub checks',
+];
+
+/** @param {any[]} live - Work that waits or lands
+ * @returns {{title:string,text:string,tab:string} | undefined} The wait for checks */
+function checkWait(live) {
+  const waiting = live.find(e =>
+    CHECK_WAITS.some(start => e.reason?.startsWith(start))
   );
+  if (waiting) {
+    return {
+      tab: waiting.category,
+      title: 'Waiting for GitHub checks',
+      text: 'Check that the required workflows run on the candidate branch and pass.',
+    };
+  }
 }
 
 /** @param {any} lane - Current queue and observed landing results
@@ -84,16 +97,19 @@ function blocker(lane, active, blocked) {
       text: 'Add a required status check in GitHub branch protection or a ruleset. This candidate still needs individual approval.',
     };
   }
-  if (!active) {
-    return {
-      tone: 'warn',
-      title: lane.grant ? 'Approval window expired' : 'Landing grant is off',
-      text: isAdmin()
-        ? `Choose “${grantLabel(lane, false)}” and confirm with your passkey, or approve landings individually.`
-        : 'Changes need individual approval until an owner enables the grant with a passkey.',
-    };
+  if (!active && lane.orchestratorApproves) {
+    return (
+      checkWait(live) ?? {
+        title: 'The orchestrator may approve',
+        text: 'Reviewed work lands once GitHub’s required checks pass.',
+      }
+    );
   }
-  const waitingForChecks = live.find(awaitsGitHubChecks);
+  // Why a grant is off says `GrantOff`.
+  if (!active) {
+    return;
+  }
+  const waitingForChecks = checkWait(live);
   const individual = live.find(
     e =>
       !e.approved &&
@@ -110,16 +126,25 @@ function blocker(lane, active, blocked) {
       text: 'Open the entry to see why and approve its candidate when ready.',
     };
   }
-  if (waitingForChecks) {
-    return {
-      tab: waitingForChecks.category,
-      title: 'Waiting for GitHub checks',
-      text: 'Check that the required workflows run on the candidate branch and pass.',
-    };
-  }
+  return waitingForChecks;
 }
 
-/** What the signed-in person may do with the grant.
+/** Gives the grant, or renews the one in force.
+ * @param {{lane:any,active:boolean,now:number,grant:(includeWaiting:boolean)=>Promise<void>}} props - Saved policy and how to save it
+ * @returns {Markup} The button, the card's primary one while the grant is off */
+function Approve({ lane, active, now, grant }) {
+  return html`<${ActionButton}
+    opensDialog
+    class=${`small wrap-label${active ? '' : ' primary'}`}
+    onClick=${() => grant(false)}
+    ><${Icon}
+      name=${active ? 'rerun' : 'check'}
+    />${grantLabel(lane, active, now)}<//
+  >`;
+}
+
+/** What the signed-in person may do with the grant. Giving one is an owner's:
+ * it lands without asking. Turning it on heads the same row as the rest.
  * @param {{lane:any,active:boolean,now:number,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:(()=>Promise<void>)|undefined,more?:Markup,controls?:Markup}} props - Saved policy and queue actions
  * @returns {Markup} Approval, revocation and queue controls
  */
@@ -135,6 +160,7 @@ function GrantActions({
 }) {
   const automatic = lane.approvalMode === 'automatic';
   const kind = automatic ? 'Automatic landing' : 'Standing approval';
+  // An automatic grant has no window to renew.
   const approves = isAdmin() && (!active || !automatic);
   const includes = isAdmin() && waiting > 0;
   const canChange = approves || includes || more;
@@ -145,7 +171,7 @@ function GrantActions({
     ${
       canChange &&
       html`<div class="row control-row" data-size="small">
-        ${approves && html`<${ActionButton} opensDialog class="small wrap-label" onClick=${() => grant(false)}><${Icon} name=${active ? 'rerun' : 'check'} />${grantLabel(lane, active, now)}<//>`}
+        ${approves && html`<${Approve} ...${{ lane, active, now, grant }} />`}
         ${includes && html`<${ActionButton} opensDialog class="small" onClick=${() => grant(true)}><${Icon} name="plus" />Include waiting work (${waiting})<//>`}
         ${more}
       </div>`
@@ -179,15 +205,6 @@ function GrantState({ lane, active }) {
     ${active && html`<span class="muted">Approved by <${UserLink} actor=${lane.grant.actor} via="web" />, ${automatic ? 'until revoked' : `until ${grantDateTime.format(lane.grant.until)}`}.</span>`}
   </div>`;
 }
-
-/** One line about the grant, inside its box.
- * @param {{title:string,tone?:string,role?:'status',children?:Markup}} props - What happened and what to do
- * @returns {Markup} The line */
-const GrantNote = ({ title, tone = 'info', role, children }) =>
-  html`<p class="merge-note" data-tone=${tone} role=${role}>
-    <${Icon} name=${{ ok: 'check', warn: 'alert' }[tone] ?? 'info'} />
-    <span><strong>${title}</strong> ${children}</span>
-  </p>`;
 
 /** @param {{lane:any,active:boolean,included:number | undefined,obstacle:ReturnType<typeof blocker>,onShow?:(tab:string)=>void}} props - What was just
  * included, what stands in the way, and how to open the entries it is about
@@ -259,6 +276,14 @@ export function GrantControls({
   return html`<div class="merge-grant small">
     <${GrantState} ...${{ lane, active }} />
     ${rules}
+    ${
+      !active &&
+      html`<${GrantOff}
+        ...${{ lane }}
+        dateTime=${grantDateTime}
+        mayTurnOn=${!locked && isAdmin()}
+      />`
+    }
     <${GrantNotes} ...${{ lane, active, included, obstacle, onShow }} />
     ${
       !locked &&

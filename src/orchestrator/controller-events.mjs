@@ -1,5 +1,5 @@
 import { can } from '#access/index.mjs';
-import { GATE_OWNER_KIND } from '#services/constants.mjs';
+import { GATE_OWNER_KIND, UNREADABLE } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { NEVER_SENT } from '#services/request-follow-up.mjs';
 
@@ -150,7 +150,13 @@ const handOver = async (wiring, { requestId, personId, replyId }) => {
   const text = replyId
     ? request.replies?.find(item => item.id === replyId)?.text
     : request.text;
-  if (!person || !text || !can(person, 'decision.authorize')) {
+  // The notice for text this node cannot open is not what the owner said.
+  if (
+    !person ||
+    !text ||
+    text === UNREADABLE ||
+    !can(person, 'decision.authorize')
+  ) {
     headless.wake();
 
     return;

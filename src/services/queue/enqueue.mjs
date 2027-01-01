@@ -5,12 +5,14 @@ import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { jobCpuSchema, projectCpuSchema } from '#config/sections/capacity.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { invalid } from '#core/errors.mjs';
+import { forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { isCheckRun } from '#executor/integration-job.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { toJson } from '#store/columns.mjs';
 
+import { joinRepair } from '../ci-repair-limits.mjs';
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
 import { prioritySchema } from '../input-schemas.mjs';
 import { linkInput } from '../issues/references.mjs';
@@ -28,13 +30,18 @@ import { pinReview } from '../merge-policy.mjs';
 import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
+import { keepTask } from '../tasks/lineage.mjs';
+import { keepIssueWork } from '../tasks/words.mjs';
+import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
-import { initialMetadata, jobLabels } from './metadata.mjs';
+import { holdForLanding, keepLandingBase } from './landing-wait.mjs';
+import { byPerson, initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
-import { endRank, jobSubject, reload } from './rows.mjs';
+import { endRank, jobSubject, lockJob, lockProject, reload } from './rows.mjs';
+import { keepSelfStarted } from './self-started.mjs';
 
 /** @import { refusedTargets } from './refusal-targets.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -57,6 +64,7 @@ export const enqueueSchema = z.strictObject({
   followUpOf: z.string().min(1).optional(),
   reason: z.string().trim().min(1).max(500).optional(),
   dependsOn: z.array(z.string().min(1)).max(32).default([]),
+  startAfter: z.literal('landed').optional(),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
   model: modelId.nullable().optional(),
@@ -143,6 +151,40 @@ async function jobTarget(
   });
 }
 
+/** What a job takes over from the work it belongs to.
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {string} project - Project id
+ * @param {Parameters<typeof keepLineage>[1] & Parameters<typeof joinRepair>[2]} data - The job
+ * @param {Actor} actor - Who queued it
+ */
+const inherit = async (deps, project, data, actor) => {
+  await keepLineage(deps, data);
+  await keepSelfStarted(deps, data, actor);
+  await keepIssueWork(deps, data, actor);
+  await joinRepair(deps, project, data, actor.by);
+};
+
+/**
+ * Refuses a job for a worker that ended since its request was let in: who
+ * cancelled it with its sub-jobs did not see this one. Locks the worker's row,
+ * so before the project's.
+ *
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {string | undefined} worker - The job whose agent asks, if one does
+ * @returns {Promise<void>}
+ */
+const assertStillRuns = async (deps, worker) => {
+  if (!worker) {
+    return;
+  }
+
+  const row = await lockJob(deps, worker);
+
+  if (row.state !== 'running') {
+    throw forbidden('Only assigned running workers may spawn');
+  }
+};
+
 /**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
@@ -150,9 +192,13 @@ async function jobTarget(
  * @param {QueueDeps} deps - The service's dependencies
  * @param {EnqueueInput} input - The job
  * @param {Actor} actor - Who queued it
+ * @param {(id: string) => Promise<void>} [within] - More to write before the
+ * job can be seen. Callers that need this use it instead of a transaction of
+ * their own, which would be open while the Git host is asked about links
  * @returns {Promise<Job>} The queued job
  */
-export const enqueue = async (deps, input, actor) => {
+export const enqueue = async (deps, input, actor, within) => {
+  const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const route = await prepare(deps, data);
   const { project, swarm, provider, mode } = route;
@@ -163,14 +209,17 @@ export const enqueue = async (deps, input, actor) => {
   const rerunId = input[rerunSource];
   const { defaultBranch } = project;
   const origin = { managed, rerunId, defaultBranch, by: actor.by };
-  await deps.tx.run(async () => {
+  return tx.run(async () => {
+    await assertStillRuns(deps, actor.worker);
     const linked = await linkWork(deps, project.id, data, origin);
-    await keepLineage(deps, data);
+    await inherit(deps, project.id, data, actor);
     const target = await jobTarget(deps, data, actor, { ...route, id, linked });
     await keepTarget(deps, project, data, origin);
+    await keepLandingBase(deps, project, data);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
-    await deps.store.run(INSERT_JOB, [
+
+    await store.run(INSERT_JOB, [
       id,
       project.id,
       data.title,
@@ -200,17 +249,30 @@ export const enqueue = async (deps, input, actor) => {
       links,
     ]);
     await recordIssueRequest(deps, id, actor);
-    await lineage(deps, data, { id, project, actor, managed }, linked.sources);
-    await deps.tx.append('job.queued', jobSubject({ id }), {
-      jobId: id,
-      projectId: project.id,
-      title: data.title,
-      priority: data.priority,
-      by: actor.by,
-    });
-  });
+    await lineage(deps, data, { id, project, actor, origin }, linked.sources);
+    // Row FOR UPDATE on the project, after the job rows that a review locks in
+    // `lineage`: resume and retry take them in that order too.
+    await lockProject(deps, project.id);
+    await announce(tx, { id, project, data, by: actor.by });
+    await within?.(id);
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
+};
+
+/**
+ * Records that a job was queued.
+ * @param {QueueDeps['tx']} tx - The open transaction
+ * @param {{id:string,project:Project,data:z.output<typeof enqueueSchema>,by:string}} job - What was queued, and by whom
+ */
+const announce = async (tx, { id, project, data, by }) => {
+  await tx.append('job.queued', jobSubject({ id }), {
+    jobId: id,
+    projectId: project.id,
+    title: data.title,
+    priority: data.priority,
+    by,
+  });
 };
 
 /**
@@ -326,19 +388,32 @@ async function prepare(deps, data) {
   return { project, swarm, provider, mode: data.mode };
 }
 
+/** @param {z.output<typeof enqueueSchema>} data - Linked job
+ * @param {string|undefined} rerunId - Verified source of a copy
+ * @returns {(string|null|undefined)[]} The sub-job or copy source. Fixes and
+ * reviews take their target from the job they continue. */
+const madeFrom = (data, rerunId) => {
+  const child = data.kind === 'agent' && !data.metadata.fixOf;
+  return [data.parent, rerunId, child ? data.parentId : undefined];
+};
+
 /** @param {QueueDeps} deps - Transaction
  * @param {z.output<typeof enqueueSchema>} data - Work
- * @param {{id:string,project:Project,actor:Actor,managed:boolean}} created - Job
+ * @param {{id:string,project:Project,actor:Actor,origin:{managed:boolean,rerunId?:string}}} created - Job
  * @param {Set<unknown>} sources - Personal context sources */
-async function lineage(deps, data, { id, project, actor, managed }, sources) {
+async function lineage(deps, data, created, sources) {
+  const { id, project, actor, origin } = created;
+  await keepSourceBases(deps, project, id, madeFrom(data, origin.rerunId));
+  await keepTask(deps, { id, project: project.id }, data);
   await recordRelations(deps, data, id, {
     project: project.id,
     actor: actor.by,
   });
+  await holdForLanding(deps, id, data);
   if (data.parent || data.followUpOf) {
     sources.add(data.parent ?? data.followUpOf);
   }
-  await startReview(deps, id, data, managed);
+  await startReview(deps, id, data, origin.managed);
   await inheritContext(deps, id, sources);
 }
 
@@ -365,21 +440,36 @@ async function keepLineage({ store }, data) {
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
  * @param {Actor} actor - Creator
  * @param {boolean} kept - Temporarily pinned for the source commit
- * @param {Pick<EnqueueInput, typeof retryWork | typeof reviewRefusalTargets>} internal - Queue-owned recovery details and review exclusions
+ * @param {EnqueueInput} internal - The job as asked for, with queue-owned recovery details and review exclusions
  * @returns {string} Stored job metadata
  */
 function jobMetadata(data, actor, kept, internal) {
   const refused = internal[reviewRefusalTargets];
+  // What a person writes to their reviewer decides the verdict, so only the
+  // daemon's reviews stand on their own. A copy takes the mark of its source.
+  const byHand =
+    data.kind === 'review' &&
+    actor.by.startsWith('person:') &&
+    !internal[rerunSource];
+
   return toJson({
     ...initialMetadata(data.metadata),
+    ...(data.startAfter && { startAfter: data.startAfter }),
     ...internal[retryWork],
     ...(refused && { refusalTargets: refused }),
+    ...(byHand && { byHand: true }),
+    // Failover leaves a provider alone that a person named.
+    ...(data.provider &&
+      !internal[rerunSource] &&
+      byPerson(actor) && { providerChosen: true }),
     cpu: data.cpu,
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),
     // The program that asked. Its work counts as its person's own when it
     // lands (`contributors` in the merge queue).
     ...(actor.tokenId && { tokenId: actor.tokenId }),
+    // Its token is revoked and pruned with every setup, and stays nobody's.
+    ...(orchestratorOfScope(actor.principal) && { byOrchestrator: true }),
     ...(actor.askedFor && { askedFor: actor.askedFor }),
   });
 }

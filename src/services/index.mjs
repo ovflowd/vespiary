@@ -1,3 +1,4 @@
+import { bindOperations } from '#core/operations.mjs';
 import { applyRemoval } from '#git/queue/removal.mjs';
 import { pingStore } from '#store/index.mjs';
 
@@ -6,6 +7,8 @@ import { createApprovalsService } from './approvals.mjs';
 import { createAuditService } from './audit.mjs';
 import { createBackupService } from './backup.mjs';
 import { createBoardService } from './board.mjs';
+import { createCheckHistoryService } from './check-history.mjs';
+import { explain, overview } from './check-overview.mjs';
 import { createCiService } from './ci.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
@@ -16,17 +19,21 @@ import { createIntegrationCacheService } from './integration-cache.mjs';
 import { forgeProviders } from './issues/forge.mjs';
 import { createIssuesService } from './issues/index.mjs';
 import { createJobComments } from './issues/job-comments.mjs';
+import { hasSearchIndex } from './job-search.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createJoinCodesService } from './join-codes.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs/index.mjs';
 import { createMemoriesService } from './memories.mjs';
+import { createNodeCopiesService } from './node-copy.mjs';
 import { createNodesService } from './nodes.mjs';
 import { createNotificationLock } from './notification-lock.mjs';
 import { inboxOf } from './notifications.mjs';
 import { withAccessFeed } from './people-access.mjs';
+import { checkedWrites } from './people-basics.mjs';
 import { createPeopleService } from './people.mjs';
+import { createPrivateChatService } from './private-history.mjs';
 import { createProjectsService } from './projects.mjs';
 import { createPushDevices } from './push-devices.mjs';
 import { createQueueService } from './queue.mjs';
@@ -39,7 +46,9 @@ import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
 import { createSettingsService } from './settings.mjs';
 import { createSourceWritesService } from './source-writes.mjs';
+import { createTasksService } from './tasks/index.mjs';
 import { createTermsService, verifyDecisionTerms } from './terms.mjs';
+import { createTokenConversionService } from './token-conversion.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
 import { createTunnelSessions } from './tunnel-sessions.mjs';
@@ -61,6 +70,21 @@ import { createWebSessionsService } from './web-sessions.mjs';
  */
 
 /**
+ * What every service is built over: the store, whose first write of a request
+ * checks its caller, and the transactor on it.
+ *
+ * @param {CreateServicesOptions} options - As `createServices` takes them
+ * @returns {ServiceDeps} The services' dependencies
+ */
+const serviceDeps = options => {
+  const { events, log, clock, secrets, nodeId } = options;
+  const store = checkedWrites(options.store);
+  const tx = createTransactor({ store, events, nodeId, clock });
+
+  return { store, events, log, clock, secrets, nodeId, tx };
+};
+
+/**
  * Wires every service over one store, event bus and transactor.
  *
  * @param {CreateServicesOptions} options - The store, event bus, logger,
@@ -68,9 +92,7 @@ import { createWebSessionsService } from './web-sessions.mjs';
  * @returns {Services} The services
  */
 export const createServices = options => {
-  const { store, events, log, clock, secrets, paths, nodeId } = options;
-  const tx = createTransactor({ store, events, nodeId, clock });
-  const deps = { store, events, log, clock, secrets, nodeId, tx };
+  const [{ clock, paths }, deps] = [options, serviceDeps(options)];
   const services = createWorkflowServices(deps, options, {
     /** @param {Parameters<ApprovalsDeps['verifyTerms']>} args - Receipt
      * @returns {Promise<boolean>} Whether it applies */
@@ -89,8 +111,8 @@ export const createServices = options => {
     approvals,
     queue,
   } = services;
-  const kv = createKvService(deps);
   const { audit, people } = services;
+  const kv = createKvService(deps);
 
   /**
    * @param {Person} person - Current thread owner
@@ -100,10 +122,12 @@ export const createServices = options => {
   /** @type {Services} */
   const result = {
     ...services,
-    ci: createCiService(deps),
+    ci: createCiService({ ...deps, settings, projects, queue }),
+    tasks: createTasks(deps, services),
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
     ...createConversations(deps, services, { paths, inbox }),
+    privateText: createPrivateChatService({ ...deps, secretsService }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     runners: createRunnersService(deps, {
@@ -116,10 +140,12 @@ export const createServices = options => {
     integrationCache: createIntegrationCacheService(deps),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
-    samples: createSamplesService(deps),
+    ...createMeasurements(deps),
     nodes: createNodesService(deps),
+    nodeCopies: createNodeCopiesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
+    tokenConversion: createTokenConversionService(deps),
     joinCodes: createJoinCodesService(deps),
     forwards: createForwardsService(deps),
     terms: createTermsService(deps, { kv, audit }),
@@ -130,8 +156,8 @@ export const createServices = options => {
     pushDevices: createPushDevices(deps, kv),
     withNotificationLock: createNotificationLock(deps),
     leases: createLeasesService(deps),
-    health: storeHealth(store),
-    backup: createBackupService({ store, paths, clock }),
+    health: storeHealth(deps.store),
+    backup: createBackupService({ ...deps, paths }),
   };
   return result;
 };
@@ -176,9 +202,9 @@ const createWorkflowServices = (deps, options, actions) => {
      */
     setModel: (...args) => queue.setModel(...args),
   };
-  const { clock, log, events } = deps;
+  const { clock, log } = deps;
   const audit = createAuditService(deps);
-  const people = withAccessFeed(log, events, createPeopleService(deps));
+  const people = withAccessFeed(deps, createPeopleService(deps));
   const provider =
     options.issueProvider ??
     forgeProviders({
@@ -236,6 +262,24 @@ const createConversations = (deps, services, { paths, inbox }) => {
   };
 };
 
+/** The tasks people write down.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @param {ReturnType<typeof createWorkflowServices>} services - What they use
+ * @returns {Services['tasks']} The service */
+const createTasks = (deps, { projects, settings, issues, people, queue }) =>
+  createTasksService({ ...deps, projects, settings, issues, people, queue });
+
+/** What Vespiary measured, for charts and for what it learns.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @returns {Pick<Services,'samples'|'checkHistory'>} The services */
+const createMeasurements = deps => ({
+  samples: createSamplesService(deps),
+  checkHistory: {
+    ...createCheckHistoryService(deps),
+    ...bindOperations(deps, { overview, explain }),
+  },
+});
+
 /** Expose store diagnostics without giving callers the store.
  * @param {Store} store - Database
  * @returns {Services['health']} The health checks backed by this store.
@@ -258,4 +302,34 @@ const storeHealth = store => ({
    * tell
    */
   files: () => store.inspectFiles(),
+
+  /**
+   * Whether the text of jobs and logs has an index.
+   *
+   * @returns {Promise<boolean>} False where a search reads all of it
+   */
+  searchIndex: () => hasSearchIndex(store),
+
+  /**
+   * The version of the database: of SQLite in this daemon, or of the server.
+   *
+   * @returns {Promise<string>} Such as `3.51.0` or `18.1`
+   */
+  version: async () => {
+    const row = await store.get(
+      store.driver === 'sqlite'
+        ? 'SELECT sqlite_version() AS version'
+        : "SELECT current_setting('server_version') AS version"
+    );
+
+    // A server adds the build of its distribution in brackets.
+    return String(row?.version).split(' ')[0] ?? '';
+  },
+
+  /**
+   * What the store's read cache holds and did.
+   *
+   * @returns {ReturnType<Store['cacheStats']>} Null where reads are not kept
+   */
+  cache: () => store.cacheStats(),
 });

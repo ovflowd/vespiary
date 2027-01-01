@@ -178,16 +178,18 @@ export const rulesToSend = async settings => {
 };
 
 /**
- * The checks and pre-push hooks a node's settings ask of every project.
+ * The checks and pre-push hooks a node's settings ask of every project, and
+ * what its hooks may reach.
  *
  * @param {Pick<SettingsService, 'get'>} settings - The node's settings
- * @returns {Promise<GitRules>} The rules
+ * @returns {Promise<NodeRules['git']>} The rules
  */
 export const gitRules = async settings => {
   const { checks } = await settings.get('mergeQueue');
-  const { prePush, repoPrePush } = await settings.get('gitPolicy');
+  const policy = await settings.get('gitPolicy');
+  const { prePush, repoPrePush, hookNetwork, hookHosts } = policy;
 
-  return { checks, prePush, repoPrePush };
+  return { checks, prePush, repoPrePush, hookNetwork, hookHosts };
 };
 
 /**
@@ -224,6 +226,51 @@ const inheritedRules = (project, defaults) => {
   }
 
   return rules;
+};
+
+/**
+ * What the push hooks of a project's jobs may reach. It travels apart from the
+ * project: an older satellite refuses a policy with a setting it does not know,
+ * and gives a command without `network` none.
+ *
+ * @param {Project} project - The project
+ * @param {Pick<Settings['gitPolicy'], 'hookNetwork' | 'hookHosts'>} primary - Its
+ * settings
+ * @returns {Pick<Settings['gitPolicy'], 'hookNetwork' | 'hookHosts'>} What holds
+ */
+export const hookEgress = (project, primary) => {
+  const { gitPolicy } = overridesOf(project);
+
+  return {
+    hookNetwork: gitPolicy?.hookNetwork ?? primary.hookNetwork,
+    hookHosts: gitPolicy?.hookHosts ?? primary.hookHosts,
+  };
+};
+
+/** What hooks may reach, from the least to the most. */
+const REACHES = ['none', 'allowlist', 'all'];
+
+/**
+ * What both a satellite and its primary let hooks reach. Network access is the
+ * machine's own, so the primary can narrow it and never widen it.
+ *
+ * @param {ReturnType<typeof hookEgress>} primary - The primary's, for the job
+ * @param {ReturnType<typeof hookEgress>} own - The satellite's
+ * @returns {ReturnType<typeof hookEgress>} What holds
+ */
+const bothAllow = (primary, own) => {
+  const [less, more] = [primary, own].toSorted(
+    (a, b) => REACHES.indexOf(a.hookNetwork) - REACHES.indexOf(b.hookNetwork)
+  );
+  const listed = new Set(more.hookHosts.map(host => host.toLowerCase()));
+
+  return {
+    hookNetwork: less.hookNetwork,
+    hookHosts:
+      more.hookNetwork === 'all'
+        ? less.hookHosts
+        : less.hookHosts.filter(host => listed.has(host.toLowerCase())),
+  };
 };
 
 /**
@@ -280,13 +327,13 @@ export const addedChecks = ({ gitRules: theirs }, rules) =>
  * A leased project with the satellite's own Git rules next to those its jobs
  * take from the primary's settings.
  *
- * @param {{ project: Project, gitRules?: Partial<GitRules>,comparison?:Pick<Settings['mergeQueue'],'checkReaders'|'allowBaselineFailures'|'pauseOnRedBase'> }} answer - The
+ * @param {{ project: Project, gitRules?: Partial<GitRules>,comparison?:Pick<Settings['mergeQueue'],'checkReaders'|'allowBaselineFailures'|'pauseOnRedBase'>,hookEgress?:ReturnType<typeof hookEgress> }} answer - The
  * lease's answer; an older primary sends no `gitRules`
  * @param {NodeRules | undefined} rules - The satellite's rules
  * @returns {Project} The project its job runs with
  */
 export const withOwnRules = (
-  { project, gitRules: theirs, comparison },
+  { project, gitRules: theirs, comparison, hookEgress: egress },
   rules
 ) => {
   if (!theirs || !rules) {
@@ -297,6 +344,7 @@ export const withOwnRules = (
 
   const joined = withGitRules(project, {
     ...theirs,
+    ...(egress && bothAllow(egress, rules.git)),
     ...(checks && { checks: union(checks, rules.git.checks) }),
     ...(prePush && { prePush: union(prePush, rules.git.prePush) }),
   });

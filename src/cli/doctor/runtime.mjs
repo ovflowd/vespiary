@@ -1,8 +1,35 @@
 import { jobCapacity, jobCapacityText } from '#executor/capacity.mjs';
 import { signingIdentityWarning } from '#executor/commit-signing.mjs';
 
-/** @import { JobCapacity } from '#executor/types.d.ts' */
+/** @import { JobCapacity, StartProbe } from '#executor/types.d.ts' */
 /** @import { Check, DaemonRuntime } from '../types.d.ts' */
+
+/**
+ * What the daemon found when it tried what a job needs.
+ *
+ * @param {StartProbe | undefined} probe - Its findings, none from an older
+ * daemon or for a caller who may not ask
+ * @returns {Check[]} The check, none without findings
+ */
+const startChecks = probe => {
+  // Without an agent user only the hook paths are tried: nothing to report.
+  if (!probe || (!probe.isolated && probe.problems.length === 0)) {
+    return [];
+  }
+
+  const { problems, commands } = probe;
+  const found = commands.length ? `, and finds ${commands.join(', ')}` : '';
+  const works = `the agent user reads a job's launch file, writes its folder and runs the review sandbox${found}`;
+
+  return [
+    {
+      id: 'job-start',
+      label: 'job start',
+      status: problems.length ? 'fail' : 'ok',
+      detail: problems.length ? problems.join('. ') : works,
+    },
+  ];
+};
 
 /**
  * Whether this node's executor leases jobs.
@@ -15,16 +42,19 @@ const executorChecks = executor => {
     return [];
   }
 
-  const { ready, notReady, launcher } = executor;
+  const { ready, launcher, probe, diskProblem } = executor;
+  const notReady = diskProblem || executor.notReady;
 
   return [
+    ...startChecks(probe),
     {
       id: 'executor',
       label: 'executor',
-      status: ready ? 'ok' : 'fail',
-      detail: ready
-        ? `ready${launcher ? `, jobs start ${launcher}` : ''}`
-        : `not ready, no jobs are leased: ${notReady ?? 'still starting'}`,
+      status: ready && !diskProblem ? 'ok' : 'fail',
+      detail:
+        ready && !diskProblem
+          ? `ready${launcher ? `, jobs start ${launcher}` : ''}`
+          : `not ready, no jobs are leased: ${notReady ?? 'still starting'}`,
     },
   ];
 };
@@ -311,7 +341,7 @@ export const runtimeChecks = (status, settings, runtime) => [
       id: `decision:${id}`,
       label: `orchestrator ${id} decisions`,
       status: 'warn',
-      detail: 'waiting for a human without a pending approval',
+      detail: 'waiting for a human, and the question could not be posted',
     })
   ),
   capacityCheck(settings, runtime.executor),

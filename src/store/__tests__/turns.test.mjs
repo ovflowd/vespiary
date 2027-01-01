@@ -2,27 +2,11 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { createTestStore } from '#test/stores.mjs';
-import { hold } from '#test/turns.mjs';
 
-import { createFairMutex } from '../mutex.mjs';
+import { createMutex } from '../mutex.mjs';
 
-it('lets timers in between statements that follow one another', async () => {
-  const exclusive = createFairMutex(5);
-  let turns = 0;
-  const timer = setInterval(() => {
-    turns++;
-  }, 1);
-
-  for (let i = 0; i < 30; i++) {
-    await exclusive(async () => hold(2));
-  }
-
-  clearInterval(timer);
-  assert.ok(turns >= 5, `${turns} turns`);
-});
-
-it('keeps the order of statements and their results while it pauses', async () => {
-  const exclusive = createFairMutex(0);
+it('keeps the order of statements and their results', async () => {
+  const exclusive = createMutex();
   /** @type {number[]} */
   const order = [];
   const results = await Promise.all(

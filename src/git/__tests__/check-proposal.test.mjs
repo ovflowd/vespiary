@@ -572,6 +572,27 @@ for (const driver of DRIVERS) {
     assert.equal(again.state, 'pending');
   });
 
+  for (const [what, answered, runs] of /** @type {const} */ ([
+    ['whose way does not count', '{"how":"mcp"}', 0],
+    ['with no record of its way', null, 1],
+  ])) {
+    it(`runs ${runs} check for a passkey yes ${what} (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { project, daemon, answer } = await setUp(t);
+      const card = await proposeChecks(daemon(), project, proposal, agent);
+      await answer(card.ref);
+      await t.store.run('UPDATE approvals SET answered = ? WHERE id = ?', [
+        answered,
+        card.id,
+      ]);
+
+      await tick(daemon());
+
+      const jobs = await jobsOf(t);
+      assert.equal(jobs.length, runs);
+    });
+  }
+
   it(`asks once when two jobs propose at the same time (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { project, daemon } = await setUp(t);

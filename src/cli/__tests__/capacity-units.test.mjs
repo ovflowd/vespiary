@@ -9,6 +9,7 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import {
   MEMORY_SERVICE_UNIT,
+  readInstalledCapacity,
   renderCapacityUnits,
 } from '../capacity-units.mjs';
 
@@ -64,4 +65,29 @@ it('tightens a CPU quota and sets affinity where there are', async () => {
   assert.equal(quota, '150000 100000\n');
   const cpus = await readFile(join(dir, 'cpuset.cpus'), 'utf8');
   assert.equal(cpus, '0-1\n');
+});
+
+it('installs units with what the dashboard set for the node', async () => {
+  /** @type {Record<string, unknown>} */
+  const answers = {
+    '/cluster/info': { nodeId: 'n_1' },
+    '/nodes/n_1/limits': { values: { maxTotal: '2G', memoryMax: '1G' } },
+  };
+  const client = /** @type {any} */ ({
+    request: (/** @type {string} */ _method, /** @type {string} */ path) =>
+      Promise.resolve(answers[path] ?? null),
+  });
+  const set = await readInstalledCapacity(client, undefined);
+  assert.equal(set.limits.memoryMax, '1G');
+  assert.equal(set.poolMax, '2G');
+
+  // Root writes no unit with what the node itself refuses.
+  answers['/nodes/n_1/limits'] = { values: { maxTotal: '999999G' } };
+  const refused = await readInstalledCapacity(client, undefined);
+  assert.equal(refused.poolMax, '75%');
+
+  delete answers['/nodes/n_1/limits'];
+  const own = await readInstalledCapacity(client, undefined);
+  assert.equal(own.limits.memoryMax, null);
+  assert.equal(own.poolMax, '75%');
 });

@@ -1,6 +1,7 @@
 import { fromFlag, fromJson } from '#store/columns.mjs';
 
 import { namesOf } from './identity-names.mjs';
+import { provenOf } from './identity-proofs.mjs';
 import { accessValues, readMemberships } from './memberships.mjs';
 
 /** @import { Row, Store } from '#store/types.d.ts' */
@@ -55,6 +56,7 @@ export const toPeople = async (store, rows) => {
     groups: memberships[index] ?? [],
     identities: fromJson(row.identities, {}),
     identityNames: namesOf(row),
+    provenIdentities: provenOf(row),
     preferDm: fromFlag(row.prefer_dm),
     createdAt: Number(row.created_at),
   }));

@@ -11,11 +11,8 @@ import {
   GithubCredentialFields,
   githubSecret,
 } from './github-credential.mjs';
-import {
-  GithubJobs,
-  githubFacts,
-  GithubRunnerTable,
-} from './github-runners.mjs';
+import { GithubJobs } from './github-history.mjs';
+import { githubFacts, GithubRunnerTable } from './github-runners.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */
 /** @import { KindFieldsProps, KindView, PoolDraft } from '../types.d.ts' */
@@ -253,7 +250,7 @@ export const githubView = {
   lastErrorTerm: 'Last error',
   facts: githubFacts,
   Units: GithubRunnerTable,
-  Extra: GithubJobs,
+  History: GithubJobs,
   options,
   credential: githubCredential,
   Fields: GithubFields,

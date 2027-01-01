@@ -198,6 +198,13 @@ const accountsOnly = seed => ({
 });
 
 /**
+ * @param {SeedReport} report - One seed's
+ * @returns {Partial<SeedReport>} Whose chat ids it left out, when anybody's
+ */
+const leftOut = ({ chatAccountsLeftOut }) =>
+  chatAccountsLeftOut ? { chatAccountsLeftOut } : {};
+
+/**
  * Seeds the init file's `seed:`, then the flags' entities, each narrowed by
  * `select`.
  *
@@ -212,7 +219,10 @@ const accountsOnly = seed => ({
 const seedEntries = async (services, { input, env, select, checkFolder }) => {
   /** @type {SeedReport} */
   const seeded = { settings: [], projects: [], people: [], accounts: [] };
-  const sections = /** @type {(keyof SeedReport)[]} */ (Object.keys(seeded));
+  const sections =
+    /** @type {('settings' | 'projects' | 'people' | 'accounts')[]} */ (
+      Object.keys(seeded)
+    );
   /** @type {string[]} */
   const kept = [];
   const fileSeed = input.file?.bootstrap.seed;
@@ -222,6 +232,7 @@ const seedEntries = async (services, { input, env, select, checkFolder }) => {
     const file = await seedOnce(services, { seed, input, env, checkFolder });
 
     kept.push(...file.kept);
+    Object.assign(seeded, leftOut(file.report));
 
     for (const key of sections) {
       seeded[key].push(...file.report[key]);
@@ -244,6 +255,8 @@ const seedEntries = async (services, { input, env, select, checkFolder }) => {
   for (const key of sections) {
     addMissing(seeded[key], flags.report[key]);
   }
+
+  Object.assign(seeded, leftOut(flags.report));
 
   return { seeded, kept };
 };

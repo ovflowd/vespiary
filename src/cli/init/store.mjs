@@ -120,8 +120,9 @@ export const seedThroughDaemon = async ({
  * accounts alone.
  *
  * @param
- * {DataContext & { masterKey: Parameters<typeof createSecrets>[0], paths: Paths, nodeId: string }}
- * context - The init context, the master key, the home's paths and the node id
+ * {DataContext & { masterKey: Parameters<typeof createSecrets>[0], keyCreated?: boolean, paths: Paths, nodeId: string }}
+ * context - The init context, the master key and whether init made it, the
+ * home's paths and the node id
  * @returns {Promise<DataOutcome>} What seeding did
  */
 export const seedThroughStore = async context => {
@@ -134,6 +135,8 @@ export const seedThroughStore = async context => {
     driver: config.store.driver,
     url: config.store.url,
     synchronous: config.store.synchronous,
+    // A daemon on the same database may keep what this changes.
+    announce: true,
     log,
   });
 
@@ -158,6 +161,11 @@ export const seedThroughStore = async context => {
       nodeId: context.nodeId,
     });
 
+    // The daemon finds the key file in place, and could not tell.
+    if (context.keyCreated) {
+      await services.privateText.recordNewKey();
+    }
+
     if (satellite) {
       onStep('seeding accounts');
       outcome.seed = await seedAccounts(services, input, env);
@@ -166,8 +174,12 @@ export const seedThroughStore = async context => {
     }
 
     onStep('seeding settings, projects, people and accounts');
-    outcome.seed = await seedAll(services, input, env, source =>
-      assertSeparateFolder(config, source)
+    // Two servers can be set up at once with one configuration: the second one
+    // waits, then finds everything there.
+    outcome.seed = await services.people.alone(() =>
+      seedAll(services, input, env, source =>
+        assertSeparateFolder(config, source)
+      )
     );
 
     await saveReviews(services, input);

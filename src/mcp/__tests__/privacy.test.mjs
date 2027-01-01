@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
+import { besideDaemon } from '#test/beside.mjs';
 import { call, ok } from '#test/mcp-client.mjs';
 
 import { setupMcp } from './mcp-helpers.mjs';
@@ -43,7 +43,7 @@ describe('MCP server', () => {
       to: ['Bea'],
     });
 
-    assert.match(sent.text, /Queued for delivery/);
+    assert.match(sent.text, /Queued for delivery \(web\)/);
     const open = await d.services.approvals.pending();
     assert.deepEqual(open, []);
   });
@@ -70,7 +70,7 @@ describe('MCP server', () => {
       kind: 'info',
       to: ['Alice'],
     });
-    assert.match(sent.text, /Queued for delivery \(web\)/);
+    assert.match(sent.text, /^Joins the daily digest \(11:00\)/);
     const event = await d.services.eventsLog.latest('messaging.notify');
     assert.deepEqual(event?.data, {
       id: event?.data.id,
@@ -100,6 +100,18 @@ describe('MCP server', () => {
     assert.deepEqual(full.data.people[0].identities, { telegram: ['12345'] });
   });
 
+  it('limits the notes of an orchestrator, not what a person sends', async () => {
+    const note = { text: 'All tests pass', to: ['role:owner'] };
+    const own = await ok(clients.orchestrator, 'notify_humans', note);
+    assert.match(own.text, /^Joins the daily digest/);
+    const person = await ok(clients.admin, 'notify_humans', note);
+    assert.match(person.text, /^Queued for delivery \(web\)\.$/);
+    const long = { text: 'x'.repeat(401) };
+    const refused = await call(clients.orchestrator, 'notify_humans', long);
+    assert.match(refused.text, /at most 400 characters/);
+    await ok(clients.admin, 'notify_humans', long);
+  });
+
   it('reports projects without embedded credentials, usage and nodes', async () => {
     const project = {
       name: 'secret-repo',
@@ -112,10 +124,10 @@ describe('MCP server', () => {
     });
     await d.services.projects.create(project);
     // Simulate a project imported before the credential check.
-    using db = new DatabaseSync(d.daemon.ctx.paths.db);
-    db.prepare('UPDATE projects SET source = ? WHERE name = ?').run(
-      source,
-      project.name
+    await besideDaemon(d.daemon.ctx.paths.db, db =>
+      db
+        .prepare('UPDATE projects SET source = ? WHERE name = ?')
+        .run(source, project.name)
     );
     const projects = await ok(clients.observer, 'list_projects');
     assert.doesNotMatch(projects.text, /hunt|er2@/);

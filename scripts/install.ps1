@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (!$Update -and (!$Join -or !$Code)) { throw 'Supply -Join and -Code or set VESPIARY_NODE_TOKEN for -Join' }
-if ([version](node -p process.versions.node) -lt [version]'24.12.0') { throw 'Install Node.js 24.12 or newer' }
+if ([version](node -p process.versions.node) -lt [version]'26.13.0') { throw 'Nothing was changed. Install Node.js 26.13 or newer and run this again' }
 $prefix = Join-Path $env:LOCALAPPDATA 'Vespiary-bin'
 $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $base = 'https://github.com/ovflowd/vespiary/releases'

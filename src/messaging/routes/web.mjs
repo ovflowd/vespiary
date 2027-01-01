@@ -228,6 +228,7 @@ export const WEB_CHAT_ROUTES = [
   {
     method: 'GET',
     url: '/messaging/web/uploads/:id',
+    config: { sessionProof: 'view' },
     preHandler: requireChatSession,
     handler: getUpload,
   },

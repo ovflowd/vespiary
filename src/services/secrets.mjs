@@ -12,7 +12,7 @@ import { parseJsonOrNull } from '#core/text.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { getAt } from '#core/value-path.mjs';
 import { toBuffer } from '#store/columns.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { SECRET_MAX_BYTES } from './constants.mjs';
 import { forgetAccountWindows } from './usage-windows.mjs';
@@ -94,7 +94,7 @@ export const refToId = ref => ref.slice(REF_PREFIX.length);
  * @param {Pick<SecretMeta, 'id' | 'kind' | 'label'>} meta - The secret
  * @returns {boolean} Whether the credential is private to a record
  */
-const isRecordMade = ({ id, kind, label }) =>
+export const isRecordMade = ({ id, kind, label }) =>
   id.endsWith('owned') ||
   (!id.endsWith('manual') && LEGACY_RECORD.test(`${kind} ${label}`));
 
@@ -457,6 +457,36 @@ const reveal = async (deps, id) => {
 };
 
 /**
+ * In-process only: the plaintexts of several secrets, read with one query.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @param {string[]} ids - The secret ids
+ * @returns {Promise<Map<string, string>>} The plaintexts by id, without those
+ * that are missing or that this master key does not open
+ */
+const revealAll = async (deps, ids) => {
+  /** @type {Map<string, string>} */
+  const values = new Map();
+  if (!ids.length) {
+    return values;
+  }
+
+  const rows = await deps.store.all(
+    `SELECT id, nonce, ciphertext, tag FROM secrets WHERE id IN ${sqlList(ids)}`,
+    ids
+  );
+  for (const row of rows) {
+    try {
+      values.set(row.id, decrypt(deps, row).toString('utf8'));
+    } catch {
+      // Whoever needs this one hears of it from `reveal`.
+    }
+  }
+
+  return values;
+};
+
+/**
  * In-process only: resolves a `secret:<id>` ref to its plaintext; null and
  * undefined pass through.
  *
@@ -555,16 +585,17 @@ const opens = async deps => {
 };
 
 /**
- * Encrypted secret storage. Plaintext only leaves through `reveal` and
- * `resolve`, which are for in-process use (executor, messaging adapters);
+ * Encrypted secret storage. Plaintext only leaves through `reveal`, `revealAll`
+ * and `resolve`, which are for in-process use (executor, messaging adapters);
  * nothing that serves HTTP or MCP may return their result.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
  * @returns {BoundOperations<{ create: typeof create, toRef: typeof toRef,
  * assertUnowned: typeof assertUnowned, list: typeof list, get: typeof get,
- * assertNotPersonal: typeof assertNotPersonal, update: typeof update, remove:
+ * assertNotPersonal: typeof assertNotPersonal, usersOf: typeof usersOf,
+ * update: typeof update, remove:
  * typeof remove, replace: typeof replace, release: typeof release, reveal:
- * typeof reveal, resolve: typeof resolve, opens: typeof opens,
+ * typeof reveal, revealAll: typeof revealAll, resolve: typeof resolve, opens: typeof opens,
  * scrubWithKnownSecrets: typeof scrubWithKnownSecrets, masker: typeof masker
  * }>}
  * The secret operations bound to these dependencies.
@@ -577,11 +608,13 @@ export const createSecretsService = deps =>
     list,
     get,
     assertNotPersonal,
+    usersOf,
     update,
     remove,
     replace,
     release,
     reveal,
+    revealAll,
     resolve,
     opens,
     scrubWithKnownSecrets,

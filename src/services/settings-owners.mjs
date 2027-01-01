@@ -19,10 +19,12 @@ const OPEN_SETTINGS = [
   'instance.issueBase',
   'messaging.progress',
   'messaging.notifications',
-  'messaging.approvals',
+  // Not where an approval may be given: an owner keeps kinds out of chats.
+  'messaging.approvals.timeoutSec',
+  'messaging.approvals.reactions',
   'messaging.attachments',
   'messaging.rateLimit',
-  'messaging.web',
+  'messaging.web.enabled',
   'orchestrator.provider',
   'orchestrator.fallbacks',
   'orchestrator.effort',
@@ -72,6 +74,31 @@ const OPEN_SETTINGS = [
 ].map(path => path.split('.'));
 
 /**
+ * What of those a restore keeps as it is in use all the same: each starts
+ * something, lets more of it run, or answers for a person.
+ */
+const SWITCHES = new Set([
+  'messaging.approvals.timeoutSec',
+  'messaging.approvals.reactions',
+  'messaging.web.enabled',
+  'orchestrator.enabled',
+  'orchestrator.instances',
+  'providers.*.enabled',
+  'providers.*.maxConcurrentJobs',
+  'swarm.maxConcurrentJobs',
+  'swarm.maxAttempts',
+  'swarm.review.autoExtend',
+  'swarm.review.autoExtendRounds',
+  'swarm.review.maxRounds',
+  'swarm.review.maxTotalRounds',
+  'swarm.review.softLimit',
+  'swarm.spawn',
+  'requests',
+]);
+
+const RESTORABLE = OPEN_SETTINGS.filter(path => !SWITCHES.has(path.join('.')));
+
+/**
  * The fields of a project that are not for owners, as `OPEN_SETTINGS`. A
  * project's folder on the server and its default branch are checked apart.
  * Its setup command runs right before its checks, so it can switch one off.
@@ -87,6 +114,9 @@ const OPEN_PROJECT = [
   'providerOverrides.spawn',
   'providerOverrides.rules',
   'providerOverrides.review.maxRounds',
+  'providerOverrides.review.autoExtend',
+  'providerOverrides.review.autoExtendRounds',
+  'providerOverrides.review.maxTotalRounds',
   'providerOverrides.review.softLimit',
   'providerOverrides.review.reviewer',
   'providerOverrides.review.fix',
@@ -106,6 +136,9 @@ const ADMIN_PROJECT = [
   'providerOverrides.spawn',
   'providerOverrides.rules',
   'providerOverrides.review.maxRounds',
+  'providerOverrides.review.autoExtend',
+  'providerOverrides.review.autoExtendRounds',
+  'providerOverrides.review.maxTotalRounds',
   'providerOverrides.review.softLimit',
   'providerOverrides.review.reviewer',
   'providerOverrides.review.fix',
@@ -199,11 +232,17 @@ export const protectedChannelOptions = (before, after) =>
  * @param {SettingsSection} section - The section
  * @param {unknown} before - Its value
  * @param {unknown} after - Its new value
+ * @param {string[][]} [open] - What is not for owners
  * @returns {string[][]} Their paths, the section first
  */
-export const protectedSettings = (section, before, after) => {
+export const protectedSettings = (
+  section,
+  before,
+  after,
+  open = OPEN_SETTINGS
+) => {
   const paths = changedPaths(before, after, [section]).filter(
-    path => !isUnder(path, OPEN_SETTINGS)
+    path => !isUnder(path, open)
   );
 
   if (section !== 'messaging') {
@@ -232,6 +271,44 @@ export const protectedSettings = (section, before, after) => {
 
   return [...paths.filter(path => path[1] !== 'channels'), ...channels];
 };
+
+/**
+ * The settings that a restore keeps as they are in use, where a backup has
+ * others.
+ *
+ * @param {SettingsSection} section - The section
+ * @param {unknown} before - Its value in use
+ * @param {unknown} after - Its value in the backup
+ * @returns {string[][]} Their paths, the section first
+ */
+export const keptByRestore = (section, before, after) =>
+  protectedSettings(section, before, after, RESTORABLE);
+
+/**
+ * The settings for owners that decide who can sign in, or who somebody is: the
+ * dashboard's address and passkeys, how long a sign-in lasts, and what a chat
+ * bot asks who wrote.
+ */
+const SIGN_IN_SETTINGS = [
+  'instance.publicUrl',
+  'dashboard.origins',
+  'dashboard.rpId',
+  'dashboard.sessionTtlHours',
+  'messaging.channels',
+].map(path => path.split('.'));
+
+/**
+ * The part of a change of a section that decides it.
+ *
+ * @param {SettingsSection} section - The section
+ * @param {unknown} before - Its value
+ * @param {unknown} after - Its new value
+ * @returns {string[][]} Their paths, the section first
+ */
+export const signInSettings = (section, before, after) =>
+  protectedSettings(section, before, after).filter(path =>
+    isUnder(path, SIGN_IN_SETTINGS)
+  );
 
 /**
  * What needs no passkey of an owner and is for owners of the server all the

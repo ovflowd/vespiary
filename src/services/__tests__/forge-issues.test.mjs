@@ -8,6 +8,7 @@ import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { bindProvider } from '../issues/forge-items.mjs';
+import { listOpen } from '../issues/forge-list.mjs';
 import { forgeUpdate } from '../issues/forge-update.mjs';
 import { forgeProviders } from '../issues/forge.mjs';
 import { appliesTo } from '../issues/writes.mjs';
@@ -396,4 +397,123 @@ it('binds only verifiable legacy links across GitLab endpoint changes', async ()
       change
     );
   }
+});
+
+it('lists open issues a page at a time, without pull requests', async () => {
+  const rows = [
+    { number: 4, iid: 4, state: 'open', title: 'Four' },
+    { number: 5, state: 'open', title: 'A pull', pull_request: {} },
+    { number: 6, state: 'open', title: 'Hidden', confidential: true },
+    { number: 7, state: 'closed', title: 'Gone' },
+  ];
+  const full = Array.from({ length: 20 }, () => rows[0]);
+  /** @type {[string, unknown, string[], boolean][]} */
+  const seen = [];
+
+  for (const [host, body] of /** @type {const} */ ([
+    ['github', { items: rows, total_count: 41 }],
+    ['gitlab', full],
+    ['gitea', rows],
+  ])) {
+    /** @type {string[]} */
+    const asked = [];
+    const adapter = {
+      repo: {
+        projectId: 'p',
+        connectionId: 'c',
+        host,
+        domain: 'git.example',
+        path: 'acme/demo',
+      },
+      /**
+       * @param {string} path - The endpoint
+       * @returns {Promise<unknown>} The host's answer
+       */
+      request: async path => {
+        asked.push(path);
+        return body;
+      },
+      now: () => 0,
+    };
+    const page = await listOpen(adapter, { q: 'dark "mode"', page: 2 });
+    seen.push([
+      host,
+      asked[0],
+      page.issues.slice(0, 2).map(issue => issue.key),
+      page.more,
+    ]);
+  }
+
+  assert.deepEqual(seen, [
+    [
+      'github',
+      '/../search/issues?q=repo%3Aacme%2Fdemo+is%3Aissue+is%3Aopen+%22dark++mode%22&sort=updated&order=desc&page=2&per_page=20',
+      ['4'],
+      true,
+    ],
+    [
+      'gitlab',
+      '/issues?state=opened&order_by=updated_at&sort=desc&search=dark+%22mode%22&page=2&per_page=20',
+      ['4', '4'],
+      true,
+    ],
+    [
+      'gitea',
+      '/issues?state=open&type=issues&q=dark+%22mode%22&limit=20&page=2&per_page=20',
+      ['4'],
+      false,
+    ],
+  ]);
+});
+
+it('says so when the host lists nothing for the account', async () => {
+  const adapter = {
+    repo: {
+      projectId: 'p',
+      connectionId: 'c',
+      host: /** @type {const} */ ('gitea'),
+      domain: 'git.example',
+      path: 'acme/demo',
+    },
+    request: async () => null,
+    now: () => 0,
+  };
+
+  await assert.rejects(
+    listOpen(adapter, { q: '', page: 1 }),
+    /did not list the issues/
+  );
+});
+
+it('lists a page of issues whose texts are long', async () => {
+  await using fixture = await createTestServices();
+  const { services, clock, paths } = fixture;
+  await services.git.createAccount({
+    label: 'GitHub token',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    isDefault: true,
+    secret: 'github_pat_list_secret',
+  });
+  const project = await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/demo.git',
+  });
+  const items = Array.from({ length: 20 }, (_, index) => ({
+    number: index + 1,
+    title: `Crash ${index + 1}`,
+    state: 'open',
+    body: 'log line\n'.repeat(5000),
+  }));
+  const factory = forgeProviders(
+    { services, paths, clock, log: createLogger({ level: 'silent' }) },
+    async () => Response.json({ total_count: 20, items })
+  );
+
+  const adapter = await factory(project);
+  const page = await adapter?.listOpen({ q: '', page: 1 });
+
+  assert.equal(page?.issues.length, 20);
 });

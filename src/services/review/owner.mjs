@@ -1,11 +1,13 @@
 import { conflict, forbidden } from '#core/errors.mjs';
+import { withoutMarks } from '#core/text.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
+import { acceptanceRecorded } from '#git/queue/review-approval.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { personId } from '../approval-query.mjs';
 import { record } from '../audit.mjs';
+import { otherReleaseNode } from '../ci-repair-limits.mjs';
 import { toJob } from '../job-model.mjs';
 import { requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
@@ -13,7 +15,7 @@ import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
 import { missingFixBase, partialFixReview } from './children.mjs';
 import { queueFix, queueReview, queueTriage } from './dispatch.mjs';
-import { fileRemaining } from './followup-filing.mjs';
+import { fileMinors, fileRemaining } from './followup-filing.mjs';
 import {
   available,
   ownerRequest,
@@ -21,12 +23,16 @@ import {
   assertSource,
 } from './owner-choices.mjs';
 import { policyFor } from './policy.mjs';
+import { roundDecision, selfExtends } from './rounds.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
 
 /** @import {SourceObservation} from './owner-choices.mjs' */
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Approval,ApprovalDecision,ApprovalsDeps,Job} from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
+
+const REMEDY =
+  "no node with job slots can run another provider or model. Sign one in to another provider, or add a second preferred model to the reviewer's provider.";
 
 /**
  * Lock the series and verify that this is still its pending request.
@@ -58,15 +64,42 @@ async function lockOwnerRound(deps, approval) {
 
 /** @param {ApprovalDecision} decision - Authenticated response
  * @returns {boolean} Whether a person confirmed with a passkey */
-const confirmed = decision =>
+const withPasskey = decision =>
   decision.via === 'web' &&
   decision.passkeyConfirmed === true &&
   Boolean(personId(decision.principal));
 
 /** @param {ApprovalDecision} decision - Authenticated response
- * @returns {boolean} Whether this decision requires a remote observation */
+ * @returns {boolean} Whether a token named the request */
+const byToken = decision => decision.via === 'token' && decision.named === true;
+
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether this decision requires a remote observation. A
+ * token's person is not read yet here; the read checks the rights itself. */
 export const needsSourceProbe = decision =>
-  decision.approve && decision.reviewChoice === 'land' && confirmed(decision);
+  decision.approve &&
+  decision.reviewChoice === 'land' &&
+  (withPasskey(decision) || byToken(decision));
+
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether it may accept the findings of a review */
+const confirmed = decision =>
+  withPasskey(decision) || (byToken(decision) && Boolean(decision.personId));
+
+/** An older member stops the loop over a token's yes.
+ * @param {ApprovalsDeps} deps - Nodes
+ * @param {ApprovalDecision} decision - Authenticated response */
+async function assertMembersRead(deps, decision) {
+  if (decision.via !== 'token') {
+    return;
+  }
+  const node = await otherReleaseNode(deps);
+  if (node) {
+    throw conflict(
+      `${withoutMarks(node.name)} runs Vespiary ${node.version}, which cannot read what a token accepted. Update or remove it, or confirm with a passkey.`
+    );
+  }
+}
 
 /** Recheck the live series before storing a positive owner decision.
  * @param {ApprovalsDeps} deps - Approval services
@@ -113,9 +146,10 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
     await checkQueue(ctx, actions.land);
     if (!confirmed(decision)) {
       throw forbidden(
-        'Confirm Accept findings in the dashboard with a passkey, after the request.'
+        "Confirm Accept findings in the dashboard with a passkey, or with an owner's token that names it."
       );
     }
+    await assertMembersRead(deps, decision);
     assertSource(ctx, source);
   }
 }
@@ -125,6 +159,8 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
  * @returns {Promise<void>} */
 export async function escalate(ctx, reason) {
   const { deps, data, work, root } = ctx;
+  // The notes show as follow-ups now, not only once somebody has answered.
+  await fileMinors(ctx);
   const actions = await available(ctx);
   let rule;
   if (
@@ -153,6 +189,29 @@ export async function escalate(ctx, reason) {
   if (rule) {
     await applyStandingApproval(ctx, approval, rule, actions.another);
   }
+}
+
+/** Go on to the next fix, or ask a person once.
+ * @param {Context} ctx - Locked work after a review with blockers
+ * @returns {Promise<void>} */
+export async function goOn(ctx) {
+  const reason = await roundDecision(ctx);
+  if (!reason) {
+    return queueFix(ctx);
+  }
+  const { policy, data } = ctx;
+  const round = data.history.at(-1);
+  // Triaged first, the one question can also offer to accept the findings.
+  if (
+    selfExtends(policy) &&
+    policy.convergence === 'converge' &&
+    round?.findings &&
+    !round.triage
+  ) {
+    data.askReason = reason;
+    return requestTriage(ctx);
+  }
+  return escalate(ctx, reason);
 }
 
 /** @param {Context} ctx - Locked work
@@ -211,7 +270,7 @@ export async function approve(ctx, job, owner) {
   data.approvedSha = head;
   delete data.pendingTargetReview;
   delete data.reason;
-  const accepted = Boolean(owner && passkeyAcceptance(owner, ctx.root.id));
+  const accepted = Boolean(owner && acceptanceRecorded(owner, ctx.root.id));
   if (owner) {
     data.ownerDecision = owner.id;
     data.ownerDecisionNeedsReview = !accepted;
@@ -238,6 +297,26 @@ export async function approve(ctx, job, owner) {
     ? 'Ready to land'
     : `${owner ? 'Findings accepted.' : 'Automatic triage alone cannot queue this commit.'} Request a fresh review.`;
   await save(ctx, 'approved', `${reason}${status}`);
+}
+
+/**
+ * @param {Context['deps']} deps - Approvals
+ * @param {Approval} approval - A yes to landing with open findings
+ * @returns {Promise<boolean>} Whether it still counts. Older socket and
+ * dashboard answers, with no record, still file their follow-ups.
+ */
+async function countsToLand(deps, approval) {
+  if (!approval.answered) {
+    return ['socket', 'web'].includes(String(approval.decidedVia));
+  }
+  if (!deps.approvals.answerStands(approval).ok) {
+    return false;
+  }
+  if (approval.answered.how !== 'token') {
+    return true;
+  }
+  const revoked = await deps.approvals.tokenRevoked(approval);
+  return !revoked;
 }
 
 /**
@@ -269,12 +348,12 @@ export async function resolveOwner(ctx) {
   }
   const actions = await available(ctx);
   if (approval.detail.choice === 'land') {
-    // Older socket and dashboard answers still file their follow-ups.
-    if (!['socket', 'web'].includes(String(approval.decidedVia))) {
+    const counts = await countsToLand(deps, approval);
+    if (!counts) {
       return save(
         ctx,
         'stopped',
-        'Owner passkey evidence missing. Request a fresh review.'
+        'Owner evidence missing. Request a fresh review.'
       );
     }
     if (!actions.land || actions.land.id !== approval.detail.reviewId) {
@@ -318,17 +397,26 @@ function continueAfterDecision(ctx, actions, approval) {
   return actions.another === 'fix' ? queueFix(ctx) : requestReview(ctx, true);
 }
 
-/** @param {Context} ctx - Locked work awaiting independent evidence */
+/** @param {Context} ctx - Locked work awaiting independent evidence
+ * @returns {Promise<void>} */
 export async function requestTriage(ctx) {
   const handled = await queueTriage(ctx);
-  if (!handled) {
-    delete ctx.data.triageId;
-    delete ctx.data.triageFailures;
-    await escalate(
-      ctx,
-      'No independent reviewer is available for release triage.'
-    );
+  if (handled) {
+    return;
   }
+  const { data, policy } = ctx;
+  delete data.triageId;
+  delete data.triageFailures;
+  const reason = data.askReason;
+  delete data.askReason;
+  if (!reason && selfExtends(policy)) {
+    return goOn(ctx);
+  }
+  return escalate(
+    ctx,
+    reason ??
+      `No independent reviewer is available for release triage: ${REMEDY}`
+  );
 }
 
 /** @param {Context} ctx - Locked work
@@ -344,7 +432,7 @@ export async function requestReview(ctx, retry = false) {
       ctx,
       ctx.refused
         ? 'No independent model is available after the provider declined the review.'
-        : 'No independent reviewer is available to rule on the disputes.'
+        : `No independent reviewer is available to rule on the disputes: ${REMEDY}`
     );
   }
 }

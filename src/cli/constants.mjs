@@ -45,9 +45,6 @@ export const MODEL_PULL_TIMEOUT_MS = 3 * 60 * 60_000;
 /** How long `uv tool dir --bin` or `pipx environment` may take to answer. */
 export const TOOL_QUERY_TIMEOUT_MS = 15_000;
 
-/** The oldest Node.js release (major, minor) Vespiary runs on. */
-export const MIN_NODE_VERSION = Object.freeze([24, 12]);
-
 export const GIB = 1024 ** 3;
 
 /** Free disk below which `doctor` warns, in GiB (below one GiB it fails). */
@@ -183,6 +180,25 @@ export const PROJECT_KEYS = Object.freeze(
 /** Pattern of a store URL `init` accepts besides `sqlite`. */
 export const POSTGRES_URL = /^(postgres(ql)?:\/\/|env:|file:)/;
 
+/** Where Debian, Ubuntu and Arch keep the socket of PostgreSQL. */
+export const LOCAL_SOCKET_DIR = '/var/run/postgresql';
+
+/** The database of Vespiary on the PostgreSQL of this machine. */
+export const LOCAL_DATABASE = 'vespiary';
+
+export const LOCAL_DATABASE_WAIT_MS = 5000;
+
+export const OS_RELEASE = '/etc/os-release';
+
+/** The oldest PostgreSQL the migrations have run on. */
+export const MIN_POSTGRES_MAJOR = 14;
+
+/** How long one step of setting PostgreSQL up may take, packages included. */
+export const POSTGRES_STEP_MS = 15 * 60 * 1000;
+
+/** Where Arch's package keeps the server's data. */
+export const ARCH_POSTGRES_DATA = '/var/lib/postgres/data';
+
 export const UNIT_NAME = 'vespiary.service';
 
 /** Holds the daemon's TCP address while it restarts (socket activation). */
@@ -214,9 +230,24 @@ export const AGENT_UNIT_DOCS =
  * then the rest.
  */
 export const AGENT_HIDDEN = Object.freeze([
-  ['master.key', 'vespiary.db', 'vespiary.db-wal', 'vespiary.db-shm'],
+  [
+    'master.key',
+    'backup.key',
+    'vespiary.db',
+    'vespiary.db-wal',
+    'vespiary.db-shm',
+    'vespiary.db-journal',
+    // The new database of a restore, a move or an undo, while one is made.
+    'vespiary.db.restoring',
+    'vespiary.db.moving',
+    'vespiary.db.undoing',
+    // What the last move was, with the address of the other database.
+    'store-move.json',
+  ],
   [
     'config.yaml',
+    'backups',
+    'restore-pending.json',
     'run',
     'executor',
     'files',
@@ -252,6 +283,12 @@ export const AGENT_HIDDEN_DOTFILES = Object.freeze([
  * as itself.
  */
 export const AGENT_READ_ONLY = Object.freeze(['.local', '.opencode']);
+
+/**
+ * What jobs write in the data directory, opened again where it is in one of
+ * the read-only folders, as ~/.local/share/vespiary is.
+ */
+export const AGENT_WRITABLE = Object.freeze(['jobs', 'worktrees', 'repos']);
 
 /**
  * The usual bin directories, after Node's own and the user's, since systemd

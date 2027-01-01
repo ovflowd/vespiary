@@ -3,9 +3,10 @@ import { cutMark, cutText } from '#core/text.mjs';
 import { LEVELS } from '#janitor/constants.mjs';
 import { pressureLevel } from '#janitor/janitor.mjs';
 import { countedAlerts } from '#services/alerts.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import {
-  NOTIFICATION_CHARS,
+  BRIEF_ALERT_CHARS,
   BRIEF_BOARD_CHARS,
   BRIEF_BOARD_LINES,
   BRIEF_LATE_LIMIT_MS,
@@ -14,8 +15,9 @@ import {
   BRIEF_ORCHESTRATOR_WARNINGS,
 } from './constants.mjs';
 import { compact } from './format.mjs';
+import { unlisted } from './markup.mjs';
 import { enqueueInternal } from './outbox.mjs';
-import { todo } from './style.mjs';
+import { oneLine, shorten, todo } from './style.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -115,7 +117,7 @@ const diskLine = (nodes, thresholds) => {
     const level = pressureLevel(pct, thresholds);
     const mode = level > 0 ? ` (janitor in ${LEVELS[level]} mode)` : '';
 
-    return [`${node.name} ${Math.round(pct)}%${mode}`];
+    return [`${oneLine(node.name)} ${Math.round(pct)}%${mode}`];
   });
 
   return `**Disk** ${parts.length ? parts.join(', ') : 'no data yet'}`;
@@ -142,13 +144,13 @@ const alertSummary = async (services, since) => {
     ]
       .filter(Boolean)
       .join(' · ');
-    return `${label} x${data.count}`;
+    return `${oneLine(label)} x${data.count}`;
   });
   const sorted = labels.toSorted();
   let summary = '';
   for (const [index, label] of sorted.entries()) {
     const next = summary ? `${summary}, ${label}` : label;
-    if (next.length > 1500) {
+    if (next.length > BRIEF_ALERT_CHARS) {
       return `${summary ? `${summary}, ` : ''}… +${sorted.length - index} more alert groups`;
     }
     summary = next;
@@ -182,6 +184,17 @@ const finishedLine = async (services, since) => {
 };
 
 /**
+ * @param {string} text - Lines of the board
+ * @returns {string} Them as a quote, so that none passes for Vespiary's own
+ */
+const quotedLines = text =>
+  // Every other kind of line break shows as a mark.
+  visibleText(text)
+    .split('\n')
+    .map(line => `> ${unlisted(line)}`)
+    .join('\n');
+
+/**
  * The board's first lines, when the board has any text.
  *
  * @param {Services} services - Board access
@@ -207,8 +220,8 @@ const boardSection = async services => {
     '',
     '**Board**',
     short
-      ? `${shown}${cutMark(text.length - shown.length)}`
-      : cutText(text, BRIEF_BOARD_CHARS),
+      ? `${quotedLines(shown)}${cutMark(text.length - shown.length)}`
+      : cutText(text, BRIEF_BOARD_CHARS, { wrap: quotedLines }),
   ];
 };
 
@@ -232,8 +245,19 @@ export const briefMessages = async (services, { now, timezone }) => {
   const { orchestrator } = status;
   const draining = nodes.filter(node => node.draining).length;
   const date = `**${localTime(now, timezone).label}**`;
+  const warning = Object.hasOwn(BRIEF_ORCHESTRATOR_WARNINGS, orchestrator)
+    ? BRIEF_ORCHESTRATOR_WARNINGS[
+        /** @type {keyof typeof BRIEF_ORCHESTRATOR_WARNINGS} */ (orchestrator)
+      ]
+    : null;
   const lines = [
     date,
+    // First, since a long brief is cut at its end.
+    ...(warning
+      ? [
+          `**The orchestrator is ${warning}.**\n${todo('check it with `vespiary orchestrator status`.')}`,
+        ]
+      : []),
     ...status.lines,
     finished,
     `**Nodes** ${nodes.length}${draining ? ` (${draining} draining)` : ''}`,
@@ -241,19 +265,10 @@ export const briefMessages = async (services, { now, timezone }) => {
     `**Alerts (24 h)** ${alerts}`,
   ];
 
-  const warning = Object.hasOwn(BRIEF_ORCHESTRATOR_WARNINGS, orchestrator)
-    ? BRIEF_ORCHESTRATOR_WARNINGS[
-        /** @type {keyof typeof BRIEF_ORCHESTRATOR_WARNINGS} */ (orchestrator)
-      ]
-    : null;
-  if (warning) {
-    lines.push(
-      `**The orchestrator is ${warning}.**\n${todo('check it with `vespiary orchestrator status`.')}`
-    );
-  }
+  const { publicUrl } = await services.settings.get('instance');
 
   return {
-    text: cutText([...lines, ...board].join('\n'), NOTIFICATION_CHARS),
+    text: shorten([...lines, ...board].join('\n'), publicUrl, '/'),
     groupText: [date, ...status.groupLines, finished].join('\n'),
   };
 };

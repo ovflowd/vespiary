@@ -21,15 +21,45 @@ export const codeSpan = text => `\`${text}\``;
  *
  * @param {string} text - The text
  * @param {number} limit - The most characters of it
+ * @param {{ where?: string, wrap?: (kept: string) => string }} [options] - Where
+ * the whole text is, when it is cut, and another way to close the span
  * @returns {string} The code span
  */
-export const codeExcerpt = (text, limit) => {
+export const codeExcerpt = (text, limit, { where, wrap = codeSpan } = {}) => {
   const line = visibleText(
     collapseWhitespace(scrubText(text, Infinity))
   ).replaceAll('`', 'ˋ');
 
-  return cutText(line, limit, { wrap: codeSpan });
+  return cutText(line, limit, { where, wrap });
 };
+
+/**
+ * Masking runs again over a whole message, where it can take the closing mark
+ * for part of a value it hides. A blank, or something there for it to take,
+ * keeps the two apart. Where masking takes all that follows, the text loses
+ * what would style or link it unquoted.
+ *
+ * @param {string} text - Text without a backtick
+ * @returns {string} A code span, as whole as masking leaves it
+ */
+const lastingSpan = text =>
+  [
+    codeSpan(text),
+    codeSpan(`${text} `),
+    scrubText(codeSpan(`${text} … `), Infinity),
+  ].find(span => span.endsWith('`') && scrubText(span, Infinity) === span) ??
+  codeSpan(text.replaceAll('*', '').replaceAll('](', '] ('));
+
+/**
+ * `codeExcerpt` for a line of a message that is masked as a whole.
+ *
+ * @param {string} text - The text
+ * @param {number} limit - The most characters of it
+ * @param {string} [where] - Where the whole text is, when it is cut
+ * @returns {string} The code span
+ */
+export const lineExcerpt = (text, limit, where) =>
+  codeExcerpt(text, limit, { where, wrap: lastingSpan });
 
 /**
  * The sentence that tells the channel who decided an approval.
@@ -88,10 +118,12 @@ const readWhole = approval =>
  * to the wrong one, and it offers no yes to what chat may not approve.
  *
  * @param {Approval[]} about - The open approvals it named or quoted
- * @param {boolean} approvable - Whether chat may approve the first
+ * @param {boolean} approvable - Whether this chat may approve the first
+ * @param {boolean} [kept] - Whether only private chat may not
+ * @param {boolean} [grouped] - Whether there is a group
  * @returns {string} The explanation
  */
-export const notClear = (about, approvable) => {
+export const notClear = (about, approvable, kept, grouped) => {
   const [first] = /** @type {[Approval]} */ (about);
   const { ref } = first;
 
@@ -103,9 +135,15 @@ export const notClear = (about, approvable) => {
     return `Not decided. ${LACKS_CHANGE}. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
   }
 
-  return approvable
-    ? `Not decided: to answer, send only \`yes ${ref}\` or \`no ${ref}\`. ${NOT_PASSED_ON}`
-    : `Not decided: \`${ref}\` can only be approved on the dashboard. ${readWhole(first)}, and approve it there. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
+  if (approvable) {
+    return `Not decided: to answer, send only \`yes ${ref}\` or \`no ${ref}\`. ${NOT_PASSED_ON}`;
+  }
+  const bar = kept
+    ? 'can’t be approved in a private chat'
+    : 'can only be approved on the dashboard';
+  const there = kept && grouped ? 'there or in the group' : 'there';
+
+  return `Not decided: \`${ref}\` ${bar}. ${readWhole(first)}, and approve it ${there}. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
 };
 
 /**

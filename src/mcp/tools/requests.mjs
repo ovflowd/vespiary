@@ -367,7 +367,7 @@ export const requestTools = [
     title: 'Reply to a request',
     description:
       'Reply to an open request. Set project_id for project details in chat replies so delivery checks the sender’s current access. ' +
-      'close=true marks the request done. Use decision_request whenever a human needs to choose.',
+      'close=true marks the request done. Use decision_request where a human has to approve or choose.',
     access: 'steer',
     input: z.strictObject({
       id: requestId,
@@ -379,7 +379,7 @@ export const requestTools = [
         .boolean()
         .optional()
         .describe(
-          'Convert to an owner approval using text as the yes/no question. Answer or escalate within one wake.'
+          'Convert to an owner approval using text as the yes/no question, only where a person has to approve. For a question, use request_escalate.'
         ),
       close: z.boolean().default(false),
     }),

@@ -1,4 +1,4 @@
-import { conflict, invalid, notFound, hasErrorCode } from '#core/errors.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
 
@@ -13,6 +13,7 @@ import {
 import {
   accountNamed,
   assertOauthLabel,
+  lastingFailure,
   verificationLink,
   storeToken,
 } from './device-accounts.mjs';
@@ -48,7 +49,7 @@ import { servicesOf } from './personal.mjs';
  */
 
 /**
- * @typedef {{key:string, actor:string, personId?:string, given?:number|null, receipt?:Parameters<typeof recordTerms>[1]}} DeviceOwner - With
+ * @typedef {{key:string, actor:string, personId?:string, given?:number|null, holds?:() => Promise<boolean>, receipt?:Parameters<typeof recordTerms>[1]}} DeviceOwner - With
  * `personId`, the account becomes that person's instead of Vespiary's, unless
  * somebody else gave them a passkey since `given`
  */
@@ -314,15 +315,9 @@ const pollOnce = async (manager, session) => {
     });
   } catch (error) {
     session.saving = false;
-    if (
-      session.input.connection &&
-      (hasErrorCode(error, 'E_INVALID') || hasErrorCode(error, 'E_CONFLICT'))
-    ) {
-      finish(manager, session, {
-        state: 'failed',
-        detail:
-          'The credential could not be verified or the connection changed. Start a new sign-in.',
-      });
+    const detail = lastingFailure(session, error);
+    if (detail) {
+      finish(manager, session, { state: 'failed', detail });
       return;
     }
     manager.log.warn(

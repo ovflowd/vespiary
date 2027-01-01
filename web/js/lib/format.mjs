@@ -218,6 +218,19 @@ export const dateTime = at =>
     ? DASH
     : dateTimeFormat.format(at);
 
+const shortDateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+/**
+ * A date and time without seconds or zone, for a column that tells rows apart.
+ *
+ * @param {number} at - Milliseconds since the epoch
+ * @returns {string} e.g. `31 Dec 2026, 14:05`
+ */
+export const shortDateTime = at => shortDateTimeFormat.format(at);
+
 /**
  * A date without a time, such as a changelog's, the same in every time zone.
  *

@@ -8,8 +8,10 @@ import { setValue } from './kv.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
 /** @import { Job, ServiceDeps } from './types.d.ts' */
+/** @import { Round } from './review/prompts.mjs' */
 
 const namespace = 'merge.rejections';
+const requested = 'CHANGES REQUESTED';
 
 /** @param {ServiceDeps['store']} store - Job store
  * @param {Row} row - Stored review
@@ -120,15 +122,98 @@ export async function preserveHistory(deps, ids) {
   }
 }
 
+/** Whoever queues or moves a review by hand writes what it is asked or picks
+ * who answers, so only Vespiary's reviews and a person's copy of one count.
+ * @param {Job} review - Stored review
+ * @returns {boolean} Whether who queued it lets it count */
+export const commissioned = ({ createdBy, metadata }) =>
+  !metadata.ownWork &&
+  !metadata.byHand &&
+  (createdBy === 'review-autopilot' ||
+    createdBy === 'merge-queue' ||
+    (/^person:[^:]+$/.test(createdBy) && !metadata.tokenId));
+
+/** @param {Row} work - Work with the loop of its first round
+ * @param {{latest:Job,id:string,head:string}} approval - Current review
+ * @returns {boolean} Whether that loop approved exactly this commit with this
+ * review, and neither a person nor a triage let a blocker through */
+function loopApproved(work, { latest, id, head }) {
+  const data = fromJson(work.review_data, {});
+  const last = data.history?.at(-1);
+  const found = [
+    work.review_status,
+    data.approvedSha,
+    data.workId,
+    data.reviewId,
+    last?.reviewId,
+    last?.reviewedSha,
+    last?.verdict,
+    last?.blockers.length,
+  ];
+  const wanted = ['approved', head, id, latest.id, latest.id, head];
+  return (
+    !data.ownerDecision &&
+    !data.triagedBy &&
+    [...wanted, 'APPROVED', 0].every((value, i) => found[i] === value)
+  );
+}
+
+/** Nothing was fixed on the published commit itself, so only a dispute, which
+ * the loop has another model rule on, clears a rejection of it.
+ * @param {Round} round - A review of the loop
+ * @param {string} head - Published commit
+ * @returns {boolean} Whether each of its blockers, if any, was answered */
+const answered = ({ verdict, reviewedSha, responses }, head) =>
+  verdict !== requested ||
+  Boolean(
+    responses &&
+    (reviewedSha !== head ||
+      responses.every(item => item.status === 'disputed'))
+  );
+
+/** Whoever asks for a review writes its prompt, and could so tell the fix what
+ * to do or wave it through.
+ * @param {Job} review - Stored review
+ * @returns {boolean} Whether no person or program wrote what it was asked */
+const askedByVespiary = review =>
+  commissioned(review) && !review.createdBy.startsWith('person:');
+
+/** The reviews of the rounds that the work's own loop got past.
+ * @param {ServiceDeps['store']} store - Job store
+ * @param {Row} work - Work with the loop of its first round
+ * @param {{latest:Job,id:string,head:string,fixRounds?:boolean}} approval - Current
+ * review, and whether rounds the loop got past are fine
+ * @returns {Promise<Set<unknown>>} None where that cannot be shown of every round */
+async function passedRounds(store, work, approval) {
+  if (!approval.fixRounds || !loopApproved(work, approval)) {
+    return new Set();
+  }
+  /** @type {{history:Round[]}} */
+  const { history } = fromJson(work.review_data, {});
+  const rounds = history.filter(round => round.reviewedSha);
+  if (!rounds.every(round => answered(round, approval.head))) {
+    return new Set();
+  }
+  const ids = new Set(rounds.map(round => round.reviewId));
+  const rows = await store.all(
+    `SELECT * FROM jobs WHERE kind='review' AND project_id=? AND id IN ${sqlList([...ids])}`,
+    [approval.latest.projectId, ...ids]
+  );
+  const counts =
+    rows.length === ids.size && rows.every(row => askedByVespiary(toJob(row)));
+  return counts ? ids : new Set();
+}
+
 /** @param {ServiceDeps['store']} store - Job store
  * @param {Job} latest - Current review
- * @param {string} id - Reviewed work
- * @param {string} head - Published commit
- * @returns {Promise<boolean>} Whether earlier reviews allow standing approval */
-export async function clearHistory(store, latest, id, head) {
+ * @param {{id:string,head:string,fixRounds?:boolean}} work - Reviewed work, its
+ * published commit and whether rounds its own loop got past are fine
+ * @returns {Promise<boolean>} Whether earlier reviews allow an approval that
+ * no person gives for this work */
+export async function clearHistory(store, latest, { id, head, fixRounds }) {
   const work = await store.get(
     `SELECT j.id, j.branch, j.created_by, COALESCE(j.review_series_id,j.id) AS series,
-            COALESCE(j.review_root,j.id) AS root, r.review_data
+            COALESCE(j.review_root,j.id) AS root, r.review_data, r.review_status
        FROM jobs j LEFT JOIN jobs r ON r.id=COALESCE(j.review_root,j.id)
       WHERE j.id=? AND j.project_id=?`,
     [id, latest.projectId]
@@ -139,17 +224,22 @@ export async function clearHistory(store, latest, id, head) {
   ) {
     return false;
   }
+  const approval = { latest, id, head, fixRounds };
+  const passed = await passedRounds(store, work, approval);
   const { history = [] } = fromJson(work.review_data, {});
-  const requested = 'CHANGES REQUESTED';
   if (
     history.some(
-      (/** @type {{verdict:string}} */ round) => round.verdict === requested
+      (/** @type {{verdict:string,reviewId:string}} */ round) =>
+        round.verdict === requested && !passed.has(round.reviewId)
     )
   ) {
     return false;
   }
   const prior = await relatedReviews(store, latest, work, head);
   for (const row of prior) {
+    if (passed.has(row.id)) {
+      continue;
+    }
     const blocked = await requiresDecision(store, row);
     if (blocked) {
       return false;

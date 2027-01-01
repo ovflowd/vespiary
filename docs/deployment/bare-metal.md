@@ -15,7 +15,8 @@ As root, download the tarball from the [GitHub release](https://github.com/ovflo
 and check its checksum before installing it.
 
 Before installing Vespiary by hand with npm, run `umask go-w` so its hooks pass permission checks.
-Set `NODE_DISABLE_COMPILE_CACHE=1` when root runs npm.
+Set `NODE_DISABLE_COMPILE_CACHE=1` when root runs npm. With `--engine-strict`, npm changes nothing
+if your Node.js is too old.
 
 To also verify build provenance for the release workflow and tag, change `verify_provenance`
 to `yes` in the block below. This option requires an authenticated GitHub CLI.
@@ -23,11 +24,11 @@ To check the [SBOM attestation](../security.md#supply-chain) in place of build p
 add `--predicate-type https://spdx.dev/Document/v2.3` to the `gh` command.
 
 ```sh
-# Node.js 24.12 or later from your distribution or nodejs.org, then:
+# Node.js 26.13 or later from your distribution or nodejs.org, then:
 export NODE_DISABLE_COMPILE_CACHE=1
 apt-get install -y git tmux bubblewrap       # Git 2.43 or later; Bubblewrap for its sandbox, reviews and Codex
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
-version=0.2.2
+version=0.3.0
 verify_provenance=no
 tarball="vespiary-$version.tgz"
 release="https://github.com/ovflowd/vespiary/releases/download/v$version"
@@ -40,7 +41,7 @@ work=$(mktemp -d) &&
     gh attestation verify "$tarball" --repo ovflowd/vespiary \
       --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
       --source-ref "refs/tags/v$version"; } &&
-  npm install --global "./$tarball"
+  npm install --global --engine-strict "./$tarball"
 ```
 
 The tarball puts a copy under `/usr/local`, where the service and the signer can run it and an
@@ -60,7 +61,14 @@ only links to the clone.
 git clone https://github.com/ovflowd/vespiary.git /usr/local/src/vespiary
 cd /usr/local/src/vespiary
 export NODE_DISABLE_COMPILE_CACHE=1
-npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
+npm pack --ignore-scripts && npm install --global --engine-strict ./vespiary-*.tgz && rm vespiary-*.tgz
+```
+
+A new primary keeps its data in PostgreSQL on Debian and Ubuntu: set it up first, as root
+([Database](#database)). Skip this for SQLite.
+
+```sh
+vespiary install postgres --user vespiary
 ```
 
 Then, as `vespiary`:
@@ -100,6 +108,54 @@ Debian 12 has 2.39 and no newer package, so upgrade it to Debian 13.
 With an older Git the daemon still starts, runs jobs and takes updates, but it raises an alert and
 `vespiary doctor` warns, because the merge queue cannot land work. Before Git 2.38, finished work
 whose target branch moved is not pushed either, and its reviews fail.
+
+## Database
+
+The nodes that can lead, a primary or the members of a cluster, keep their data in PostgreSQL on a new
+installation. Every other node uses SQLite, a file in its data directory. You choose at
+installation. An existing installation stays as it is until you
+[move it](#moving-between-sqlite-and-postgresql).
+
+On Debian, Ubuntu and Arch, `vespiary install postgres` sets PostgreSQL 14 or later up for the
+daemon's user. It lists every command, asks, and only then runs them as root:
+
+```sh
+vespiary install postgres --print              # the commands, without running any
+vespiary install postgres --user vespiary      # list, ask, run
+```
+
+Where others than root can change Node.js or Vespiary, such as with an installation in a home,
+`vespiary init` shows the command with `--print` instead: run the steps it lists as root, since root
+should not run those files.
+
+- Where there is no server it installs the distribution's package, initializes it on Arch, and
+  closes its TCP port (`listen_addresses = ''`).
+- A server that is there already is left as it is: no setting, `pg_hba.conf` line or restart. It is
+  refused with a `trust` line, since that lets every program log in, jobs included. One that is
+  stopped, moved, or removed with its data kept counts as there: start it first, or keep SQLite.
+- It creates a role named like the daemon's user, without superuser, `CREATEDB`, `CREATEROLE` or
+  `REPLICATION`, and the database `vespiary`, which that role owns and `PUBLIC` cannot reach. A role
+  or database of that name that is more, or somebody else's, is left alone and refused.
+
+The daemon logs in over the socket in `/var/run/postgresql` as its system user (`peer`), so there is
+no password to keep or leak. Jobs that run as [`vespiary-agent`](../security.md#agent-user) have no
+role and do not see the socket. **Without an agent user, jobs run as the daemon's user and can log in
+as the daemon**, as they can read a SQLite file.
+
+`vespiary init` then offers PostgreSQL, and takes it without a question with `--store postgres`.
+With `--non-interactive` and no `--store`, it uses SQLite. An installation that has its data in
+SQLite is not switched: the daemon and `init` refuse an empty PostgreSQL beside its `vespiary.db`.
+[`vespiary store move`](#moving-between-sqlite-and-postgresql) moves it.
+
+The distribution updates the server. On Arch a new major version of PostgreSQL does not read the old
+one's data until you run
+[`pg_upgrade`](https://wiki.archlinux.org/title/PostgreSQL#Upgrading_PostgreSQL), so `init` suggests
+SQLite there.
+
+Elsewhere (macOS, Windows, other distributions), keep SQLite, or give `init` the URL of a PostgreSQL
+you set up and update yourself: `--store env:VESPIARY_STORE_URL`. [`vespiary backup`](#backups)
+covers it too. Over a
+network, see the TLS rules in [configuration.md](../configuration.md#bootstrap-config).
 
 ## Codex's sandbox on Ubuntu
 
@@ -268,6 +324,20 @@ daemon as `vespiary` with systemd's sandboxing and a raised open-file limit, and
   `utempter: pututline: Permission denied` when the orchestrator's session starts. It is harmless:
   the session is only missing from `who`. On systemd 253 or later, `systemctl edit vespiary` with
   `LogFilterPatterns=~pututline` under `[Service]` hides it.
+
+The data directory can also be in the home of the daemon's user, such as
+`~/.local/share/vespiary`. The agent unit then makes its `jobs`, `worktrees` and `repos` writable
+again inside the read-only `~/.local`, which `install service` writes into the unit. The agent user
+has to pass through every folder above the data directory, Node.js and Vespiary. Where it cannot,
+`install service` stops and prints the command, such as `chmod g=x` on a private home. The group
+can then still not list such a folder, but it can open a file there by its name where the file's
+mode allows it, and write one that is group-writable, so look at what is there first. A review's
+sandbox shows of that home only what it runs and reads.
+
+Before it leases, a node has the agent user open a launch file in a job folder made for this. Where
+that fails, or three jobs in a row do not start, the node leases nothing, raises an alert and tries
+again at growing pauses. `vespiary doctor` shows under `job start` what does not work: that check,
+the review sandbox, the agent CLIs and the hook paths.
 
 Without the agent user, run `loginctl enable-linger vespiary`. Jobs then run as transient units of
 the `vespiary` user's service manager (`executor.launcher: auto` or `systemd`), with per-job CPU
@@ -474,85 +544,251 @@ agent copying the file while the daemon runs: a copy of the file misses what is 
 that lost its locks, crashes it or deletes the
 write-ahead log under it.
 
-For SQLite, `vespiary backup` asks the daemon for a copy made through its own connection (`VACUUM INTO`, a
-consistent snapshot) and checked with `PRAGMA quick_check`, and writes it atomically, owner-only
-(mode 0600). It refuses to replace a file unless you pass `--force`, and each backup is audited as
-`store.backup`. The daemon makes the copy on its main thread, so its other work waits until it is
-done: a fraction of a second for a small database, longer for one of several hundred megabytes. As
-root:
+**Every backup is encrypted** with the backup key, a key of its own, and one that was changed or cut
+short is refused. The key is made at the first backup and kept in `backup.key` in the data directory
+(mode 0600). **Save it somewhere else than the backups: without it a backup is lost** when this
+machine is. `vespiary backup` shows it once on a terminal, and `vespiary backup-key show` shows it
+again. `vespiary backup-key change` makes a new one; backups made before still open only with the
+old one, so keep that as long as you keep them.
+
+`vespiary backup` asks the daemon for a copy of the database, checked with `PRAGMA quick_check`,
+encrypts it and writes it atomically, owner-only (mode 0600). It is one file, whether Vespiary uses
+SQLite or PostgreSQL, so PostgreSQL needs no programs of its own for it. It refuses to replace a file
+unless you pass `--force`, and each backup is audited as `store.backup`. `vespiary doctor` says how
+old the last one is. There is no scheduled backup: run it from a timer of your own. As root:
 
 ```sh
 install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
-sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).db
+sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).vbak
 ```
 
 From another machine, it works over `--url` with a token that can do everything an owner can
 (`GET /api/v1/backup`).
 
-### Publishing a backup file
+The daemon keeps working while the copy is made: with SQLite it makes and checks it through a
+connection of its own (`VACUUM INTO`) on a thread of its own. The copy holds the database as it was
+when the copy began. The plain copy that is encrypted is in `run/`, which only the daemon's user
+reads, and is removed right after.
 
-Define this function in the shell that will run the backup. It captures the backup in a private
-staging directory and publishes the completed file with a hard link in the current directory.
-Use a private backup directory on a filesystem that supports hard links. If the day's backup
-already exists, the command fails and preserves it.
-
-```sh
-backup_once() (
-  umask 077
-  backup=$1
-  shift
-  staging=$(mktemp -d .vespiary-backup.XXXXXXXXXX) || exit 1
-  trap 'rm -f -- "$staging/$backup"; rmdir -- "$staging"' EXIT
-  trap 'exit 1' HUP INT TERM
-  "$@" > "$staging/$backup" && ln -- "$staging/$backup" .
-)
-```
-
-For PostgreSQL, configure a libpq connection service called `vespiary` for the database Vespiary
-uses. See the [`pg_dump` documentation](https://www.postgresql.org/docs/current/app-pgdump.html).
-
-```sh
-(
-  export PGSERVICE=vespiary
-  backup_once "vespiary-$(date +%F).dump" pg_dump --format=custom
-)
-```
+The copy holds the data: every table, so people, passkeys, the hashes of tokens and sessions, stored
+secrets and private chats (both also encrypted with the master key), prompts, results, events and the
+audit log ([what stays plain](../security.md#private-chats)). It does not hold `master.key`,
+`backup.key`, `config.yaml`, files that jobs or chats made, repositories or logs on disk, or anything
+of a PostgreSQL server besides Vespiary's own tables, such as roles. The search index is not in it
+either: a restore builds it again.
 
 Back up as well:
 
-- `master.key`, or the configured key source. Keep a copy of the key apart from the database
-  backups because it decrypts the secrets in them.
+- the backup key (`vespiary backup-key show`),
+- `master.key`, or the configured key source. Keep it apart from the backups and their key: it
+  decrypts the secrets in them.
 - `config.yaml`.
 
 Clones and worktrees can be fetched again.
 
-To restore a SQLite copy, stop the daemon first, and remove the `-wal` and `-shm` of the database it
-replaces, which SQLite would otherwise apply to the copy. Both folders belong to `vespiary`, so the
-copy is made as that user:
+### Restoring
+
+`vespiary restore <file>` puts a backup in place of the database, with SQLite and with PostgreSQL.
+It runs on the server only, as the user of the daemon, while Vespiary is stopped:
 
 ```sh
 systemctl stop vespiary.socket vespiary
-runuser -u vespiary -- install -m 0600 /var/backups/vespiary/vespiary-2026-12-18.db /var/lib/vespiary/vespiary.db
-runuser -u vespiary -- rm -f /var/lib/vespiary/vespiary.db-wal /var/lib/vespiary/vespiary.db-shm
+sudo -iu vespiary vespiary restore /var/backups/vespiary/vespiary-2026-12-18.vbak
 systemctl start vespiary.socket vespiary
 ```
 
-The janitor then removes the folders of jobs newer than the copy: move `jobs/` aside first to keep
-their results ([configuration.md](../configuration.md#janitor)).
+A backup made with another key, as on another machine, asks for that key. Without a terminal, put
+it in a file that only you read and pass `--key-file <file>`; a key is never given on the command
+line.
+
+A backup from before 0.3.0 is a plain SQLite file. Vespiary cannot check that nobody changed it, so
+it takes one only with `--plain`.
+
+Where nodes share one PostgreSQL database (`member` mode), stop all of them and add
+`--members-stopped`. It refuses while one of them was seen in the last half minute. An interrupted
+restore can be run again.
+
+**Restore only a backup that you made and that nobody else could change.** It is the whole database:
+whoever has its key can edit it, and decides what Vespiary holds. A restore guards against the worst
+of it, not against all.
+
+It needs the master key that the backup was made with, and checks that it opens what is stored
+encrypted. A backup from an older version of Vespiary is brought up to date first. The database as
+it was is kept, encrypted, as `before-restore-<time>` in `backups/` in the data directory. A restore
+that fails changes nothing.
+
+#### From the API
+
+An upload is refused where the data directory's disk has too little room for it, and a restore
+where it has less than three times the backup and 256 MiB free. `GET /api/v1/backups/status` says
+afterwards what came back without a credential or switched off.
+
+An owner signed in to the dashboard can restore a kept or uploaded backup under
+[System → Backups](../dashboard.md#backups), after a passkey
+(`POST /api/v1/backups/:id/restore`); no token can. The daemon verifies the whole file, stops, and
+applies it as its service starts it again, before it opens the database. It waits at most five
+minutes for that start and tries once: a restore that fails leaves the database as it was, and
+owners are told. It refuses while a job runs or another node uses the database. It always ends
+sign-ins and tokens, keeps the owners and their passkeys also against a backup from another server,
+and switches off what only the backup has. A daemon that nothing starts again, such as one run by
+hand, stops and restores when you start it within those minutes.
+
+A backup brings back what was taken away after it was made, and what has been done since is not in
+it. So a restore ends access and holds work, and says what it did:
+
+- **All sign-ins, tokens and open invites end,** people's own tokens too, and it says so before it
+  asks. Sign in again and make new tokens. Other nodes must join again.
+- **Approvals that wait, and approvals that nothing has used yet, expire,** and standing approvals
+  are revoked. Ask again for what you still want.
+- **Jobs that were queued or running are parked,** as they may have run or landed since. Look, then
+  resume them. **Merge queues are paused** and keep no approval; a landing that was under way is to
+  be [verified](../merge-queue.md#recover-a-queue) first. Writes back to a file source and upgrades that waited are
+  dropped.
+- **Runner pools are stopped,** as one may have been removed since. Look, then
+  [start](../runners.md) those you still want.
+- **An update of the cluster that was under way is cancelled.**
+- **People and passkeys removed since stay removed,** and people keep the rights they have now, with
+  the passkeys as they are now. Passkeys registered since still sign in. That holds also where the
+  backup has nobody who is there now: the owners in use stay, and the backup's people get no rights.
+  Only an installation with no job, no stored credential and nobody but the owner it was set up with
+  takes the backup's people as they were.
+- **Review loops are paused,** every open request waits for you, whoever it waited for, and no
+  reply of then is sent to a chat. The orchestrator takes none of them back. No owner can read a
+  private chat among them, so its sender has to write again. No clean-up of follow-ups queues itself
+  until you have started one.
+- **The settings that run a program, decide who signs in or protect something stay** as they are now:
+  those [for owners](../security.md#who-can-do-what), the chat channels and the landing rules, with
+  the secrets they name. So do the switches: whether the orchestrator and each provider are on, the
+  extra orchestrators, the rules for jobs that agents queue, how many jobs run at once, how often a
+  job is tried, the rounds of review loops and whether they go on by themselves, answering approvals
+  in chat, the dashboard chat and standing answers. `restore` lists what the backup had otherwise.
+  Other settings are the backup's.
+- **Stored credentials and where they are sent stay** as they are now: provider accounts, Git
+  accounts, commit profiles and which of them a project uses, file remotes and runner pools. A token
+  never moves to another address. Ones only the backup has come back without their credential:
+  accounts are off, a profile neither signs nor is a default, a runner pool names no Git account,
+  and you enter the credential again. A project only the backup has uses no Git account, profile or
+  file remote in use: a file project of that kind has to be removed and added again. Stored
+  credentials that only the backup has do not come back, unless you
+  [keep them on an empty installation](#keeping-the-credentials-on-an-empty-installation).
+- **Projects keep their name, source, default branch, labels, setup command, provider overrides**
+  (with the checks and rules in them), sync settings, and whether they install for reviews and push
+  branches, as they are now. MCP servers and skills of the catalog, what nodes share, which nodes
+  drain, how far the setup got and where the orchestrator may approve stay as they are now. So do,
+  for each merge queue, what was left out of a standing approval and whether work joins it by itself.
+- **What was seen at the Git hosts is read again:** CI results and CI repairs of the backup are not
+  used. The same is true of other records that tell a node what to do or whom to ask, such as
+  messages that wait to be sent and channel sign-ins: those in use stay.
+- **What only the backup has comes back switched off.** A project has its merge queue paused, the
+  orchestrator approves nothing there, its [CI is not watched](../ci-observe.md) until you turn that
+  on, and it has no setup command, overrides or review install: `restore` lists those, with the
+  repository of each project, and asks whether to keep them (`--accept-settings` answers; the API
+  never keeps them). Whatever you answer, it pushes no branches and removes none there: turn pushing
+  on once you have seen where it goes. MCP servers come back unapproved, skills off, notes for
+  agents archived, and catalog hubs and node file rules not at all.
+
+Where the database holds nothing yet, with no person, job or stored credential, there are no
+settings to keep:
+`restore` lists those settings of the backup and asks. `--yes` does not answer that; look at the
+list, then pass `--accept-settings`. To take the backup's settings over a database in use, move that
+one away first. Its projects then count as ones only the backup has.
+
+#### Keeping the credentials on an empty installation
+
+Onto an installation with **no job, no stored credential and nobody but you** (on the server, at most
+the owner who set it up), a restore can keep the backup's credentials. It needs the backup's master
+key, as every restore does, so copy `master.key` over first.
+
+It first lists each credential with every address it can be sent to: a Git account's API and host, a
+file server and its port, a provider with the base URL, proxy and other settings that apply to it,
+chat and voice servers, and the command of an MCP server. Read the addresses: whoever could edit the
+backup chose them. An address is shown as Vespiary reads it, without its login, query and fragment,
+and no host is hidden. Only what you saw comes back, as you saw it. A sign-in through `gh` or `glab`
+is not in a backup: sign in again.
+
+The people of the backup come back too. On the server, where you are not one of them, they take the
+place of the owner who set the installation up, and can use what you keep: the question names them
+and their roles. From the API you stay the owner, and they come back without any role, right or
+passkey.
+
+What you keep stays unused until you turn it on. Accounts are disabled, the orchestrator, every
+provider, the backup's chat channels and voice transcription are off, runner pools and merge queues
+wait, MCP servers need approval, and no project or host uses a kept Git account before you choose it
+again (`vespiary git accounts`).
+
+- **On the server,** `vespiary restore` asks, and the answer is no unless you say yes. `--yes` does
+  not say it; `--keep-credentials` does, and prints the list. It refuses that option where the
+  installation is not empty.
+- **On the Backups page or from the API,** only the dashboard session that uploaded the file can,
+  with a passkey confirmation: `POST /api/v1/backups/:id/restore/credentials` returns the list, and
+  the restore takes its digest as `keepCredentials`. The daemon checks again at its start that the
+  installation is still empty, and restores nothing if it is not.
+
+Accounts and file remotes that you removed since are listed again, without their credential. MCP
+servers and skills of the catalog that you removed since are listed again, unapproved or off. `--keep-access` restores the backup's sign-ins, tokens and rights instead; approvals, jobs,
+merge queues and runner pools are held all the same.
+
+Without the database in place, nothing can tell what was taken away since: `restore` then says so.
+Every account, profile and file remote then comes back without its credential, so enter each again.
+It refuses a database that it cannot read until you pass `--discard-current`, and one that Vespiary
+moved away from. It refuses a backup with a `-wal` or `-journal` file beside it, and keeps the files
+of chat uploads in `files/web/`, whatever the backup says. The folders of jobs newer than the
+copy stay in `jobs/`, but the dashboard no longer lists those jobs
+([configuration.md](../configuration.md#janitor)). The files that removed people sent in the
+dashboard chat do not come back: they were deleted from `files/web/`, so back that folder up too if
+you need them.
 
 If you restore on another machine, the old daemon has to stay off. Two that hold the same
-[SSH connections to nodes](../cluster.md#a-primary-that-its-nodes-cannot-open) keep ending each other's.
+[SSH connections to nodes](../cluster.md#a-primary-that-its-nodes-cannot-open) keep ending each
+other's.
 
-The copy also brings back what was removed after it was made: people, passkeys, API tokens, and the
-credentials of Git accounts, Vespiary's and [people's own](../security.md#peoples-own-git-accounts).
-Remove them again, and delete at its host any token that must not work any more.
+### Moving between SQLite and PostgreSQL
+
+`vespiary store move <to>` copies the whole database into an empty one and switches `config.yaml` to
+it: from SQLite to PostgreSQL, back, or to another database of the same kind. Stop Vespiary first,
+with no job running (`vespiary nodes drain <id>` before you stop it, `undrain` after).
+
+For PostgreSQL on this machine, [set it up](#database) first, which makes an empty database for the
+daemon's user. As root:
+
+```sh
+vespiary install postgres --user vespiary
+systemctl stop vespiary.socket vespiary
+sudo -iu vespiary vespiary store move "postgres:///vespiary?host=/var/run/postgresql&user=vespiary" --check
+sudo -iu vespiary vespiary store move "postgres:///vespiary?host=/var/run/postgresql&user=vespiary"
+systemctl start vespiary.socket vespiary
+```
+
+Elsewhere, give `store move` the URL of an empty database that the daemon's role owns.
+
+`<to>` is `sqlite`, a path, a `postgres://` URL, or `env:NAME` or `file:/path` that holds one. A URL
+with a password comes from a file or a variable only. The role needs no rights but to own its
+database.
+
+- `--check` does all of it and keeps nothing: run it first.
+- The copy is compared table by table, and every encrypted value is opened once with the master key.
+  Any failure leaves both databases as they were.
+- If it is interrupted, by a power cut for example, run the same command again, or
+  `vespiary store undo`. Until then at most one of the two databases starts.
+- PostgreSQL cannot store NUL or half a character. Such text is cleaned and listed; in a hash, a
+  token, an encrypted value or the audit log it stops the move.
+- The old database stays. A SQLite file is renamed to `vespiary.db.moved-<time>` and a note takes
+  its place; a PostgreSQL database is marked. Vespiary of any version refuses to start on either,
+  so it does not bring old tokens back. `vespiary doctor` names the old files. Delete them when you
+  no longer need them.
+- `vespiary store undo` goes back, as long as Vespiary has not run on the new database. Later, move
+  back the same way, with `--replace-old` to empty a PostgreSQL database that was moved away from.
+- Where the environment names the store (`VESPIARY_STORE_URL`), as in containers, or `config.yaml`
+  is not the daemon user's file, the command says what to set instead.
+- Nodes that share one PostgreSQL database (`member` mode) must be stopped, then pass
+  `--members-stopped` and set the new database on each.
 
 ## Upgrades
 
 If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+If the machine has Node.js 24, first [move to Node.js 26](../updates.md#move-to-nodejs-26).
 
-Back up the database, key and configuration first as in [Backups](#backups). Use `pg_dump` for
-PostgreSQL. For SQLite use `vespiary backup`, since the running daemon owns the database files.
+Back up the database, key and configuration first as in [Backups](#backups), with `vespiary backup`.
 As root, install the new release's tarball as in [Install](#install), checked against its
 `SHA256SUMS` (from a clone of `main`: `git pull`, then pack and install it again). When the release
 changes the units, refresh them with your existing service options before restarting. These commands

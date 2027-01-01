@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
@@ -30,15 +30,16 @@ let rebuildsHome;
  * @param {string[]} roots - Private writable directories
  * @param {string[]} argv - Program and arguments
  * @param {'mount' | 'shared'} [mode] - How /proc is provided
- * @param {{ hidden?: string[], readOnly?: string[] }} [options] - Folders to
- * hide and metadata to protect inside writable roots
+ * @param {{ hidden?: string[], readOnly?: string[], path?: string }} [options]
+ * - Folders to hide, metadata to protect inside writable roots, and the PATH of
+ * the program
  * @returns {string[]} Bubblewrap arguments
  */
 export const restrictWrites = (
   roots,
   argv,
   mode = detectedProcMode ?? 'mount',
-  { hidden = [], readOnly = [] } = {}
+  { hidden = [], readOnly = [], path = '' } = {}
 ) => [
   '--die-with-parent',
   '--unshare-user',
@@ -52,10 +53,12 @@ export const restrictWrites = (
   '--dev',
   '/dev',
   ...(mode === 'mount' ? ['--proc', '/proc'] : ['--ro-bind', '/proc', '/proc']),
-  ...(rebuildsHome && roots.length > 0 ? rebuiltHome(roots[0]) : []),
+  ...(rebuildsHome && roots.length > 0
+    ? rebuiltHome(roots[0], [argv[0] ?? '', ...path.split(delimiter)])
+    : []),
   ...hidden.flatMap(dir => ['--tmpfs', dir]),
   ...roots.flatMap(root => ['--bind', root, root]),
-  ...readOnly.flatMap(path => ['--ro-bind', path, path]),
+  ...readOnly.flatMap(each => ['--ro-bind', each, each]),
   '--',
   ...argv,
 ];
@@ -63,7 +66,7 @@ export const restrictWrites = (
 /**
  * Folders with sockets of programs that start others for whoever asks: the
  * user's service manager and session bus, the system bus, tmux, the agent
- * launcher, the signer and the daemon. A read-only file system does not stop
+ * launcher, the signer, PostgreSQL and the daemon. A read-only file system does not stop
  * anybody from connecting to one.
  *
  * @param {string} run - The folder of the daemon's own socket
@@ -77,6 +80,10 @@ export const socketFolders = async (run, env) => {
     '/run/user',
     '/run/dbus',
     '/run/vespiary-agent',
+    // The machine's PostgreSQL, and in a container the file with the password
+    // of the database.
+    '/run/postgresql',
+    '/run/vespiary-db',
     '/run/vespiary-signer',
     join(env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid?.()}`),
     run,
@@ -180,7 +187,7 @@ export const sandboxedCommand = async (
       roots,
       [invocation.command, ...invocation.args],
       mode,
-      { hidden, readOnly }
+      { hidden, readOnly, path: env.PATH }
     ),
   };
 };

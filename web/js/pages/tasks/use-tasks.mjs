@@ -110,26 +110,31 @@ const readTasks = async (params, known, signal) => {
 
 /**
  * The page of tasks the URL asks for, read again after events of jobs and
- * merge queues, and while a slow Git host still tells about its issues.
+ * merge queues, and while a slow Git host still tells about its issues. On the
+ * Planned tab only the counts of the other tabs are read.
  *
  * @param {TaskFilters} filters - The tab and the filters
  * @returns {{ data: any; error: Error | null; loading: boolean; reload: () => Promise<void>; replace: (value: any) => void; offset: number; size: number; anchor: any; footer: any; }} The page of tasks with its loading state.
  */
 export const useTasks = ({ state, project, q }) => {
   const { size, offset } = readPage(location.value.query);
+  const counting = state === 'planned';
   const params = new URLSearchParams({
-    ...(state !== 'all' && { state }),
+    ...(state !== 'all' && !counting && { state }),
     ...(project && { project }),
     ...(q && { q }),
-    limit: String(size),
-    offset: String(offset),
+    limit: String(counting ? 1 : size),
+    offset: String(counting ? 0 : offset),
   }).toString();
   const known = useRef(
     /** @type {Known} */ ({ params: '', issues: new Map() })
   );
   const resource = useResource(
-    signal => readTasks(params, known, signal),
-    [params],
+    signal =>
+      counting
+        ? api.get(`/tasks?${params}&titles=0`, { signal })
+        : readTasks(params, known, signal),
+    [params, counting],
     { events: ['job.*', 'queue.*', 'merge.updated'] }
   );
   const { data, reload } = resource;
@@ -140,5 +145,5 @@ export const useTasks = ({ state, project, q }) => {
     }
   }, [data]);
 
-  return { ...resource, ...usePagination(data?.total) };
+  return { ...resource, ...usePagination(counting ? undefined : data?.total) };
 };

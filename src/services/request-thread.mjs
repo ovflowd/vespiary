@@ -6,6 +6,9 @@ import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
+import { LATE_NOTE, PRIVATE_DECISION, RESTORED } from './constants.mjs';
+import { NOTE_CHOICE } from './decision-input.mjs';
+import { aadOf, sealWhen } from './private-text.mjs';
 import {
   isFollowUp,
   MISSED,
@@ -54,6 +57,11 @@ const replyTarget = (row, id, options) => {
   if (options.agentOnly && row.waiting_on === 'human') {
     throw forbidden('a human must answer this request');
   }
+  if (options.agentOnly && row.escalation_reason === PRIVATE_DECISION) {
+    throw forbidden(
+      'a human must decide this: ask with request_escalate in your own words, without quoting the private chat'
+    );
+  }
   if (row.status !== 'open') {
     throw conflict(
       'the request is closed. An admin or orchestrator can reopen it before you reply'
@@ -61,6 +69,17 @@ const replyTarget = (row, id, options) => {
   }
   return row;
 };
+
+/** A second reply, sent before the orchestrator read the first, counts too.
+ *
+ * @param {Row} row - Locked thread
+ * @param {{agentOnly?:boolean}} options - Reply restrictions
+ * @returns {boolean} Whether a person answers what the orchestrator handed them */
+const answersHandOff = (row, { agentOnly }) =>
+  agentOnly === false &&
+  row.kind !== 'approval' &&
+  Boolean(row.escalation_reason) &&
+  ![LATE_NOTE, PRIVATE_DECISION, RESTORED].includes(row.escalation_reason);
 
 /**
  * Retain the reply's scope after job pruning. A stale job id fails closed.
@@ -121,9 +140,12 @@ const moveThread = async (store, row, options, { now, own, returned }) => {
       : [now, row.id]
   );
   if (returned) {
+    // A private chat that a restore held waited for a person, so it stays
+    // theirs to decide, as when one is reopened.
+    const held = row.chat_kind === 'dm' && row.escalation_reason === RESTORED;
     await store.run(
-      "UPDATE requests SET waiting_on = 'agent', revision = revision + 1, wake_at = NULL, stale_at = NULL WHERE id = ?",
-      [row.id]
+      "UPDATE requests SET waiting_on = 'agent', revision = revision + 1, wake_at = NULL, stale_at = NULL, escalation_reason = ? WHERE id = ?",
+      [held ? PRIVATE_DECISION : row.escalation_reason, row.id]
     );
   }
 };
@@ -194,11 +216,17 @@ export const reply = async (deps, id, text, options) => {
     const sentAt = own ? NEVER_SENT : null;
     const now = await replyTime(deps, id);
 
-    await store.run(
-      'INSERT INTO replies (id, request_id, text, by, at, project_id, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [replyId, id, body, options.by, now, projectId, sentAt]
+    const columns = sealWhen(
+      deps,
+      row.chat_kind === 'dm',
+      body,
+      aadOf.reply(replyId, id)
     );
-    const returned = own && !closing;
+    await store.run(
+      'INSERT INTO replies (id, request_id, text, text_sealed, by, at, project_id, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [replyId, id, ...columns, options.by, now, projectId, sentAt]
+    );
+    const returned = !closing && (own || answersHandOff(row, options));
     await moveThread(store, row, options, { now, own, returned });
     if (own && !closing) {
       await showInChat(deps, row, body);
@@ -241,7 +269,7 @@ export const settleRequest = async (
   { by, choice } = { by: 'Vespiary' }
 ) => {
   const request = await deps.store.get(
-    `SELECT r.id, a.summary FROM requests r JOIN approvals a ON r.approval_ref = a.ref
+    `SELECT r.id, r.chat_kind, a.summary FROM requests r JOIN approvals a ON r.approval_ref = a.ref
      WHERE a.ref = ? AND r.status = 'open'`,
     [ref]
   );
@@ -257,10 +285,17 @@ export const settleRequest = async (
     return;
   }
   const decision = state === 'approved' ? 'Yes' : 'No';
+  // The orchestrator may not answer a private question it asked an owner about,
+  // so their note is the answer.
+  const written =
+    request.chat_kind === 'dm' && choice?.option === NOTE_CHOICE
+      ? choice.note
+      : undefined;
   await reply(
     deps,
     request.id,
-    `${choice?.option ?? decision}. Approval ${ref} ${state}.\n${request.summary}`,
+    written ??
+      `${choice?.option ?? decision}. Approval ${ref} ${state}.\n${request.summary}`,
     {
       by,
       close: true,

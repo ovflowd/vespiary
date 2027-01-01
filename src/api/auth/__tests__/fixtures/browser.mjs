@@ -8,7 +8,7 @@
  * carry the page's Origin, as fetch() does for every non-GET request.
  * @param {string} daemonUrl  http://127.0.0.1:<port>
  * @param {{ origin?: string }} [options]
- * @returns {{ base: string, origin: string, jar: Map<string, string>, setCookies: string[], fetch: BrowserFetch, json: BrowserJson }}
+ * @returns {{ base: string, origin: string, jar: Map<string, string>, setCookies: string[], key: string | null, headers: () => Record<string, string>, fetch: BrowserFetch, json: BrowserJson }}
  */
 export function createBrowser(daemonUrl, options = {}) {
   const base = daemonUrl.replace('127.0.0.1', 'localhost');
@@ -23,6 +23,19 @@ export function createBrowser(daemonUrl, options = {}) {
     origin,
     jar,
     setCookies,
+    /** The page's key, as the last answer that set the cookie gave it. */
+    key: /** @type {string | null} */ (null),
+    /** @returns {Record<string, string>} What the page sends to be known */
+    headers() {
+      if (jar.size === 0) {
+        return {};
+      }
+
+      return {
+        cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
+        ...(this.key && { 'x-vespiary-key': this.key }),
+      };
+    },
     /**
      * @param {string} path
      * @param
@@ -33,23 +46,19 @@ export function createBrowser(daemonUrl, options = {}) {
     async fetch(path, init = {}) {
       const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
       /** @type {Record<string, string>} */
-      const headers = { ...init.headers };
+      const headers = { ...this.headers(), ...init.headers };
       if (method !== 'GET' && method !== 'HEAD' && !('origin' in headers)) {
         headers.origin = origin;
       }
       if (init.body !== undefined) {
         headers['content-type'] = 'application/json';
       }
-      if (jar.size > 0) {
-        headers.cookie = [...jar]
-          .map(([name, value]) => `${name}=${value}`)
-          .join('; ');
-      }
       const response = await fetch(`${base}${path}`, {
         method,
         headers,
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
       });
+      this.key = response.headers.get('x-vespiary-key') ?? this.key;
       for (const line of response.headers.getSetCookie()) {
         setCookies.push(line);
         const [pair = ''] = line.split(';');

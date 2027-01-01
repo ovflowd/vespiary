@@ -11,7 +11,8 @@
 [Unit]
 Description=Vespiary agent orchestrator
 Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
-After=network-online.target
+# postgresql.service only where it is installed: the store may be there.
+After=network-online.target postgresql.service
 Wants=network-online.target
 # vespiary.socket holds the API address, so it stays bound while the daemon restarts.
 Requires=vespiary.socket

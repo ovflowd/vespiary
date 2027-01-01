@@ -47,6 +47,18 @@ export const SESSION_COOKIE = '__Host-vsp_session';
  */
 export const SESSION_COOKIE_INSECURE = 'vsp_session';
 
+/**
+ * What a dashboard page sends beside the cookie, which every port of the host
+ * name receives. An answer that sets the cookie carries it, with the one for
+ * the addresses a browser loads by itself (`?view=`, see `sessionProof`).
+ */
+export const PAGE_KEY_HEADER = 'x-vespiary-key';
+export const VIEW_KEY_HEADER = 'x-vespiary-view';
+
+/** The live socket's subprotocol, and how a page's key goes along with it. */
+export const LIVE_PROTOCOL = 'vespiary';
+export const LIVE_KEY_PROTOCOL = 'vespiary.key.';
+
 export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export const BODY_LIMIT = 1024 * 1024;
@@ -238,3 +250,116 @@ export const BASIC_AUTH_PREFIX = /^Basic\s/i;
 /** Bound the time and concurrent lookups used to refresh issues on a job page. */
 export const ISSUE_PAGE_TIMEOUT_MS = 2000;
 export const ISSUE_PAGE_CONCURRENCY = 4;
+
+/**
+ * The GET routes that read in line with the writes, as every other method
+ * does. The rest read what is saved, on a SQLite store also while a change is
+ * under way (`readForPage`). A route belongs here when what it read decides
+ * something: it writes or acts on it, or whoever asked does. A write
+ * that happens only if the value it read is still there needs no line:
+ * `/notifications` dates its notices with `kv.compareAndSet`.
+ *
+ * @type {ReadonlySet<string>}
+ */
+export const IN_LINE_GETS = new Set([
+  // Says whether the daemon can save, too.
+  '/readyz',
+
+  // Ways in: sessions that are renewed, codes, invites and consent.
+  '/oauth/authorize',
+  '/api/v1/auth/state',
+  '/api/v1/auth/profile',
+  '/api/v1/auth/invites',
+  '/api/v1/auth/passkeys',
+  '/api/v1/auth/sessions',
+  '/api/v1/messaging/channels/:id/qr',
+  '/api/v1/login-sessions/:id',
+
+  // They stay open. An event between their read and their subscription would
+  // be lost, and an access that ended then would go on.
+  '/api/v1/live',
+  '/api/v1/events',
+  '/api/v1/audit/stream',
+  '/api/v1/orchestrator/pane/stream',
+  '/api/v1/orchestrators/:id/pane/stream',
+
+  // Shown only if no private chat of somebody else is in it.
+  '/api/v1/orchestrator/pane',
+  '/api/v1/orchestrators/:id/pane',
+  '/api/v1/orchestrator/messages',
+  '/api/v1/orchestrators/:id/messages',
+
+  // Everything there is, after a passkey.
+  '/api/v1/backup',
+  '/api/v1/backups/:id/file',
+
+  // Another process acts on the answer: a node, or the gate.
+  '/api/v1/cluster/info',
+  '/api/v1/cluster/leased',
+  '/api/v1/security/gate',
+
+  // They reach another machine with stored rights or logins, and note it.
+  '/api/v1/nodes/:id/files',
+  '/api/v1/nodes/:id/files/ls',
+  '/api/v1/nodes/:id/files/stat',
+  '/api/v1/nodes/:id/files/content',
+  '/api/v1/sources/git/:account/repos',
+  '/api/v1/sources/git/:account/branches',
+  '/api/v1/sources/remotes/:id/browse',
+]);
+
+/**
+ * The pages whose reads may be answered from the store's read cache, for a
+ * signed-in browser. A route belongs here when it only shows something. Which
+ * tables are kept is the store's to say (`CACHED_TABLES`), so a page may also
+ * read rights or approvals: those always come from the database.
+ *
+ * @type {ReadonlySet<string>}
+ */
+export const CACHED_GETS = new Set([
+  '/api/v1/metrics/overview',
+  '/api/v1/status',
+  '/api/v1/notifications',
+  '/api/v1/approvals',
+  '/api/v1/board',
+  '/api/v1/capacity',
+  '/api/v1/followups',
+  '/api/v1/jobs',
+  '/api/v1/jobs/:id',
+  '/api/v1/jobs/:id/comments',
+  '/api/v1/jobs/:id/output',
+  '/api/v1/jobs/:id/result',
+  '/api/v1/jobs/:id/samples',
+  '/api/v1/jobs/:id/usage',
+  '/api/v1/merge-queue',
+  '/api/v1/nodes',
+  '/api/v1/nodes/:id',
+  '/api/v1/nodes/:id/samples',
+  '/api/v1/projects',
+  '/api/v1/projects/:id',
+  '/api/v1/projects/:id/checks',
+  '/api/v1/queue',
+  '/api/v1/review/metrics',
+  '/api/v1/tasks',
+  '/api/v1/usage',
+  '/api/v1/usage/limits',
+]);
+
+/**
+ * The page cache (`page-cache.mjs`). A page is kept only when computing it took
+ * this long, so a small install never sees old numbers.
+ */
+export const PAGE_CACHE_SLOW_MS = 15;
+
+/** How old a kept page may be and be answered as it is. */
+export const PAGE_CACHE_FRESH_MS = 30_000;
+
+/**
+ * How old it may be and still be answered, while it is computed again. An older
+ * one makes the caller wait.
+ */
+export const PAGE_CACHE_STALE_MS = 5 * 60_000;
+
+/** How many pages are kept, and the largest one, in bytes. */
+export const PAGE_CACHE_ENTRIES = 100;
+export const PAGE_CACHE_MAX_BYTES = 1_000_000;

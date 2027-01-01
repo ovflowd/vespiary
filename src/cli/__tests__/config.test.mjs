@@ -363,7 +363,7 @@ describe('swarm and orchestrator settings', () => {
       convergence: 'converge',
       softLimit: 4,
       autoShipWhenTriaged: false,
-      autoCleanUp: false,
+      autoCleanUp: true,
     });
     const badProvider = await fails(['swarm', 'use', 'gemini']);
     assert.match(badProvider, /unknown provider/);
@@ -505,6 +505,13 @@ describe('messaging', () => {
     assert.equal(disabled, 0);
     await ok(['messaging', 'progress', 'verbose', '--brief', 'off']);
     await ok(['messaging', 'approvals', '--timeout', '15m', '--in-dm', 'on']);
+    const kinds = ['messaging', 'approvals', '--in-dm-kinds'];
+    await ok([...kinds, 'commands, tools']);
+    const limited = await setting('messaging.approvals.inDmKinds');
+    assert.deepEqual(limited, ['commands', 'tools']);
+    await ok([...kinds, 'all']);
+    const lifted = await setting('messaging');
+    assert.equal(lifted.approvals.inDmKinds, undefined);
     await ok([
       'messaging',
       'voice',

@@ -136,6 +136,8 @@ export const bootstrapFileSchema = z.strictObject({
       // SQLite only. On a slow disk, FULL's fsync per commit blocks the event
       // loop and a satellite misses its tunnel pings.
       synchronous: z.enum(SQLITE_SYNCHRONOUS).default('FULL'),
+      // Whether the dashboard's pages may be answered from memory.
+      cache: z.boolean().default(true),
     })
     .prefault({}),
   cluster: clusterSchema,

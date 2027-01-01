@@ -5,10 +5,13 @@ import { scrubError } from '#core/scrub.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { hunkJob } from '#git/queue/repair-policy.mjs';
 import { mainModel } from '#providers/usage.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
+import { noteGate } from './completion-gate.mjs';
+import { noteRoom } from './disk-room.mjs';
 import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
   generatorFailure,
@@ -19,13 +22,14 @@ import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
 import { reportForged, beginFinishing, waitForEnd } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
 import { recordUsage } from './job-usage.mjs';
-import { named } from './landing-rule.mjs';
+import { noteWrapperEnd } from './launch-breaker.mjs';
 import { resumeWork } from './launch.mjs';
 import { stopLeft } from './leftovers.mjs';
 import { checkTarget } from './moved-target.mjs';
 import { bestEffort } from './runtime.mjs';
 import {
   alert,
+  warnConflicts,
   deliverBranch,
   PendingPush,
   saveBranch,
@@ -174,12 +178,10 @@ const recordMetadata = (item, status, metadata) => {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.checkRuns = status.checkRuns;
+  metadata.testedContent = item.state.workspace?.testedContent;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
-  metadata.gatePassed = status.gatePassed ?? false;
-  if (status.gatePassed !== undefined) {
-    metadata.gateChecks = job.jobChecks ? 'jobChecks' : 'checks';
-  }
+  noteGate(job, status, metadata);
 };
 
 /** Preserve the highest measurement from the wrapper and the monitor.
@@ -264,20 +266,13 @@ const succeed = async (runtime, item, { status, metadata }) => {
         ...usage,
         retryable: false,
         ...failure,
+        checkRuns: status.checkRuns,
         exitCode: 0,
         memory: completedMemory(item, status),
       })
     );
   }
-  const conflicts = target.moved?.targetConflicts;
-  if (conflicts) {
-    await alert(
-      runtime,
-      item.id,
-      `The work is finished, but its branch conflicts with the target in ${named(conflicts)}.`,
-      'branch.conflict'
-    );
-  }
+  await warnConflicts(runtime, item, target.moved?.targetConflicts);
   metadata.gateCommit =
     metadata.gatePassed === true ? metadata.commit : undefined;
   await deliverBranch(runtime, item, metadata);
@@ -318,6 +313,16 @@ const finishFailed = async (runtime, item, { error, metadata }) => {
   if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
     const err = scrubError(error);
     runtime.log.error({ jobId: item.id, err }, 'finishing a job failed');
+
+    return;
+  }
+
+  // An earlier try can have recorded the result, and the network lost the
+  // answer. A satellite cannot tell.
+  const { jobs } = runtime.ctx.services;
+  const job = await jobs.get(item.id).catch(() => null);
+  if (job?.state === 'succeeded') {
+    runtime.log.info({ jobId: item.id }, 'the result was recorded before');
 
     return;
   }
@@ -379,7 +384,8 @@ const conclude = async (runtime, item, { status, metadata }) => {
 
 /**
  * Leaves a job that ended as it is, with its lease, until Git runs in its
- * sandbox again. The monitor asks again, and takes it for no job that hangs.
+ * sandbox or the database answers again. The monitor asks again, and takes it
+ * for no job that hangs.
  * That can take long and nothing of the job runs any more, so its token and its
  * copy of a login end here. A login that cannot be returned now, as on a full
  * disk, stays until the job is finished.
@@ -392,7 +398,7 @@ const putOff = async (runtime, item) => {
   if (!item.waitsForGit) {
     await bestEffort(
       runtime,
-      { what: 'end the access of a job that waits for Git', jobId: item.id },
+      { what: 'end the access of a job that waits', jobId: item.id },
       async () => {
         const { tokenId } = item.state;
         if (tokenId) {
@@ -418,8 +424,8 @@ const putOff = async (runtime, item) => {
 };
 
 /**
- * A push that waits for a credential is tried again later. Anything else waits
- * only while the sandbox cannot take it.
+ * A push that waits is tried again later, and so is all that the database was
+ * away for. Anything else waits only while the sandbox cannot take it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -428,7 +434,7 @@ const putOff = async (runtime, item) => {
  * @returns {Promise<boolean>} Whether finishing is put off
  */
 const waitsAfter = async (runtime, item, { error, started }) => {
-  if (error instanceof PendingPush) {
+  if (error instanceof PendingPush || isStoreAway(error)) {
     item.nextEndAt = started + CREDENTIAL_RETRY_MS;
 
     return true;
@@ -443,7 +449,8 @@ const waitsAfter = async (runtime, item, { error, started }) => {
  * isolated job was stopped: once nothing of it runs any more, record, repair,
  * commit, push, settle. A job whose result could not be recorded before the
  * daemon stopped stays on disk for the next start, and one that ended while Git
- * cannot run in its sandbox, as on a full disk, waits until it can.
+ * cannot run in its sandbox, as on a full disk, or while the database is away
+ * waits until it can be finished.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -462,6 +469,8 @@ export const finish = async (runtime, item) => {
     return;
   }
 
+  // Asked when it ended: room can free up while it waits to be finished.
+  await noteRoom(runtime, item);
   const started = runtime.ctx.clock.now();
   if (started < (item.nextEndAt ?? 0)) {
     item.finishing = false;
@@ -483,6 +492,7 @@ export const finish = async (runtime, item) => {
   try {
     const status = await readStatus(runtime.paths, item);
     await reportForged(runtime, item);
+    await noteWrapperEnd(runtime, item, status);
     // Keep the wrapper status and lease if even the retry store fails.
     recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);

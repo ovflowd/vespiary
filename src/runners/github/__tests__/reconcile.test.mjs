@@ -270,6 +270,22 @@ describe('GitHub Actions runner pools', () => {
     assert.ok(fake.calls.every(call => call.auth === `Bearer ${TOKEN}`));
   });
 
+  it('asks GitHub nothing for a pool that a restore holds, until somebody starts it', async () => {
+    const pool = await addRunning();
+    await t.store.run(
+      "UPDATE runner_pools SET desired = 'stopped', status = ? WHERE id = ?",
+      ['{"held":true}', pool.id]
+    );
+
+    await tick();
+    const held = fake.calls.length;
+    await t.services.runners.setDesired(pool.id, { desired: 'running' });
+    await tick();
+
+    assert.equal(held, 0);
+    assert.ok(fake.calls.length > 0);
+  });
+
   it('registers with a git account instead of a credential of its own, and keeps the account while a pool uses it', async () => {
     const account = await t.services.git.createAccount({
       label: 'acme-ci',

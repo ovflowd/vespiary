@@ -27,6 +27,7 @@ export const GROUP_OPERATIONS = [
     method: 'POST',
     path: `${V1}/groups`,
     id: 'createGroup',
+    noToken: true,
     tag: 'People',
     summary: 'Make a group',
     roles: ADMIN,
@@ -37,6 +38,7 @@ export const GROUP_OPERATIONS = [
     method: 'PATCH',
     path: `${V1}/groups/:id`,
     id: 'updateGroup',
+    noToken: true,
     tag: 'People',
     summary: 'Change a group',
     description:
@@ -49,6 +51,7 @@ export const GROUP_OPERATIONS = [
     method: 'DELETE',
     path: `${V1}/groups/:id`,
     id: 'deleteGroup',
+    noToken: true,
     tag: 'People',
     summary: 'Delete a group',
     description:

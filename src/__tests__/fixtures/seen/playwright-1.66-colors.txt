@@ -1,0 +1,330 @@
+
+[2mRunning [22m16[2m tests using [22m1[2m worker[22m
+
+  [32m✓[39m  [2m 1 [22m[phone] › red/cart.spec.mjs:3:3 › cart › is empty[2m (0ms)[22m
+  [31m✘[39m  [2m 2 [22m[31m[phone] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount[39m[2m (3ms)[22m
+  [31m✘[39m  [2m 3 [22m[31m[phone] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount[39m[33m (retry #1)[39m[2m (4ms)[22m
+  [31m✘[39m  [2m 4 [22m[31m[phone] › red/cart.spec.mjs:6:5 › cart › totals › comes back[39m[2m (3ms)[22m
+  [32m✓[39m  [2m 5 [22m[phone] › red/cart.spec.mjs:6:5 › cart › totals › comes back[33m (retry #1)[39m[2m (2ms)[22m
+  [31m✘[39m  [2m 6 [22m[31m[phone] › red/cart.spec.mjs:7:5 › cart › totals › gives up[39m[2m (0ms)[22m
+  [32m-[39m  [2m 7 [22m[36m[phone] › red/cart.spec.mjs:7:5 › cart › totals › gives up[39m[33m (retry #1)[39m
+  [32m-[39m  [2m 8 [22m[36m[phone] › red/cart.spec.mjs:12:8 › cart › is shared[39m
+  [31m✘[39m  [2m 9 [22m[31m[phone] › red/cart.spec.mjs:14:1 › sends @mail[39m[2m (2ms)[22m
+  [31m✘[39m  [2m10 [22m[31m[phone] › red/cart.spec.mjs:14:1 › sends @mail[39m[33m (retry #1)[39m[2m (3ms)[22m
+  [31m✘[39m  [2m11 [22m[31m[phone] › red/mail.spec.mjs:3:1 › sends[39m[2m (1ms)[22m
+  [32m-[39m  [2m12 [22m[36m[phone] › red/mail.spec.mjs:6:1 › is told[39m
+  [31m✘[39m  [2m13 [22m[31m[phone] › red/mail.spec.mjs:3:1 › sends[39m[33m (retry #1)[39m[2m (1ms)[22m
+  [32m-[39m  [2m14 [22m[36m[phone] › red/mail.spec.mjs:6:1 › is told[39m[33m (retry #1)[39m
+  [32m✓[39m  [2m15 [22m[desk top] › red/cart.spec.mjs:3:3 › cart › is empty[2m (0ms)[22m
+  [31m✘[39m  [2m16 [22m[31m[desk top] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount[39m[2m (3ms)[22m
+  [31m✘[39m  [2m17 [22m[31m[desk top] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount[39m[33m (retry #1)[39m[2m (4ms)[22m
+  [31m✘[39m  [2m18 [22m[31m[desk top] › red/cart.spec.mjs:6:5 › cart › totals › comes back[39m[2m (3ms)[22m
+  [32m✓[39m  [2m19 [22m[desk top] › red/cart.spec.mjs:6:5 › cart › totals › comes back[33m (retry #1)[39m[2m (2ms)[22m
+  [31m✘[39m  [2m20 [22m[31m[desk top] › red/cart.spec.mjs:7:5 › cart › totals › gives up[39m[2m (0ms)[22m
+  [32m-[39m  [2m21 [22m[36m[desk top] › red/cart.spec.mjs:7:5 › cart › totals › gives up[39m[33m (retry #1)[39m
+  [32m-[39m  [2m22 [22m[36m[desk top] › red/cart.spec.mjs:12:8 › cart › is shared[39m
+  [31m✘[39m  [2m23 [22m[31m[desk top] › red/cart.spec.mjs:14:1 › sends @mail[39m[2m (2ms)[22m
+  [31m✘[39m  [2m24 [22m[31m[desk top] › red/cart.spec.mjs:14:1 › sends @mail[39m[33m (retry #1)[39m[2m (3ms)[22m
+  [31m✘[39m  [2m25 [22m[31m[desk top] › red/mail.spec.mjs:3:1 › sends[39m[2m (1ms)[22m
+  [32m-[39m  [2m26 [22m[36m[desk top] › red/mail.spec.mjs:6:1 › is told[39m
+  [31m✘[39m  [2m27 [22m[31m[desk top] › red/mail.spec.mjs:3:1 › sends[39m[33m (retry #1)[39m[2m (1ms)[22m
+  [32m-[39m  [2m28 [22m[36m[desk top] › red/mail.spec.mjs:6:1 › is told[39m[33m (retry #1)[39m
+
+
+[31m  1) [phone] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount [2m──────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  Object {[22m
+    [32m-   "off": 2,[39m
+    [31m+   "off": 1,[39m
+    [2m  }[22m
+
+     [90m 3 |[39m   test([32m'is empty'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 4 |[39m   test[33m.[39mdescribe([32m'totals'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 5 |[39m     test([32m'shows the discount'[39m[33m,[39m () [33m=>[39m expect({ off[33m:[39m [35m1[39m })[33m.[39mtoEqual({ off[33m:[39m [35m2[39m }))[33m;[39m
+     [90m   |[39m                                                         [31m[1m^[22m[39m
+     [90m 6 |[39m     test([32m'comes back'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m expect(retry)[33m.[39mtoBe([35m1[39m))[33m;[39m
+     [90m 7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m 8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:5:57[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-shows-the-discount-phone/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  Object {[22m
+    [32m-   "off": 2,[39m
+    [31m+   "off": 1,[39m
+    [2m  }[22m
+
+     [90m 3 |[39m   test([32m'is empty'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 4 |[39m   test[33m.[39mdescribe([32m'totals'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 5 |[39m     test([32m'shows the discount'[39m[33m,[39m () [33m=>[39m expect({ off[33m:[39m [35m1[39m })[33m.[39mtoEqual({ off[33m:[39m [35m2[39m }))[33m;[39m
+     [90m   |[39m                                                         [31m[1m^[22m[39m
+     [90m 6 |[39m     test([32m'comes back'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m expect(retry)[33m.[39mtoBe([35m1[39m))[33m;[39m
+     [90m 7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m 8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:5:57[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-shows-the-discount-phone-retry1/error-context.md[22m
+
+[31m  2) [phone] › red/cart.spec.mjs:14:1 › sends @mail [2m────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+
+     [90m 12 |[39m   test[33m.[39mskip([32m'is shared'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 13 |[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 14 |[39m test([32m'sends'[39m[33m,[39m { tag[33m:[39m [32m'@mail'[39m }[33m,[39m () [33m=>[39m expect([35m1[39m)[33m.[39mtoBe([35m2[39m))[33m;[39m
+     [90m    |[39m                                                 [31m[1m^[22m[39m
+     [90m 15 |[39m
+    [2m    at /work/shop/red/cart.spec.mjs:14:49[22m
+
+[2m    Error Context: test-results/red-cart-sends-phone/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+
+     [90m 12 |[39m   test[33m.[39mskip([32m'is shared'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 13 |[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 14 |[39m test([32m'sends'[39m[33m,[39m { tag[33m:[39m [32m'@mail'[39m }[33m,[39m () [33m=>[39m expect([35m1[39m)[33m.[39mtoBe([35m2[39m))[33m;[39m
+     [90m    |[39m                                                 [31m[1m^[22m[39m
+     [90m 15 |[39m
+    [2m    at /work/shop/red/cart.spec.mjs:14:49[22m
+
+[2m    Error Context: test-results/red-cart-sends-phone-retry1/error-context.md[22m
+
+[31m  3) [phone] › red/mail.spec.mjs:3:1 › sends [2m───────────────────────────────────────────────────────[22m[39m
+
+    Error: no mail
+
+     [90m 2 |[39m test[33m.[39mdescribe[33m.[39mconfigure({ mode[33m:[39m [32m'serial'[39m })[33m;[39m
+     [90m 3 |[39m test([32m'sends'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 4 |[39m   [36mthrow[39m [36mnew[39m [33mError[39m([32m'no mail'[39m)[33m;[39m
+     [90m   |[39m         [31m[1m^[22m[39m
+     [90m 5 |[39m })[33m;[39m
+     [90m 6 |[39m test([32m'is told'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 7 |[39m
+    [2m    at /work/shop/red/mail.spec.mjs:4:9[22m
+
+[2m    Error Context: test-results/red-mail-sends-phone/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: no mail
+
+     [90m 2 |[39m test[33m.[39mdescribe[33m.[39mconfigure({ mode[33m:[39m [32m'serial'[39m })[33m;[39m
+     [90m 3 |[39m test([32m'sends'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 4 |[39m   [36mthrow[39m [36mnew[39m [33mError[39m([32m'no mail'[39m)[33m;[39m
+     [90m   |[39m         [31m[1m^[22m[39m
+     [90m 5 |[39m })[33m;[39m
+     [90m 6 |[39m test([32m'is told'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 7 |[39m
+    [2m    at /work/shop/red/mail.spec.mjs:4:9[22m
+
+[2m    Error Context: test-results/red-mail-sends-phone-retry1/error-context.md[22m
+
+[31m  4) [desk top] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount [2m───────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  Object {[22m
+    [32m-   "off": 2,[39m
+    [31m+   "off": 1,[39m
+    [2m  }[22m
+
+     [90m 3 |[39m   test([32m'is empty'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 4 |[39m   test[33m.[39mdescribe([32m'totals'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 5 |[39m     test([32m'shows the discount'[39m[33m,[39m () [33m=>[39m expect({ off[33m:[39m [35m1[39m })[33m.[39mtoEqual({ off[33m:[39m [35m2[39m }))[33m;[39m
+     [90m   |[39m                                                         [31m[1m^[22m[39m
+     [90m 6 |[39m     test([32m'comes back'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m expect(retry)[33m.[39mtoBe([35m1[39m))[33m;[39m
+     [90m 7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m 8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:5:57[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-shows-the-discount-desk-top/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  Object {[22m
+    [32m-   "off": 2,[39m
+    [31m+   "off": 1,[39m
+    [2m  }[22m
+
+     [90m 3 |[39m   test([32m'is empty'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 4 |[39m   test[33m.[39mdescribe([32m'totals'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 5 |[39m     test([32m'shows the discount'[39m[33m,[39m () [33m=>[39m expect({ off[33m:[39m [35m1[39m })[33m.[39mtoEqual({ off[33m:[39m [35m2[39m }))[33m;[39m
+     [90m   |[39m                                                         [31m[1m^[22m[39m
+     [90m 6 |[39m     test([32m'comes back'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m expect(retry)[33m.[39mtoBe([35m1[39m))[33m;[39m
+     [90m 7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m 8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:5:57[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-shows-the-discount-desk-top-retry1/error-context.md[22m
+
+[31m  5) [desk top] › red/cart.spec.mjs:14:1 › sends @mail [2m─────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+
+     [90m 12 |[39m   test[33m.[39mskip([32m'is shared'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 13 |[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 14 |[39m test([32m'sends'[39m[33m,[39m { tag[33m:[39m [32m'@mail'[39m }[33m,[39m () [33m=>[39m expect([35m1[39m)[33m.[39mtoBe([35m2[39m))[33m;[39m
+     [90m    |[39m                                                 [31m[1m^[22m[39m
+     [90m 15 |[39m
+    [2m    at /work/shop/red/cart.spec.mjs:14:49[22m
+
+[2m    Error Context: test-results/red-cart-sends-desk-top/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+
+     [90m 12 |[39m   test[33m.[39mskip([32m'is shared'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 13 |[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 14 |[39m test([32m'sends'[39m[33m,[39m { tag[33m:[39m [32m'@mail'[39m }[33m,[39m () [33m=>[39m expect([35m1[39m)[33m.[39mtoBe([35m2[39m))[33m;[39m
+     [90m    |[39m                                                 [31m[1m^[22m[39m
+     [90m 15 |[39m
+    [2m    at /work/shop/red/cart.spec.mjs:14:49[22m
+
+[2m    Error Context: test-results/red-cart-sends-desk-top-retry1/error-context.md[22m
+
+[31m  6) [desk top] › red/mail.spec.mjs:3:1 › sends [2m────────────────────────────────────────────────────[22m[39m
+
+    Error: no mail
+
+     [90m 2 |[39m test[33m.[39mdescribe[33m.[39mconfigure({ mode[33m:[39m [32m'serial'[39m })[33m;[39m
+     [90m 3 |[39m test([32m'sends'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 4 |[39m   [36mthrow[39m [36mnew[39m [33mError[39m([32m'no mail'[39m)[33m;[39m
+     [90m   |[39m         [31m[1m^[22m[39m
+     [90m 5 |[39m })[33m;[39m
+     [90m 6 |[39m test([32m'is told'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 7 |[39m
+    [2m    at /work/shop/red/mail.spec.mjs:4:9[22m
+
+[2m    Error Context: test-results/red-mail-sends-desk-top/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: no mail
+
+     [90m 2 |[39m test[33m.[39mdescribe[33m.[39mconfigure({ mode[33m:[39m [32m'serial'[39m })[33m;[39m
+     [90m 3 |[39m test([32m'sends'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 4 |[39m   [36mthrow[39m [36mnew[39m [33mError[39m([32m'no mail'[39m)[33m;[39m
+     [90m   |[39m         [31m[1m^[22m[39m
+     [90m 5 |[39m })[33m;[39m
+     [90m 6 |[39m test([32m'is told'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+     [90m 7 |[39m
+    [2m    at /work/shop/red/mail.spec.mjs:4:9[22m
+
+[2m    Error Context: test-results/red-mail-sends-desk-top-retry1/error-context.md[22m
+
+[31m  7) [phone] › red/cart.spec.mjs:6:5 › cart › totals › comes back [2m──────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m0[39m
+
+     [90m 4 |[39m   test[33m.[39mdescribe([32m'totals'[39m[33m,[39m () [33m=>[39m {
+     [90m 5 |[39m     test([32m'shows the discount'[39m[33m,[39m () [33m=>[39m expect({ off[33m:[39m [35m1[39m })[33m.[39mtoEqual({ off[33m:[39m [35m2[39m }))[33m;[39m
+    [31m[1m>[22m[39m[90m 6 |[39m     test([32m'comes back'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m expect(retry)[33m.[39mtoBe([35m1[39m))[33m;[39m
+     [90m   |[39m                                                         [31m[1m^[22m[39m
+     [90m 7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m 8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+     [90m 9 |[39m       [36mthrow[39m [36mnew[39m [33mError[39m([32m'once'[39m)[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:6:57[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-comes-back-phone/error-context.md[22m
+
+[31m  8) [phone] › red/cart.spec.mjs:7:5 › cart › totals › gives up [2m────────────────────────────────────[22m[39m
+
+    Error: once
+
+     [90m  7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m  8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m  9 |[39m       [36mthrow[39m [36mnew[39m [33mError[39m([32m'once'[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 10 |[39m     })[33m;[39m
+     [90m 11 |[39m   })[33m;[39m
+     [90m 12 |[39m   test[33m.[39mskip([32m'is shared'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:9:13[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-gives-up-phone/error-context.md[22m
+
+[31m  9) [desk top] › red/cart.spec.mjs:6:5 › cart › totals › comes back [2m───────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m0[39m
+
+     [90m 4 |[39m   test[33m.[39mdescribe([32m'totals'[39m[33m,[39m () [33m=>[39m {
+     [90m 5 |[39m     test([32m'shows the discount'[39m[33m,[39m () [33m=>[39m expect({ off[33m:[39m [35m1[39m })[33m.[39mtoEqual({ off[33m:[39m [35m2[39m }))[33m;[39m
+    [31m[1m>[22m[39m[90m 6 |[39m     test([32m'comes back'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m expect(retry)[33m.[39mtoBe([35m1[39m))[33m;[39m
+     [90m   |[39m                                                         [31m[1m^[22m[39m
+     [90m 7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m 8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+     [90m 9 |[39m       [36mthrow[39m [36mnew[39m [33mError[39m([32m'once'[39m)[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:6:57[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-comes-back-desk-top/error-context.md[22m
+
+[31m  10) [desk top] › red/cart.spec.mjs:7:5 › cart › totals › gives up [2m────────────────────────────────[22m[39m
+
+    Error: once
+
+     [90m  7 |[39m     test([32m'gives up'[39m[33m,[39m ({}[33m,[39m { retry }) [33m=>[39m {
+     [90m  8 |[39m       test[33m.[39mskip(retry [33m===[39m [35m1[39m[33m,[39m [32m'nobody is there'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m  9 |[39m       [36mthrow[39m [36mnew[39m [33mError[39m([32m'once'[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 10 |[39m     })[33m;[39m
+     [90m 11 |[39m   })[33m;[39m
+     [90m 12 |[39m   test[33m.[39mskip([32m'is shared'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+    [2m    at /work/shop/red/cart.spec.mjs:9:13[22m
+
+[2m    Error Context: test-results/red-cart-cart-totals-gives-up-desk-top/error-context.md[22m
+
+[31m  6 failed[39m
+[31m    [phone] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount [2m───────────────────────────[22m[39m
+[31m    [phone] › red/cart.spec.mjs:14:1 › sends @mail [2m─────────────────────────────────────────────────[22m[39m
+[31m    [phone] › red/mail.spec.mjs:3:1 › sends [2m────────────────────────────────────────────────────────[22m[39m
+[31m    [desk top] › red/cart.spec.mjs:5:5 › cart › totals › shows the discount [2m────────────────────────[22m[39m
+[31m    [desk top] › red/cart.spec.mjs:14:1 › sends @mail [2m──────────────────────────────────────────────[22m[39m
+[31m    [desk top] › red/mail.spec.mjs:3:1 › sends [2m─────────────────────────────────────────────────────[22m[39m
+[33m  4 flaky[39m
+[33m    [phone] › red/cart.spec.mjs:6:5 › cart › totals › comes back [2m───────────────────────────────────[22m[39m
+[33m    [phone] › red/cart.spec.mjs:7:5 › cart › totals › gives up [2m─────────────────────────────────────[22m[39m
+[33m    [desk top] › red/cart.spec.mjs:6:5 › cart › totals › comes back [2m────────────────────────────────[22m[39m
+[33m    [desk top] › red/cart.spec.mjs:7:5 › cart › totals › gives up [2m──────────────────────────────────[22m[39m
+[33m  2 skipped[39m
+[33m  2 did not run[39m
+[32m  2 passed[39m[2m (3.6s)[22m

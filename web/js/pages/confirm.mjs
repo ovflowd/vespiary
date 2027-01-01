@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Card } from '../components/ui/card.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
+import { authState } from '../lib/session.mjs';
 import { askConfirmation } from '../lib/sudo.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -17,7 +18,10 @@ export const ConfirmPage = () => {
   const [confirmed, setConfirmed] = useState(false);
   /** Opens the prompt. */
   const ask = async () => {
-    const answer = await askConfirmation('Go on with what sent you here');
+    const answer = await askConfirmation(
+      'Go on with what sent you here',
+      authState.peek()?.session?.confirmationMinutes
+    );
     setConfirmed(answer);
   };
 

@@ -64,7 +64,7 @@ const stateOf = data => {
  * @param {any} data - Host response
  * @returns {IssueItem|null} Visible record
  */
-const normalize = ({ repo, now }, { kind, key }, data) => {
+export const normalize = ({ repo, now }, { kind, key }, data) => {
   if (!data || data.confidential || data.internal === true) {
     return null;
   }
@@ -125,7 +125,7 @@ const labelsOf = labels =>
  * @param {string} key - Validated identifier
  * @returns {string} The API path, empty for the repository itself.
  */
-const pathFor = (repo, kind, key) => {
+export const pathFor = (repo, kind, key) => {
   if (kind === 'repo') {
     return '';
   }
@@ -149,7 +149,7 @@ const pathFor = (repo, kind, key) => {
  * @returns {Promise<IssueItem | null>} The normalized item, or null when the
  * reply is unusable.
  */
-const read = async (adapter, kind, key, comments = false) => {
+export const read = async (adapter, kind, key, comments = false) => {
   const { repo, request } = adapter;
   const path = pathFor(repo, kind, key);
   const data = await request(path);
@@ -332,7 +332,8 @@ const matches = (item, query, kind) =>
  * @param {IssueRepository} repo - Authorized project and account
  * @param {ForgeRequest} request - Repository-scoped HTTP
  * @param {()=>number} now - Clock
- * @returns {IssueProvider} Repository provider
+ * @returns {Omit<IssueProvider, 'listOpen'>} Repository provider, without the
+ * listing that `forge-list.mjs` adds
  */
 export const bindProvider = (repo, request, now) => {
   const adapter = { repo, request, now };

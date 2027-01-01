@@ -275,6 +275,43 @@ it('reviews the whole work when a fix only took in the target, and work that lan
   assert.equal(landed.baseUpdate, undefined);
 });
 
+it('starts a checked review at a commit of the target only', async t => {
+  const { source, manager } = await setup(t);
+  const repo = project(source);
+  const target = git(source, ['rev-parse', 'HEAD']);
+  const { root } = await manager.prepare(job('j_author'), repo);
+  const first = await commit(root, { first: 'one\n' });
+  const head = await commit(root, { second: 'two\n' });
+  /** @param {string} id - Review
+   * @param {string} reviewBase - Start it names
+   * @returns {Promise<Workspace>}
+   */
+  const check = (id, reviewBase) =>
+    manager.prepare(
+      job(id, {
+        kind: 'review',
+        mode: 'ro',
+        parentId: 'j_author',
+        baseRef: head,
+        metadata: {
+          reviewCommit: head,
+          reviewBase,
+          reviewBaseRef: 'main',
+          checkReviewBase: true,
+        },
+      }),
+      repo
+    );
+
+  const later = await check('j_later', first);
+  assert.deepEqual(later.reviewFiles, ['first', 'second']);
+  assert.ok(later.baseUpdate?.startsWith(`Use ${target} as the base`));
+
+  const known = await check('j_known', target);
+  assert.deepEqual(known.reviewFiles, ['first', 'second']);
+  assert.equal(known.baseUpdate, undefined);
+});
+
 it('names the newest target an agent merged itself as the base of its work', async t => {
   const { source, manager } = await setup(t);
   const repo = project(source);
@@ -340,3 +377,43 @@ for (const conflict of [false, true]) {
     assert.equal(result.testsOnlyFix, true);
   });
 }
+
+it('takes no reported start in place of the target it is checked against', async t => {
+  const { source, manager } = await setup(t);
+  const repo = {
+    ...project(source),
+    sourceKind: /** @type {const} */ ('git'),
+    source: `file://${source}`,
+  };
+  const target = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['tag', 'v1', target]);
+  const { root } = await manager.prepare(job('j_author'), repo);
+  const first = await commit(root, { first: 'one\n' });
+  const head = await commit(root, { second: 'two\n' });
+  git(root, ['push', '-q', source, 'HEAD:refs/heads/work']);
+
+  // However the primary wrote the target.
+  const named = ['main', 'refs/heads/main', 'origin/main', target, 'v1', null];
+  for (const [index, reviewBaseRef] of named.entries()) {
+    const review = await manager.prepare(
+      job(`j_review${index}`, {
+        kind: 'review',
+        mode: 'ro',
+        parentId: 'j_author',
+        baseRef: head,
+        metadata: {
+          reviewCommit: head,
+          reviewBase: first,
+          reviewBaseRef,
+          checkReviewBase: true,
+        },
+      }),
+      repo
+    );
+    assert.deepEqual(
+      review.reviewFiles,
+      ['first', 'second'],
+      String(reviewBaseRef)
+    );
+  }
+});

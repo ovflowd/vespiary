@@ -40,7 +40,8 @@ Standalone nodes and members elect a leader with a lease named `leader` in the s
 node always wins its own election, and satellites never lead.
 
 - The lease lasts 20 seconds, and the leader renews it every 5.
-- A leader that cannot renew for 10 seconds steps down. Its leader-only modules get 8 seconds to
+- A leader that cannot renew for 10 seconds steps down, except on SQLite, where no other node can
+  take the lead and a late renewal still counts. Its leader-only modules get 8 seconds to
   stop, so they are gone before the lease expires.
 - Another node takes the lease once it expires, so a failover takes 15 to 25 seconds.
 - A clean stop releases the lease, so a planned restart hands over at once.
@@ -83,8 +84,9 @@ for its Housekeeping, those buttons are disabled and the card says why; so is an
 
 ### Capacity
 
-A node runs at most its own `cluster.capacity` jobs at once (`init --capacity`,
-`VESPIARY_NODE_CAPACITY`), or `swarm.maxConcurrentJobs` from the settings it reads when its config
+A node runs at most as many jobs at once as
+[the gear on its card](capacity.md#set-a-nodes-limits) sets, else its own `cluster.capacity`
+(`init --capacity`, `VESPIARY_NODE_CAPACITY`), or `swarm.maxConcurrentJobs` from the settings it reads when its config
 sets none, less the [runner slots](runners.md) running on it. A node without `agents` runs none.
 Members share their settings; a satellite reads its own, not the primary's, and reports its limit
 in its heartbeat. `vespiary nodes ls`, `vespiary executor`, `vespiary providers` and
@@ -124,7 +126,9 @@ registers itself again the next time it starts.
 ### Housekeeping
 
 Each node runs its own janitor, which cleans up idle worktrees, old logs and job files (and, on the
-leader, old events, samples and audit rows) as its disk fills. A node's **Housekeeping** on the
+leader, old events, samples and audit rows) as its disk fills. Under pressure it also removes
+dependency and build folders from worktrees that stay, and a node with almost no room starts no jobs
+([disk space](configuration.md#disk-space)). A node's **Housekeeping** on the
 Nodes page, or `vespiary janitor report|run --node <id or name>`, shows its last pass (when, the
 disk level and use, what it freed or could free, and each action) and runs a dry run or a real one,
 a full pass if you ask:
@@ -184,15 +188,26 @@ own `cluster.nodeName`:
 
 ```sh
 openssl rand -base64 32 > /etc/vespiary/master.key   # once; copy the same file to every member
-export VESPIARY_STORE_URL=postgres://vespiary:...@db.example.com/vespiary
+export VESPIARY_STORE_URL='postgres://vespiary:...@db.example.com/vespiary?sslmode=verify-full'
 export VESPIARY_MASTER_KEY_FILE=/etc/vespiary/master.key   # or VESPIARY_MASTER_KEY
 export VESPIARY_CLUSTER_MODE=member
 vespiary init --non-interactive --node-name node-a
 vespiary daemon
 ```
 
+Vespiary adds the extension `pg_trgm`, which searches of jobs and logs use, to the schema `public`
+of its database when it starts. If its role may not do that, or the server does not have the
+extension, searches read all text and `vespiary doctor` says so. An administrator can then run
+`CREATE EXTENSION pg_trgm;` in that database. The role also needs `USAGE` on the schema of the
+extension. The next start builds the indexes. Stop every member before it, as for an upgrade: until
+the indexes are there, no member can write jobs or events, so the leader would lose its lease.
+
+`sslmode=verify-full` encrypts the connection and checks the database's certificate
+([other cases](configuration.md#bootstrap-config)).
+
 Generate the master key before the first `init`, which otherwise creates a new one. A member with a
-different key cannot read the secrets the others stored.
+different key cannot read the secrets the others stored, and writes private chats unencrypted
+([the master key](configuration.md#the-master-key)).
 
 Give the dashboard one address that reaches any member, such as a load balancer or a Kubernetes
 Service, and list it in `dashboard.origins`.
@@ -275,7 +290,9 @@ Before you reinstall a satellite under its old name, run `vespiary nodes rm <old
 joins as `<name>-2`, and the old name still means the node that is gone. If that happened, remove the
 old node and restart the satellite.
 
-The satellite's login is separate from the primary's, for the same account
+You can do this from the lead node's dashboard too: **Integrations**, then **Agents**, has a row for
+each satellite, which opens to its agent CLIs with a **Sign in** for each. The satellite's login is separate from the
+primary's, for the same account
 ([providers.md](providers.md#signing-in-on-a-satellite)). Disabling or removing the account on the
 primary reaches the satellite too. A satellite can also have accounts the primary doesn't know: run
 `vespiary accounts add codex --cli-login --login` on it.
@@ -360,6 +377,19 @@ the lease. If the primary stays unreachable longer, the lease runs out and the j
 queue and runs again. Lost answers do no harm: a retried lease request gets the lease already given,
 and a usage report sent twice counts once.
 
+A satellite sends its resource samples and the usage of running jobs together, every 10 seconds or
+once 200 records wait, and the primary saves each such batch in one commit. So charts and totals of
+a satellite's jobs can be up to 10 seconds behind, or longer while the primary is unreachable. What
+waits is kept in memory, at most 5,000 samples: a restart of the satellite's daemon loses it, and
+the next reading of a job holds all of its usage again. The final usage of a job is not held back:
+it goes before the job's result, and is kept on disk until the primary has it. Records of a job the
+satellite no longer holds are left out, and so are samples that waited more than an hour. A lead
+that runs jobs itself, and each member of a shared database, collects its own jobs' records the same
+way, so that 100 running jobs do not keep whoever saves something waiting for 100 commits. It saves
+a batch 40 records at a time. Nodes and a primary of different versions work together: without
+batches on the other side, each record is sent by itself, as before. A satellite records samples of
+itself and of the jobs it holds, nothing else.
+
 If the primary answers but refuses the node token, because it expired, was revoked or the node was
 removed, the satellite does not wait: it stops its jobs at the next heartbeat, and after a restart
 also what still runs from before. So drain a satellite before you revoke its token or let it expire.
@@ -375,10 +405,15 @@ together with the satellite's own:
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `security.gate`                                                   | The gate is on if either has it on, with the `extraAsk` and `extraDeny` patterns of both |
 | `mergeQueue.checks`, `gitPolicy.prePush`, `gitPolicy.repoPrePush` | Those of both. A project that sets its own replaces them, as on any node                 |
+| `gitPolicy.hookNetwork`, `gitPolicy.hookHosts`                    | What both allow. Of two lists, the hosts on both                                         |
 | `swarm.jobTimeoutMin`, `messaging.approvals.timeoutSec`           | The shorter time. A satellite left at the default takes a longer one too                 |
 
 So the primary adds to what you set on a satellite and loosens none of it. Only the default times, 240
 minutes and 600 seconds, count as not set, also if you chose them.
+
+What [hooks may reach](git.md#network-for-hooks) is network access, so a satellite gives them none
+until its own setting allows it, whatever the primary says. A satellite of an older version gives them
+none unless a command says `network: true`.
 
 The rules come with each job, so a change holds from the next one. The gate and the times also come
 with the answer to each heartbeat: a new pattern reaches the running jobs that have the gate within 15
@@ -403,9 +438,64 @@ A satellite older than 0.2 gets the primary's checks and hooks too, but in place
 fails a job with hooks if it has no agent user. It keeps its own gate rules and times. Its card says
 so: update it. With a primary older than 0.2, a satellite's own settings apply.
 
-A satellite's results count as they come. Whoever takes over a satellite can approve and repair work in
-the projects it runs jobs for. Use standing or automatic approval there only with satellites you trust
-as much as the primary.
+### What a satellite can do
+
+A satellite acts only on what the primary gave it:
+
+- **Branches.** The primary records a branch the job was given, or a name Vespiary makes for that
+  job (`vespiary/<id>`, `vespiary-<id>`, `vespiary/<id>-r1`). It ignores any other name a node
+  reports. Which branch finished work is for follows from the base it was queued with.
+- **Reviews.** A satellite leaves a review of its own work to another node, also of work that one
+  continues, repeats or asked for. It takes the review itself when no other node could take it, or
+  none did within 5 minutes. Such a review counts for no
+  [standing or automatic approval](merge-queue.md#standing-approvals), so a person decides the
+  landing. With one satellite and no other node that runs jobs, that is every landing. A landing
+  whose conflict repair a satellite integrated, wrote or reviewed waits for a person too.
+- **Where a review starts.** At a commit that the target branch or an earlier approval has.
+  Otherwise it starts where the work left the target, so everything new is read. If the host no
+  longer has the target, the [review stops](security.md#agent-user).
+- **Pushing.** Only a job that writes gets a push grant.
+- **Tokens.** The agent token of a job ends with its lease: when the job finishes, fails, is
+  cancelled or goes to another node.
+- **Providers.** A Mac takes [local-model jobs](providers.md) only, whatever it reports about its
+  accounts. A Claude or Codex job does not move to a local fallback because a Mac says so.
+
+After an update of the primary, update the satellites that review. An older one starts a review
+where the node that did the work said it started.
+
+### What a node keeps of its primary
+
+A satellite's dashboard has a **Primary** page, for owners, and `vespiary nodes primary` shows the
+same. It lists what the primary last sent about the projects and jobs that concern this node, so you
+can still look while the primary is away. It is read only: nothing there can be cancelled, retried,
+approved or opened, and the node's own queue and jobs never see it. Nothing has to be set up.
+
+The node asks once a minute. The primary answers with the whole list when it changed, and the node
+keeps it as one entry in its database, so what the primary no longer has goes with the next answer.
+
+It holds:
+
+| Which                                                  | What of it                                               |
+| ------------------------------------------------------ | -------------------------------------------------------- |
+| Projects the node holds a job of, or ran one in 7 days | Id and name                                              |
+| Jobs the node holds, and its newest 50 of those 7 days | Id, project, title, kind, state, priority and times      |
+| Queued jobs of those projects that the node could take | Id, project, kind, state and priority, without the title |
+
+Titles have secrets masked and are cut at 200 characters. No prompt, result, log, branch,
+repository, setting, cost, person, approval, request, alert or other node is in it. File projects are
+left out, and a node without the `agents` [capability](#capabilities) gets nothing. A copy holds at
+most 50 projects, 200 open jobs and 256 KB, and the page says when something was left out.
+
+Whoever owns the machine can read the copy, with no rights on the primary checked. Queued jobs go
+only to a node with an [agent user](security.md#agent-user), since without one every job on the node
+can read its database. That a node has one is **the node's own word**, so this protects an honest
+node only: a changed one can claim it, and then learns the ids of queued jobs, not their titles.
+
+After 3 minutes without an answer the page says since when the primary is silent. After 24 hours, and
+as soon as the primary refuses the node's token or no longer knows the node, the node deletes the
+copy. A node that is offline or was changed keeps what it has until then: nobody can take that back.
+
+Update the primary first: an older primary is not asked, and an older satellite does not ask.
 
 ### Adding a machine over SSH
 
@@ -422,7 +512,7 @@ does, create a token once as that user, with `vespiary tokens create --for <your
 and give it to your CLI in `VESPIARY_URL` and `VESPIARY_TOKEN`
 ([local and remote](cli.md#local-and-remote)).
 
-The machine needs systemd, Node.js 24.12 or later, npm and git. You need no root there. It opens the
+The machine needs systemd, Node.js 26.13 or later, npm and git. You need no root there. It opens the
 primary at `instance.publicUrl`, or at the address you give with `--join-url`. If there is no address
 that it can open, the primary [connects to the machine](#a-primary-that-its-nodes-cannot-open)
 instead, and you have nothing to choose. The command
@@ -700,7 +790,9 @@ Then switch it on from the primary: `vespiary nodes capabilities <node> --enable
   `.docker`, `.env*`, `id_*`, `*.pem`, `*.key`, `*.p12`, `*.kdbx`, keychains, browser profiles,
   password managers and more (`DEFAULT_DENY` in `src/cluster/files/constants.mjs`). `files.deny`
   adds to them. A root can't be the filesystem root, the home folder or a folder containing it,
-  denied itself, or hold or sit inside Vespiary's own home and config.
+  denied itself, or hold or sit inside Vespiary's own home and config, or the session folders of
+  Claude Code and Codex (`~/.claude/projects`, `~/.codex/sessions`), which can hold
+  [private chats](security.md#private-chats).
 - **Drops** only create new files in `inbox` roots: never an overwrite, delete or rename. A clash
   becomes `name (1).ext`. Executables and scripts (`.exe`, `.ps1`, `.sh`, `.app`, `.lnk`,
   `.command`...) are refused. Drops get Mark of the Web on Windows and the quarantine flag on
@@ -726,8 +818,10 @@ Then switch it on from the primary: `vespiary nodes capabilities <node> --enable
   its root and whoever asked; the delivery is audited as the person or orchestrator who asked. The
   bytes wait on the member that queued the drop, and only that member sends it, once the node's
   tunnel is up on it; a member counts a satellite that still heartbeats to another member as
-  awake. A drop being sent can't be cancelled (`409`). `--queue-while-asleep off` refuses such
-  drops (`E_UNAVAILABLE`) instead.
+  awake. If the person who asked is removed, or the API token used is revoked, that member deletes
+  the drop within a minute; so it does when somebody is removed whose file from the dashboard chat
+  the orchestrator queued. A drop being sent can't be cancelled (`409`). `--queue-while-asleep off`
+  refuses such drops (`E_UNAVAILABLE`) instead.
 - **Expiry.** The janitor deletes copies fetched into `files/nodes/` after
   `janitor.nodeFilesRetentionDays` (30 days; at most 7 under pressure and 2 at critical), files
   staged for drops that were never sent, and leftovers of the queue

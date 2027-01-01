@@ -2,6 +2,7 @@ import { Command, CommanderError } from 'commander';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
+import { storeReason } from '#store/errors.mjs';
 
 import { registerCommands } from './commands/index.mjs';
 import { escapeControls, escapeLines } from './format.mjs';
@@ -91,7 +92,7 @@ const printDetails = (io, error, message) => {
  * @returns {void}
  */
 const printError = ({ io, out, json }, error) => {
-  const message = /** @type {Error} */ (error).message ?? String(error);
+  const message = storeReason(error);
 
   if (!json) {
     out.error(message);
@@ -101,7 +102,7 @@ const printError = ({ io, out, json }, error) => {
   }
 
   const body = isVespiaryError(error)
-    ? error.toJSON()
+    ? { ...error.toJSON(), message }
     : { code: 'E_INTERNAL', message };
 
   io.stderr.write(`${JSON.stringify({ error: body })}\n`);

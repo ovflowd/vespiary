@@ -27,7 +27,7 @@ import {
 } from './policy.mjs';
 import { acceptedFindings, approves } from './review-approval.mjs';
 import { group } from './summary.mjs';
-import { settingsChanged, underTerms } from './terms.mjs';
+import { settingsChanged, settleGrantEnd, underTerms } from './terms.mjs';
 
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { LaneContext, QueueSettingsContext } from './types.d.ts' */
@@ -133,9 +133,9 @@ export async function readWorkLane(ctx, p, id, target) {
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch
  * @param {Pick<Enrollment,'autopilot'>} [enrollment] - Automatic enrollment request
- * @returns {Promise<{lane:Lane,policy:Awaited<ReturnType<typeof laneFor>>['policy']}>} Queue and the policy that gave it its terms */
+ * @returns {Promise<{lane:Lane,policy:Awaited<ReturnType<typeof laneFor>>['policy'],basis:Record<string,string>}>} Queue, the policy that gave it its terms and the parts a grant records */
 export async function laneWithPolicy(ctx, p, target, enrollment) {
-  const { key, terms, base, policy } = await laneFor(ctx, p, target);
+  const { key, terms, base, policy, basis } = await laneFor(ctx, p, target);
   const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, key);
   const lane = stored && underTerms(stored, terms);
   if (enrollment && !acceptsEnrollment(p, policy, lane, enrollment.autopilot)) {
@@ -143,6 +143,7 @@ export async function laneWithPolicy(ctx, p, target, enrollment) {
   }
   return {
     policy,
+    basis,
     lane: lane ?? {
       project: p.id,
       name: p.name,
@@ -226,6 +227,7 @@ export async function saveLane(ctx, old, next) {
       throw conflict('Queue changed');
     }
   }
+  await settleGrantEnd(ctx, next);
   const now = ctx.clock.now();
   stampLandings(old, next, now);
   stamp(next, now);

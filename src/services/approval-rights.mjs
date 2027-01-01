@@ -24,17 +24,18 @@ import { lookup as liveToken } from './tokens.mjs';
  * } from './types.d.ts'
  */
 
+/** @import { ApprovalScope } from './approval-decision.mjs' */
+
 /**
  * Refuses a decider who may not give this answer (`mayDecide`).
  *
- * @param {ServiceDeps} deps - The store
  * @param {Approval} approval - The approval
  * @param {ApprovalDecision} decision - Who decides, with roles, groups and
  * permissions
- * @returns {Promise<void>}
+ * @param {ApprovalScope} scope - Its projects
+ * @returns {void}
  */
-export const assertMayDecide = async (deps, approval, decision) => {
-  const scope = await scopeOf(deps, approval);
+export const refuseDecider = (approval, decision, scope) => {
   const { project } = scope;
 
   assertLandDecision(approval, decision, project);
@@ -55,6 +56,21 @@ export const assertMayDecide = async (deps, approval, decision) => {
       `${actorName(decision.by)} may not ${isDecision(approval) ? 'choose this option' : 'decide approvals'} ${where}`
     );
   }
+};
+
+/**
+ * `refuseDecider` with the approval's projects as they are stored now.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Approval} approval - The approval
+ * @param {ApprovalDecision} decision - Who decides, with roles, groups and
+ * permissions
+ * @returns {Promise<void>}
+ */
+export const assertMayDecide = async (deps, approval, decision) => {
+  const scope = await scopeOf(deps, approval);
+
+  refuseDecider(approval, decision, scope);
 };
 
 /**

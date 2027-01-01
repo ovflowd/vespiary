@@ -15,6 +15,8 @@ import {
   turnedDownBy,
 } from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
+import { dropGrant } from './declined.mjs';
+import { dropLooks } from './drop-looks.mjs';
 import {
   assertIdle,
   edit,
@@ -30,13 +32,14 @@ import {
   previewFailed,
 } from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
+import { entryMarks } from './grant-cover.mjs';
 import { fix } from './integration-fix.mjs';
 import { approve, ownApproval, recordLand } from './landing-approval.mjs';
 import { enrollmentTarget, laneBases, policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { setAutomatic } from './rules.mjs';
-import { grantStanding, TURNED_DOWN } from './standing-grant.mjs';
+import { forgetTurnedDown, grantStanding } from './standing-grant.mjs';
 import { readLane, readWorkLane, reviewed } from './state.mjs';
 
 /** @import { QueueControl, Enrollment, Entry, Lane } from './types.d.ts' */
@@ -130,7 +133,8 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
   const named = { id: job.id, author: job.createdBy, requester: actor };
   const people = await contributors(ctx, lane, named, behind?.tokenId);
   const mergeFix = await fixLineage(ctx.services.jobs.get, job, review);
-  const added = { ...input, requester: actor, people, mergeFix };
+  const marks = entryMarks(job);
+  const added = { ...input, requester: actor, people, mergeFix, ...marks };
   addReviewed(entries, job, review, added);
   await rejectDuplicate(ctx, p, lane, job);
 }
@@ -172,6 +176,7 @@ const configure = async (ctx, p, lane, { input, actor, passkey }) => {
     }
   } else {
     lane.paused = action === 'pause';
+    delete lane.stoppedItself;
     if (!lane.paused) {
       delete lane.pauseReason;
     }
@@ -197,7 +202,7 @@ async function withdrawRejection(ctx, lane, id, actor) {
       'Only work waiting for a decision can have its rejection withdrawn'
     );
   }
-  const { vetoes } = await turnedDownBy(ctx, lane, entry);
+  const { vetoes, latest } = await turnedDownBy(ctx, lane, entry);
   const others = vetoes.filter(by => by !== actor);
   if (others.length) {
     const { denied } = await landingRight(ctx, lane, entry, actor);
@@ -213,14 +218,13 @@ async function withdrawRejection(ctx, lane, id, actor) {
     forgetApprovals(row, vetoes);
   }
   if (vetoes.includes(String(lane.grant?.actor))) {
-    delete lane.grant;
+    dropGrant(lane, ctx.clock.now(), { why: 'rejection', by: actor });
   }
-  entry.lifted = { ...entry.lifted, '*': ctx.clock.now() };
+  // Safe beside an answer given now: only those read above are lifted, each up
+  // to its own time, so a newer one holds.
+  entry.lifted = { ...entry.lifted, ...latest };
   delete entry.decisionRef;
-  if (entry.reason === TURNED_DOWN) {
-    delete entry.reason;
-    delete entry.unproven;
-  }
+  forgetTurnedDown(entry);
 }
 /** Without a branch, a stop would end one queue and leave the others landing.
  * @param {ModuleContext} ctx - Daemon
@@ -391,6 +395,7 @@ async function persistControl(
       },
     });
   });
+  await dropLooks(ctx, old, lane);
 }
 
 /** @param {Lane} old - Stored queue

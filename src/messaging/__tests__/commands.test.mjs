@@ -95,7 +95,7 @@ describe('chat commands', () => {
   it('shows status and the queue to any role', async () => {
     await enqueue('first job');
     await expectReply('member', 'status', /0 running, 1 queued/);
-    await expectReply('member', 'queue', /1\. `\w{6}` first job/);
+    await expectReply('member', 'queue', /1\. `\w{6}` `first job`/);
   });
 
   it("limits what read commands show to the person's permissions", async () => {
@@ -153,7 +153,7 @@ describe('chat commands', () => {
     await expectReply(
       'member',
       `job ${id}`,
-      /\nError: exit 3\nCancelled: superseded$/
+      /\nError: `exit 3`\nCancelled: `superseded`$/
     );
   });
 

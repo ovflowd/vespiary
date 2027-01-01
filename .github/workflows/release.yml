@@ -1,7 +1,7 @@
 name: Release
 
 # A v* tag publishes the image, then a GitHub release with the package tarball, its SPDX SBOM, their SHA256SUMS and
-# its CHANGELOG.md notes, each only after the whole of CI (lint, types, tests on Node 24 and 26 with PostgreSQL, the
+# its CHANGELOG.md notes, each only after the whole of CI (lint, types, tests on Node 26 with PostgreSQL, the
 # chart and the Coder templates) passed on the tag. Vespiary is not on npm: the release is where it is installed from.
 # CONTRIBUTING.md has the steps.
 on:

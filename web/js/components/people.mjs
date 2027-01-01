@@ -19,7 +19,7 @@ import { PersonActions } from './people/actions.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
 import { PersonGit } from './people/git.mjs';
 import { GroupList } from './people/groups.mjs';
-import { ProfileIdentities } from './people/identities.mjs';
+import { PersonChat } from './people/link-code.mjs';
 import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { SkeletonCard } from './skeleton.mjs';
@@ -32,7 +32,8 @@ import { PageHeader } from './ui/page-header.mjs';
 
 /** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import { Markup } from '../types.d.ts' */
-/** @import { AccessDialog, LinkCode } from './people/dialogs.mjs' */
+/** @import { AccessDialog } from './people/dialogs.mjs' */
+/** @import { LinkCode } from './people/link-code.mjs' */
 /** @import { Access } from './people/passkeys.mjs' */
 
 /**
@@ -105,10 +106,10 @@ const RoleBadges = ({ person }) => {
  * buttons.
  *
  * @param
- * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, directory?:boolean, git?:boolean, preferences?:Markup, platforms?: string[] | null }}
+ * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, onLinkCode?: (code: LinkCode) => void, directory?:boolean, git?:boolean, preferences?:Markup, platforms?: string[] | null }}
  * props - The person, their passkeys and invites, whether it is the signed-in
- * person or the only owner, whether to list the Git accounts they connected,
- * and the card's actions
+ * person or the only owner, the card's actions, what shows a link code when
+ * there are none, and whether to list the Git accounts they connected
  * @returns {Markup} The card
  */
 export const PersonCard = ({
@@ -117,6 +118,7 @@ export const PersonCard = ({
   me,
   kept,
   actions,
+  onLinkCode,
   platforms,
   directory,
   git,
@@ -136,12 +138,14 @@ export const PersonCard = ({
     ${
       // Chat ids are for owners.
       person.identities &&
-      html`<${ProfileIdentities}
+      html`<${PersonChat}
         person=${person}
+        passkeys=${access.passkeys.length}
+        me=${me}
+        directory=${directory}
         platforms=${platforms}
-        editable=${!directory && isAdmin()}
-        onEdit=${actions && (() => actions.onEdit(person))}
-        reload=${actions?.reload}
+        onLinkCode=${onLinkCode}
+        actions=${actions}
       />`
     }
     ${
@@ -431,19 +435,12 @@ const usePeopleDialogs = reload => {
  * platforms with `useChatPlatforms` and pass them in.
  *
  * @param
- * {{ compact?: boolean, platforms: string[] | null, chatSetup?: string, selected?:string|null, preferences?:Markup }}
+ * {{ compact?: boolean, platforms: string[] | null, selected?:string|null, preferences?:Markup }}
  * props - `compact` stacks the cards instead of a grid; the platforms with a
- * chat channel (null when unknown) and where to set one up
- * (Integrations → Chat by default), and an optional person id
+ * chat channel (null when unknown) and an optional person id
  * @returns {Markup} The panel
  */
-export const PeoplePanel = ({
-  compact,
-  platforms,
-  chatSetup,
-  selected,
-  preferences,
-}) => {
+export const PeoplePanel = ({ compact, platforms, selected, preferences }) => {
   const admin = isAdmin();
   const manages = mayEverywhere('manage');
   const people = useResource(signal => api.get('/people', { signal }), [], {
@@ -474,7 +471,7 @@ export const PeoplePanel = ({
       actions=${manages ? actions : undefined}
       compact=${compact}
     />
-    <${PeopleDialogs} ...${{ ...forms, platforms, chatSetup }} />
+    <${PeopleDialogs} ...${forms} />
     <${AccessDialogs} ...${dialogs} people=${people.data?.people ?? []} />
   </div>`;
 };

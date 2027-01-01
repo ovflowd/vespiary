@@ -82,7 +82,7 @@ const orchestrator = {
     }));
     app.get(
       '/orchestrators/:id/pane/stream',
-      { preHandler: requireAdmin() },
+      { config: { sessionProof: 'view' }, preHandler: requireAdmin() },
       async (request, reply) => {
         if (refusals > 0) {
           refusals -= 1;
@@ -187,6 +187,11 @@ const openTabs = async (
   await context.addCookies([
     { name: SESSION_COOKIE_INSECURE, value: session, url },
   ]);
+  // What the dashboard keeps beside the cookie, as its sign-in would.
+  await context.addInitScript(({ key, view }) => {
+    localStorage.setItem('vespiary.key', key);
+    localStorage.setItem('vespiary.view', view);
+  }, daemon.ctx.services.webSessions.browserKeys(session));
   await context.addInitScript(() => {
     const Real = globalThis.EventSource;
     Object.assign(globalThis, {
@@ -455,6 +460,9 @@ describe(
               exact: false,
             })
             .waitFor({ timeout: 5000 });
+          // The dialog's ticking clock starts after paint, on the faked timers:
+          // a jump before that is never seen by it.
+          await page.clock.runFor(200);
           await page.clock.fastForward(hour / 2);
           await dialog
             .getByText(`it ends around ${times[1]}.`, {

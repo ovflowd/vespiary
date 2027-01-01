@@ -29,17 +29,59 @@ senders.
 ```sh
 vespiary people add alice --role owner
 vespiary people add bob --role approver
+vespiary people link-code bob
+```
+
+A chat account acts as its person, so **each person links their own**: they make a link code and
+send it to the bot as `/link <code>`, in a private message from that account. On the dashboard that
+is **Link code** on their own card under **Profile**, on the server `vespiary people link-code bob`.
+A code sent to the group stops working. That is the only message Vespiary reads from strangers.
+Everything else they send is dropped unread.
+
+| Who                                  | May make a link code for               | May type in an id |
+| ------------------------------------ | -------------------------------------- | ----------------- |
+| The CLI on the server                | anybody                                | yes               |
+| Anybody signed in to the dashboard   | themselves                             | no                |
+| An owner, signed in to the dashboard | also whoever has no passkey to sign in | no                |
+| Tokens, MCP and chat commands        | nobody                                 | no                |
+
+The owner who makes a code for somebody else hands it to them, and they send it. Owners can remove
+any linked account, on the dashboard or with the CLI on the server. A new passkey ends its person's
+open codes. Demoting or removing an owner ends every open code, and so does removing a passkey or
+moving it to another person.
+
+At a person's first passkey, every account that somebody else linked to them is removed, typed ids
+and an owner's codes alike, and they are told in their dashboard notifications and on the accounts
+they keep. What they or the server linked stays.
+
+For somebody with no passkey, the CLI on the server and the [config file](configuration.md) can also
+write an id down:
+
+```sh
 vespiary people link alice telegram 123456789
 ```
 
-Platform ids are hard to find, so let people link themselves: `vespiary people link-code bob` prints
-a one-time code that Bob sends to the bot as `/link <code>`, in a private message. A code sent to
-the group stops working. That is the only message Vespiary reads from strangers. Everything else they
-send is dropped unread. Demoting or removing an owner ends every open code.
+### Proven and unproven accounts
 
-An identity on a platform with no channel reaches nothing until you add one. The dashboard's person
-form asks for ids only on platforms that have a channel, and marks an identity on any other, which
-can then only be removed; `people add --identity` and `people link` warn about it.
+An account is **proven** once a link code was sent from it. An id written down for somebody with no
+passkey, with the CLI or the config file, is **unproven**: nothing shows that its person holds it.
+It reaches them, and they can write from it, but **a yes or a 👍 from it approves nothing**; the
+answer says how to prove it. A no still counts. The dashboard marks such an account **Unproven**, and
+`vespiary people list` says `(unproven)`.
+
+To prove one, send the `/link <code>` of a [link code](#people-and-identities) from that account, in
+a private message to the bot.
+
+The upgrade to 0.3.0 keeps only the accounts that the audit log shows were proven by a link code of
+their person's own or one made on the server, and
+[removes all others](updates.md#chat-accounts-are-removed).
+
+A person is told when an account is connected to them: in a private message on the chats they had
+before, never on the new one, and for a week in their dashboard notifications. Only the last four
+characters of the id are shown.
+
+An identity on a platform with no channel reaches nothing until you add one; `people add --identity`
+and `people link` warn about it.
 
 A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Their
 roles decide what those may do there too: an owner's passkey is an admin, and anyone else's reads
@@ -235,12 +277,16 @@ Vespiary checks each message in this order:
 1. **Approvals:** `yes K7Q2`, `no K7Q2`, `/approve K7Q2`, `/deny K7Q2`, a reply to the approval
    message with yes or no, or a thumbs-up or thumbs-down reaction on it. Only from someone with the
    `approve` permission for the approval's project (owners and approvers by default), and only for a
-   pending approval that has not expired. To accept answers only in the group, set
+   pending approval that has not expired. A yes or 👍 counts only from a
+   [proven account](#proven-and-unproven-accounts). To accept answers only in the group, set
    `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
    set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`).
+   To allow only some kinds in private chat, see
+   [what a private chat may approve](#what-a-private-chat-may-approve).
 
    The message is a short notice: a title, who asked, at most 200 characters of the command, tool,
-   file or the summary's first line, and a link to the Approvals page. A yes approves even what it cuts or leaves
+   file or the summary's first line, the [risk](dashboard.md#approvals) where a fixed rule names
+   one, and a link to the Approvals page. A yes approves even what it cuts or leaves
    out, such as a file's change or a tool call's arguments
    ([what that means](security.md#approvals)). A group post or a digest holds only the kind of action
    and the ref. On WhatsApp, a reaction or quote in the group counts only on the bot's own message. What only owners decide, an owner can answer in chat too. Chat can only deny what needs
@@ -274,6 +320,8 @@ Vespiary checks each message in this order:
    on each delivery attempt. Other replies come back to the originating chat. What you write on your
    own request from the Requests page is your next message to the orchestrator, and is not sent to
    your chat ([dashboard.md](dashboard.md#requests)).
+   One from a direct message is read by you and the orchestrator alone, not by owners
+   ([private chats](security.md#private-chats)).
 
 A message that the platform marks as **forwarded** is not your own words, whoever wrote it: Vespiary
 never runs it as a command and never takes it as an answer to an approval, and tells you so when it
@@ -292,15 +340,17 @@ send files. Files from anyone else are dropped unread, except
 [voice notes](#voice-notes). Vespiary checks each file's content, not its name, against
 `messaging.attachments.types` and `maxBytes`. It stores the file under a generated name in
 `$VESPIARY_HOME/files/` and gives the orchestrator its path, labelled as data, never as
-instructions.
+instructions. Vespiary never deletes these files, not even when you remove who sent them: delete them
+there yourself. Only files from the [dashboard's own chat](#the-dashboards-own-chat) go with the
+person.
 
 ## How messages look
 
 Every message on every chat app has the same shape:
 
 ```text
-<emoji> <label>
-<what happened>
+<emoji> <label>: <title of the job or request, when it is about one>
+<project> · <what happened>
 To do: <what you must do, only when something is needed>
 
 <ref K7Q2 · for approvals> <time>
@@ -311,7 +361,7 @@ The emoji tells the category, is always the same for it and appears nowhere else
 | Emoji | Label                               | Used for                                        |
 | ----- | ----------------------------------- | ----------------------------------------------- |
 | 🔐    | Approval needed, Approval update    | Approvals and decisions, and how they ended     |
-| ❓    | Question, Blocked, Requests waiting | Questions and blockers                          |
+| ❓    | Question, Blocked, Requests waiting | Questions, blockers, a halted orchestrator      |
 | ⛔    | Error                               | Critical and error alerts                       |
 | ⚠️    | Warning                             | Warning alerts                                  |
 | ℹ️    | Notice                              | Informational alerts                            |
@@ -326,12 +376,26 @@ The emoji tells the category, is always the same for it and appears nowhere else
 
 Jobs are worded `Queued`, `Started`, `Done`, `Failed`, `Back in the queue`, `Parked`, `Held`
 and `Cancelled`, followed by `job` and the last six characters of its id. Approvals go by their
-four-character reference. Times are in `instance.timezone` with the zone's name, including the
-ones a provider gave in UTC. Links appear when `instance.publicUrl` is set. Vespiary removes emoji
-from text the orchestrator writes and adds the header itself.
+four-character reference. A parked job says why; one that waits for an approval has no line of its
+own, since the approval asks. A limit that ends on another day shows its date. Times are in
+`instance.timezone` with the zone's name, including the ones a provider gave in UTC. Links appear
+when `instance.publicUrl` is set. Vespiary removes emoji from text the orchestrator writes and adds
+the header itself.
+
+A message about one matter has about 400 characters. One of more than 500 is cut to 400, keeps its
+`To do:` line (up to 300 characters) and ends with a link to the page that has all of it. Four kinds
+are never cut: answers to what somebody wrote, approvals, which show what you allow, the list of
+waiting requests, and what a person sends with `vespiary messaging notify`. A digest can be longer,
+since each matter in it keeps its line.
 
 A list of several notices, a digest or a batch of progress, puts each category's emoji in front of
 its line.
+
+Vespiary's own messages quote what somebody else wrote, so it cannot be taken for Vespiary's words.
+Job titles, errors, results, node names and the titles of waiting requests stand on one line as
+code. Alert titles and security findings stay on one line without styling, a link in a digest entry
+shows its address, and the daily brief quotes the board line by line. Where a message quotes others,
+their words are not spelled out as a list of options.
 
 The dashboard chat is a conversation, so messages and replies carry no header there, and neither
 does the inbox digest.
@@ -378,13 +442,14 @@ or [phone](assets/screenshots/notifications-phone-light.png), also in dark mode 
 
 Chat is quiet by default. Under the **Needs attention only** preset (`attention`), which applies
 until you choose another, it sends the first notice of an approval, questions, direct messages and
-mentions. Everything else waits for a rule you set.
+mentions. It also sends [a job that gave up and landed work](#gave-up-and-landed). Everything else
+waits for a rule you set.
 
 | Category    | What it covers                                                                                                        | Default   |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | --------- |
 | `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate |
 | `questions` | Questions and blockers sent to people, including human-owned requests                                                 | Immediate |
-| `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate |
+| `messages`  | Notes addressed to people and mentions. The orchestrator's follow [rules of their own](#notes-of-the-orchestrator)    | Immediate |
 | `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Never     |
 | `failed`    | Failed or parked jobs                                                                                                 | Never     |
 | `finished`  | Successful jobs                                                                                                       | Never     |
@@ -393,6 +458,49 @@ mentions. Everything else waits for a rule you set.
 | `info`      | Informational alerts                                                                                                  | Never     |
 | `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never     |
 | `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never     |
+
+#### Gave up and landed
+
+Without a rule, the default preset tells two things on its own, privately and never in a group:
+
+- **A job gave up**: at once, to owners. It failed for good, or it is parked after its last attempt
+  or because it cannot run as set up. A job you parked or cancelled, one that waits for an approval
+  or for another job, and the merge queue's, review's and CI repair's own jobs are left out.
+- **The merge queue landed work**: in the daily digest, to the people who receive the alerts about
+  that project's jobs.
+
+The `failed` rule covers the first and the `info` rule the second. Set either to `never` to stop it.
+
+#### Notes of the orchestrator
+
+What the orchestrator writes on its own with `notify_humans` arrives by what it asks of you:
+
+- **You have to act** (kinds `question`, `blocked` and `alert`): at once, up to 3 an hour for each
+  person. More than that joins the daily digest.
+- **Good to know** (kinds `info` and `progress`): in the daily digest, addressed to you or not.
+
+The digest goes out at `messaging.progress.dailyBrief`, or 11:00 without one. The limit drops
+nothing, and the answer to `notify_humans` tells the orchestrator which notes wait. A note has at
+most 400 characters. All orchestrators share one limit.
+
+A rule you save wins, and notes it covers do not count towards the limit. `questions` covers
+questions and blockers, `messages` covers alerts and information addressed to somebody, `errors`
+covers alerts to nobody in particular and `progress` covers the rest. To get every addressed note at
+once again, without a limit, set both rules:
+
+```sh
+vespiary config set messaging.notifications.defaults.messages immediate
+vespiary config set messaging.notifications.defaults.questions immediate
+```
+
+The orchestrator cannot mark a note as urgent. What must not wait is a record that stays open until
+somebody handles it, and none of these count towards the limit: an approval, a decision
+(`decision_request`), a request handed to a person. Vespiary's own alerts do not count either. Each
+follows its rule in the table above, and there the default preset leaves out errors and warnings.
+When a note has to wait, its answer points the orchestrator to `decision_request`. An answer with
+`reply` to what you asked is not a note and arrives at once.
+
+#### Other categories
 
 To turn something back on, set its rule under **Settings → Messaging → Notifications** or with the
 CLI. Errors include prompts and sign-ins that stop the orchestrator, so consider turning them on:
@@ -450,8 +558,10 @@ including usage recovery and provider broadcasts, and the daily overview unless 
 It also sends errors and jobs parked after their last attempt. Normal adds successful and
 failed jobs and warnings. Verbose adds starts, retries, cancellations and agent progress.
 Without custom rules, normal and verbose retain the old batched progress and waiting-request
-reminders. Choose `attention` to receive only what asks you to act or is addressed to you.
-Existing explicit rules still apply.
+reminders. With rules or quiet hours, lines about progress and finished jobs that wait at the same
+time share a message. A failure keeps its own, unless quiet hours held it back. Choose `attention`
+to receive only what asks you to act or is addressed to you, plus
+[what gave up and landed](#gave-up-and-landed). Existing explicit rules still apply.
 
 ```sh
 vespiary messaging progress attention --brief 09:00
@@ -466,14 +576,42 @@ vespiary messaging brief                          # preview, or --send to send n
 
 Only owners change these settings. The admin MCP tool `notification_settings` reads them. Supply
 `{"patch":{"notifications":{"defaults":{"usage":"60m"}}}}` to request a confirmed change.
-Questions and blockers sent through `notify_humans` follow the questions rule. For a choice,
-the orchestrator uses `decision_request` to open a decision for approval.
+For a choice, the orchestrator uses `decision_request` to open a decision for approval.
 Messages can address names or roles.
 Use `role:owner` to select owners. Vespiary resolves names when it queues a message and checks
 access before sending it privately.
 `vespiary messaging notify` without `--to`, `--dm` or a kind such as `question` or `alert` counts
 as `progress`, and an `alert` counts as `errors`, even when addressed. The default preset leaves
-both out, although the command reports them as queued.
+both out, although the command reports them as queued. Run with an orchestrator token, the command
+follows the [rules for its notes](#notes-of-the-orchestrator).
+
+### What a private chat may approve
+
+By default a private chat answers every kind of approval that chat can answer. To leave some out,
+open **Settings → Messaging → Approvals** and untick them under **Direct messages may approve**, or
+name the ones that stay. The setting holds for the whole installation:
+
+```sh
+vespiary messaging approvals --in-dm-kinds commands,tools
+vespiary messaging approvals --in-dm-kinds all
+```
+
+| Kind       | What it is                                                                             |
+| ---------- | -------------------------------------------------------------------------------------- |
+| `commands` | A command the gate asks about                                                          |
+| `edits`    | An agent's edit of a protected file, asked by the gate                                 |
+| `requests` | What an agent asks in its own words                                                    |
+| `tools`    | One call of an MCP server's tool, and confirmations of MCP and issue changes           |
+| `other`    | Everything else Vespiary files, such as landing work, write backs, held jobs and files |
+
+A gate question in other words than the gate's own, such as one for a rule you added, needs both
+`requests` and its `commands` or `edits`. So does one whose reason Vespiary does not find when it
+reads the command itself, for example about a file that only one node protects.
+
+It only takes away. A no counts for every kind, and the group and the Approvals page answer as
+before. The private message about a kind that is left out says where to approve it. What needs
+[a passkey](security.md#sensitive-actions) stays that way. An older Vespiary cannot read the setting:
+before going back to one, set it to `all`.
 
 ## The dashboard's own chat
 
@@ -509,7 +647,15 @@ Whoever may [send files](#what-happens-to-a-message) can attach them (Attach, a 
 image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
 `$VESPIARY_HOME/files/web/`. Removing a file before sending deletes it; one nobody sends within the
-hour is deleted at the next cleanup.
+hour is deleted at the next cleanup, also after restoring a backup from before it was sent. Removing
+a person deletes their files within about a minute, on every node that has some; a node that is off
+does it after its next start. An alert says when a node cannot delete one.
+
+A file the database does not know, as after restoring an older backup, stays for
+`messaging.web.retentionDays`, counted from when Vespiary first finds it unknown. If you remove its
+sender, it goes with them. Files stored before 0.3.0 do not say who sent them: if you remove somebody
+after restoring a backup from before such a file, delete it by hand in `files/web/` if it must not
+stay that long.
 
 An explicit private message goes to one channel. Vespiary tries your chat apps first and uses
 the dashboard when you have no identity on a running app or the sender selects `web`.
@@ -695,9 +841,9 @@ number that a message brings along.
 
 - **An account that no number in People has** is a stranger's. The owners get an alert, at most once
   a day. If it was somebody you know, their number may be missing in People or be written differently
-  there, or WhatsApp doesn't tell whose it is. Create a [link code](#people-and-identities) for them
-  and have them send `/link <code>` in a private message. The LID is then one of their identities, next
-  to the number. Private messages, approval requests too, still go to the first identity: if the
+  there, or WhatsApp doesn't tell whose it is. Have them send `/link <code>` in a private message,
+  with a [link code](#people-and-identities) of their own; you can make one only for somebody who has
+  no passkey. The LID is then one of their identities, next to the number. Private messages, approval requests too, still go to the first identity: if the
   number there is wrong, correct it or remove it.
 - **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert
   that says so. Vespiary asks again after a minute, then less often, up to once an hour. Send the

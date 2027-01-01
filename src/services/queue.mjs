@@ -9,10 +9,17 @@ import {
   reclaimExpired,
   recordFinalCommit,
 } from './queue/active.mjs';
+import { limitTries, redone } from './queue/agent-tries.mjs';
 import { cancel, clear, park, resume, retry } from './queue/control.mjs';
 import { enqueue } from './queue/enqueue.mjs';
+import { heartbeats } from './queue/heartbeats.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
 import { setNode } from './queue/job-node.mjs';
+import {
+  landingWait,
+  landingWaiting,
+  releaseLanded,
+} from './queue/landing-wait.mjs';
 import { lease } from './queue/lease/transaction.mjs';
 import { list, page } from './queue/listing.mjs';
 import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
@@ -20,6 +27,7 @@ import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
+import { runnerFit } from './queue/runner-fit.mjs';
 import { waits } from './queue/waits.mjs';
 import { cancelReviews } from './review/cancel-reviews.mjs';
 
@@ -55,15 +63,17 @@ const defaultBackoffMs = attempt =>
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
  * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
  * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page,
- * holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
- * typeof heartbeat, waits: typeof waits, markRunning: typeof markRunning,
+ * holds: typeof holds, jobHold: typeof jobHold, releaseLanded: typeof
+ * releaseLanded, landingWait: typeof landingWait, landingWaiting: typeof
+ * landingWaiting, lease: typeof lease,
+ * heartbeat: typeof heartbeat, heartbeats: typeof heartbeats, waits: typeof waits, markRunning: typeof markRunning,
  * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
  * reclaimExpired, recordFinalCommit: typeof recordFinalCommit,
  * memoryHistoryStatus: typeof memoryHistoryStatus, resetMemoryHistory: typeof
  * resetMemoryHistory, leasedBy: typeof leasedBy, cancelReviews: typeof
- * cancelReviews, cancel: typeof cancel, park:
+ * cancelReviews, runnerFit: typeof runnerFit, cancel: typeof cancel, park:
  * typeof park, resume: typeof resume, retry: typeof retry, rerun: typeof rerun,
- * rerunInput: typeof rerunInput, move: typeof move, setPriority: typeof
+ * rerunInput: typeof rerunInput, limitTries: typeof limitTries, redone: typeof redone, move: typeof move, setPriority: typeof
  * setPriority, clear: typeof clear }>} The
  * bound queue operations
  */
@@ -85,8 +95,12 @@ export const createQueueService = (deps, services, options = {}) =>
       page,
       holds,
       jobHold,
+      releaseLanded,
+      landingWait,
+      landingWaiting,
       lease,
       heartbeat,
+      heartbeats,
       waits,
       markRunning,
       complete,
@@ -98,11 +112,14 @@ export const createQueueService = (deps, services, options = {}) =>
       leasedBy,
       cancel,
       cancelReviews,
+      runnerFit,
       park,
       resume,
       retry,
       rerun,
       rerunInput,
+      limitTries,
+      redone,
       move,
       setPriority,
       clear,

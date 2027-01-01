@@ -1,5 +1,7 @@
 import { cutText } from '#core/text.mjs';
 
+import { WORK_TRIES } from '../constants.mjs';
+
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Store} from '#store/types.d.ts' */
 
@@ -11,6 +13,17 @@ export const KNOWN_CHECK = 'known-check';
 
 /** Rule of a blocker that triage or the owner let through. */
 export const TRIAGED = 'triaged-release';
+
+/** Rule of a flaky or slow test, as landed work showed it. */
+export const LEARNED = 'learned';
+
+/** Rules of a bug noticed outside a review, by how far it may be acted on.
+ * One reported by somebody who may not start work waits for a person, one
+ * from a job waits for somebody to queue it, and the daemon takes the rest. */
+export const OUTSIDE = 'outside-report';
+export const JOB_NOTICED = 'noticed-by-job';
+export const NOTICED = 'noticed';
+export const filedRules = [OUTSIDE, JOB_NOTICED, NOTICED];
 
 export const severities = ['critical', 'high', 'medium', 'low'];
 
@@ -58,10 +71,18 @@ const labels = /** @type {Record<string,string>} */ ({
 /** Say what a person has to decide, or null when agents can carry on.
  * @param {Finding} item - Open finding
  * @param {string|null} question - Asked by an agent
+ * @param {number} tries - Fix jobs that ran and left it in place
+ * @param {string} [rule] - Why it was filed
  * @returns {string|null} One sentence */
-export function decisionFor(item, question) {
+export function decisionFor(item, question, tries, rule) {
   if (question) {
     return `An agent asks: ${question}`;
+  }
+  if (tries >= WORK_TRIES) {
+    return `Vespiary tried to fix it ${tries} times and it is still there. Fix it with a note of your own, or dismiss it.`;
+  }
+  if (rule === OUTSIDE) {
+    return 'It may come from somebody who may not start work here. Fix it with an agent, or dismiss it.';
   }
   return serious(item) && guarded.includes(item.class)
     ? `A ${item.severity}-severity ${labels[item.class]} problem. Fix it now or accept it.`
@@ -87,7 +108,7 @@ const quoted = values => values.map(value => `'${value}'`).join(',');
  * @returns {Record<Audience|'all',string>} One condition per part of the list */
 export function audiences(store) {
   const json = findingJson(store);
-  const decision = `(${open} AND (f.question IS NOT NULL OR (
+  const decision = `(${open} AND (f.question IS NOT NULL OR f.tries>=${WORK_TRIES} OR f.reason='${OUTSIDE}' OR (
     ${json}->>'severity' IN ('critical','high') AND ${json}->>'class' IN (${quoted(guarded)}))))`;
   const all = `f.duplicate=0 AND f.reason<>'${KNOWN_CHECK}'`;
   return {

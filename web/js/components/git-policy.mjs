@@ -49,7 +49,14 @@ const gitGroups = {
     'maxRetries',
   ].map(name => `landing.${name}`),
   'Special cases': ['rules', 'pullRequest.requiredReviewers'],
-  Hooks: ['repoPrePush', 'prePush', 'preMerge', 'postMerge'],
+  Hooks: [
+    'repoPrePush',
+    'prePush',
+    'hookNetwork',
+    'hookHosts',
+    'preMerge',
+    'postMerge',
+  ],
 };
 const gitColumns = [
   ['Delivery', 'Landing'],

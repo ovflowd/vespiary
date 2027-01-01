@@ -18,9 +18,11 @@ import { hostDeps } from '../host-deps.mjs';
 import { prepareTransport } from '../transport.mjs';
 import { countedApprovals } from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import { ORCHESTRATOR } from './constants.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
 import { assertLease, leaseKey } from './lease.mjs';
+import { switchedOn } from './orchestrator-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { recordPublication } from './publications.mjs';
 import { assertApprovals } from './range-approval.mjs';
@@ -135,10 +137,13 @@ async function confirmGrant({ ctx, project, policy }, lane, entry) {
     throw new SettingsChanged();
   }
   let granted = false;
+  let orchestrated = false;
   for (const item of landingUnits(lane, entry)) {
+    orchestrated ||= item.actor === ORCHESTRATOR;
     const { kept } = await countedApprovals(ctx, lane, item);
     if (!kept.some(({ by }) => by === item.actor)) {
-      granted = true;
+      // The orchestrator holds no grant that could be revoked.
+      granted ||= item.actor !== ORCHESTRATOR;
       const required = await needsReviewDecision(ctx, lane, item);
       if (required) {
         takeBack(lane, entry);
@@ -150,6 +155,14 @@ async function confirmGrant({ ctx, project, policy }, lane, entry) {
   if (granted) {
     const latest = await readLane(ctx, project, lane.base);
     checkRevocation({ lane, entry }, latest, ctx.clock.now(), granted);
+  }
+  // Last: somebody can turn the switch off during all of the reads above.
+  if (orchestrated) {
+    const on = await switchedOn(ctx, lane);
+    if (!on) {
+      takeBack(lane, entry);
+      throw new ApprovalEnded();
+    }
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.
@@ -415,7 +428,8 @@ function isIntegrationBranch(branch, id) {
 /** @param {GitOptions} options - Private repository
  * @param {string} source - Project remote
  * @param {string} base - Protected branch
- * @param {string} tip - Advertised commit */
+ * @param {string} tip - Advertised commit
+ * @returns {Promise<string>} Its tree */
 export async function fetchHistory(options, source, base, tip) {
   await git(
     [
@@ -427,12 +441,16 @@ export async function fetchHistory(options, source, base, tip) {
     ],
     options
   );
-  const shallow = await git(['rev-parse', '--is-shallow-repository'], options);
-  if (shallow.trim() !== 'false') {
+  const state = await git(
+    ['rev-parse', '--is-shallow-repository', 'FETCH_HEAD', 'FETCH_HEAD^{tree}'],
+    options
+  );
+  const [shallow, fetched, tree] = state.trim().split('\n');
+  if (shallow !== 'false') {
     throw conflict('Incomplete history');
   }
-  const fetched = await git(['rev-parse', 'FETCH_HEAD'], options);
-  if (fetched.trim() !== tip) {
+  if (fetched !== tip) {
     throw conflict('Base moved during reconciliation');
   }
+  return tree;
 }

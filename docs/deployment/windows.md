@@ -1,6 +1,6 @@
 # Windows file satellite
 
-Use a normal login on Windows 10 or later, Node.js 24.12 or newer and Windows PowerShell.
+Use a normal login on Windows 10 or later, Node.js 26.13 or newer and Windows PowerShell.
 Copy the Windows command from **Nodes → Add node** on the primary. Alternatively download and
 inspect the installer, then run it with the primary URL and node token. Treat the copied command
 and shell history as secrets until the machine has joined.

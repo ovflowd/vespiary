@@ -1,17 +1,16 @@
 import { join } from 'node:path';
 
-import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { needsCredential } from '#git/credential-wait.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
-import { watchLandings } from '#git/queue/publications.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { leavesDrafts } from '#services/job-model.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
+import { branchRecords } from './branch-records.mjs';
 import { errorKind } from './failure-kind.mjs';
 import { recordFinal } from './final-commits.mjs';
 import { commitAccess } from './git-access/commit-token.mjs';
@@ -22,6 +21,7 @@ import {
   UNSIGNED,
 } from './git-access/signing.mjs';
 import { isCheckRun, isIntegration } from './integration-job.mjs';
+import { named } from './landing-rule.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 /** @import {GitGrant} from '#git/types.d.ts' */
@@ -30,10 +30,9 @@ import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 
 const PUSH_CREDENTIAL_RETRIES = 4;
 
-/** Only a pinned commit can delay completion for a credential. */
+/** Only a pinned commit can delay completion for a credential or the store. */
 export class PendingPush extends Error {}
 
-/** @import { Observer } from '#git/branches/ownership.mjs' */
 /** @typedef {{reason:string,credential:boolean}} Offline */
 /**
  * Raises an alert about a job on the events log.
@@ -81,6 +80,9 @@ const finalAccess = async (runtime, item, unasked) => {
       );
       return access;
     } catch (error) {
+      if (isStoreAway(error)) {
+        throw error;
+      }
       offline = {
         reason: scrubError(error, 1000),
         credential: needsCredential(error),
@@ -98,7 +100,7 @@ const finalAccess = async (runtime, item, unasked) => {
   return { grant, transport, offline };
 };
 
-/** Wait for a credential only after Git has pinned work to publish.
+/** Wait for a credential or the store only after Git has pinned work to publish.
  * @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - Finished job
  * @param {FinalizeResult} result - What Git saved
@@ -115,6 +117,10 @@ const publicationResult = (runtime, item, result, offline) => {
     result.securityAlert
   ) {
     return result;
+  }
+  if (result.storeAway) {
+    item.state.pendingPush = { ...result, storeAway: undefined };
+    throw new PendingPush('the database is away');
   }
   const retries = item.state.pushCredentialRetries ?? 0;
   if (
@@ -135,17 +141,6 @@ const publicationResult = (runtime, item, result, offline) => {
   }
   return result;
 };
-
-/** Capture only confirmed updates. This observer never verifies ownership.
- * @param {Pick<FinalizeResult,'replacedCommit'>} receipt - Evidence for the primary
- * @returns {Observer} Satellite observer */
-function satelliteObserver(receipt) {
-  return async (_branch, sha, move) => {
-    if (typeof move === 'object' && sha && sha !== move.previous) {
-      receipt.replacedCommit = move.previous;
-    }
-  };
-}
 
 /**
  * How a job's commits get their name and signature. Vespiary writes the final
@@ -186,37 +181,6 @@ const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
   return {
     signing: sign ? UNSIGNED : null,
     seal: { sign, fetched, check, record },
-  };
-};
-
-/**
- * What Vespiary knows of the repository's branches. Only the primary's store
- * has it, so a satellite asks the primary for confirmed landings and goes
- * without the rest.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {GitGrant} grant - Its grant
- * @param {Pick<FinalizeResult,'replacedCommit'>} receipt - Evidence for the primary
- * @returns {Pick<FinalizeInput,'owner'|'names'|'landings'|'observe'>} The records
- */
-const branchRecords = (runtime, item, grant, receipt) => {
-  const { services, config } = runtime.ctx;
-  const { job } = item.state;
-  const satellite = config.cluster.mode === 'satellite';
-  const remote = getRemoteQueue(runtime.ctx);
-  return {
-    owner: jobBranchOwner(services.kv, job.projectId, item.id),
-    names: satellite ? undefined : { services, job, identity: grant.identity },
-    landings: watchLandings(
-      services.kv,
-      job.projectId,
-      grant.pushProject,
-      remote ? () => remote.gitPublications(item.id, item.token) : undefined
-    ),
-    observe: satellite
-      ? satelliteObserver(receipt)
-      : watchPush(services, job.projectId, item.id, grant),
   };
 };
 
@@ -334,7 +298,7 @@ const finalize = async (runtime, item, workspace, unasked) => {
     });
     return checked;
   } catch (error) {
-    if (error instanceof PendingPush) {
+    if (error instanceof PendingPush || isStoreAway(error)) {
       throw error;
     }
     return {
@@ -469,5 +433,19 @@ export async function deliverBranch(runtime, item, metadata) {
           : 'Branch pushed. Git delivery failed. Check project policy, base and account permissions.'
       );
     }
+  }
+}
+
+/** @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Finished job
+ * @param {string[]} [conflicts] - Paths conflicting with the new target */
+export async function warnConflicts(runtime, item, conflicts) {
+  if (conflicts) {
+    await alert(
+      runtime,
+      item.id,
+      `The work is finished, but its branch conflicts with the target in ${named(conflicts)}.`,
+      'branch.conflict'
+    );
   }
 }

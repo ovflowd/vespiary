@@ -1,0 +1,56 @@
+/** How the states of a written task read, and the columns of the board. */
+
+/** @import { Tone } from '../../types.d.ts' */
+
+/** How each state reads. */
+export const STATES = /** @type {Record<string, [string, Tone]>} */ ({
+  todo: ['To do', 'neutral'],
+  queued: ['Queued', 'info'],
+  running: ['Running', 'info'],
+  review: ['In review', 'info'],
+  landing: ['Landing', 'info'],
+  'needs-you': ['Needs you', 'warn'],
+  done: ['Done', 'ok'],
+  'left-out': ['Left out', 'neutral'],
+});
+
+/** The columns of the board, by the states of their tasks. */
+export const BOARD = [
+  { id: 'todo', label: 'To do', states: ['todo'] },
+  {
+    id: 'active',
+    label: 'In progress',
+    // `done` until the task is settled, which moves it to the last column.
+    states: ['queued', 'running', 'review', 'landing', 'done'],
+  },
+  { id: 'needs-you', label: 'Needs you', states: ['needs-you'] },
+];
+
+/** The last column of the board, which stays folded away until asked for. */
+export const DONE = { id: 'done', label: 'Done' };
+
+/** The cards of one column the server gives at most. */
+export const BOARD_LIMIT = 100;
+
+/** What can change the written tasks or how far they are. */
+export const TASK_EVENTS = [
+  'changed.task',
+  'changed.project',
+  'job.*',
+  'queue.*',
+  'merge.updated',
+];
+
+/** What the table can be narrowed to. */
+export const SHOWN = [
+  { value: 'open', label: 'Open' },
+  ...BOARD.map(({ id, label }) => ({ value: id, label })),
+  { value: DONE.id, label: DONE.label },
+  { value: 'left-out', label: 'Left out' },
+];
+
+export const SORTS = [
+  { value: 'order', label: 'Project order' },
+  { value: 'updated', label: 'Last changed' },
+  { value: 'title', label: 'Title' },
+];

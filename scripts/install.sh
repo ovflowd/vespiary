@@ -9,8 +9,8 @@
 # Everything after `--` goes to `vespiary init`.
 set -eu
 
-MIN_NODE_MAJOR=24
-MIN_NODE_MINOR=12
+MIN_NODE_MAJOR=26
+MIN_NODE_MINOR=13
 
 usage() {
   cat <<'USAGE'
@@ -133,7 +133,7 @@ main() {
     *[!0-9]* | '') fail "cannot read the Node.js version ($node_version)" ;;
   esac
   if [ "$node_major" -lt "$MIN_NODE_MAJOR" ] || { [ "$node_major" -eq "$MIN_NODE_MAJOR" ] && [ "$node_minor" -lt "$MIN_NODE_MINOR" ]; }; then
-    fail "Node.js $node_version is too old: Vespiary needs $MIN_NODE_MAJOR.$MIN_NODE_MINOR or later"
+    fail "Node.js $node_version is too old: Vespiary needs $MIN_NODE_MAJOR.$MIN_NODE_MINOR or later. Nothing was changed. Install a newer one and run this again: https://nodejs.org/en/download"
   fi
 
   if [ -z "$prefix" ]; then

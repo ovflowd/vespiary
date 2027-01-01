@@ -16,6 +16,12 @@ export const FULL_EVERY_HOURS = 8;
 /** Per level: hours a log sits idle before it is gzipped. */
 export const LOG_GZIP_HOURS = [8, 4, 2];
 
+/**
+ * Per level: hours a worktree that stays sits idle before it gives up what an
+ * install or a build brings back. A shorter `worktreeIdleHours` counts instead.
+ */
+export const RECLAIM_IDLE_HOURS = [Infinity, 2, 0.25];
+
 /** Per level: the most days a log is kept, whatever the settings say. */
 export const LOG_RETENTION_CAP_DAYS = [Infinity, 7, 2];
 

@@ -207,6 +207,17 @@ describe('deploy/helm/vespiary/README.md', () => {
   });
 });
 
+describe('docs/security.md', () => {
+  it('says the server makes a link code for anybody, and that it proves (src/api/__tests__/typed-chat-accounts.test.mjs checks it)', async () => {
+    const security = await readText('docs/security.md');
+
+    assert.match(
+      security.replaceAll(/\s+/g, ' '),
+      /\*\*The CLI on the server is the one exception\.\*\* It makes a link code for anybody, somebody with a passkey included, and the account that sends it is proven/
+    );
+  });
+});
+
 describe('docs/messaging.md', () => {
   it('has a Slack manifest whose Messages tab takes direct messages, with only the scopes its events need', async () => {
     const text = await readText('docs/messaging.md');

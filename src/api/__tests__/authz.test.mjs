@@ -28,7 +28,10 @@ const PUBLIC = {
   'GET /healthz': 'liveness probe',
   'GET /readyz': 'readiness probe, names no internals',
   'GET /': 'the dashboard shell, no data',
+  'GET /alerts': 'redirect to the dashboard, no data',
   'GET /approvals/:ref': 'redirect to the dashboard, no data',
+  'GET /requests': 'redirect to the dashboard, no data',
+  'GET /requests/:id': 'redirect to the dashboard, no data',
   'GET /jobs/:id': 'redirect to the dashboard, no data',
   'GET /integrations/git': 'browser OAuth callback handoff',
   'GET /assets/:digest/*': 'dashboard files, no data',
@@ -152,6 +155,7 @@ const READS = new Set([
   'GET /api/v1/models/catalogue',
   'GET /api/v1/nodes',
   'GET /api/v1/nodes/:id',
+  'GET /api/v1/nodes/:id/limits',
   'GET /api/v1/nodes/:id/live',
   'GET /api/v1/nodes/:id/samples',
   'GET /api/v1/orchestrator/status',
@@ -163,6 +167,8 @@ const READS = new Set([
   'GET /api/v1/people/:id',
   'GET /api/v1/projects',
   'GET /api/v1/projects/:id',
+  'GET /api/v1/projects/:id/checks',
+  'GET /api/v1/projects/:id/check-steps',
   'GET /api/v1/projects/:id/snapshot',
   'GET /api/v1/login-tools',
   'GET /api/v1/providers',
@@ -183,6 +189,8 @@ const READS = new Set([
   'GET /api/v1/sources/writes/:id/files',
   'GET /api/v1/status',
   'GET /api/v1/tasks',
+  'GET /api/v1/tasks/planned',
+  'GET /api/v1/tasks/planned/:id',
   'GET /api/v1/capacity',
   'GET /api/v1/updates',
   'GET /api/v1/updates/releases/:component',
@@ -225,6 +233,10 @@ const ACTIONS = {
   'POST /api/v1/approvals/:ref/dismiss': 'approve',
   'POST /api/v1/approvals/bulk-decide': 'approve',
   'POST /api/v1/requests': 'request',
+  'POST /api/v1/tasks/planned': 'request',
+  'PATCH /api/v1/tasks/planned/:id': 'request',
+  'GET /api/v1/tasks/planned/issues': 'request',
+  'POST /api/v1/tasks/planned/issues': 'request',
   // The dashboard chat: a session's own thread, refused to every token.
   'GET /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/messages': 'ask',
@@ -282,9 +294,14 @@ function reasons(reason, keys) {
  * @type {Record<string, string>}
  */
 const NOT_SENSITIVE = {
+  ...reasons('the CLI on the server alone may', [
+    'POST /api/v1/people/:id/identities',
+  ]),
   ...reasons('reads, and changes nothing', [
     'GET /api/v1/secrets',
     'GET /api/v1/secrets/:id',
+    'GET /api/v1/backups',
+    'GET /api/v1/backups/status',
     'GET /api/v1/mcp-servers',
     'GET /api/v1/merge-queue',
     'GET /api/v1/standing-approvals',
@@ -325,7 +342,6 @@ const NOT_SENSITIVE = {
     'GET /api/v1/orchestrators/:id/messages',
   ]),
   ...reasons('takes something away, which must be quick', [
-    'DELETE /api/v1/secrets/:id',
     'DELETE /api/v1/accounts/:id',
     'DELETE /api/v1/accounts/:id/login',
     'DELETE /api/v1/login-sessions/:id',
@@ -367,6 +383,12 @@ const NOT_SENSITIVE = {
   ...reasons('handles jobs and requests: it lands nothing', [
     'POST /api/v1/capacity/reset',
     'POST /api/v1/followups/job',
+    'POST /api/v1/tasks/planned/:id/move',
+    'GET /api/v1/tasks/planned/:id/start',
+    'POST /api/v1/tasks/planned/:id/start',
+    'GET /api/v1/tasks/planned/:id/jobs',
+    'POST /api/v1/tasks/planned/:id/jobs',
+    'DELETE /api/v1/tasks/planned/:id/jobs/:jobId',
     'POST /api/v1/followups/clean-up',
     'POST /api/v1/followups/:id/dismiss',
     'POST /api/v1/followups/:id/export',
@@ -384,6 +406,7 @@ const NOT_SENSITIVE = {
     'POST /api/v1/requests/:id/reopen',
     'PUT /api/v1/board',
     'POST /api/v1/approvals',
+    'POST /api/v1/projects/:id/ci/leave',
     'POST /api/v1/projects/:id/ci/refresh',
     'POST /api/v1/projects/:id/pull',
     'POST /api/v1/janitor/run',
@@ -430,6 +453,9 @@ const NOT_SENSITIVE = {
       'PATCH /api/v1/orchestrators/:id',
     ]
   ),
+  ...reasons('makes a copy that stays on the server; reading it asks', [
+    'POST /api/v1/backups',
+  ]),
   ...reasons('installs one of a fixed list of sign-in tools', [
     'POST /api/v1/login-tools/:id',
   ]),
@@ -855,14 +881,14 @@ describe('route authorization', () => {
  */
 const sessionOf = async (name, person) => {
   const created = await d.services.people.create({ name, ...person });
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId: `cred-${name}`,
     personId: created.id,
     userLabel: `${name}'s laptop`,
   });
 
   return {
-    cookie,
+    ...signed,
     origin: ORIGIN,
   };
 };

@@ -10,6 +10,9 @@ import { viewedJobCapacity } from '#executor/capacity.mjs';
 import { olderMembers, resolveRules } from '#services/landing-rules.mjs';
 
 import {
+  KV_DISK_KEY,
+  KV_LAUNCH_KEY,
+  KV_CLONE_KEY,
   KV_NAMESPACE,
   KV_SANDBOX_KEY,
   KV_STALE_KEY,
@@ -169,17 +172,61 @@ const alertAbout = async (ctx, node, alert) => {
 };
 
 /**
- * What a satellite said about its Git sandbox since its daemon started: the
- * problem, an empty text where it works, or undefined. Before its first try a
- * daemon says nothing, and the stats of its last start are not about this one.
+ * What a satellite's own alerts would say: these stay on its machine, so it
+ * reports them in its heartbeat.
+ *
+ * @type {readonly { stat: string, key: string, kind: string, stops: string,
+ * works: string, resumes: string }[]}
+ */
+const NODE_REPORTS = [
+  {
+    stat: 'gitSandbox',
+    key: KV_SANDBOX_KEY,
+    kind: 'executor.git_sandbox',
+    stops: 'No jobs start on',
+    works: 'Git runs in its sandbox again on',
+    resumes: '',
+  },
+  {
+    stat: 'diskProblem',
+    key: KV_DISK_KEY,
+    kind: 'executor.disk_full',
+    stops: 'No jobs start on',
+    works: 'Jobs find room again on',
+    resumes: '',
+  },
+  {
+    stat: 'launchProblem',
+    key: KV_LAUNCH_KEY,
+    kind: 'executor.launch',
+    stops: 'No jobs start on',
+    works: 'Jobs start again on',
+    resumes:
+      '. Fix that there; it leases jobs again by itself once its check passes.',
+  },
+  {
+    stat: 'cloneProblem',
+    key: KV_CLONE_KEY,
+    kind: 'clone.damaged',
+    stops: 'Jobs of a project do not start on',
+    works: 'Its clones are sound again on',
+    resumes: '',
+  },
+];
+
+/**
+ * What a satellite said since its daemon started: the problem, an empty text
+ * where it works, or undefined. Before its first try a daemon says nothing, and
+ * the stats of its last start are not about this one.
  *
  * @param {NodeInfo} node - The node row
+ * @param {string} stat - Which report
  * @returns {string | undefined} What it said
  */
-const sandboxOf = node => {
-  const { gitSandbox } = node.stats ?? {};
-  return node.lastSeenAt > node.startedAt && typeof gitSandbox === 'string'
-    ? gitSandbox
+const reportOf = (node, stat) => {
+  const said = node.stats?.[stat];
+  return node.lastSeenAt > node.startedAt && typeof said === 'string'
+    ? said
     : undefined;
 };
 
@@ -190,47 +237,49 @@ const sandboxOf = node => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {NodeInfo[]} nodes - The node rows
+ * @param {typeof NODE_REPORTS[number]} report - What they report
  * @returns {Promise<void>}
  */
-const checkSandboxes = async (ctx, nodes) => {
-  const stored = await ctx.services.kv.get(KV_NAMESPACE, KV_SANDBOX_KEY);
+const checkReport = async (ctx, nodes, report) => {
+  const { stat, key, kind, stops, works, resumes } = report;
+  const stored = await ctx.services.kv.get(KV_NAMESPACE, key);
   /** @type {Record<string, number>} */
   const known = stored ?? {};
   /** @type {Record<string, number>} */
   const next = {};
   for (const node of nodes.filter(({ role }) => role === 'satellite')) {
-    const gitSandbox = sandboxOf(node);
-    if (gitSandbox === undefined) {
+    const said = reportOf(node, stat);
+    if (said === undefined) {
       if (node.id in known) {
         next[node.id] = known[node.id];
       }
       continue;
     }
-    const broken = gitSandbox !== '';
+    const broken = said !== '';
     if (broken) {
       next[node.id] = node.startedAt;
     }
     if (broken && known[node.id] !== node.startedAt) {
-      const reason = scrubText(gitSandbox, SANDBOX_REASON_MAX).replaceAll(
+      const reason = scrubText(said, SANDBOX_REASON_MAX).replaceAll(
         /[\p{Cc}\p{Cf}]+/gu,
         ' '
       );
       await alertAbout(ctx, node, {
         level: 'error',
-        kind: 'executor.git_sandbox',
+        kind,
         // Whoever has that node chooses these words.
-        text: `No jobs start on ${node.name}. It says: “${reason}”`,
+        text: `${stops} ${node.name}. It says: “${reason}”${resumes}`,
       });
     } else if (!broken && node.id in known) {
       await alertAbout(ctx, node, {
         level: 'info',
-        kind: 'executor.git_sandbox_works',
-        text: `Git runs in its sandbox again on ${node.name}`,
+        kind: `${kind}_works`,
+        text: `${works} ${node.name}`,
       });
     }
   }
   if (!isDeepStrictEqual(next, known)) {
-    await ctx.services.kv.set(KV_NAMESPACE, KV_SANDBOX_KEY, next);
+    await ctx.services.kv.set(KV_NAMESPACE, key, next);
   }
 };
 
@@ -294,7 +343,9 @@ const checkNodes = async (ctx, staleAfterMs) => {
   if (next.join(',') !== [...knownIds].toSorted().join(',')) {
     await ctx.services.kv.set(KV_NAMESPACE, KV_STALE_KEY, next);
   }
-  await checkSandboxes(ctx, nodes);
+  for (const report of NODE_REPORTS) {
+    await checkReport(ctx, nodes, report);
+  }
   await checkQueue(ctx, nodes);
 };
 
@@ -436,7 +487,9 @@ async function checkQueue(ctx, nodes) {
   const previous = await kv.get(KV_NAMESPACE, key);
   const counts = await jobs.counts();
   let message = '';
-  if (counts.queued) {
+  // A job that waits for a landing is not stuck.
+  const waiting = await queue.landingWaiting();
+  if (counts.queued > waiting) {
     const held = await queue.holds(nodes);
     if (held.total) {
       // Alerts reach chat channels: leave account names out.

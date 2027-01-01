@@ -1,4 +1,5 @@
 import { guardedFetch } from '#src/githosts/network.mjs';
+import { inOpenTransaction } from '#store/open-transactions.mjs';
 
 import { createKeyCache } from './key-listing.mjs';
 
@@ -26,7 +27,7 @@ import { createKeyCache } from './key-listing.mjs';
  */
 export const hostDeps = (ctx, options = {}) => {
   /** @type {FetchLike} */
-  const fetch =
+  const reach =
     options.fetch ??
     (async (url, init) => {
       const policy = await ctx.services?.settings.get('security');
@@ -35,6 +36,17 @@ export const hostDeps = (ctx, options = {}) => {
 
       return response;
     });
+  /** A transaction must not wait for a host: it holds rows, a connection, and
+   * on SQLite every other read and write.
+   * @type {FetchLike} */
+  const fetch = async (url, init) => {
+    if (inOpenTransaction()) {
+      throw new Error('a Git host was asked inside a store transaction');
+    }
+    const response = await reach(url, init);
+
+    return response;
+  };
   return {
     nodeId: ctx.nodeId,
     fetch,

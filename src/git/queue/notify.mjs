@@ -37,7 +37,7 @@ const stoppedConflict = (entry, policy) => {
 /** @param {Entry} entry - Processed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue settings
  * @returns {boolean} Whether the queue may start a fix for it */
-const wantsFix = (entry, policy) => {
+export const wantsFix = (entry, policy) => {
   if (
     entry.state !== 'failed' ||
     entry.fix ||
@@ -64,7 +64,13 @@ const wantsFix = (entry, policy) => {
  * @param {Entry} entry - Processed work */
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
-  if (wantsFix(entry, policy) && fixesOf(lane, entry) < fixLimit(policy)) {
+  // A red required check gets one only for broken code (`ci-cause.mjs`).
+  const unsure = entry.ciCause && entry.ciCause.verdict !== 'code';
+  if (
+    !unsure &&
+    wantsFix(entry, policy) &&
+    fixesOf(lane, entry) < fixLimit(entry, policy)
+  ) {
     const bases = await ctx.services.jobs.workBases(p, [entry.id]);
     const base = bases.get(entry.id);
     if (!base || !queueAddress([lane.base], base)) {

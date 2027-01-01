@@ -8,7 +8,7 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
-import { whereClause } from '#store/sql.mjs';
+import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
 
 import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
 import { defaultRuns, noteDefaultRun } from './default-models.mjs';
@@ -84,6 +84,8 @@ const GROUP_COLUMNS = {
 // https://developers.openai.com/api/docs/pricing
 // https://platform.claude.com/docs/en/about-claude/pricing
 // https://docs.grok.com/developers/pricing
+// SQLite compares the model of each row with every price in the list, so the
+// list is first cut to the models that were used.
 const PRICED_USAGE = `WITH prices(model_id, prompt, completion, cache_read, cache_write) AS (VALUES
   ('grok-4.7', 2, 6, 0.5, 2),
   ('grok-4.6', 2, 6, 0.5, 2),
@@ -105,16 +107,18 @@ const PRICED_USAGE = `WITH prices(model_id, prompt, completion, cache_read, cach
   ('claude-sonnet-4-6', 3, 15, 0.3, 3.75),
   ('claude-sonnet-4-5', 3, 15, 0.3, 3.75),
   ('claude-haiku-4-5', 1, 5, 0.1, 1.25)
+), used AS MATERIALIZED (
+  SELECT * FROM prices WHERE EXISTS (SELECT 1 FROM usage WHERE model = model_id)
 ), priced AS (
   SELECT u.*,
     CASE WHEN u.provider IN ('codex', 'claude', 'grok', 'copilot')
       AND (a.auth_kind IN ('cli_login', 'oauth_token')
         OR (u.account_id IS NULL AND COALESCE(u.cost_usd, 0) = 0))
-      THEN 1 ELSE 0 END AS included,
+      THEN 1 ELSE 0 END AS included, prompt AS price,
     (input_tokens * prompt + output_tokens * completion +
       cache_read_tokens * cache_read + cache_write_tokens * cache_write) / 1000000.0 AS estimate
   FROM usage u LEFT JOIN accounts a ON u.account_id = a.id
-  LEFT JOIN prices ON u.model = prices.model_id
+  LEFT JOIN used ON u.model = used.model_id
 )`;
 
 // Stored output includes reasoning across all adapters and historical rows.
@@ -126,7 +130,7 @@ const SUMS = `SUM(input_tokens) AS input_tokens,
   SUM(cost_usd) FILTER (WHERE included = 0) AS cost_usd,
   COUNT(cost_usd) FILTER (WHERE included = 0) AS reported_records,
   SUM(included) AS subscription_records,
-  CASE WHEN COUNT(estimate) FILTER (WHERE included = 1) = SUM(included)
+  CASE WHEN COUNT(price) FILTER (WHERE included = 1) = SUM(included)
     THEN SUM(estimate) FILTER (WHERE included = 1) END AS estimated_cost_usd`;
 
 /**
@@ -218,7 +222,8 @@ const record = async (deps, input) => {
     : snapshot.attempt;
   const prefix = `${jobId}:${attempt}:`;
   const start = `${ID_PREFIX.usage}_key_${prefix}`;
-  const at = deps.clock.now();
+  // A reading that waited in a node's batch carries its own time.
+  const at = data.at ?? deps.clock.now();
   await deps.tx.run(async () => {
     const write = await acceptUsage(deps, { ...data, jobId, nodeId, snapshot });
     if (!write) {
@@ -264,6 +269,25 @@ const recordFromSatellite = (deps, input, nodeId) => {
 };
 
 /**
+ * Locks jobs for the transaction around, without waiting. A busy one fails the
+ * transaction as an unavailable database does, so that it is sent again.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} ids - The jobs
+ * @returns {Promise<void>}
+ */
+const holdJobs = async ({ store }, ids) => {
+  const lock = forUpdate(store);
+
+  if (lock && ids.length) {
+    await store.all(
+      `SELECT id FROM jobs WHERE id IN ${sqlList(ids)}${lock} NOWAIT`,
+      ids
+    );
+  }
+};
+
+/**
  * Inserts a validated usage row, tolerating a replay of the same key.
  *
  * @param {ServiceDeps} deps - Store and clock
@@ -283,14 +307,17 @@ const insert = async ({ store, clock, nodeId }, data) => {
     ? { ...data.fix, provider: data.fix.provider, effort: null }
     : data;
   const { target, passed, ms } = data.fix ?? {};
+  const jobId = data.jobId ?? null;
   await store.run(
     `INSERT INTO usage (id, job_id, node_id, provider, account_id, model, effort, role, input_tokens, output_tokens,
-       cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at, fix_target,fix_passed,fix_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at, fix_target,fix_passed,fix_ms,
+       task_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+       (SELECT task_id FROM jobs WHERE id = ?))
      ON CONFLICT (id) DO NOTHING`,
     [
       id,
-      data.jobId ?? null,
+      jobId,
       data.nodeId ?? nodeId,
       provider,
       accountId ?? null,
@@ -307,6 +334,7 @@ const insert = async ({ store, clock, nodeId }, data) => {
       target ?? null,
       passed === undefined ? null : Number(passed),
       ms ?? null,
+      jobId,
     ]
   );
 
@@ -405,14 +433,15 @@ const lastUsed = async ({ store }, providers) => {
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
  * @returns {BoundOperations<{ record: typeof record, recordFromSatellite:
- * typeof recordFromSatellite, summary: typeof summary, totals: typeof totals,
- * lastUsed: typeof lastUsed, defaultRuns: typeof defaultRuns, noteDefaultRun:
+ * typeof recordFromSatellite, holdJobs: typeof holdJobs, summary: typeof
+ * summary, totals: typeof totals, lastUsed: typeof lastUsed, defaultRuns: typeof defaultRuns, noteDefaultRun:
  * typeof noteDefaultRun }>} The usage operations bound to these dependencies.
  */
 export const createUsageService = deps =>
   bindOperations(deps, {
     record,
     recordFromSatellite,
+    holdJobs,
     summary,
     totals,
     lastUsed,

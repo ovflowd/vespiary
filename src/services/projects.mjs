@@ -7,14 +7,21 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { repositoryOf } from '#git/remote.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 import { toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
+import { forgetResults } from './check-history.mjs';
+import { assertCheckSteps, dropGoneLeavesOf } from './check-steps.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
-import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
+import {
+  assertProjectRemoval,
+  assertProjectRules,
+  assertSwitchChange,
+} from './landing-rules.mjs';
 import {
   projectOverrideFields,
   serializeOverrides,
@@ -22,8 +29,15 @@ import {
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
+import { storeSwitch, switchesFor } from './orchestrator-switch.mjs';
 import { changedColumns, toProject } from './project-model.mjs';
-import { credentialProjects, gitRef, gitSource } from './project-source.mjs';
+import {
+  credentialProjects,
+  gitRef,
+  gitSource,
+  NO_BRANCH,
+  remoteOf,
+} from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import { validateProjectTargets } from './queue/model.mjs';
 import { changed as writeChanged } from './source-writes.mjs';
@@ -41,9 +55,6 @@ export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 const projectName = z
   .string()
   .regex(PROJECT_NAME, 'lower-case letters, digits, ., - and _ (max 63)');
-
-const NO_BRANCH =
-  'a file project has no default branch: its jobs start from the snapshot of its remote';
 
 // A file project's sync limits; unset fields take the defaults.
 const syncSchema = z.strictObject({
@@ -136,48 +147,6 @@ export const isFileProject = project =>
   );
 
 /**
- * The id of the file remote a new file project names, checked to be of the
- * project's kind. A file project never pushes branches: it has no git remote,
- * and its writes go back through an approval.
- *
- * @param {ServiceDeps} deps - The store
- * @param {z.output<typeof createSchema>} data - The validated project
- * @returns {Promise<string | null>} The remote id, or null for other kinds
- */
-const remoteOf = async ({ store }, data) => {
-  if (!('remote' in data)) {
-    return null;
-  }
-
-  const row = await store.get(
-    'SELECT id, kind FROM file_remotes WHERE id = ? OR name = ?',
-    [data.remote, data.remote]
-  );
-
-  if (!row) {
-    throw notFound(`file remote ${data.remote} not found`);
-  }
-
-  if (row.kind !== data.sourceKind) {
-    throw invalid(
-      `file remote ${data.remote} is ${row.kind}, not ${data.sourceKind}`
-    );
-  }
-
-  if (data.pushBranches) {
-    throw invalid(
-      'a file project does not push branches: its changes go back through an approval'
-    );
-  }
-
-  if (data.defaultBranch) {
-    throw invalid(NO_BRANCH);
-  }
-
-  return String(row.id);
-};
-
-/**
  * Lists every project, by name.
  *
  * @param {ServiceDeps} deps - The store
@@ -245,14 +214,15 @@ const get = async (deps, idOrName, options) => {
  *
  * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
- * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
+ * @param {{ check?: () => Promise<void>, confirmLoosening?: ConfirmLoosening }}
+ * [options] - What must hold of the other projects, checked inside the write,
+ * and as of `update`
  * @returns {Promise<Project>} The project
  */
-const create = async (deps, input, { confirmLoosening } = {}) => {
+const create = async (deps, input, { check, confirmLoosening } = {}) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
-  const remoteId = await remoteOf(deps, data);
   /** @type {{ enabled: boolean, accountId: string | null }} */
   let push = { enabled: data.pushBranches ?? false, accountId: null };
   if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
@@ -260,6 +230,11 @@ const create = async (deps, input, { confirmLoosening } = {}) => {
   }
 
   await tx.run(async () => {
+    const remoteId = await remoteOf(deps, data);
+    // SERIALIZABLE: of two writes that both pass, one runs again and sees the
+    // other.
+    await check?.();
+
     const existing = await store.get('SELECT id FROM projects WHERE name = ?', [
       data.name,
     ]);
@@ -269,6 +244,8 @@ const create = async (deps, input, { confirmLoosening } = {}) => {
     }
 
     await validateProjectTargets(deps.settings, {}, data.providerOverrides);
+    await assertCheckSteps(deps.settings, undefined, data.providerOverrides);
+    await dropGoneLeavesOf(deps.settings, data);
     await assertProjectRules(deps, null, data, confirmLoosening);
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
@@ -330,6 +307,12 @@ const update = (deps, idOrName, patch, options = {}) =>
       current.providerOverrides,
       data.providerOverrides
     );
+    await assertCheckSteps(
+      deps.settings,
+      current.providerOverrides,
+      data.providerOverrides
+    );
+    await dropGoneLeavesOf(deps.settings, data);
     await check?.(current, data);
     await assertProjectRules(deps, current, data, confirmLoosening);
 
@@ -342,8 +325,32 @@ const update = (deps, idOrName, patch, options = {}) =>
       );
       await deps.tx.changed('project');
     }
+    if (
+      data.source !== undefined &&
+      repositoryOf(data.source) !== repositoryOf(current.source)
+    ) {
+      await forgetResults(deps, current.id);
+    }
 
     return get(deps, current.id, { idOnly: true });
+  }, SERIALIZABLE);
+
+/**
+ * Sets whether the orchestrator may approve landings of a project.
+ *
+ * @param {ProjectDeps} deps - Project services
+ * @param {string} idOrName - The project id or name
+ * @param {{ on: boolean | null, confirmLoosening?: ConfirmLoosening }} change - Its own
+ * value, null to follow the default, and how to ask an owner
+ * @returns {Promise<Project>} The project
+ */
+const setOrchestratorApproval = (deps, idOrName, { on, confirmLoosening }) =>
+  deps.tx.run(async () => {
+    const project = await get(deps, idOrName, { lock: true });
+    await assertSwitchChange(deps, project, on, confirmLoosening);
+    await storeSwitch(deps, project.id, on);
+    await deps.tx.changed('project');
+    return project;
   }, SERIALIZABLE);
 
 /**
@@ -443,7 +450,8 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
  */
 const remove = (deps, id, { confirmLoosening } = {}) =>
   deps.tx.run(async () => {
-    const project = await get(deps, id, { idOnly: true });
+    // Row FOR UPDATE: what queues a job takes it too, so the count stays true.
+    const project = await get(deps, id, { idOnly: true, lock: true });
     const active = await deps.store.get(
       "SELECT COUNT(*) AS n FROM jobs WHERE project_id = ? AND state IN ('queued', 'leased', 'running')",
       [project.id]
@@ -456,6 +464,7 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
     }
 
     await assertProjectRemoval(deps, project, confirmLoosening);
+    await storeSwitch(deps, project.id, null);
     await deps.store.run('DELETE FROM projects WHERE id = ?', [project.id]);
     // A mapping names the project by id; left behind, it would keep its git
     // account in use.
@@ -475,7 +484,9 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
  * @returns {BoundOperations<{ credentialProjects: typeof credentialProjects,
  * invalidSettings: typeof invalidSettings, list: typeof list, get: typeof get,
  * find: typeof find, create: typeof create, update: typeof update, remove:
- * typeof remove }>} The project operations bound to these dependencies.
+ * typeof remove, setOrchestratorApproval: typeof setOrchestratorApproval,
+ * orchestratorApprovals: typeof switchesFor }>} The project operations bound
+ * to these dependencies.
  */
 export const createProjectsService = deps =>
   bindOperations(deps, {
@@ -487,4 +498,6 @@ export const createProjectsService = deps =>
     create,
     update,
     remove,
+    setOrchestratorApproval,
+    orchestratorApprovals: switchesFor,
   });

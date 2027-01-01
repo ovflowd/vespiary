@@ -1,6 +1,6 @@
 {
   "name": "vespiary",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Self-hosted agent orchestrator: one orchestrator agent coordinating a swarm of coding agents from a crash-safe queue, reachable over chat and a passkey dashboard",
   "keywords": [
     "agents",
@@ -71,7 +71,7 @@
     "README.md"
   ],
   "engines": {
-    "node": ">=24.12.0"
+    "node": ">=26.13.0"
   },
   "scripts": {
     "lint": "oxlint --deny-warnings",
@@ -94,9 +94,10 @@
     "test:storybook": "node --max-old-space-size=${VESPIARY_STORYBOOK_HEAP_MB:-4096} node_modules/vitest/vitest.mjs run --config .storybook/vitest.config.mjs",
     "test:visual": "node scripts/visual.mjs",
     "prepare": "husky || exit 0",
-    "test:ci:shard": "node --test --test-shard=\"$SHARD/6\" --experimental-test-module-mocks --import ./src/__tests__/fixtures/machine.mjs --test-timeout=180000 --test-reporter=@reporters/github --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stdout \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "test:ci:shard": "node scripts/shard.mjs \"$SHARD/14\" --experimental-test-module-mocks --import ./src/__tests__/fixtures/machine.mjs --test-timeout=180000 --test-reporter=@reporters/github --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stdout \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "test:ci:report": "c8 report --check-coverage --lines 90 --functions 90 --branches 80 --reporter=lcov --reporter=text-summary",
-    "test:changed": "node scripts/affected.mjs test"
+    "test:changed": "node scripts/affected.mjs test",
+    "test:quick": "node scripts/affected.mjs test --quick"
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",
@@ -134,7 +135,7 @@
     "@storybook/addon-themes": "11.1.0",
     "@storybook/addon-vitest": "11.1.0",
     "@storybook/preact-vite": "11.1.0",
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
     "@types/ws": "8.18.2",
@@ -159,8 +160,8 @@
   "overrides": {
     "katex": "^0.18.2",
     "test-exclude": {
-      "glob": "^14.0.6",
-      "minimatch": "^11.0.8"
+      "glob": "^15.0.5",
+      "minimatch": "^11.0.25"
     }
   }
 }

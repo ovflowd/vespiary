@@ -30,6 +30,24 @@
 .row-cards .card-only {
   display: none;
 }
+/* A pool's job history sorts by its column headers. Where its rows are cards,
+   which show none, a select does it. */
+.job-history {
+  container: job-history / inline-size;
+}
+.job-history thead button {
+  min-height: 1.5rem;
+  margin: 0 -0.55rem;
+  padding-block: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+@container job-history (width >= 40rem) {
+  .job-history .filters > .field:has(> select[name='sort']) {
+    display: none;
+  }
+}
 .row-state .badge:is(:last-child, :has(+ .tooltip:last-child)) {
   margin-inline-end: 0;
 }

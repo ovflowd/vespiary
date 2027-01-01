@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Vespiary API",
-    "version": "0.2.2",
-    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | What its list allows of what its person may, or its role                |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nEverybody makes tokens for themselves on the dashboard, under Profile; on the server, `vespiary tokens create --for <name> --allow <permissions>` makes one. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nA token acts as its person: it can never do more than they can at that moment, nor what its list leaves out. The list limits what is done with it; what it reads is what its person may, but for their private notes and the pages of owners. With `owner` in its list it does what an owner's session does. Tokens from before 0.2 have a role instead, and stop working with 0.3.0.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, of their projects only when their permissions name some (each route says whether it is cut to them or refused), and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. A token of theirs that has the action may as well. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and, on a satellite, sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Sensitive actions\n\nSome actions need more than being signed in: who may do what, sign-in links and passkeys, Git accounts and signing keys, tokens and MCP clients, landing, approvals only owners may give, commands and protections, updates, and backups. A passkey session gets `E_CONFIRM` (403) for them unless its passkey was used in the last ten minutes. The message says what would happen, and nothing has happened yet. Confirm with `POST /api/v1/auth/login/options` and `POST /api/v1/auth/login/verify`, both with `\"confirm\": true`, and send the request again with the new session cookie of that answer.\n\nA token cannot confirm. One with `owner` in its list, like an `admin` token, may change commands and protections, start updates and download backups. For the others it gets `E_FORBIDDEN`, with where to do them on the dashboard. The unix socket is never asked, but only a passkey session of an owner approves a landing.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
+    "version": "0.3.0",
+    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | What its list allows of what its person may, or its role                |\n| Passkey session | The dashboard's cookie and its page's key       | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nEverybody makes tokens for themselves on the dashboard, under Profile; on the server, `vespiary tokens create --for <name> --allow <permissions>` makes one. It is shown once. A passkey session is two things a signed-in browser holds: the cookie, and in the `x-vespiary-key` header the key the dashboard stores as `vespiary.key` (answers that set the cookie carry it). The cookie alone signs nothing in. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nA token acts as its person: it can never do more than they can at that moment, nor what its list leaves out. The list limits what is done with it; what it reads is what its person may, but for their private notes and the pages of owners. With `owner` in its list it does what an owner's session does. A token with a role that somebody made by hand, as all were before 0.2, no longer works since 0.3.0, except a machine's `node` token.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, of their projects only when their permissions name some (each route says whether it is cut to them or refused), and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. A token of theirs that has the action may as well. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and, on a satellite, sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Sensitive actions\n\nSome actions need more than being signed in: who may do what, sign-in links and passkeys, Git accounts and signing keys, tokens and MCP clients, landing, approvals only owners may give, commands and protections, updates, and backups. A passkey session gets `E_CONFIRM` (403) for them unless its passkey was used within the confirmation window (10 minutes, unless an owner set `dashboard.confirmationMinutes`). The message says what would happen, and nothing has happened yet. Confirm with `POST /api/v1/auth/login/options` and `POST /api/v1/auth/login/verify`, both with `\"confirm\": true`, and send the request again with the new session cookie of that answer.\n\nA token cannot confirm. One with `owner` in its list, like an `admin` token, may change commands and protections, start updates and download backups. For the others it gets `E_FORBIDDEN`, with where to do them on the dashboard. No token, whatever it may do, changes people, roles, groups, chat identities, invites or passkeys, or the settings that decide who can sign in (`instance.publicUrl`, `dashboard.origins`, `dashboard.rpId`, `dashboard.sessionTtlHours` and the server a chat bot talks to): those routes answer it `E_FORBIDDEN`. The unix socket is never asked, but it approves no landing: a passkey session of somebody who may does, or the own token of such a person, with `approve` and `steer` in its list, for work they did not ask for.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -39,6 +39,10 @@
     {
       "name": "Jobs",
       "description": "Jobs in every state: details, output and logs, results, usage, samples, and deleting finished ones."
+    },
+    {
+      "name": "Tasks",
+      "description": "Work somebody wrote down: a list per project, in order, that a person starts one task at a time."
     },
     {
       "name": "Requests",
@@ -141,6 +145,7 @@
         "Events",
         "Queue",
         "Jobs",
+        "Tasks",
         "Requests",
         "Approvals"
       ]
@@ -1293,7 +1298,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.version` is the version of SQLite or of the PostgreSQL server, and `store.backupAt` when the last backup was made (`null` when none was). `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `store.searchIndex` is `false` for a PostgreSQL store without the extension `pg_trgm`, or without the right to use it, where searches of jobs and logs read all text. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1398,7 +1403,7 @@
           "Status"
         ],
         "summary": "Report tokens and cost",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nGrouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nGrouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days. A report that takes long to compute is answered from memory for up to 30 seconds, and once more up to 5 minutes old while it is computed again; `asOf` is when its numbers were read, in ms.",
         "parameters": [
           {
             "name": "by",
@@ -1841,34 +1846,6 @@
         "x-vespiary-projects": "scoped"
       }
     },
-    "/api/v1/backup": {
-      "get": {
-        "operationId": "getBackup",
-        "tags": [
-          "Status"
-        ],
-        "summary": "Download a backup of this node's SQLite store",
-        "description": "Roles: `admin`.\n\nA consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`.",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-vespiary-roles": [
-          "admin"
-        ]
-      }
-    },
     "/api/v1/events": {
       "get": {
         "operationId": "streamEvents",
@@ -2104,6 +2081,398 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/backup": {
+      "get": {
+        "operationId": "getBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Download a new backup of this node's store",
+        "description": "Roles: `admin`.\n\nA consistent copy of the data as a SQLite database, also of a PostgreSQL store, made through the daemon's own connection, checked with `PRAGMA quick_check` and encrypted with the backup key, with its SHA-256 in `x-vespiary-sha256`. It is not kept on the server. A dashboard session confirms it with a passkey; an owner's full-access token and the server's command may without. Audited as `store.backup`. One at a time (`409` while another is made). No other program may open a live `vespiary.db`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups": {
+      "get": {
+        "operationId": "listBackups",
+        "tags": [
+          "Status"
+        ],
+        "summary": "List the backups kept on the server",
+        "description": "Roles: `admin`.\n\nNewest first: the ones made or uploaded here, and the copies a move, an undo or a restore kept. `current` is false for one made with another key than the node's. `next` goes into `cursor` until it is null. There is no scheduled backup and nothing removes old ones.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,16}:[a-z0-9-]{1,101}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "createBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Make a backup now and keep it on the server",
+        "description": "Roles: `admin`.\n\nMakes the backup key at the first one. One copy at a time (`409` while another is made). Audited as `store.backup.create`.",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/status": {
+      "get": {
+        "operationId": "getBackupStatus",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Read the last backup, the key and the last restore",
+        "description": "Roles: `admin`.\n\n`key` names the backup key without its bytes, and is null before the first backup; `key.shownAt` is null until somebody read the key, to save it. `restore` says how the last restore asked for on the dashboard ended, and in `restore.report` what came back without its credential or switched off.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/{id}/file": {
+      "get": {
+        "operationId": "downloadBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Download a kept backup",
+        "description": "Roles: `admin`.\n\nThe encrypted file, with its SHA-256 in `x-vespiary-sha256`. A dashboard session confirms it with a passkey; an owner's full-access token and the server's command may without. Audited as `store.backup`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/upload": {
+      "post": {
+        "operationId": "uploadBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Upload a backup, verified whole before it is kept",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nThe `application/octet-stream` body, up to 4 GiB. A file that was changed, cut short or added to, or that is not an encrypted backup, is refused (`400`). Needs a passkey confirmation. One at a time (`409`). Audited as `store.backup.upload`.",
+        "parameters": [
+          {
+            "name": "x-vespiary-backup-key",
+            "in": "header",
+            "required": false,
+            "description": "The key the file was made with, where it is not this node's.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/key/show": {
+      "post": {
+        "operationId": "showBackupKey",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Read the backup key, to save it",
+        "description": "Roles: `admin`.\n\nWithout the key a backup is lost. A dashboard session confirms it with a passkey; an owner's full-access token and the server's command may without. Audited as `store.backup-key.show`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/key/change": {
+      "post": {
+        "operationId": "changeBackupKey",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Make a new backup key",
+        "description": "Roles: `admin`.\n\nBackups made until now open only with the old key. A dashboard session confirms it with a passkey, the server's command may without, and no token may. Audited as `store.backup-key.change`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/{id}/restore/credentials": {
+      "post": {
+        "operationId": "offerBackupCredentials",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Which credentials of an upload a restore could keep",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nFor the session that uploaded the file, on an installation with no job, no stored credential and nobody else: `{ \"ask\": true, \"list\", \"credentials\": [{ \"what\", \"name\", \"to\" }], \"people\": [\"…\"] }`, `to` holding every address the credential can be sent to and `people` naming the backup’s other people, who come back without any role, right or passkey. Else `{ \"ask\": false }`. Restore with `keepCredentials` set to `list` to keep them; they stay off until turned on. Needs a passkey confirmation.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/{id}/restore": {
+      "post": {
+        "operationId": "restoreBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Restart Vespiary and restore a kept backup",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nVerifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. With `keepCredentials` it keeps the listed credentials of the backup on an empty installation, checked again as it is applied. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "keepCredentials": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/queue": {
       "get": {
         "operationId": "listQueue",
@@ -2301,6 +2670,10 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "startAfter": {
+                    "type": "string",
+                    "const": "landed"
                   },
                   "parentId": {
                     "anyOf": [
@@ -3913,7 +4286,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`, or a person who may `steer`, `operate` or `manage` in the project.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change eligible failed entries in one request. Send previewFailed true to list eligible entries without changing the queue, then send their IDs as failedIds to apply only if the eligible set still matches. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. After a branch warning, repeat add with base and confirmBase true to queue the work for a different branch. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Optionally send reviewKeys from the grant preview to authorize only those eligible waiting reviews. Automatic enrollment alone does not grant landing. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`, or a person who may `steer`, `operate` or `manage` in the project.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change eligible failed entries in one request. Send previewFailed true to list eligible entries without changing the queue, then send their IDs as failedIds to apply only if the eligible set still matches. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. After a branch warning, repeat add with base and confirmBase true to queue the work for a different branch. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, reconcile or withdraw-rejection: grant an owner’s, the other two one of who has `manage` there. approve takes such a session of who has `land` there, or their own token with `approve` in its list, for work they did not ask for. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Optionally send reviewKeys from the grant preview to authorize only those eligible waiting reviews. Automatic enrollment alone does not grant landing. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4331,7 +4704,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, CPU readback and whether a queued job is waiting for memory. `resources.cpu` compares the node-capped cores and requested affinity with `actualCores` and `actualAffinity` at launch. Null means unverified unless `unlimited` confirms no quota. With `inherited`, the CPU list comes from the parent. Older workers omit readback. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. For readers other than job-scoped agents, a stored 500-character `resultSummary` can include one extra character when the report continues. Read the full Markdown with `GET /jobs/{id}/result`. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, CPU readback and whether a queued job is waiting for memory. `resources.cpu` compares the node-capped cores and requested affinity with `actualCores` and `actualAffinity` at launch. Null means unverified unless `unlimited` confirms no quota. With `inherited`, the CPU list comes from the parent. Older workers omit readback. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. `waits` lists the approvals a job waits for before it may run, each with its `kind`, `ref`, `state` and `since`. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. For readers other than job-scoped agents, a stored 500-character `resultSummary` can include one extra character when the report continues. Read the full Markdown with `GET /jobs/{id}/result`. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -5087,6 +5460,775 @@
         "x-vespiary-roles": [
           "admin"
         ]
+      }
+    },
+    "/api/v1/tasks/planned": {
+      "get": {
+        "operationId": "listPlannedTasks",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the tasks written down",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "todo",
+                "active",
+                "needs-you",
+                "done",
+                "left-out"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "order",
+                "updated",
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "board"
+              ]
+            }
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Write a task down",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nIt goes to the end of its project's list, and nothing runs until somebody starts it. `issue` takes a number such as `#12` or the address of an issue of the project, and a project has each issue once. `person` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "issue": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "person": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "project",
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}": {
+      "get": {
+        "operationId": "getPlannedTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read one task",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nWith `jobs`, the newest 20 jobs of the task, without their reviews, fix rounds and sub-jobs, and `jobCount`. `linked` marks those somebody added, which can be taken out again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "patch": {
+        "operationId": "updateTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Change a task, or close or reopen it",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a task that changed since is a 409. `stage` marks it `done`, leaves it out as `dropped`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. Whoever may steer work changes every task; whoever added one changes and leaves it out until it is started; whoever it is assigned to marks it done.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "issue": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "person": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "done",
+                      "dropped"
+                    ]
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}/move": {
+      "post": {
+        "operationId": "moveTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Move a task in its project’s list",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`to` is `top`, `up` or `down`. It takes the right to steer work in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "top",
+                      "up",
+                      "down"
+                    ]
+                  }
+                },
+                "required": [
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}/start": {
+      "get": {
+        "operationId": "previewTaskStart",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read what Start would queue",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe task's `revision`, `title` and `body` for whoever is about to start it, who vouches for them. For a task added from an issue, `issue` names it and `written` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "startTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Start a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nQueues one job with the task's text, so a second start is a 409. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}/jobs": {
+      "get": {
+        "operationId": "listTaskJobCandidates",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the jobs that can be linked to a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nA page of the jobs of the task's project that are in no task, without reviews, fix rounds and sub-jobs, the newest first. `q` looks in titles and ids, and `more` says whether another `page` follows. It takes the right to steer work and to change the queue in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "linkTaskJob",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Link a job to a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`job` is a job of the task's project that is in no other task. Its reviews, fix rounds, reruns and sub-jobs come with it, and the task's state then follows them too. What the job may do, who asked for it and who may approve its landing do not change. It takes the right to steer work and to change the queue in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "job": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "job"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/{id}/jobs/{jobId}": {
+      "delete": {
+        "operationId": "unlinkTaskJob",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Unlink a job from a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nTakes out a job that was linked, with what came with it. The job Start queued stays. It takes the right to steer work and to change the queue in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/planned/issues": {
+      "get": {
+        "operationId": "listTaskIssues",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the open issues of a project",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nA page of the open issues of the project's own repository, the latest first, each with the `taskId` it has. `q` searches them, or gives one by its number, and `more` says whether another `page` follows. It takes the right to post requests in the project.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addIssueTask",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Add an open issue as a task",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`issue` is a number such as `#12` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data, and the orchestrator never approves the landing of its work. It takes the right to post requests in the project.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "issue": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "project",
+                  "issue"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/followups/job": {
@@ -5974,7 +7116,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for, and `approveDenied` why nobody can approve a file edit that does not show its change. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `serverFiled` says that Vespiary filed it itself, and an answered one carries `answered`: `how` the answer was given and, when a person gave it, `person`. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for. `changesProtected` names, as `path`, a file of that work which decides how work is checked; a null `path` means that could not be checked. `approveDenied` why nobody can approve a file edit that does not show its change. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "jobId",
@@ -6291,7 +7433,7 @@
           "Approvals"
         ],
         "summary": "Reject, withdraw, dismiss or decide selected approvals",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`, or a person who may `steer` in the project.\n\nReturns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation of the last ten minutes covers the batch. The review action with `reviewChoice: land` takes `manage` in each project and a dashboard session with a passkey confirmation newer than the selected requests, and queues the accepted commits for checks.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`, or a person who may `steer` in the project.\n\nReturns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation that still counts covers the batch, or a person’s own token as for one. The review action is for stuck reviews only. With `reviewChoice: land` it takes `manage` in each project and a dashboard session with a passkey confirmation that still counts, and queues the accepted commits for checks.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6741,7 +7883,7 @@
           "Approvals"
         ],
         "summary": "Approve",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nWho may decide depends on what is asked and in which project. A confirmation of a destructive tool call takes `manage` there, a stuck review too, a landing `land`, anything else of a project `approve`. Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests. Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation newer than the request and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nWho may decide depends on what is asked and in which project. A confirmation of a destructive tool call takes `manage` there, a stuck review too, a landing `land`, anything else of a project `approve`. Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests. Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation that still counts and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.",
         "parameters": [
           {
             "name": "ref",
@@ -6950,7 +8092,7 @@
           "Approvals"
         ],
         "summary": "Answer a decision by choosing an option",
-        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, one that adds checks an owner’s. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.",
+        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, or a person’s own token with `approve` and `steer` in its list for work that person did not ask for; one that adds checks an owner’s session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.",
         "parameters": [
           {
             "name": "ref",
@@ -8045,7 +9187,7 @@
                             "type": "boolean"
                           },
                           "autoCleanUp": {
-                            "default": false,
+                            "default": true,
                             "type": "boolean"
                           },
                           "softLimit": {
@@ -8924,6 +10066,19 @@
                             "default": true,
                             "type": "boolean"
                           },
+                          "inDmKinds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "commands",
+                                "edits",
+                                "requests",
+                                "tools",
+                                "other"
+                              ]
+                            }
+                          },
                           "reactions": {
                             "default": true,
                             "type": "boolean"
@@ -9125,6 +10280,12 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 8760
+                      },
+                      "confirmationMinutes": {
+                        "default": 10,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 60
                       }
                     },
                     "additionalProperties": false
@@ -9669,6 +10830,25 @@
                       "repoPrePush": {
                         "default": false,
                         "type": "boolean"
+                      },
+                      "hookNetwork": {
+                        "default": "none",
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "allowlist",
+                          "all"
+                        ]
+                      },
+                      "hookHosts": {
+                        "default": [],
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 253,
+                          "pattern": "^[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$"
+                        }
                       }
                     },
                     "additionalProperties": false
@@ -9861,6 +11041,11 @@
                           "pattern": "^[a-z]+(?::[^\\s]+)?$"
                         }
                       },
+                      "localRepairModel": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^(?:(?:ollama|mlx):\\S+)?$"
+                      },
                       "maxRepairAttempts": {
                         "default": 4,
                         "type": "integer",
@@ -9993,6 +11178,10 @@
                       "countOwnApprovals": {
                         "default": false,
                         "type": "boolean"
+                      },
+                      "orchestratorApproves": {
+                        "default": false,
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -10113,6 +11302,11 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 100
+                      },
+                      "minFreeGb": {
+                        "default": 5,
+                        "type": "number",
+                        "minimum": 0
                       },
                       "docker": {
                         "default": {},
@@ -11708,6 +12902,189 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/orchestrator-approval": {
+      "put": {
+        "operationId": "setOrchestratorApproval",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Allow the orchestrator to approve a project’s landings",
+        "description": "Roles: `admin`, or a person who may `manage` in the project; turning it on takes a passkey session.\n\n`on: true` lets reviewed work land without a person once GitHub's required checks pass, `false` stops that, and `null` follows `landing.orchestratorApproves`. A project answer shows both in `orchestratorApproval`. Turning it on takes a passkey on the dashboard, of an owner or of somebody who manages the project. A token of theirs may only turn it off.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "on"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/check-steps": {
+      "get": {
+        "operationId": "getCheckSteps",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "See what a project checks and what it can leave out",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "put": {
+        "operationId": "setCheckSteps",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Change what a project can leave out",
+        "description": "Roles: `admin`, or a person who may `manage` in the project; only an owner may change it.\n\n`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. `alone` sets `skipAlone` of single checks by their `id`: whether one may also be left out of work that lands without a person, which only a check with another `run` than `always` can. Neither `mode` nor `runs` turns it on for the first time, and a check that ran `always` loses it when it gets another `run`. It changes `providerOverrides.checkSteps`, never which checks there are. It takes an owner's passkey on the dashboard. A change that newly lets a check be left out of work that lands without a person is refused to tokens and the CLI on the server. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "everything",
+                      "needed"
+                    ]
+                  },
+                  "runs": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "when-it-matters",
+                        "after-landing"
+                      ]
+                    }
+                  },
+                  "alone": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "additionalProperties": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/people": {
       "get": {
         "operationId": "listPeople",
@@ -11715,7 +13092,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, and `identityNames`, the display name and username behind each by `platform:id`; anyone else gets `platforms`, the chat platforms that reach the person.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, `identityNames`, the display name and username behind each by `platform:id`, and `provenIdentities`, the `platform:id` of those that sent a link code and so may approve from chat; anyone else gets `platforms`, the chat platforms that reach the person.",
         "responses": {
           "200": {
             "description": "OK",
@@ -11743,7 +13120,7 @@
           "People"
         ],
         "summary": "Add a person",
-        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`. Also a dashboard person who manages every project, who may send only `name`, `aliases`, `description` and `groups`, and give no more than they hold: never `Owner` or `Admin`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner, or of a person who may `manage` in every project.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`. Only the unix socket may set `identities`. Also a dashboard person who manages every project, who may send only `name`, `aliases`, `description` and `groups`, and give no more than they hold: never `Owner` or `Admin`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11948,6 +13325,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12000,7 +13382,7 @@
           "People"
         ],
         "summary": "Change a person",
-        "description": "Roles: `admin`.\n\n`groups` replaces all of them, and an empty list leaves nothing, not even reading. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\n`groups` replaces all of them, and an empty list leaves nothing, not even reading. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`. `identities` may only drop ids, except from the unix socket.",
         "parameters": [
           {
             "name": "id",
@@ -12209,6 +13591,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12219,7 +13606,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409). Also a dashboard person who manages every project, unless the person is an owner or an admin anywhere, may approve what belongs to no project, or has a list from before groups.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner, or of a person who may `manage` in every project.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409). Also a dashboard person who manages every project, unless the person is an owner or an admin anywhere, may approve what belongs to no project, or has a list from before groups.",
         "parameters": [
           {
             "name": "id",
@@ -12240,6 +13627,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12252,7 +13644,7 @@
           "People"
         ],
         "summary": "Set a person's groups in one project, or in every project",
-        "description": "Roles: `admin`, or a person who may `manage` there.\n\nThe groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. A person gives and takes no more than they hold: `Owner` and `Admin` only as an owner of the project.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner, or of a person who may `manage` there.\n\nThe groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. A person gives and takes no more than they hold: `Owner` and `Admin` only as an owner of the project.",
         "parameters": [
           {
             "name": "id",
@@ -12316,6 +13708,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12328,7 +13725,7 @@
           "People"
         ],
         "summary": "Remove a person's own Git account",
-        "description": "Roles: `admin`.\n\nBy the ids of both, with its credential. Only the person can connect or change one.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nBy the ids of both, with its credential. Only the person can connect or change one.",
         "parameters": [
           {
             "name": "id",
@@ -12359,6 +13756,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12371,7 +13773,7 @@
           "People"
         ],
         "summary": "Link a chat identity to a person",
-        "description": "Roles: `admin`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nThe unix socket only, for the CLI on the server: a session or a token is refused, an owner’s too. A chat account acts as its person, so from anywhere else they link it with a link code. Refused for somebody with a passkey, who links their own.",
         "parameters": [
           {
             "name": "id",
@@ -12428,6 +13830,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12440,7 +13847,7 @@
           "People"
         ],
         "summary": "Unlink a chat identity by person ID",
-        "description": "Roles: `admin`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nFor an owner on the dashboard or the CLI on the server: no token removes a chat account.",
         "parameters": [
           {
             "name": "id",
@@ -12489,6 +13896,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12501,7 +13913,7 @@
           "People"
         ],
         "summary": "Create a link code",
-        "description": "Roles: `admin`.\n\nA code the person sends from chat to link that identity to them.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nA code the person sends from chat to link that identity to them. Anybody signed in to the dashboard makes their own. An owner makes one only for somebody with no passkey, and no token makes one.",
         "parameters": [
           {
             "name": "id",
@@ -12545,6 +13957,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12557,7 +13974,7 @@
           "Tokens"
         ],
         "summary": "List API tokens",
-        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
         "parameters": [
           {
             "name": "all",
@@ -12634,17 +14051,14 @@
                     "maxLength": 100
                   },
                   "role": {
-                    "description": "Instead of `permissions`: a token that belongs to nobody. `node` is for a machine; the others are made on the server only, and stop working with 0.3.0.",
+                    "description": "Instead of `permissions`: `node`, a token for a machine, which belongs to nobody.",
                     "type": "string",
                     "enum": [
-                      "admin",
-                      "operator",
-                      "observer",
                       "node"
                     ]
                   },
                   "ttlSec": {
-                    "description": "How long it lives; null for good. Unless given, 90 days for a person's, for good for one with a role.",
+                    "description": "How long it lives; null for good. Unless given, 90 days for a person's, for good for a machine's.",
                     "anyOf": [
                       {
                         "type": "integer",
@@ -12683,6 +14097,100 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/tokens/{id}/convert": {
+      "post": {
+        "operationId": "convertToken",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "Turn an old role token into a person’s",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nFor a token made by hand with the role `observer`, `operator` or `admin` that no longer works since 0.3.0 and is neither revoked nor expired (`convertibleTo` in the list). A token that a person made, who has its value, can only become theirs: anybody else gets a 403. Its program keeps the same value, which then acts as the person: it reads their private chats and counts as their approval where its list allows, landings included. Work it queued before stays work that nobody can tell who asked for. Join codes made with it that no machine used, and file drops it queued that still wait, end. The answer counts them as `joinCodes` and `drops`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "permissions": {
+                    "description": "What it may do as its person, never more than its role had: none for `observer`; `ask`, `request`, `queue`, `steer` and `operate` for `operator`; anything for `admin`. All of that unless given.",
+                    "maxItems": 9,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "request",
+                        "approve",
+                        "queue",
+                        "steer",
+                        "operate",
+                        "manage",
+                        "own",
+                        "owner"
+                      ]
+                    }
+                  },
+                  "person": {
+                    "description": "Whose it becomes, by id or name. On the server only, where the one owner is meant unless given: on the dashboard it becomes your own. A token that a person made can only become theirs.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "ttlSec": {
+                    "description": "How long it lives from now, never past the end it had; null for as long as that. 90 days unless given.",
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12756,7 +14264,7 @@
           "People"
         ],
         "summary": "Make a group",
-        "description": "Roles: `admin`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12806,6 +14314,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12818,7 +14331,7 @@
           "People"
         ],
         "summary": "Change a group",
-        "description": "Roles: `admin`.\n\nIt counts at once for everybody in it, and ends what they have open. A built-in group is a 409.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nIt counts at once for everybody in it, and ends what they have open. A built-in group is a 409.",
         "parameters": [
           {
             "name": "id",
@@ -12876,6 +14389,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -12886,7 +14404,7 @@
           "People"
         ],
         "summary": "Delete a group",
-        "description": "Roles: `admin`.\n\nA group with people in it is a 409 that names them. So is a built-in one.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nA group with people in it is a 409 that names them. So is a built-in one.",
         "parameters": [
           {
             "name": "id",
@@ -12907,6 +14425,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -13630,6 +15153,66 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/checks": {
+      "get": {
+        "operationId": "listProjectChecks",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "See how the checks of a project do",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue and per job of GitHub Actions, over the last 90 days and 24 commits of each branch. All runs of one commit on one branch count as one result, and only code that landed counts. `labels` holds `flaky`, `slow` and `breaks`; it is information and changes no result. A person also gets the tests that passed and failed on one commit in the last 90 days, with `flakedAt`, when that was last, and with `repair`, what Vespiary does about a flaky or slow test. `share` is null below 5 results. `unclear` counts commits with a run that ended without a result, and `stopped` the changes that a check failed before they landed. With `failed`, the ids of jobs, the answer is shorter and explains their failed checks: `checks` has only those with a label or a labelled test, without runs, and `failures` what failed in each job.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "failed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/projects/{id}/ci/refresh": {
       "post": {
         "operationId": "refreshCI",
@@ -13663,6 +15246,70 @@
                     "maxLength": 100
                   }
                 },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/ci/leave": {
+      "post": {
+        "operationId": "leaveCISteps",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Stop repairs and messages for red CI steps",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nThey stay quiet until they pass. Also the way out for a step whose job was renamed or removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                },
+                "required": [
+                  "steps"
+                ],
                 "additionalProperties": false
               }
             }
@@ -15089,7 +16736,7 @@
           "Providers"
         ],
         "summary": "List the providers",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers. Supply a project name or ID and optional nodeAffinity to check job roles against inherited models.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers. Supply a project name or ID and optional nodeAffinity to check job roles against inherited models.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `dashboard` for what the dashboard set for the node, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "refresh",
@@ -15149,7 +16796,7 @@
           "Providers"
         ],
         "summary": "Read a provider",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `dashboard` for what the dashboard set for the node, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "id",
@@ -16326,7 +17973,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows. 403 while a private chat that the caller may not read is open, or was written in since the conversation in the console began, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "lines",
@@ -16378,7 +18025,7 @@
           "Orchestrators"
         ],
         "summary": "Follow the terminal of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.",
+        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached. 403 while a private chat that the caller may not read is open, or was written in since the conversation in the console began, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "columns",
@@ -17055,7 +18702,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of an orchestrator",
-        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows. 403 while a private chat that the caller may not read is open, or was written in since the conversation in the console began, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "id",
@@ -17116,7 +18763,7 @@
           "Orchestrators"
         ],
         "summary": "Follow the terminal of an orchestrator",
-        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.",
+        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached. 403 while a private chat that the caller may not read is open, or was written in since the conversation in the console began, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "id",
@@ -17435,7 +19082,7 @@
           "People"
         ],
         "summary": "Look up the names behind chat identities",
-        "description": "Roles: `admin`.\n\nAsks the connected Telegram, Discord and Slack bots what they call one person's identities (`person`) or everyone's, those not looked up in the last day, or all of them with `force`. Names also come from the messages people send. A platform without a connected channel is skipped, and so is everything on a node that does not run messaging.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nAsks the connected Telegram, Discord and Slack bots what they call one person's identities (`person`) or everyone's, those not looked up in the last day, or all of them with `force`. Names also come from the messages people send. A platform without a connected channel is skipped, and so is everything on a node that does not run messaging.",
         "requestBody": {
           "required": false,
           "content": {
@@ -17470,6 +19117,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -18341,7 +19993,7 @@
           "Chat"
         ],
         "summary": "Send a message",
-        "description": "Roles: `admin`, `orchestrator`.\n\nQueues a notification; the leader delivers it. The answer is the queued entry.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nQueues a notification; the leader delivers it. The answer is the queued entry. For the orchestrator, `note` in it says who gets the message in the daily digest instead of at once.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21586,6 +23238,129 @@
         ]
       }
     },
+    "/api/v1/nodes/{id}/limits": {
+      "get": {
+        "operationId": "getNodeLimits",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Read a node's limits",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nAs `values`, what the dashboard set for this node over its own config and settings: `jobs` at once, `maxTotal` and `reserveForHost` of the memory pool, `loadPerCpu`, and per job `memoryMax`, `cores` and `tasksMax`. As `report`, what the node says: its `own` values, the `applied` ones, those `inForce`, the installed `unit` that bounds its jobs where it has one, the names of the values `above` it, and as `problem` why it takes none. Null from a node that is too old to take any.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      },
+      "put": {
+        "operationId": "setNodeLimits",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Set a node's limits",
+        "description": "Roles: `admin`.\n\nReplaces what the dashboard set for this node, so a value left out goes back to the node's own, and `{}` clears all. The node applies it without a restart, a satellite with its next heartbeat or when it is back. Needs a fresh passkey in the dashboard; no API token may. Values the node's machine cannot give are refused. 409 for a node too old to take them, and on a satellite. Audited as `node.limits`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 256
+                  },
+                  "maxTotal": {
+                    "type": "string",
+                    "pattern": "^(?:[1-9]\\d{0,5}[MG]|(?:[1-9]\\d?|100)%)$"
+                  },
+                  "reserveForHost": {
+                    "type": "string",
+                    "pattern": "^(?:[1-9]\\d{0,5}[MG]|(?:0|[1-9]\\d?)%)$"
+                  },
+                  "loadPerCpu": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 100
+                  },
+                  "memoryMax": {
+                    "type": "string",
+                    "pattern": "^[1-9]\\d{0,5}[MG]$"
+                  },
+                  "cores": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 1024,
+                    "multipleOf": 0.01
+                  },
+                  "tasksMax": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 4194304
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/nodes/{id}/samples": {
       "get": {
         "operationId": "getNodeSamples",
@@ -21997,7 +23772,20 @@
           "Nodes"
         ],
         "summary": "Read this node's executor",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node. With `probe`, an admin also gets `probe`: what a job needs, tried now on a job folder made for this, as the agent user where jobs run as one.",
+        "parameters": [
+          {
+            "name": "probe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -22027,7 +23815,7 @@
           "Nodes"
         ],
         "summary": "Read a node's last disk report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer). `waits` is true while this node cleans up no files because its database does not know the old ones: a real pass keeps the database.",
         "parameters": [
           {
             "name": "node",
@@ -22776,7 +24564,7 @@
           "Cluster"
         ],
         "summary": "Read the cluster",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe nodes, their health and the leader, with each satellite's tunnel. A satellite that cannot open this node has as `forward` the SSH connection this node holds to it: its `target`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set. `build` is a short id of the code a node runs, and `sameBuild` whether it is this node's; both are null for a node that does not report it, such as an older satellite or a member sharing PostgreSQL. Other code is a warning only and never stops leasing. On a satellite, its own node has the rules of its primary as `primaryRules`, in the shape of the settings, or null if it has none, and `stats.rulesProblem` says why it could not apply the last ones.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe nodes, their health and the leader, with each satellite's tunnel. A satellite that cannot open this node has as `forward` the SSH connection this node holds to it: its `target`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `dashboard` for what the dashboard set for the node, `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set. `build` is a short id of the code a node runs, and `sameBuild` whether it is this node's; both are null for a node that does not report it, such as an older satellite or a member sharing PostgreSQL. Other code is a warning only and never stops leasing. On a satellite, its own node has the rules of its primary as `primaryRules`, in the shape of the settings, or null if it has none, and `stats.rulesProblem` says why it could not apply the last ones.",
         "responses": {
           "200": {
             "description": "OK",
@@ -23116,7 +24904,7 @@
           "Cluster"
         ],
         "summary": "Report a satellite's stats",
-        "description": "Roles: `node`.\n\nIts host stats, under `jobCapacity` the job limit it applies, which comes from its own settings, under `build` the id of the code it runs, under `agentUser` whether it can run Git hooks, under `rulesProblem` why it could not apply this node's rules, or null, and under `logins` the accounts it signed in from this node: each `id`, whether it is `signedIn` there, and as `problem` why it does not follow this node's in everything, or null. The answer carries the rules as `rules`, in the shape of the settings: the command gate, the approval timeout and the job time limit. For each reported account, `accounts.byId` has its label, weight, switch and accepted terms, `deleted`, or null for one this node does not know. `accounts.primary` is the id the node keeps them under.",
+        "description": "Roles: `node`.\n\nIts host stats, under `jobCapacity` the job limit it applies, which comes from its own settings, under `build` the id of the code it runs, under `agentUser` whether it can run Git hooks, under `rulesProblem` why it could not apply this node's rules, or null, and under `logins` the accounts it signed in from this node: each `id`, whether it is `signedIn` there, and as `problem` why it does not follow this node's in everything, or null. Under `agents` it lists its agent CLIs, once it has looked: each `id`, whether it is `enabled`, under `detected` whether it is `installed`, its `version` and whether it is `authenticated`, left out when the CLI can't tell, and under `login` whether a missing login is `needed` there. `GET /nodes` and `GET /cluster/status` show them in the node's `stats`. The answer carries the rules as `rules`, in the shape of the settings: the command gate, the approval timeout and the job time limit. For each reported account, `accounts.byId` has its label, weight, switch and accepted terms, `deleted`, or null for one this node does not know. `accounts.primary` is the id the node keeps them under. `limits` is what this node's dashboard set for the satellite (`GET /nodes/:id/limits`), empty when nothing is set; its report of them is under `nodeLimits` in the stats.",
         "requestBody": {
           "required": false,
           "content": {
@@ -23167,7 +24955,7 @@
           "Cluster"
         ],
         "summary": "Lease a job",
-        "description": "Roles: `node`.\n\nAnswers `{ \"job\": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.",
+        "description": "Roles: `node`.\n\nAnswers `{ \"job\": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, `hookEgress` says how far the primary lets those hooks reach, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.",
         "requestBody": {
           "required": false,
           "content": {
@@ -23296,6 +25084,15 @@
                       "maxLength": 100
                     }
                   },
+                  "heldProjects": {
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
                   "unavailable": {
                     "type": "object",
                     "propertyNames": {
@@ -23352,7 +25149,8 @@
                       "minimum": 0,
                       "maximum": 1000
                     }
-                  }
+                  },
+                  "ruleProof": {}
                 },
                 "additionalProperties": false
               }
@@ -23771,6 +25569,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "shadow": {},
                   "memory": {
                     "type": "object",
                     "properties": {
@@ -23893,6 +25692,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "shadow": {},
                   "memory": {
                     "type": "object",
                     "properties": {
@@ -23944,6 +25744,11 @@
                         "commandId": {
                           "type": "string",
                           "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "gateRound": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
                         },
                         "index": {
                           "type": "integer",
@@ -24081,6 +25886,40 @@
                           ],
                           "additionalProperties": false
                         },
+                        "slow": {
+                          "maxItems": 5,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              },
+                              "file": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              },
+                              "durationMs": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "file",
+                              "name",
+                              "durationMs"
+                            ]
+                          }
+                        },
                         "oversize": {
                           "type": "boolean"
                         },
@@ -24098,6 +25937,92 @@
                         "decision": {
                           "type": "string",
                           "maxLength": 500
+                        },
+                        "seen": {
+                          "type": "object",
+                          "properties": {
+                            "format": {
+                              "type": "string",
+                              "enum": [
+                                "node",
+                                "vitest",
+                                "playwright"
+                              ]
+                            },
+                            "ran": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "failed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "flaky": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "untimed": {
+                              "type": "boolean"
+                            },
+                            "names": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
+                            "tests": {
+                              "maxItems": 25,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  },
+                                  "file": {
+                                    "type": "string",
+                                    "maxLength": 400
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  },
+                                  "result": {
+                                    "type": "string",
+                                    "enum": [
+                                      "failed",
+                                      "flaky",
+                                      "passed"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 86400000
+                                  },
+                                  "shared": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "file",
+                                  "name",
+                                  "result"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "format",
+                            "ran",
+                            "failed",
+                            "flaky",
+                            "tests"
+                          ]
                         }
                       },
                       "required": [
@@ -24779,6 +26704,628 @@
         ],
         "x-vespiary-roles": [
           "node"
+        ]
+      }
+    },
+    "/api/v1/cluster/records": {
+      "post": {
+        "operationId": "recordBatch",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Record usage and resource samples together",
+        "description": "Roles: `node`.\n\nA node sends what it collected, numbered per start of its daemon: a batch sent twice is saved once. Skipped are records of a job the node does not hold, samples of another node or of the orchestrator, and samples older than an hour. Final usage is not taken here.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 64
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "sentAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "usage": {
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[\\w:.-]{1,160}$"
+                        },
+                        "jobId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "nodeId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "provider": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "accountId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "effort": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "orchestrator",
+                            "swarm"
+                          ]
+                        },
+                        "fix": {
+                          "type": "object",
+                          "properties": {
+                            "target": {
+                              "type": "string",
+                              "maxLength": 200,
+                              "pattern": "^[a-z]+(?::[^\\s]+)?$"
+                            },
+                            "passed": {
+                              "type": "boolean"
+                            },
+                            "ms": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "grok",
+                                "copilot",
+                                "perplexity",
+                                "ollama",
+                                "mlx"
+                              ]
+                            },
+                            "accountId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "target",
+                            "ms"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "inputTokens": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "outputTokens": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "cacheReadTokens": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "cacheWriteTokens": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reasoningTokens": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "costUsd": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "snapshot": {
+                          "type": "object",
+                          "properties": {
+                            "leaseToken": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "final": {
+                              "type": "boolean",
+                              "const": false
+                            },
+                            "attempt": {
+                              "type": "string",
+                              "pattern": "^[\\w.-]{1,80}$"
+                            },
+                            "entries": {
+                              "minItems": 1,
+                              "maxItems": 1000,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "fix": {
+                                    "type": "object",
+                                    "properties": {
+                                      "target": {
+                                        "type": "string",
+                                        "maxLength": 200,
+                                        "pattern": "^[a-z]+(?::[^\\s]+)?$"
+                                      },
+                                      "passed": {
+                                        "type": "boolean"
+                                      },
+                                      "ms": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "provider": {
+                                        "type": "string",
+                                        "enum": [
+                                          "claude",
+                                          "codex",
+                                          "opencode",
+                                          "grok",
+                                          "copilot",
+                                          "perplexity",
+                                          "ollama",
+                                          "mlx"
+                                        ]
+                                      },
+                                      "accountId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 200
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "target",
+                                      "ms"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "model": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "inputTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "outputTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cacheReadTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cacheWriteTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "reasoningTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "costUsd": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "leaseToken",
+                            "attempt",
+                            "entries"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "jobId",
+                        "provider",
+                        "role",
+                        "snapshot"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "samples": {
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "subjectKind": {
+                          "type": "string",
+                          "enum": [
+                            "node",
+                            "job",
+                            "orchestrator"
+                          ]
+                        },
+                        "subjectId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nodeId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cpuPct": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rssBytes": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "diskBytes": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "memoryMax": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "tasksMax": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "tasks": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "processes": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "memoryBytes": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "subjectKind",
+                        "subjectId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "start",
+                  "seq",
+                  "sentAt",
+                  "usage",
+                  "samples"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "node"
+        ]
+      }
+    },
+    "/api/v1/cluster/copy": {
+      "post": {
+        "operationId": "readNodeCopy",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Read what a node keeps of the primary",
+        "description": "Roles: `node`.\n\nThe projects and jobs that concern the calling node, by a list of allowed fields: its projects with id and name, the jobs it holds and the newest 50 it finished with title and times, and the queued jobs of those projects it could take, without title, only if it reported an agent user. Answers `{ \"unchanged\": true }` when `have` is the digest of what it would send, else `{ \"digest\": \"...\", \"copy\": { \"projects\": [], \"jobs\": [], \"cut\": false } }`.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "have": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "node"
+        ]
+      }
+    },
+    "/api/v1/cluster/primary-view": {
+      "get": {
+        "operationId": "getPrimaryView",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Read a satellite's copy of its primary",
+        "description": "Roles: `admin`.\n\nOn a satellite: `primary`, when it last answered (`answeredAt`), whether that is more than 3 minutes ago (`stale`) and the `copy` of its projects and jobs, both null without one. Read only. Any other node answers 409.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
         ]
       }
     },
@@ -26772,7 +29319,7 @@
           "Sign-in"
         ],
         "summary": "Check a setup code",
-        "description": "No sign-in needed.\n\nA right code also gets the owners (`owners`), one of whom the first passkey may be for, and the platforms with a chat channel (`platforms`). Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nA right code also gets the owners (`owners`), one of whom the first passkey may be for. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": true,
           "content": {
@@ -26906,7 +29453,7 @@
           "Sign-in"
         ],
         "summary": "Finish a passkey sign-in",
-        "description": "No sign-in needed.\n\nSets the session cookie. With `confirm`, gives the caller's session a new cookie, with which it takes sensitive actions for ten minutes, and ends the old one. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nSets the session cookie. With `confirm`, gives the caller's session a new cookie, with which it takes sensitive actions for the confirmation window (10 minutes, unless an owner set `dashboard.confirmationMinutes`), and ends the old one. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": true,
           "content": {
@@ -27025,7 +29572,7 @@
           "Sign-in"
         ],
         "summary": "Start adding a passkey",
-        "description": "No sign-in needed.\n\nWith the setup code for the first passkey, which is the owner's: `person` is an owner's id or name, or `{ name, identities }` to add the owner. With an invite code, for the invite's person. From a signed-in session, for `person` or the caller's own person. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed, and no token: one that is sent is refused.\n\nWith the setup code for the first passkey, which is the owner's: `person` is an owner's id or name, or `{ name }` to add the owner. With an invite code, for the invite's person. From a signed-in session, for `person` or the caller's own person. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": false,
           "content": {
@@ -27124,7 +29671,7 @@
           "Sign-in"
         ],
         "summary": "Finish adding a passkey",
-        "description": "No sign-in needed.\n\nStarts a web session, unless the passkey was added from one. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed, and no token: one that is sent is refused.\n\nStarts a web session, unless the passkey was added from one. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": true,
           "content": {
@@ -27219,7 +29766,7 @@
           "Sign-in"
         ],
         "summary": "Save setup progress, finish or reopen the wizard",
-        "description": "Roles: `admin`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.",
         "requestBody": {
           "required": true,
           "content": {
@@ -27283,6 +29830,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -27295,7 +29847,7 @@
           "Sign-in"
         ],
         "summary": "Create a fresh setup code",
-        "description": "Roles: `admin`.\n\nOnly until setup is complete; then a 409.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nOnly until setup is complete; then a 409.",
         "responses": {
           "201": {
             "description": "Created",
@@ -27309,6 +29861,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -27345,7 +29902,7 @@
           "Sign-in"
         ],
         "summary": "Create an invite",
-        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -27424,6 +29981,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -27436,7 +29998,7 @@
           "Sign-in"
         ],
         "summary": "Revoke an invite",
-        "description": "Roles: `admin`.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.",
         "parameters": [
           {
             "name": "id",
@@ -27461,6 +30023,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -27499,7 +30066,7 @@
           "Sign-in"
         ],
         "summary": "Rename or move a passkey",
-        "description": "Roles: `admin`.\n\nA new `label`, or `person` by id or name to give it to, which removes the Git accounts they connected.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nA new `label`, or `person` by id or name to give it to, which removes the Git accounts they connected.",
         "parameters": [
           {
             "name": "id",
@@ -27548,6 +30115,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -27558,7 +30130,7 @@
           "Sign-in"
         ],
         "summary": "Remove a passkey",
-        "description": "Roles: `admin`.\n\nEnds its sessions, and withdraws the open links its person made for themselves. A passkey session cannot remove the last passkey (409).",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nEnds its sessions, and withdraws the open links its person made for themselves. A passkey session cannot remove the last passkey (409).",
         "parameters": [
           {
             "name": "id",
@@ -27579,6 +30151,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -28945,7 +31522,7 @@
           "OAuth"
         ],
         "summary": "Show the consent page",
-        "description": "No sign-in needed.\n\nWhere a client sends the browser: with a passkey session, the page where a person chooses permissions and approves; when its passkey was used more than ten minutes ago, a page that asks to use it first; without a session, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.",
+        "description": "No sign-in needed.\n\nWhere a client sends the browser: with a passkey session, the page where a person chooses permissions and approves; when its passkey was used longer ago than the confirmation window (10 minutes, unless an owner set `dashboard.confirmationMinutes`), a page that asks to use it first; without a session, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.",
         "parameters": [
           {
             "name": "client_id",
@@ -29257,13 +31834,13 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "vsp_…",
-        "description": "An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one from before 0.2 has a role instead."
+        "description": "An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one of a machine has a role instead."
       },
       "passkeySession": {
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-vsp_session",
-        "description": "The dashboard's session after a passkey sign-in, with the `admin` role. Over plain HTTP on loopback the cookie is `vsp_session`. Every change must also send an allowed `Origin`."
+        "description": "The dashboard's session after a passkey sign-in, with the `admin` role. Over plain HTTP on loopback the cookie is `vsp_session`. It counts only with the `x-vespiary-key` header the dashboard sends beside it. Every change must also send an allowed `Origin`."
       }
     }
   }

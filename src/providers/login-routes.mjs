@@ -1,4 +1,6 @@
+import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
+import { whileOwner } from '#api/auth/scope/stream-access.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
@@ -103,7 +105,14 @@ export const registerLoginRoutes = (app, ctx, logins) => {
       const session = await logins.start(account, {
         method,
         node,
-        owner: ownerOf(request),
+        owner: {
+          ...ownerOf(request),
+          /**
+           * @param {() => Promise<unknown>} [store] - What to store meanwhile
+           * @returns {Promise<boolean>} Whether they may still do this
+           */
+          holds: store => whileOwner(ctx.services, authOf(request), store),
+        },
       });
 
       noStore(reply);

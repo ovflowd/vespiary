@@ -187,6 +187,17 @@ describe('node health', () => {
       await monitor.check();
       await monitor.check();
       assert.deepEqual(kinds().slice(2), ['executor.git_sandbox_works']);
+
+      const launchProblem = 'the agent user cannot start a job';
+      await nodes.heartbeat('n_sat', { stats: { launchProblem } });
+      await monitor.check();
+      await monitor.check();
+      await nodes.heartbeat('n_sat', { stats: { launchProblem: '' } });
+      await monitor.check();
+      assert.deepEqual(kinds().slice(3), [
+        'executor.launch',
+        'executor.launch_works',
+      ]);
     } finally {
       await t.cleanup();
     }

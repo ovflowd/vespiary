@@ -8,10 +8,10 @@ import {
   saveRequestReplyDraft,
 } from '../../lib/request-reply-drafts.mjs';
 import { authState } from '../../lib/session.mjs';
-import { AuditTable } from '../../pages/security/audit-panel.mjs';
-import { RecentDecisions } from '../../pages/security/gate-panel.mjs';
-import { SessionsPanel } from '../../pages/security/sessions-panel.mjs';
-import { TokensPanel } from '../../pages/security/tokens-panel.mjs';
+import { AuditTable } from '../../pages/system/audit-panel.mjs';
+import { RecentDecisions } from '../../pages/system/gate-panel.mjs';
+import { SessionsPanel } from '../../pages/system/sessions-panel.mjs';
+import { TokensPanel } from '../../pages/system/tokens-panel.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

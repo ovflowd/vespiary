@@ -283,7 +283,7 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
     return;
   }
 
-  await ctx.services.runners.recordStatus(pool.id, status, results);
+  await ctx.services.runners.recordStatus(pool, status, results);
 };
 
 /**
@@ -331,12 +331,16 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
    * @returns {Promise<void>}
    */
   const run = async (pool, found) => {
-    if (found === null) {
+    // A restore kept its credential: nothing uses it before a person starts
+    // the pool.
+    const held = pool.status.held && pool.desired === 'stopped';
+
+    if (found === null || held) {
       return;
     }
 
     if ('state' in found) {
-      await ctx.services.runners.recordStatus(pool.id, found, []);
+      await ctx.services.runners.recordStatus(pool, found, []);
 
       return;
     }

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { jobFor, assertCanReadJob } from '#api/auth/guard.mjs';
+import { counted } from '#api/routes/queue-again.mjs';
+import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 import { enqueueSchema } from '#services/queue/enqueue.mjs';
@@ -8,15 +10,16 @@ import { policy } from '#services/queue/relations.mjs';
 
 import { audit } from './audit.mjs';
 import { defineTool } from './definition.mjs';
-import { jobId } from './input-schemas.mjs';
+import { jobId, waitInput } from './input-schemas.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { result } from './result.mjs';
 
 /** @import { ToolResult } from '../types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
-const { title, prompt, mode, priority, provider, model, reason, dependsOn } =
+const { title, prompt, mode, priority, provider, model, reason } =
   enqueueSchema.shape;
 const part = z.strictObject({
   title,
@@ -26,7 +29,7 @@ const part = z.strictObject({
   provider,
   model,
   reason,
-  depends_on: dependsOn,
+  ...waitInput,
 });
 // Not for a worker: its jobs stay on the branch its own job is for.
 const configurable = part.extend({
@@ -42,14 +45,40 @@ const annotations = { destructiveHint: false, openWorldHint: true };
  * own token must not take that person's place.
  * @param {ToolCall} call - Authenticated tool call
  * @param {Job} job - The job that asks
- * @returns {{ principal?: string; by: string; tokenId: undefined; personId: string | undefined; }} The actor the spawned job is queued as.
+ * @returns {{ principal?: string; by: string; worker: string; tokenId: undefined; personId: string | undefined; }} The actor the spawned job is queued as.
  */
 const workerActor = (call, job) => ({
   ...call.actor,
   by: `job:${job.id}`,
+  worker: job.id,
   tokenId: undefined,
   personId: job.requesterPersonId,
 });
+
+/** @param {string} id - A provider
+ * @returns {boolean} Whether it is a model on this machine */
+const isLocal = id => LOCAL_PROVIDER_IDS.some(local => local === id);
+
+/** A worker's job runs as its own job does. On another provider it takes that
+ * provider's model, and no account.
+ * @param {Job} job - The job that asks
+ * @param {Omit<z.output<typeof part>,'depends_on'|'start_after'>} fields - What it asks for
+ * @returns {Partial<z.input<typeof enqueueSchema>>} Where and how its job runs */
+const workerTarget = (job, fields) => {
+  const own = !fields.provider || fields.provider === job.provider;
+  const held = job.metadata.providerLocked === true || isLocal(job.provider);
+  return {
+    mode: fields.mode ?? job.mode,
+    provider: own ? provider.parse(job.provider) : fields.provider,
+    model: own ? (fields.model ?? job.model) : fields.model,
+    ...(own && {
+      accountId: job.accountId,
+      accountFailover: job.metadata.accountFailover === true,
+    }),
+    ...(held && { metadata: { providerLocked: true } }),
+    nodeAffinity: job.nodeAffinity,
+  };
+};
 
 /** @param {ToolCall} call - Authenticated tool call
  * @param {string} origin - Source
@@ -69,10 +98,10 @@ async function spawn(call, origin, parts, follow) {
   const actor = worker ? workerActor(call, job) : call.actor;
   const created = [];
   for (const wanted of parts) {
-    const { depends_on, account_id, account_failover, base_ref, ...fields } =
-      wanted;
+    const { account_id, account_failover, base_ref, ...rest } = wanted;
+    const { depends_on, start_after, ...fields } = rest;
     if (worker) {
-      checkScope(job, fields);
+      checkScope(job, fields, swarm);
     }
     const input = {
       ...fields,
@@ -80,17 +109,10 @@ async function spawn(call, origin, parts, follow) {
       accountFailover: account_failover,
       project: project.id,
       dependsOn: depends_on,
+      startAfter: start_after,
       baseRef: base_ref,
       ...(follow ? { followUpOf: origin } : { parent: origin }),
-      ...(worker && {
-        mode: fields.mode ?? job.mode,
-        provider: provider.parse(job.provider),
-        metadata: { providerLocked: true },
-        model: fields.model ?? job.model,
-        accountId: job.accountId,
-        accountFailover: job.metadata.accountFailover === true,
-        nodeAffinity: job.nodeAffinity,
-      }),
+      ...(worker && workerTarget(job, fields)),
     };
     let entry;
     if (worker && limits.requireApproval) {
@@ -146,7 +168,7 @@ export const spawnTools = [
     name: 'job_spawn',
     title: 'Spawn work',
     description:
-      'Create a sub-job or independent follow-up from this running job. Approval may be required.',
+      'Create a sub-job or independent follow-up from this running job. It runs on the same provider unless you name the swarm provider or one of swarm.fallbacks; a job held to an account or provider cannot. Local models take only read-only work this way. Approval may be required.',
     access: 'agent',
     annotations,
     input: jobSpawnInput,
@@ -192,20 +214,45 @@ export const spawnTools = [
      */
     run(args, call) {
       // A refused part must not leave the parts before it queued.
-      return call.services.kv.transaction(() =>
-        spawn(call, args.job, args.parts, false)
+      const writes = args.parts.some(one => one.mode !== 'ro');
+      return counted(call, writes ? args.job : undefined, () =>
+        call.services.kv.transaction(() =>
+          spawn(call, args.job, args.parts, false)
+        )
       );
     },
   }),
 ];
 
-/** @param {Job} job - Worker
- * @param {Omit<z.output<typeof part>,'depends_on'>} fields - Hints */
-function checkScope(job, fields) {
-  if (
-    (fields.provider && fields.provider !== job.provider) ||
-    (fields.mode === 'rw' && job.mode === 'ro')
-  ) {
+/** A worker may name a provider that the settings already send swarm work to.
+ * A job held to its account or provider stays there, and so do its jobs.
+ * @param {Job} job - Worker
+ * @param {Omit<z.output<typeof part>,'depends_on'|'start_after'>} fields - Hints
+ * @param {Settings['swarm']} swarm - Where swarm work may go */
+function checkScope(job, fields, swarm) {
+  const asked = fields.mode ?? job.mode;
+  if (asked === 'rw' && job.mode === 'ro') {
     throw forbidden('Cannot expand worker scope');
+  }
+  const wanted = fields.provider;
+  if (!wanted || wanted === job.provider) {
+    return;
+  }
+  // What runs on a local model keeps its work there.
+  const held =
+    job.accountId ||
+    job.metadata.providerLocked === true ||
+    isLocal(job.provider);
+  const fallbacks = swarm.fallbacks.map(spec => spec.split(':', 1)[0]);
+  const listed = new Set(held ? [] : [swarm.provider, ...fallbacks]);
+  listed.delete(job.provider);
+  if (!listed.has(wanted)) {
+    const open = [job.provider, ...listed].join(', ');
+    throw forbidden(`Cannot expand worker scope. Providers to use: ${open}`);
+  }
+  if (asked === 'rw' && isLocal(wanted)) {
+    throw forbidden(
+      `Cannot expand worker scope: ${wanted} takes only read-only work here`
+    );
   }
 }

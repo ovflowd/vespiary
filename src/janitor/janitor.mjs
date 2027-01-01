@@ -8,7 +8,9 @@
  * from nodes are copies, kept `janitor.nodeFilesRetentionDays`), nor anything
  * in use: a worktree is removed only when `git status`
  * finds it clean, so dirty trees stay, and a HEAD on no branch or tag (commits
- * nothing else references) is kept too; branches stay in the repository.
+ * nothing else references) is kept too; branches stay in the repository. Under
+ * pressure a worktree that stays gives up ignored dependency and build folders
+ * (`reclaim.mjs`).
  * Memories nobody uses are archived, which a person can undo.
  */
 
@@ -17,6 +19,7 @@ import { minimalEnv, runCommand } from '#core/process.mjs';
 import { runGit } from '#executor/git.mjs';
 import { expireArchives } from '#git/branches/archive.mjs';
 
+import { keep } from './actions.mjs';
 import {
   COMMAND_TIMEOUT_MS,
   DEFAULT_THRESHOLDS,
@@ -133,17 +136,14 @@ export const pressureLevel = (usedPct, thresholds = DEFAULT_THRESHOLDS) => {
 };
 
 /**
- * Runs every cleaning step of a full pass.
+ * Runs the cleaning steps that delete files.
  *
  * @param {JanitorPass} pass - The running pass
- * @param {object} options - What else the steps need
- * @param {JanitorDeps} options.deps - The system the janitor works on
- * @param {JanitorSettings} options.settings - The janitor settings
- * @param {boolean} options.leader - Whether this node cleans the shared store
- * @returns {Promise<PrunedRows | null>} The rows pruned, or null when this node
- * does not prune tables
+ * @param {{ deps: JanitorDeps, settings: JanitorSettings }} options - The
+ * system the janitor works on, and its settings
+ * @returns {Promise<void>}
  */
-const runSteps = async (pass, { deps, settings, leader }) => {
+const cleanDisk = async (pass, { deps, settings }) => {
   if (pass.apply) {
     await expireArchives(pass.paths.home, pass.now);
   }
@@ -158,6 +158,31 @@ const runSteps = async (pass, { deps, settings, leader }) => {
       buildCacheMaxGb: settings.docker.buildCacheMaxGb,
     });
   }
+};
+
+/**
+ * Runs every cleaning step of a full pass.
+ *
+ * @param {JanitorPass} pass - The running pass
+ * @param {object} options - What else the steps need
+ * @param {JanitorDeps} options.deps - The system the janitor works on
+ * @param {JanitorSettings} options.settings - The janitor settings
+ * @param {boolean} options.leader - Whether this node cleans the shared store
+ * @param {boolean} options.held - Whether the files wait for an answer
+ * @returns {Promise<PrunedRows | null>} The rows pruned, or null when this node
+ * does not prune tables
+ */
+const runSteps = async (pass, { deps, settings, leader, held }) => {
+  if (held) {
+    keep(pass, {
+      what: 'files',
+      path: pass.paths.home,
+      bytes: 0,
+      note: 'kept: the alert about files that the database does not know waits for an answer',
+    });
+  } else {
+    await cleanDisk(pass, { deps, settings });
+  }
 
   if (!leader) {
     return null;
@@ -165,7 +190,14 @@ const runSteps = async (pass, { deps, settings, leader }) => {
 
   await cleanMemories(pass, settings.memoryUnusedDays);
 
-  return pruneTables(pass, settings);
+  const pruned = await pruneTables(pass, settings);
+
+  // It needs room for another copy of the search index.
+  if (pass.apply && pass.level < 2) {
+    await pass.services.jobs.forgetDeleted();
+  }
+
+  return pruned;
 };
 
 /**
@@ -285,8 +317,7 @@ const buildReport = ({
  * @param {boolean} [options.full] - Run the full pass even when it is not due
  * @param {boolean} options.leader - Prune shared tables (events, samples,
  * audit) only on the leader
- * @param {boolean} [options.satellite] - This node's store is not the one its
- * jobs live in, so a job it does not know was not deleted
+ * @param {boolean} [options.held] - Delete no files (see `cleanupWaits`)
  * @param {boolean} [options.isolated] - Jobs run as a separate agent user
  * @param {number | null} [options.lastFullAt] - When the last full pass ran
  * @param {JanitorDeps} options.deps - The system the janitor works on
@@ -301,7 +332,7 @@ export const runJanitor = async ({
   apply,
   full = false,
   leader,
-  satellite = false,
+  held = false,
   isolated = false,
   lastFullAt = null,
   deps,
@@ -319,13 +350,13 @@ export const runJanitor = async ({
   if (due) {
     const busy = await deps.busyPaths();
     const pass = createPass(
-      { services, paths, now, apply, level, busy, satellite, isolated },
+      { services, paths, now, apply, level, busy, isolated },
       {
         settings,
         actions,
       }
     );
-    pruned = await runSteps(pass, { deps, settings, leader });
+    pruned = await runSteps(pass, { deps, settings, leader, held });
   }
 
   const report = buildReport({

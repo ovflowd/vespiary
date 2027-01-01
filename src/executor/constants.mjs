@@ -27,11 +27,29 @@ export const STOP_DRAIN_MS = 8000;
 /** The most poll ticks a failed attempt to get ready backs off for. */
 export const READY_BACKOFF_MAX_TICKS = 30;
 
+/** Launches that fail in a row before a node stops leasing: one or two can be
+ * a job's own doing. */
+export const LAUNCH_FAILURE_LIMIT = 3;
+
 /**
  * A launched job whose wrapper never wrote a pidfile within this is treated as
  * gone.
  */
 export const NO_PID_GRACE_MS = 60_000;
+
+/**
+ * The nice value of a job, about a tenth of the weight of a program at 0. It
+ * counts within a control group: against the daemon in a container, or for
+ * detached jobs. `JOBS_CPU_WEIGHT` is the same share between control groups.
+ */
+export const JOB_NICE = 10;
+
+/**
+ * The CPU weight of the slice above all jobs, where other programs have 100. It
+ * is not `idle`: the launcher starts in that slice too, and on a busy machine
+ * it would not answer in time.
+ */
+export const JOBS_CPU_WEIGHT = 10;
 
 /** How the pidfile of a just-started wrapper is waited for. */
 export const PID_WAIT = Object.freeze({ tries: 200, intervalMs: 50 });
@@ -232,6 +250,23 @@ export const REAL_OBJECTS_ARGS = Object.freeze(
 );
 
 /**
+ * Git does not flush loose objects or refs to the disk by default, so a machine
+ * that stops can leave them empty, and every later fetch fails on them. `all`
+ * names every component, so this lowers no stricter setting of a person's own.
+ */
+export const DURABLE_WRITES = Object.freeze(
+  /** @type {[string, string][]} */ ([
+    ['core.fsync', 'all'],
+    ['core.fsyncMethod', 'fsync'],
+  ])
+);
+
+/** The same as options of a git command. */
+export const DURABLE_WRITES_ARGS = Object.freeze(
+  DURABLE_WRITES.flatMap(([key, value]) => ['-c', `${key}=${value}`])
+);
+
+/**
  * Set for every command in Git's sandbox, before its own settings. Work in the
  * background would end with it.
  */
@@ -246,6 +281,7 @@ export const JAIL_GIT_DEFAULTS = Object.freeze([
     'branch.autoSetupMerge=false',
   ].flatMap(pair => ['-c', pair]),
   ...REAL_OBJECTS_ARGS,
+  ...DURABLE_WRITES_ARGS,
 ]);
 
 /**

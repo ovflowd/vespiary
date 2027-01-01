@@ -1,5 +1,6 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { THEME_KEY } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { setTheme, theme } from '../../lib/theme.mjs';
@@ -70,5 +71,140 @@ export const General = {
         root.setAttribute('data-theme', attribute);
       }
     }
+  },
+};
+
+/**
+ * Somebody who is no owner links their own chat account with a code.
+ *
+ * @type {StoryObj<typeof ProfilePage>}
+ */
+export const LinkOwnAccount = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: [] } },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/messaging/channels'
+        ? {
+            channels: ['telegram', 'whatsapp'].map(platform => ({ platform })),
+          }
+        : {
+            person: {
+              ...person,
+              roles: ['member'],
+              permissions: null,
+              identities: { telegram: ['123456789'] },
+            },
+            passkeys: [{ id: 'pk_1', label: 'Work laptop' }],
+            sessions: [],
+          }
+    );
+    const post = spyOn(api, 'post').mockResolvedValue({
+      code: 'K7QM4WZD',
+      expiresAt: Date.UTC(2027, 0, 1),
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Link WhatsApp' });
+    await userEvent.click(button);
+    const shown = await canvas.findByRole('dialog');
+    const dialog = within(shown);
+    await expect(dialog.getByText('/link K7QM4WZD')).toBeVisible();
+    await expect(dialog.getByText(/^Send this/)).toBeVisible();
+    await expect(api.post).toHaveBeenCalledWith(
+      '/people/person_story/link-code',
+      {}
+    );
+    await expect(canvas.queryByRole('button', { name: /^Unlink/ })).toBeNull();
+  },
+};
+
+/**
+ * Every platform is linked, one of them with an account that no private chat
+ * has confirmed: its person still makes a code, since nobody else can.
+ *
+ * @type {StoryObj<typeof ProfilePage>}
+ */
+export const LinkAgain = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: [] } },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/messaging/channels'
+        ? { channels: [{ platform: 'telegram' }] }
+        : {
+            person: {
+              ...person,
+              roles: ['member'],
+              permissions: null,
+              identities: { telegram: ['123456789'] },
+            },
+            passkeys: [{ id: 'pk_1', label: 'Work laptop' }],
+            sessions: [],
+          }
+    );
+    const post = spyOn(api, 'post').mockResolvedValue({
+      code: 'K7QM4WZD',
+      expiresAt: Date.UTC(2027, 0, 1),
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'Link code' });
+    await userEvent.click(button);
+    const shown = await canvas.findByRole('dialog');
+    await expect(within(shown).getByText('/link K7QM4WZD')).toBeVisible();
+    await expect(api.post).toHaveBeenCalledWith(
+      '/people/person_story/link-code',
+      {}
+    );
+  },
+};
+
+/**
+ * A number typed in for somebody is marked, and one button proves it.
+ *
+ * @type {StoryObj<typeof ProfilePage>}
+ */
+export const ProveAnAccount = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: [] } },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/messaging/channels'
+        ? { channels: [{ platform: 'telegram' }] }
+        : {
+            person: {
+              ...person,
+              roles: ['member'],
+              permissions: null,
+              identities: { telegram: ['123456789'] },
+              provenIdentities: [],
+            },
+            passkeys: [{ id: 'pk_1', label: 'Work laptop' }],
+            sessions: [],
+          }
+    );
+    const post = spyOn(api, 'post').mockResolvedValue({
+      code: 'K7QM4WZD',
+      expiresAt: Date.UTC(2027, 0, 1),
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: 'Prove an account',
+    });
+    await expect(canvas.getByText('Unproven')).toBeVisible();
+    await userEvent.click(button);
+    const shown = await canvas.findByRole('dialog');
+    await expect(within(shown).getByText('/link K7QM4WZD')).toBeVisible();
   },
 };

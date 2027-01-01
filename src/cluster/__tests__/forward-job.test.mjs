@@ -27,6 +27,7 @@ const { expectJson, startTestDaemon } = await import('#test/daemon.mjs');
 const { createExecutorHarness, createSourceRepo, waitForState } =
   await import('#test/executor.mjs');
 const { createForwardsModule } = await import('../forwards.mjs');
+const { forwardViews } = await import('../forward-state.mjs');
 const { createClusterModule } = await import('../index.mjs');
 const { getRemoteQueue } = await import('../queue.mjs');
 const { createSatelliteAgent } = await import('../satellite.mjs');
@@ -106,10 +107,18 @@ describe('a job on a node that cannot open its primary', { skip }, () => {
     const agent = createSatelliteAgent(node.ctx, { client });
     agent.start();
     resources.defer(() => agent.stop());
-    await waitUntil(() => client.tunnel?.connected(), {
-      what: 'the node to join',
-      timeoutMs: 20_000,
-    });
+    try {
+      await waitUntil(() => client.tunnel?.connected(), {
+        what: 'the node to join',
+        timeoutMs: 20_000,
+      });
+    } catch (cause) {
+      // This was red once on GitHub, and nothing told which side was stuck.
+      const lines = await forwardViews(primary);
+      throw new Error(`The SSH connection: ${JSON.stringify([...lines])}`, {
+        cause,
+      });
+    }
     executor = node.executor(TIMINGS);
     await executor.start();
     resources.defer(() => executor.stop());

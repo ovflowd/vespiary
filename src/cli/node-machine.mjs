@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { FORWARD_PORT } from '#cluster/constants.mjs';
 import { isForwardUrl, strangerOn } from '#cluster/forward-port.mjs';
 import { conflict, invalid, unavailable } from '#core/errors.mjs';
+import { MIN_NODE_VERSION, nodeVersionOk } from '#core/node-version.mjs';
 import {
   commandFailure,
   currentUserName,
@@ -14,8 +15,7 @@ import {
 import { scrubText } from '#core/scrub.mjs';
 import { CLI_ENTRY, shellJoin, shellQuote } from '#core/shell.mjs';
 
-import { INSTALL_TIMEOUT_MS, MIN_NODE_VERSION } from './constants.mjs';
-import { nodeVersionOk } from './doctor/environment.mjs';
+import { INSTALL_TIMEOUT_MS } from './constants.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { CommandResult } from '#core/types.d.ts' */

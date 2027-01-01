@@ -5,8 +5,6 @@
 import { approvalAction, dashboardPlace } from '#access/sensitive.mjs';
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { summarize } from '#security/call-text.mjs';
-import { ASK, REASONS } from '#security/patterns.mjs';
 import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import {
   GATE_OWNER_KIND,
@@ -17,6 +15,7 @@ import {
 } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { actorOf, senderById } from '#web/lib/actors.mjs';
+import { approvalRisk, RISK_LABELS } from '#web/lib/approval-risk.mjs';
 import {
   kindLabel,
   summaryVoice,
@@ -24,6 +23,11 @@ import {
 } from '#web/lib/approvals.mjs';
 import { isGateEdit } from '#web/lib/file-edits.mjs';
 
+import {
+  approvableInPrivate,
+  isGateWorded,
+  isToolCall,
+} from './approval-kinds.mjs';
 import { codeExcerpt } from './approval-text.mjs';
 import {
   APPROVAL_BRIEF_CHARS,
@@ -32,17 +36,21 @@ import {
   THUMBS_UP,
 } from './constants.mjs';
 import { shortId } from './format.mjs';
-import { stamp, todo } from './style.mjs';
+import { deadline, todo } from './style.mjs';
 
+/** @import { AnswerKind } from './approval-kinds.mjs' */
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { Approval, Services } from '#services/types.d.ts' */
 
 /**
- * @param {Approval} approval - The approval
- * @returns {boolean} Whether it asks about one call of an MCP server's tool
+ * @typedef {object} ChatAnswer
+ * @property {boolean} approve - Whether they said yes
+ * @property {unknown} record - What the approval's chat message said, if one
+ * was written
+ * @property {readonly AnswerKind[]} [privateKinds] - In a private chat, the
+ * kinds it may approve
+ * @property {boolean} [grouped] - In a private chat, whether there is a group
  */
-const isToolCall = ({ kind, detail }) =>
-  kind === 'mcp-server' && detail.tool !== undefined;
 
 /**
  * @param {Approval} approval - The approval
@@ -92,22 +100,31 @@ export const shownOn = (record, channel) =>
   record?.sent[channel] ?? record?.line ?? null;
 
 /**
- * Refuses a yes from chat to what it may not approve (`chatBar`), and to an
- * approval no message was written for, such as one an older Vespiary
- * announced. An edit without its change is refused by the decision itself,
- * everywhere.
+ * Refuses a yes from chat to what it may not approve (`chatBar`), to an
+ * approval no message was written for, such as one an older Vespiary announced,
+ * and in a private chat to a kind the owners left out. An edit without its
+ * change is refused by the decision itself, everywhere.
  *
  * @param {Services} services - Settings
  * @param {Approval} approval - The approval
- * @param {{ approve: boolean, record: unknown }} answer - Their answer, and what
- * the approval's chat message said, if one was written
+ * @param {ChatAnswer} answer - Their answer
  * @returns {Promise<void>}
  */
 export const assertChatApproves = async (services, approval, answer) => {
-  const { approve, record } = answer;
+  const { approve, record, privateKinds, grouped } = answer;
   const bar = chatBar(approval);
 
-  if (!approve || bar === 'change' || (!bar && record)) {
+  if (!approve || bar === 'change') {
+    return;
+  }
+  if (!bar && !approvableInPrivate(approval, privateKinds)) {
+    const group = grouped ? 'in the group or ' : '';
+
+    throw forbidden(
+      `${approval.ref} can’t be approved in a private chat. Approve it ${group}on the dashboard’s Approvals page`
+    );
+  }
+  if (!bar && record) {
     return;
   }
 
@@ -282,32 +299,6 @@ const summaryLine = ({ kind, summary }) => {
   return `${quoted(line)}${more}`;
 };
 
-/** Every reason the gate gives in words of its own. */
-const GATE_REASONS = new Set([
-  ...Object.values(REASONS),
-  ...ASK.map(([, why]) => why),
-]);
-
-/**
- * Any agent can file a gate question, with a summary and a command of its
- * choice. The command stands for both only under the gate's own summary of it.
- *
- * @param {Approval} approval - The approval
- * @returns {boolean} Whether the summary says nothing the command does not
- */
-const isGateWorded = ({ kind, summary, detail }) => {
-  const { command, why } = detail;
-
-  return (
-    (kind === 'gate' || kind === GATE_OWNER_KIND) &&
-    typeof command === 'string' &&
-    String(why)
-      .split('; ')
-      .every(reason => GATE_REASONS.has(reason)) &&
-    summary === scrubText(`${why}: ${summarize(command)}`, Infinity)
-  );
-};
-
 /**
  * @param {Approval} approval - The approval
  * @returns {string} What says most about it, and what that is
@@ -364,6 +355,18 @@ const absentNotes = approval => {
 };
 
 /**
+ * A review loop's risk is in accepting its findings, which chat cannot do.
+ *
+ * @param {Approval} approval - The approval
+ * @returns {string[]} What a yes risks, in Vespiary's words
+ */
+const riskLines = approval => {
+  const risk = isReviewChoice(approval) ? null : approvalRisk(approval);
+
+  return risk ? [`**${RISK_LABELS[risk.category]}**: ${risk.why}`] : [];
+};
+
+/**
  * @param {Services} services - Settings
  * @param {Approval} approval - The approval
  * @returns {Promise<string>} Where the whole of it is
@@ -386,7 +389,7 @@ const detailsLine = async (services, { ref }) => {
  * reactions answer it
  * @returns {string} What to do about it
  */
-const howToAnswer = (approval, { inDm, reactions }) => {
+const howToAnswer = (approval, { inDm, inDmKinds, reactions, grouped }) => {
   const yes = `\`yes ${approval.ref}\``;
   const no = `\`no ${approval.ref}\``;
   const where = inDm ? '' : ' in the group';
@@ -402,6 +405,11 @@ const howToAnswer = (approval, { inDm, reactions }) => {
       return `approve it on the dashboard. ${rejects}`;
     case 'choice':
       return `${no}${where} cancels the loop. The choices are on the dashboard.`;
+  }
+
+  if (inDm && !approvableInPrivate(approval, inDmKinds)) {
+    const group = grouped ? ' or in the group' : '';
+    return `approve it on the dashboard${group}. ${rejects}`;
   }
 
   const another = isReviewChoice(approval);
@@ -432,11 +440,13 @@ const howToAnswer = (approval, { inDm, reactions }) => {
 export const announcement = async (services, approval, options) => {
   const title = await titleLine(services, approval);
   const details = await detailsLine(services, approval);
-  const expires = `Expires at ${stamp(approval.expiresAt, options.timezone)}.`;
+  const { expiresAt } = approval;
+  const expires = `Expires at ${deadline(expiresAt, options.now, options.timezone)}.`;
   const text = [
     title,
     askedLine(approval),
     briefLine(approval),
+    ...riskLines(approval),
     ...absentNotes(approval),
     details,
     todo(`${howToAnswer(approval, options)} ${expires}`),

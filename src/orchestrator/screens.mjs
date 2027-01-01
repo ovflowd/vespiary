@@ -35,11 +35,11 @@ import { describePrompt } from './pane-options.mjs';
 const SCREEN_ALERTS = Object.freeze({
   login: {
     kind: 'orchestrator.needs_login',
-    text: "The orchestrator is waiting on its CLI's sign-in screen: it has no usable login. Add an account or finish signing one in (vespiary accounts add, then vespiary accounts login for a CLI login) and it restarts with it once the login file is written (else run vespiary orchestrator restart once signed in); or attach to its session (vespiary orchestrator attach) and sign in there.",
+    text: "The orchestrator is waiting on its CLI's sign-in screen: it has no usable login. It restarts by itself once an account's login file is written (else run vespiary orchestrator restart once signed in).\nTo do: add an account or finish signing one in (vespiary accounts add, then vespiary accounts login for a CLI login), or attach to its session (vespiary orchestrator attach) and sign in there.",
   },
   setup: {
     kind: 'orchestrator.needs_setup',
-    text: "The orchestrator is waiting on its CLI's first-run setup (theme, security notes, folder trust or API key confirmation). Vespiary does not answer it: attach to its session (vespiary orchestrator attach) and finish it, or restart it (vespiary orchestrator restart).",
+    text: "The orchestrator is waiting on its CLI's first-run setup (theme, security notes, folder trust or API key confirmation). Vespiary does not answer it.\nTo do: attach to its session (vespiary orchestrator attach) and finish it, or restart it (vespiary orchestrator restart).",
   },
 });
 
@@ -52,10 +52,10 @@ const SCREEN_ALERTS = Object.freeze({
 const signedOutText = ({ id, cli, label, authKind }) => {
   const how =
     authKind === 'cli_login'
-      ? `Sign it in (vespiary accounts login ${id})`
-      : `Replace its credential (vespiary accounts update ${id})`;
+      ? `sign it in (vespiary accounts login ${id})`
+      : `replace its credential (vespiary accounts update ${id})`;
 
-  return `The orchestrator's ${cli} account "${label}" is signed out, so it cannot answer. ${how}, and the orchestrator restarts with the new login by itself, once its prompt holds no unsent text. Messages and decided approvals wait until then. If the orchestrator may use another account, it moves there.`;
+  return `The orchestrator's ${cli} account "${label}" is signed out, so it cannot answer. Messages and decided approvals wait until it restarts with the new login by itself, once its prompt holds no unsent text. If the orchestrator may use another account, it moves there.\nTo do: ${how}.`;
 };
 
 /**
@@ -129,7 +129,7 @@ const trackScreen = (
     broadcast: true,
     kind: alert.kind,
     text: prompt
-      ? `The orchestrator is waiting on ${promptText(prompt)}, part of its first-run setup. Vespiary never answers it: attach to its session (vespiary orchestrator attach) and finish it, or restart it (vespiary orchestrator restart).`
+      ? `The orchestrator is waiting on ${promptText(prompt)}, part of its first-run setup. Vespiary never answers it.\nTo do: attach to its session (vespiary orchestrator attach) and finish it, or restart it (vespiary orchestrator restart).`
       : text,
   };
 };
@@ -227,6 +227,6 @@ export const watchPrompt = (state, observation, now) => {
     kind: 'orchestrator.prompt',
     level: 'warn',
     broadcast: true,
-    text: `The orchestrator is waiting on ${key}. Vespiary never answers it, and no message or wake reaches the orchestrator until someone does: attach to its session (vespiary orchestrator attach) and answer it, or restart it (vespiary orchestrator restart).`,
+    text: `The orchestrator is waiting on ${key}. Vespiary never answers it, and no message or wake reaches the orchestrator until someone does.\nTo do: attach to its session (vespiary orchestrator attach) and answer it, or restart it (vespiary orchestrator restart).`,
   };
 };

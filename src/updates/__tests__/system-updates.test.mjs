@@ -4,6 +4,7 @@ import { after, before, describe, it, mock } from 'node:test';
 import { createClusterModule } from '#cluster/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
+import { ageSessions, withStore } from '#test/sessions.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { SYSTEM_PACKAGES_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
@@ -51,7 +52,7 @@ describe('system package updates', () => {
     daemon.services.approvals.decide(ref, {
       approve,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
 
@@ -252,6 +253,8 @@ describe('system package updates', () => {
     assert.equal(second.status, 409, 'one update at a time per node');
 
     const path = `/approvals/${approval.ref}/approve`;
+    // Once the confirmation from before has ended, the session cannot.
+    await ageSessions(daemon, 11 * 60_000);
     const stale = await post(path, { confirm: approval.ref });
     assert.equal(stale.status, 403);
     const fresh = await ownerPost(daemon, owner.id);
@@ -455,6 +458,37 @@ describe('system package updates', () => {
     } finally {
       host.onStart = onStart;
     }
+  });
+
+  it('runs nothing for a yes whose way does not count, and does for one with no record', async () => {
+    /** @param {string | null} answered - The stored record of an approved upgrade */
+    const upgrade = async answered => {
+      const asked = await call('/updates/apply', {
+        target: TARGET,
+        confirm: TARGET,
+      });
+      assert.equal(asked.status, 202, JSON.stringify(asked.body));
+      await withStore(daemon, store =>
+        store.run(
+          "UPDATE approvals SET state = 'approved', answered = ? WHERE id = ?",
+          [answered, asked.body.request.approval.id]
+        )
+      );
+      await waitUntil(requestIs(null));
+    };
+    const earlier = deps.started.length;
+
+    await upgrade('{"how":"mcp"}');
+    const refused = deps.started.length;
+    const [cancelled] = await daemon.services.audit.list({
+      action: 'updates.cancel',
+    });
+    await upgrade(null);
+
+    assert.equal(refused, earlier);
+    assert.equal(cancelled?.actor, 'vespiary');
+    assert.match(String(cancelled?.data.reason), /way that counts/);
+    assert.equal(deps.started.length, earlier + 1);
   });
 
   it('takes only Debian versions and the install command from a report', () => {

@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { reviewGrants } from '../decisions.mjs';
+import { lockSeriesJob } from './rows.mjs';
 
 /** @import { ServiceDeps } from '../types.d.ts' */
 
@@ -36,4 +37,16 @@ export const assertReviewActive = async (deps, kind, work) => {
     );
   }
   return grants?.root ?? null;
+};
+
+/** For a new review. `startReview` locks the work, but the lock of the series
+ * and that of the project come after those of jobs, so it is locked here.
+ * @param {ServiceDeps} deps - Jobs and review grants
+ * @param {string} source - Job to review, or the review to repeat
+ * @param {string|null} [work] - Job to review
+ * @returns {ReturnType<typeof assertReviewActive>} Locked series root */
+export const lockActiveSeries = async (deps, source, work) => {
+  await lockSeriesJob(deps, work ?? source);
+
+  return assertReviewActive(deps, 'review', source);
 };

@@ -58,6 +58,15 @@ it('leaves Git no repository to find from the working folder', async () => {
   assert.deepEqual(left, kept);
 });
 
+it('removes the files that hide others from search tools', async () => {
+  await using dir = await tempDirectory('vespiary-export-');
+  const gone = ['.ignore', 'sub/.rgignore'];
+  await write(dir.path, gone);
+  await clearInstructions(dir.path, dir.path);
+  const left = await present(dir.path, gone);
+  assert.deepEqual(left, []);
+});
+
 it('removes a link in place of a folder that holds instructions', async () => {
   await using dir = await tempDirectory('vespiary-export-');
   const kept = ['gh/mcp.json', 'sub/.github/workflows/ci.yml'];

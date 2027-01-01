@@ -1,8 +1,11 @@
 import { hash } from 'node:crypto';
 
+import { MINUTE_MS } from '#core/constants.mjs';
+import { unauthenticated } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson } from '#store/columns.mjs';
+import { forReference } from '#store/sql.mjs';
 
 import {
   LAST_USED_RESOLUTION_MS,
@@ -12,6 +15,8 @@ import {
   USER_AGENT_MAX,
 } from './constants.mjs';
 import { readMemberships } from './memberships.mjs';
+import { noteUse } from './note-use.mjs';
+import { lockPeople } from './people-checks.mjs';
 import {
   addCredential,
   getCredential,
@@ -80,6 +85,8 @@ const toSession = async ({ store }, row) => {
     personPermissions: fromJson(row.person_permissions, null),
     personGroups,
     createdAt: Number(row.created_at),
+    confirmedUntil:
+      row.confirmed_until === null ? null : Number(row.confirmed_until),
     expiresAt: Number(row.expires_at),
     lastSeenAt: Number(row.last_seen_at),
     ip: row.ip ?? null,
@@ -102,12 +109,39 @@ const keyOf = sessionId => {
 };
 
 /**
- * Starts a dashboard session; only the SHA-256 of its id is stored.
+ * What a browser must send beside a session's cookie. A cookie goes to every
+ * port of its host name, while what a page stores stays with its own port.
+ * Both come from the master key, so nothing more is stored and they hold on
+ * every member, after a restart and after a passkey confirmation.
+ *
+ * @param {ServiceDeps} deps - The installation's key
+ * @param {string} sessionId - The raw session id from the cookie
+ * @returns {{ key: string, view: string }} The key every request sends, and
+ * the one that only reads, for the addresses a browser loads by itself
+ */
+const browserKeys = ({ secrets }, sessionId) => ({
+  key: secrets.mac('dashboard-page', keyOf(sessionId)),
+  view: secrets.mac('dashboard-view', keyOf(sessionId)),
+});
+
+/**
+ * @param {number} now - When a passkey was used
+ * @param {number | undefined} minutes - The window then
+ * @returns {number | null} Until when it counts, null when not said
+ */
+const until = (now, minutes) =>
+  minutes === undefined ? null : now + minutes * MINUTE_MS;
+
+/**
+ * Starts a dashboard session; only the SHA-256 of its id is stored. Refused
+ * when the passkey was removed since it was checked.
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {{ credentialId: string | null, ttlMs: number, ip?: string | null,
- * userAgent?: string | null, previous?: string | null }} input - The passkey signed in with, the
- * session's lifetime and the client
+ * userAgent?: string | null, previous?: string | null,
+ * confirmationMinutes?: number }} input - The passkey signed in with, the
+ * session's lifetime, the client and how long the sign-in counts as a
+ * confirmation
  * @returns {Promise<{ sessionId: string, expiresAt: number }>} The raw id,
  * which goes into the cookie only
  */
@@ -119,9 +153,26 @@ const create = async ({ store, clock, events }, input) => {
   const previous = input.previous ? hash('sha256', input.previous) : null;
   const next = hash('sha256', sessionId);
   await store.tx(async () => {
+    // One order of row locks everywhere: sessions, then passkeys, then
+    // browsers. The insert locks the passkey, so the old session goes first.
+    if (previous) {
+      await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [previous]);
+    }
+
+    if (input.credentialId) {
+      const passkey = await store.get(
+        `SELECT id FROM webauthn_credentials WHERE id = ?${forReference(store)}`,
+        [input.credentialId]
+      );
+
+      if (!passkey) {
+        throw unauthenticated('this passkey is not registered here');
+      }
+    }
+
     await store.run(
-      `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent, confirmed_until)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         next,
         input.credentialId,
@@ -130,11 +181,11 @@ const create = async ({ store, clock, events }, input) => {
         now,
         input.ip ?? null,
         input.userAgent?.slice(0, USER_AGENT_MAX) ?? null,
+        until(now, input.confirmationMinutes),
       ]
     );
 
     if (previous) {
-      await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [previous]);
       // The old session can already have expired. Its devices still know who
       // owned it, even when the browser signs in with a different passkey.
       await store.run(
@@ -158,35 +209,44 @@ const create = async ({ store, clock, events }, input) => {
  * Renews a live session after its person confirmed with a passkey: it counts
  * as signed in now, under a new id. The old id ends at once, or a copy of the
  * cookie taken long ago would be confirmed too. Only a session of that same
- * person is renewed.
+ * person is renewed, and only while the confirming passkey is still theirs.
  *
  * @param {ServiceDeps} deps - The store, clock and event bus
  * @param {string} sessionId - The raw session id
- * @param {{ personId: string, credentialId?: string, ttlMs: number }} confirmed
- * Whose passkey it was, which one, and the session's lifetime
+ * @param {{ personId: string, credentialId?: string, ttlMs: number,
+ * confirmationMinutes?: number }} confirmed - Whose passkey it was, which one,
+ * the session's lifetime and how long the confirmation counts
  * @returns {Promise<{ sessionId: string, expiresAt: number } | null>} Its new
  * raw id and expiry, or null when it ended or is somebody else's
  */
 const confirm = async (deps, sessionId, confirmed) => {
-  const { personId, credentialId, ttlMs } = confirmed;
+  const { personId, credentialId, ttlMs, confirmationMinutes } = confirmed;
   const { store, clock, events } = deps;
   const idHash = hash('sha256', sessionId);
   const renewedId = `${keyOf(sessionId)}.${randomToken(SESSION_ID_BYTES)}`;
   const now = clock.now();
   const expiresAt = now + Math.min(ttlMs, SESSION_MAX_AGE_MS);
   const renewed = await store.tx(async () => {
+    // Every removal and move of a passkey holds this lock, so the conditions
+    // below see it, and none starts before this commits. `changes` is checked.
+    await lockPeople(deps);
+
     const result = await store.run(
-      `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?
+      `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?, confirmed_until = ?
      WHERE id_hash = ? AND expires_at > ?
-       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
+       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)
+       AND COALESCE(?, credential_id) IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
       [
         hash('sha256', renewedId),
         now,
         now,
         expiresAt,
         credentialId ?? null,
+        until(now, confirmationMinutes),
         idHash,
         now,
+        personId,
+        credentialId ?? null,
         personId,
       ]
     );
@@ -256,9 +316,11 @@ const verify = async (deps, sessionId, options) => {
     session.createdAt + SESSION_MAX_AGE_MS
   );
 
-  await store.run(
-    'UPDATE web_sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?',
-    [now, expiresAt, idHash]
+  await noteUse(deps.log, idHash, () =>
+    store.run(
+      'UPDATE web_sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?',
+      [now, expiresAt, idHash]
+    )
   );
 
   return { ...session, lastSeenAt: now, expiresAt };
@@ -323,8 +385,12 @@ const revoke = (deps, sessionId) =>
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<number>} How many sessions ended
  */
-const revokeAll = async ({ store, events }) => {
+const revokeAll = async deps => {
+  const { store, events } = deps;
   const result = await store.tx(async () => {
+    // Takes many session rows: the lock keeps a removal, which does too, out.
+    await lockPeople(deps);
+
     const removed = await store.run('DELETE FROM web_sessions');
     await store.run('DELETE FROM push_devices');
     return removed;
@@ -379,7 +445,8 @@ const pruneExpired = async ({ store, clock }) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ people: PeopleService }} services - The people passkeys and
  * invites belong to
- * @returns {BoundOperations<{ create: typeof create, confirm: typeof confirm,
+ * @returns {BoundOperations<{ browserKeys: typeof browserKeys, create: typeof
+ * create, confirm: typeof confirm,
  * verify: typeof verify, lookup: typeof lookup, revoke: typeof revoke,
  * revokeByHash: typeof revokeByHash, revokeAll: typeof revokeAll, list: typeof
  * list, pruneExpired: typeof pruneExpired, setupState: typeof setupState,
@@ -398,6 +465,7 @@ export const createWebSessionsService = (deps, { people }) =>
   bindOperations(
     { ...deps, people },
     {
+      browserKeys,
       create,
       confirm,
       verify,

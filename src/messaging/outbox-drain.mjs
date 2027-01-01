@@ -91,6 +91,26 @@ const finishEntry = async (services, key, entry, done) => {
 };
 
 /**
+ * @param {OutboxEntry} entry - The entry
+ * @returns {OutboundMessage} Its message with what is stored beside it
+ */
+const messageOf = ({
+  message,
+  schedule,
+  groupText,
+  warningKey,
+  digestFor,
+  quietDefault,
+}) => ({
+  ...message,
+  ...schedule,
+  groupText,
+  warningKey,
+  digestFor,
+  quietDefault,
+});
+
+/**
  * Delivers one outbox entry once it is due: it is deleted once fully delivered
  * (or no longer wanted), otherwise kept with a later retry.
  *
@@ -120,16 +140,7 @@ const drainEntry = async (deps, key, entry, pass) => {
     createdAt: entry.createdAt,
     held: entry.held,
   };
-  const result = await deps.deliver(
-    {
-      ...entry.message,
-      ...entry.schedule,
-      groupText: entry.groupText,
-      warningKey: entry.warningKey,
-    },
-    done,
-    batch
-  );
+  const result = await deps.deliver(messageOf(entry), done, batch);
 
   const delayed = pass.items.length > before;
   /** Persist successful targets only after the combined sends finish. */

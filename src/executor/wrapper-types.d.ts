@@ -50,6 +50,8 @@ export interface JobStatus {
   rechecked?: boolean;
   gateFailureSummary?: string;
   checkRuns?: import('./check-report.mjs').CheckRun[];
+  /** Checks that the gate left out on the author's word. */
+  checksLeftOut?: string[];
   mergeReport?: string[];
   /** Why a check could not run, or an empty text, in the same order. */
   checkProblems?: string[];
@@ -186,6 +188,8 @@ export interface OutputCollector {
 export interface Supervisor extends Disposable {
   /** Why the children stopped: `exit` while nobody stopped them. */
   readonly reason: 'exit' | 'timeout' | 'cancelled';
+  /** The reason, once a signal already on its way was heard. */
+  settled(): Promise<'exit' | 'timeout' | 'cancelled'>;
   stop(why: 'timeout' | 'cancelled'): void;
   kill(): void;
   run(
@@ -206,7 +210,11 @@ export interface WrapperRun {
   liveFix?: () => GateUsage[];
   beforeFallback?: UsageEntry[];
   fallbackMs?: number;
+  /** What reading along with the checks took so far. */
+  seenMs?: number;
   checkRuns?: import('./check-report.mjs').CheckRun[];
+  /** Names of the checks that the last round of the gate left out. */
+  leftOut?: string[];
   mergeReport?: string[];
   checkProblems?: string[];
   checkDirs?: Record<string, string>;

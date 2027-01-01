@@ -15,6 +15,10 @@ type LeasedJob = Job & { leaseToken: string };
 type MaybeEnd = JobFailure | undefined;
 
 export interface QueueHooks {
+  /** Who queues submitted work. */
+  queuedBy?: string;
+  /** Submitted work is queued as Start of a task from an issue does. */
+  issueTask?: boolean;
   /** Recheck leadership before the next operation. */
   authorize?: () => Promise<void>;
   /** Host checks pass unless a scenario supplies an answer. */
@@ -36,10 +40,14 @@ export interface QueueHooks {
   nodes?: string[];
   /** Those of them that are satellites, where Vespiary writes no commits. */
   satellites?: string[];
+  /** Labels that a node offers when it leases. */
+  labels?: Record<string, string[]>;
   repair?: (job: Job) => Promise<void>;
   signing?: string[][] | ((job: LeasedJob) => string[][] | undefined);
   problem?: string;
   publish?: (job: Job) => string | undefined;
+  /** Collects the branches of submitted work, to be pushed all at once. */
+  unpushed?: string[];
   verdict: (job: Job) => Promise<string | undefined>;
 }
 

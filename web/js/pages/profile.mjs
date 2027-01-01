@@ -1,8 +1,11 @@
+import { useState } from 'preact/hooks';
+
 import {
   PeoplePanel,
   PersonCard,
   useChatPlatforms,
 } from '../components/people.mjs';
+import { LinkCodeDialog } from '../components/people/link-code.mjs';
 import {
   PreferenceCard,
   PreferenceRow,
@@ -29,10 +32,11 @@ import { useResource } from '../lib/use-resource.mjs';
 import { DeliverySettings } from './profile/delivery.mjs';
 import { GitTab } from './profile/git.mjs';
 import { BrowserPush } from './profile/push.mjs';
-import { SessionsPanel } from './security/sessions-panel.mjs';
-import { TokensPanel } from './security/tokens-panel.mjs';
+import { SessionsPanel } from './system/sessions-panel.mjs';
+import { TokensPanel } from './system/tokens-panel.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
+/** @import {LinkCode} from '../components/people/link-code.mjs' */
 
 /** @returns {Markup} Preferences scoped by the signed-in session */
 const NotificationsTab = () => {
@@ -89,6 +93,8 @@ const MemberProfile = ({ sessions }) => {
       intervalMs: 60_000,
     }
   );
+  const platforms = useChatPlatforms();
+  const [linkCode, setLinkCode] = useState(/** @type {?LinkCode} */ (null));
   if (error) {
     return html`<${ErrorNotice} error=${error} retry=${reload} />`;
   }
@@ -105,7 +111,16 @@ const MemberProfile = ({ sessions }) => {
       person=${data.person}
       me
       access=${data}
+      platforms=${platforms}
+      onLinkCode=${setLinkCode}
       preferences=${html`<${BrowserPreferences} />`}
+    />
+    <${LinkCodeDialog}
+      linkCode=${linkCode}
+      onClose=${() => {
+        setLinkCode(null);
+        void reload();
+      }}
     />
     <${PreferenceCard} title="Dashboard passkeys">
       ${data.passkeys.map((/** @type {any} */ key) => html`<${PasskeyDetails} key=${key.id} passkey=${key} />`)}

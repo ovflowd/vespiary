@@ -5,6 +5,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { apiBase } from '#git/hosts.mjs';
 import { fromJson, toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { cleanCheck, readAccount } from './git-account-check.mjs';
 import {
@@ -19,6 +20,7 @@ import {
   changed,
   findAccountRow,
   clearDefaults,
+  lockDefaults,
   CHECK_VERSION,
   OWNED,
   ownerOf,
@@ -116,6 +118,8 @@ export const createAccount = async (deps, input, connection) => {
   const id = newId(ID_PREFIX.gitAccount);
   const now = deps.clock.now();
   await deps.tx.run(async () => {
+    await lockDefaults(deps, 'git_accounts', isDefault);
+
     if (deps.personId) {
       await assertMayConnect(deps, deps.personId);
     }
@@ -352,6 +356,7 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
     where += ' AND connection IS NULL';
   }
   await deps.tx.run(async () => {
+    await lockDefaults(deps, 'git_accounts', data.isDefault);
     await refuseTakenLabel(deps, data.label, account.label);
     const assignments = set.map(([key]) => `${key} = ?`).join(', ');
     const result = await deps.store.run(
@@ -376,11 +381,13 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
 /**
  * Stores the result of an account's test, and the expiry and the confirmed
  * addresses the host reported. The result is dropped when the account changed
- * its API URL or username during the test, as it is about the old ones.
+ * its API URL, username or credential during the test, as it is about the old
+ * ones: the conditions of the UPDATE tell. An OAuth sign-in may renew its token
+ * for the very test, so there a new one does not count.
  *
  * @param {AccountDeps} deps - The store and clock
  * @param {string} id - The account
- * @param {{ check: GitCheck, expiresAt?: number | null, emails?: string[], tested?: Pick<GitAccountRecord, 'apiUrl' | 'username'> }} result
+ * @param {{ check: GitCheck, expiresAt?: number | null, emails?: string[], tested?: Pick<GitAccountRecord, 'apiUrl' | 'username' | 'connectionRevision'> }} result
  * - The check, and the account as it was tested
  * @returns {Promise<GitCheck>} The sanitized check
  */
@@ -399,7 +406,7 @@ export const recordAccountCheck = async (
 
   clean.detail = scrubText(clean.detail);
   const stored = toJson({ ...clean, version: CHECK_VERSION });
-  const { apiUrl, username } = tested ?? account;
+  const { apiUrl, username, connectionRevision = 0 } = tested ?? account;
   const columns = Object.entries({
     last_check: stored,
     expires_at: expiresAt,
@@ -409,12 +416,14 @@ export const recordAccountCheck = async (
   await deps.tx.run(async () => {
     const { changes } = await deps.store.run(
       `UPDATE git_accounts SET ${assignments}
-       WHERE id = ? AND COALESCE(api_url, '') = ? AND COALESCE(username, '') = ?`,
+       WHERE id = ? AND COALESCE(api_url, '') = ? AND COALESCE(username, '') = ?
+         AND (method = 'oauth' OR connection_revision = ?)`,
       [
         ...columns.map(([, value]) => /** @type {SqlValue} */ (value)),
         id,
         apiUrl ?? '',
         username ?? '',
+        connectionRevision,
       ]
     );
     if (changes) {
@@ -425,29 +434,14 @@ export const recordAccountCheck = async (
 };
 
 /**
- * Removes an account, and its secret if nothing else uses it. Refused while a
- * mapping, a profile or a GitHub runner pool uses the account. Those cannot use
- * a person's, so they do not keep it.
+ * Refuses to remove an account that a mapping, a profile or a GitHub runner
+ * pool uses.
  *
- * @param {AccountDeps} deps - The store,
- * transactor and secrets
- * @param {string} idOrLabel - The account
- * @param {{idOnly?:boolean}} [options] - Require an account ID
+ * @param {AccountDeps} deps - The store
+ * @param {GitAccountRecord} account - The account, locked by the caller
  * @returns {Promise<void>}
  */
-export const removeAccount = async (deps, idOrLabel, options) => {
-  const account = await getAccount(deps, idOrLabel, options);
-
-  if (account.personId) {
-    // 0.3 lists people's accounts too, and lets owners choose one.
-    for (const table of ['git_mappings', 'git_profiles']) {
-      await deps.store.run(
-        `UPDATE ${table} SET account_id = NULL WHERE account_id = ?`,
-        [account.id]
-      );
-    }
-  }
-
+const assertUnused = async (deps, account) => {
   const used = await deps.store.get(
     `SELECT (SELECT COUNT(*) FROM git_mappings WHERE account_id = ?) AS mappings,
        (SELECT COUNT(*) FROM git_profiles WHERE account_id = ?) AS profiles`,
@@ -470,8 +464,42 @@ export const removeAccount = async (deps, idOrLabel, options) => {
       `git account ${account.label} is used by runner pool(s) ${pools.map(row => row.name).join(', ')}`
     );
   }
+};
+
+/**
+ * Removes an account, and its secret if nothing else uses it. Refused while a
+ * mapping, a profile or a GitHub runner pool uses the account. Those cannot use
+ * a person's, so they do not keep it.
+ *
+ * @param {AccountDeps} deps - The store,
+ * transactor and secrets
+ * @param {string} idOrLabel - The account
+ * @param {{idOnly?:boolean}} [options] - Require an account ID
+ * @returns {Promise<void>}
+ */
+export const removeAccount = async (deps, idOrLabel, options) => {
+  const account = await getAccount(deps, idOrLabel, options);
 
   await deps.tx.run(async () => {
+    // Row FOR UPDATE: what takes the account meanwhile is counted, or finds it
+    // gone.
+    await deps.store.get(
+      `SELECT id FROM git_accounts WHERE id = ?${forUpdate(deps.store)}`,
+      [account.id]
+    );
+
+    if (account.personId) {
+      // 0.3 lists people's accounts too, and lets owners choose one.
+      for (const table of ['git_mappings', 'git_profiles']) {
+        await deps.store.run(
+          `UPDATE ${table} SET account_id = NULL WHERE account_id = ?`,
+          [account.id]
+        );
+      }
+    }
+
+    await assertUnused(deps, account);
+
     // Another server may have changed the credential since the row was read.
     const removed = await deps.store.get(
       'DELETE FROM git_accounts WHERE id = ? RETURNING secret_ref',

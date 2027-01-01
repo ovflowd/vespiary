@@ -76,7 +76,12 @@ it('binds server approval to the exact declaration', async t => {
   assert.ok(saved);
   assert.equal(saved.servers.manual.approved, false);
   const approval = saved.servers.manual.approvalId;
-  const decision = { approve: true, by: 'owner', via: 'cli', roles: ['owner'] };
+  const decision = {
+    approve: true,
+    by: 'owner',
+    via: 'socket',
+    roles: ['owner'],
+  };
   await assert.rejects(
     services.approvals.decide(approval, { ...decision, roles: ['approver'] }),
     /owner/
@@ -165,7 +170,12 @@ it('refresh cannot replace a reviewed installation', async t => {
   assert.equal(pending?.skills.manual.approved, false);
   const id = pending?.skills.manual.approvalId;
   assert.ok(id);
-  const decision = { approve: true, by: 'owner', via: 'cli', roles: ['owner'] };
+  const decision = {
+    approve: true,
+    by: 'owner',
+    via: 'socket',
+    roles: ['owner'],
+  };
   await assert.rejects(
     services.approvals.decide(id, { ...decision, roles: ['approver'] }),
     /owner/
@@ -434,7 +444,7 @@ it('keeps the active approval when applying scope to an identical skill pin', as
   await services.approvals.decide(approvalId, {
     approve: true,
     by: 'owner',
-    via: 'cli',
+    via: 'socket',
     roles: ['owner'],
   });
   await changeCatalog(services, { ...install, projects: { docs: false } });

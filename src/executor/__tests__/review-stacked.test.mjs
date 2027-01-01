@@ -97,3 +97,31 @@ it('lists a change of the branch below that the work took in and dropped', async
   assert.ok(told.includes(`Use ${start} as the base`), told);
   assert.ok(told.includes(`from ${later} to HEAD`), told);
 });
+
+it('stops where the start of stacked work is gone', async t => {
+  const { source, manager } = await setup(t);
+  git(source, ['checkout', '-q', '-b', 'lower']);
+  await commit(source, 'lower');
+  git(source, ['checkout', '-q', '-b', 'upper']);
+  const head = await commit(source, 'own');
+  git(source, ['checkout', '-q', 'main']);
+  const hosted = {
+    ...project(source),
+    sourceKind: /** @type {const} */ ('git'),
+    source: `file://${source}`,
+  };
+  const task = job('j_review', {
+    kind: 'review',
+    mode: 'ro',
+    parentId: 'j_upper',
+    baseRef: head,
+    metadata: {
+      reviewCommit: head,
+      reviewBase: 'f'.repeat(head.length),
+      reviewBaseRef: 'lower',
+      reviewStacked: true,
+    },
+  });
+
+  await assert.rejects(manager.prepare(task, hosted));
+});

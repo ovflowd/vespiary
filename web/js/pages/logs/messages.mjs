@@ -4,7 +4,7 @@ import { href } from '../../lib/router.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
 import { orchestratorPath } from '../orchestrator/fleet.mjs';
 import { describeEvent, JOB_EVENTS } from '../overview/event-lines.mjs';
-import { dataId } from '../security/names.mjs';
+import { dataId } from '../system/names.mjs';
 import { auditMessage } from './actions.mjs';
 import {
   inside,

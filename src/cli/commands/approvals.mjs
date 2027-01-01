@@ -6,7 +6,7 @@ import { APPROVAL_STATES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
 import { listViewOf } from '../jobs.mjs';
-import { passkeyOptions } from './merge-queue.mjs';
+import { passkeyOptions } from '../passkey-session.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io } from '../types.d.ts' */
@@ -161,7 +161,9 @@ function registerBulk(io, approvals) {
     const client = await ctx.client();
     const { reviewChoice, option, note } = ctx.opts;
     let options;
-    if (action === 'land' || (action === 'review' && reviewChoice === 'land')) {
+    const lands =
+      action === 'land' && !('token' in client.target && client.target.token);
+    if (lands || (action === 'review' && reviewChoice === 'land')) {
       options = await passkeyOptions(ctx, client);
     }
     const result = await client.post(

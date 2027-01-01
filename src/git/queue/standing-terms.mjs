@@ -16,6 +16,7 @@ const repairs = {
   requireLightweightReview: true,
   gateRepairAttempts: 0,
   repairModels: [],
+  localRepairModel: undefined,
   regenerate: [
     {
       paths: ['package-lock.json'],
@@ -89,8 +90,12 @@ function reviewValues(swarm, own) {
     enabled: own.enabled ?? instance.enabled,
     convergence: own.convergence ?? instance.convergence,
     autoShipWhenTriaged: autoShip,
+    // A project's own ceiling also starts the triage sooner.
     maxRounds: autoShip
-      ? (own.maxRounds ?? instance.maxRounds)
+      ? Math.min(
+          own.maxRounds ?? instance.maxRounds,
+          own.maxTotalRounds ?? Infinity
+        )
       : reviews.maxRounds,
     softLimit: autoShip
       ? (own.softLimit ?? instance.softLimit)
@@ -142,7 +147,11 @@ export function standingTerms(policy, swarm, review, revisions) {
   });
   const revision = Math.max(0, ...inherited.map(([, version]) => version));
   const entries = [
-    ...counted(policy, repairs),
+    // Empty and unset are the same choice.
+    ...counted(
+      { ...policy, localRepairModel: policy.localRepairModel || undefined },
+      repairs
+    ),
     ...(revision ? [['swarmRevision', revision]] : []),
     ...(policy.autoLandAfterRepair
       ? counted({ ...policy, instanceRepairModels }, conflictRepairs)

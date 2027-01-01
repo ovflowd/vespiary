@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import { addOwner, addPasskey } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -20,7 +21,7 @@ import { processProject } from '../processor.mjs';
 import { grantScope } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { group } from '../summary.mjs';
-import { repository } from './merge-repo.mjs';
+import { checkoutOf, commitAt, repository, targetOf } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
@@ -65,12 +66,11 @@ const outside = async (args, options) => {
 
 /** Clone the developer checkout with independent author and committer settings.
  * @param {TestServices} t - Scratch home
- * @param {Awaited<ReturnType<typeof repository>>} repo - Remote
  * @param {QueueHooks} hooks - Sandbox selection
- * @returns {Promise<{ work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; root: string; env: { PATH: string; HOME: string; TMPDIR: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }>}
+ * @returns {Promise<{ work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; tip: () => Promise<string>; root: string; env: { PATH: string; HOME: string; TMPDIR: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }>}
  */
-const createCheckout = async (t, { source, run }, hooks) => {
-  const root = join(t.paths.home, 'checkout');
+const createCheckout = async (t, hooks) => {
+  const root = await checkoutOf(t.paths.home);
   const env = {
     PATH: process.env.PATH ?? '',
     HOME: t.paths.home,
@@ -80,7 +80,6 @@ const createCheckout = async (t, { source, run }, hooks) => {
     GIT_COMMITTER_NAME: 'Author',
     GIT_COMMITTER_EMAIL: 'author@example.org',
   };
-  await run('clone', '-q', source, root);
   /**
    * @param {string[]} args - Checkout command
    * @returns {Promise<string>}
@@ -93,6 +92,8 @@ const createCheckout = async (t, { source, run }, hooks) => {
 
     return out.trim();
   };
+  /** @returns {Promise<string>} The commit that is checked out */
+  const tip = () => commitAt(join(root, '.git'), 'HEAD', work);
   /** @param {string} name - Subject
    * @param {Record<string,string>} files - New content
    * @returns {Promise<string>} Commit on the current branch */
@@ -102,10 +103,10 @@ const createCheckout = async (t, { source, run }, hooks) => {
     }
     await work('add', '-A');
     await work('commit', '-q', '--allow-empty', '-m', name);
-    return work('rev-parse', 'HEAD');
+    return tip();
   };
 
-  return { work, commit, root, env };
+  return { work, commit, tip, root, env };
 };
 
 /** Build and publish candidates with the selected signing settings.
@@ -263,9 +264,10 @@ const createWorkers = (
     for (const nodeId of hooks.nodes ?? ['node']) {
       // A satellite's requests say that it takes no file projects, which
       // is also how the queue knows that Vespiary writes no commits there.
+      const own = { nodeId, labels: hooks.labels?.[nodeId] };
       const ask = hooks.satellites?.includes(nodeId)
-        ? { nodeId, noFileProjects: true }
-        : { nodeId };
+        ? { ...own, noFileProjects: true }
+        : own;
       let job = await queue.lease(ask);
       while (job) {
         if (hold?.(job)) {
@@ -333,6 +335,8 @@ export async function lab(t, policy) {
       requireSignature: false,
       approvalMode: 'standing',
       preparationConcurrency: 1,
+      // What a new installation turns on; a test that wants it says so.
+      gateRepairAttempts: 0,
       ...policy,
     },
   });
@@ -342,8 +346,8 @@ export async function lab(t, policy) {
     await activateGrant({ ctx, p });
   }
 
-  const checkout = await createCheckout(t, repo, hooks);
-  const { root, work, commit } = checkout;
+  const checkout = await createCheckout(t, hooks);
+  const { root, work, commit, tip } = checkout;
   const integrate = createIntegrator(checkout, hooks);
   const { serve, release } = createWorkers(t, source, hooks, integrate);
   const finish = completeQueuedJob(queue, source, { markRunning: true });
@@ -355,16 +359,25 @@ export async function lab(t, policy) {
    * @param {string} [message] - Simulate an executor commit after enqueue
    */
   const submit = async (baseCommit, parentId, metadata, message) => {
+    const starter = {
+      by: hooks.queuedBy ?? actor.by,
+      issueTask: hooks.issueTask,
+    };
     const job = await queue.enqueue(
       { project: p.id, title: 'work', prompt: 'edit', parentId, metadata },
-      actor
+      starter
     );
     if (message) {
       await commit(`${message}\n\nVespiary-Job: ${job.id}`, { change: 'work' });
     }
-    const head = await work('rev-parse', 'HEAD');
+    const head = await tip();
     const branch = `vespiary/${job.id}`;
-    await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+    const pushed = `${head}:refs/heads/${branch}`;
+    if (hooks.unpushed) {
+      hooks.unpushed.push(pushed);
+    } else {
+      await work('push', '-q', 'origin', pushed);
+    }
     await finish('Done', {
       committed: Boolean(message),
       subjectBody: message,
@@ -381,7 +394,7 @@ export async function lab(t, policy) {
    * @param {string} [verdict] - Review outcome
    * @param {string} [reportedModel] - Model that usage names */
   async function review({ id, head }, verdict = 'APPROVED', reportedModel) {
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       {
         project: p.id,
         title: 'review',
@@ -392,6 +405,7 @@ export async function lab(t, policy) {
       },
       { by: 'person:operator' }
     );
+    await asDaemonReview(t.store, queued.id);
     await finish(verdict, { baseCommit: head, reportedModel });
     if (verdict === 'APPROVED') {
       await control(ctx, { action: 'add', id }, 'owner', true);
@@ -473,11 +487,14 @@ export async function lab(t, policy) {
  * @returns {Promise<Record<string, string>>}
  */
 export async function submitAll(repo, names, files = {}) {
-  const { work, commit, publish, submit, review, run } = repo;
-  const start = await run('rev-parse', 'main');
+  const { work, commit, submit, review, run, hooks } = repo;
+  const start = await targetOf(repo.t.paths.home, run);
   /** @type {Record<string,string>} */
   const ids = {};
   const items = [];
+  /** @type {string[]} */
+  const branches = [];
+  hooks.unpushed = branches;
   for (const name of names) {
     await work('switch', '-qC', name, start);
     await commit(`${name}\n\nVespiary-Job: ${name}`, {
@@ -488,10 +505,11 @@ export async function submitAll(repo, names, files = {}) {
     items.push(item);
     ids[name] = item.id;
   }
+  hooks.unpushed = undefined;
   // The target moved on, so nothing can fast-forward.
   await work('switch', '-qC', 'target', start);
   await commit('target', { target: 'target\n' });
-  await publish('HEAD');
+  await work('push', '-qf', 'origin', ...branches, 'HEAD:main');
   for (const item of items) {
     await review(item);
   }

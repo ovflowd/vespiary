@@ -42,12 +42,12 @@ export const inSeries = (ids, branch) => {
  * from enqueue input. Use the persisted series and resolved fix relations.
  * @param {Pick<ServiceDeps,'store'>} deps - Job store
  * @param {string} project - Publication project
- * @param {string[]} sources - Job or validated continuation sources
+ * @param {(string|undefined)[]} sources - Job or validated continuation sources
  * @returns {Promise<string[]>} Verified job and series ids
  */
 export async function publicationLineage({ store }, project, sources) {
   const lineage = new Set();
-  const pending = new Set(sources);
+  const pending = new Set(sources.filter(id => typeof id === 'string'));
   for (const id of pending) {
     const row = await store.get(
       'SELECT review_root,review_series_id FROM jobs WHERE id=? AND project_id=?',
@@ -118,6 +118,16 @@ export const allowsJobBranch = (branch, allowed) => {
     )
   );
 };
+
+/** What a node may call the branch of a job: the one the job records, or a name
+ * that Vespiary makes for this job.
+ * @param {{id:string,branch?:string|null}} job - Job and its recorded branch
+ * @param {string} branch - What the node says
+ * @returns {boolean} Whether the name is the job's */
+export const namedForJob = ({ id, branch: recorded }, branch) =>
+  branch === recorded ||
+  branch === ownBranch(id) ||
+  publishableBranch(id, branch, null);
 
 /** Where a fix goes when the branch of its series cannot take it. The name does
  * not prove who pushed it, since **Queue fix** names branches after the job it

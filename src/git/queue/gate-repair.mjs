@@ -22,6 +22,7 @@ import {
 } from './gate-workers.mjs';
 import { supersede } from './hygiene.mjs';
 import { assertHooksRun } from './integration-guards.mjs';
+import { entryPolicy } from './planned-checks.mjs';
 import { digest } from './policy.mjs';
 import { inherit } from './repair-origin.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
@@ -82,7 +83,8 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
   const source = await jobs.get(e.id);
 
   const { fix } = await reviewPolicyFor(settings, p);
-  const prompt = await instructions(ctx, e, gate, policy);
+  const ran = entryPolicy(policy, e);
+  const prompt = await instructions(ctx, e, gate, ran);
   await dismiss(ctx, gate.job);
   await dismiss(ctx, gate.review);
   gate.attempts++;
@@ -110,7 +112,7 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
       subjects: e.subjects,
       targetBranch: lane.base,
       // A check the target fails too could keep every repair from finishing.
-      checks: policy.checks.filter((_, i) => e.baseline?.[i] === 'ok'),
+      checks: ran.checks.filter((_, i) => e.baseline?.[i] === 'ok'),
     },
     ...target,
   });

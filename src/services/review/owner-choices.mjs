@@ -10,10 +10,12 @@ import {
   sourceBranch,
 } from '#git/queue/state.mjs';
 import { advertisedReviewTip } from '#git/review-target.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { workRoot } from '../decisions.mjs';
 import { get as getJob } from '../job-read.mjs';
 import { latestRound, reviewQueueContext } from '../merge-policy.mjs';
+import { standsOnNote } from '../queue/stand-in.mjs';
 import { partialFixReview } from './children.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import { latestPinnedReview } from './dispatch.mjs';
@@ -320,8 +322,13 @@ async function describeChoices(ctx, reason, actions, { data, live }) {
       })[choice]
   );
   const details = decisionDetails(data, Boolean(actions.another));
+  const review = await ctx.deps.store.get(
+    'SELECT metadata FROM jobs WHERE id = ?',
+    [data.reviewId ?? null]
+  );
+  const below = fromJson(review?.metadata, {}).reviewStandIn;
   return {
-    summary: `${reason} ${blocked ? `${blocked} ` : ''}Blockers: ${details.trend.slice(-20).join(' → ') || 'unknown'}. ${details.recommendation} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
+    summary: `${reason} ${below ? `${standsOnNote(below.job)} ` : ''}${blocked ? `${blocked} ` : ''}Blockers: ${details.trend.slice(-20).join(' → ') || 'unknown'}. ${details.recommendation} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
     detail: { ...details, options, choices },
   };
 }

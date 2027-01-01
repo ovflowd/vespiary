@@ -223,7 +223,9 @@ const subjectOutcome = (alert, current) => {
     case 'node':
       return [
         'agent_unit',
+        'chat_key',
         'executor.git_sandbox',
+        'executor.launch',
         'git_version',
         'home',
         'hooks',
@@ -478,6 +480,17 @@ export const endAlerts = async ({ store, clock, tx }, match, reason) => {
 export const hasFreshAlert = async ({ store, clock }, match) => {
   const rows = await openAlerts(store, match);
   return rows.some(row => !isStale(Number(row.at), match.kind, clock.now()));
+};
+
+/**
+ * Whether an alert is open, however old it is.
+ * @param {Pick<ServiceDeps,'store'>} deps - Store
+ * @param {Record<string,unknown>} match - Values its fields have
+ * @returns {Promise<boolean>} Whether there is one
+ */
+export const hasOpenAlert = async ({ store }, match) => {
+  const rows = await openAlerts(store, match);
+  return rows.length > 0;
 };
 
 /**

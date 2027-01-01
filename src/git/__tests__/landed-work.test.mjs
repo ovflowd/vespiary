@@ -333,10 +333,8 @@ it('looks for stacked work on the target of the work below it', async () => {
     { baseRef: branch, branch: 'above' },
     { commit: upper, baseCommit: lower }
   );
-  await t.store.run('UPDATE jobs SET checked_out_base=? WHERE id=?', [
-    branch,
-    id,
-  ]);
+  // Queued on the job below, it asks for that job's target.
+  await t.store.run("UPDATE jobs SET checked_out_base='next' WHERE id=?", [id]);
   const open = await pass(id);
   assert.equal(open, 'needs owner');
   await fetched(upper, 'next');

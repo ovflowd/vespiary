@@ -1,4 +1,5 @@
-import { listQuery } from '#api/routes/projects.mjs';
+import { orchestratorBody } from '#api/routes/orchestrator-approval.mjs';
+import { checkChoiceBody, listQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
 import {
   createSchema as projectCreate,
@@ -82,6 +83,45 @@ export const PROJECTS = [
       },
     ],
     body: projectUpdate,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/projects/:id/orchestrator-approval`,
+    id: 'setOrchestratorApproval',
+    tag: 'Projects',
+    summary: 'Allow the orchestrator to approve a project’s landings',
+    description:
+      "`on: true` lets reviewed work land without a person once GitHub's required checks pass, `false` stops that, and `null` follows `landing.orchestratorApproves`. A project answer shows both in `orchestratorApproval`. Turning it on takes a passkey on the dashboard, of an owner or of somebody who manages the project. A token of theirs may only turn it off.",
+    roles: ADMIN,
+    person:
+      'may `manage` in the project; turning it on takes a passkey session',
+    params: idParams,
+    body: orchestratorBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/projects/:id/check-steps`,
+    id: 'getCheckSteps',
+    tag: 'Projects',
+    summary: 'See what a project checks and what it can leave out',
+    description:
+      'One entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.',
+    roles: READ,
+    projects: 'scoped',
+    params: idParams,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/projects/:id/check-steps`,
+    id: 'setCheckSteps',
+    tag: 'Projects',
+    summary: 'Change what a project can leave out',
+    description:
+      "`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. `alone` sets `skipAlone` of single checks by their `id`: whether one may also be left out of work that lands without a person, which only a check with another `run` than `always` can. Neither `mode` nor `runs` turns it on for the first time, and a check that ran `always` loses it when it gets another `run`. It changes `providerOverrides.checkSteps`, never which checks there are. It takes an owner's passkey on the dashboard. A change that newly lets a check be left out of work that lands without a person is refused to tokens and the CLI on the server. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
+    roles: ADMIN,
+    person: 'may `manage` in the project; only an owner may change it',
+    params: idParams,
+    body: checkChoiceBody,
   },
   {
     method: 'DELETE',

@@ -27,6 +27,7 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   conflicts: 'Repair conflicts automatically',
   regenerate: 'Generated files',
   repairModels: 'Models for repairs, in order',
+  localRepairModel: 'Local model for simple conflicts',
   maxRepairAttempts: 'Most repair attempts',
   requireLightweightReview: 'Review each repair',
   autoLandAfterRepair: 'A standing approval covers repairs',
@@ -59,12 +60,15 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   preMerge: 'Before a merge',
   postMerge: 'After a merge',
   repoPrePush: 'Run the repository’s own pre-push hook',
+  hookNetwork: 'Network for hooks',
+  hookHosts: 'Hosts hooks may reach',
 });
 
 /** Names by dotted path, where the key alone does not say enough. */
 const NAMES = /** @type {Record<string, string>} */ ({
   'landing.minApprovals': 'Approvals needed',
   'landing.countOwnApprovals': 'Approvals of people who had a part count',
+  'landing.orchestratorApproves': 'Allow orchestrator to approve',
   'instance.publicUrl': 'Public address',
   'instance.timezone': 'Time zone',
   'instance.issueBase': 'Issue links lead to',
@@ -96,7 +100,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'swarm.review.enabled': 'Review finished work',
   'swarm.review.paused': 'Pause all reviews',
   'swarm.review.maxRounds': 'Rounds per review',
-  'swarm.review.autoExtend': 'Allow extra rounds',
+  'swarm.review.autoExtend': 'Give more rounds without asking',
   'swarm.review.autoExtendRounds': 'Extra rounds at a time',
   'swarm.review.maxTotalRounds': 'Most rounds without an owner',
   'swarm.review.convergence': 'New findings in later rounds',
@@ -106,6 +110,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'messaging.progress.level': 'Job updates',
   'messaging.progress.dailyBrief': 'Daily brief at',
   'messaging.approvals.timeoutSec': 'Time to answer (s)',
+  'messaging.approvals.inDmKinds': 'Direct messages may approve',
   'messaging.approvals.reactions': 'Accept thumbs up or down',
   'messaging.attachments.types': 'File types',
   'messaging.voice.transcriber': 'Transcribe with',
@@ -122,6 +127,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'dashboard.paneStreamsPerPrincipal': 'Live consoles per person',
   'dashboard.paneStreamsTotal': 'Live consoles in total',
   'dashboard.sessionTtlHours': 'Sign out when unused for (hours)',
+  'dashboard.confirmationMinutes': 'Ask for the passkey again after (min)',
   // Git policy's own group, not the section of the same key.
   'gitPolicy.landing': 'Landing',
   'gitPolicy.landing.baseBranches': 'Protected branches',
@@ -148,6 +154,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'janitor.memoryUnusedDays': 'Archive unused memories after (days)',
   'janitor.diskPressurePct': 'Disk is filling up at (%)',
   'janitor.diskCriticalPct': 'Disk is critical at (%)',
+  'janitor.minFreeGb': 'No jobs start below (GiB free)',
   'janitor.docker.enabled': 'Clean up Docker too',
   'janitor.docker.buildCacheMaxGb': 'Build cache to keep (GB)',
   'runners.manifest': 'Setup file',
@@ -172,9 +179,21 @@ const NAMES = /** @type {Record<string, string>} */ ({
 
 /** What a stored choice does, by setting and then for any setting. */
 const CHOICES = /** @type {Record<string, Record<string, string>>} */ ({
+  'gitPolicy.hookNetwork': {
+    none: 'No network',
+    allowlist: 'Listed hosts only',
+    all: 'All traffic',
+  },
   'orchestrator.mode': {
     tmux: 'In a terminal you can open (tmux)',
     headless: 'In the background',
+  },
+  'messaging.approvals.inDmKinds': {
+    commands: 'Commands',
+    edits: 'Changes to protected files',
+    requests: 'Agents’ own requests',
+    tools: 'Tool calls',
+    other: 'Landing work and everything else',
   },
   'orchestrator.routing': {
     'least-loaded': 'The one with the least work',

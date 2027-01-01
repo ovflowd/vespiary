@@ -178,6 +178,15 @@ export const createApiServices = (client, reviewed = new Map()) => ({
      * @returns {Promise<any>} The stored project
      */
     update: (id, patch) => client.patch(`/projects/${enc(id)}`, patch),
+    /**
+     * Sets a project's own switch for the orchestrator.
+     *
+     * @param {string} id - The project's id or name
+     * @param {{ on: boolean | null }} change - Its own value
+     * @returns {Promise<any>} The stored project
+     */
+    setOrchestratorApproval: (id, { on }) =>
+      client.put(`/projects/${enc(id)}/orchestrator-approval`, { on }),
   },
   people: collectionOver(client, 'people'),
   accounts: collectionOver(

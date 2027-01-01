@@ -202,6 +202,7 @@ const ROUTES = [
   {
     method: 'PUT',
     url: '/people/:id/groups',
+    noToken: true,
     preHandler: requireAction('manage'),
     // Compared with the person as they are, inside the write.
     sensitive: { lines: ['access'] },

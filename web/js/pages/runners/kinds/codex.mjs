@@ -72,6 +72,13 @@ export const codexView = {
   label: 'Codex',
   hint: 'Experimental. Each instance is one Codex server with its own ChatGPT login, reachable from the devices paired with it. Turn it on with runners.codex.enabled.',
   usesLabel: false,
+  /**
+   * Each instance has a log of its own.
+   *
+   * @param {any} pool - The pool
+   * @returns {string} The first instance's log
+   */
+  logTarget: pool => `${pool.name}/1`,
   Note: CodexNote,
   facts,
   Units: CodexInstances,

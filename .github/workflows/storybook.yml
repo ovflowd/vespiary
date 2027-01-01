@@ -2,7 +2,8 @@ name: Storybook
 
 on:
   push:
-    branches: [main]
+    # The branch of each coming version, such as 0.3.0, is checked like main.
+    branches: [main, '[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -67,7 +68,8 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
-        run: node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"
+        # The star takes in the stories for touch, a project of their own beside light-small.
+        run: node --run test:storybook -- --project "storybook-$PROJECT*" --shard "$SHARD/2"
 
   stories:
     name: Component stories and accessibility

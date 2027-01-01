@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { quoteLines } from '#core/text.mjs';
 import { buildGrant } from '#git/grant.mjs';
 import {
   awaitRetry,
@@ -52,8 +53,8 @@ it('keeps shell reproductions and multiline locations with the correct defect', 
   await finish(t, `${blocker}\n${minor}\nVERDICT: CHANGES REQUESTED ${head}`);
   await reviews.tick();
   const [fix] = await queue.list();
-  assert.ok(fix.prompt.includes(blocker));
-  assert.ok(fix.prompt.includes(minor));
+  assert.ok(fix.prompt.includes(quoteLines(blocker)));
+  assert.ok(fix.prompt.includes(quoteLines(minor)));
 });
 
 it('keeps blocker counts out of minor-only reports and the merge gate', async () => {
@@ -163,7 +164,7 @@ it('freezes the extended limit even when project settings later increase', async
   });
   await reviews.tick();
   await projects.update(work.projectId, {
-    providerOverrides: { review: { maxRounds: 7 } },
+    providerOverrides: { review: { maxRounds: 7, autoExtend: false } },
   });
   for (const digit of ['b']) {
     const commit = digit.repeat(40);

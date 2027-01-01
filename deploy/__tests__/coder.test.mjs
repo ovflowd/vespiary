@@ -137,23 +137,22 @@ describe('Coder template for Azure VMs', async () => {
       )?.[1] ?? '';
     const pattern = new RegExp(condition.replaceAll('\\\\', '\\'));
     const manifest = await readText('package.json');
-    assert.equal(JSON.parse(manifest).engines.node, '>=24.12.0');
+    assert.equal(JSON.parse(manifest).engines.node, '>=26.13.0');
     for (const version of [
-      '24.12.0',
-      '24.24.0',
-      '24.100.1',
-      '25.0.0',
-      '26.3.1',
+      '26.13.0',
+      '26.20.0',
+      '26.100.1',
+      '27.0.0',
       '30.0.0',
     ]) {
       assert.match(version, pattern, version);
     }
     for (const version of [
-      '24.11.1',
-      '24.0.0',
-      '22.20.0',
-      '24.12',
-      'v24.12.0',
+      '26.12.1',
+      '26.0.0',
+      '24.24.0',
+      '26.13',
+      'v26.13.0',
     ]) {
       assert.doesNotMatch(version, pattern, version);
     }
@@ -288,6 +287,7 @@ describe('Coder template for Azure VMs', async () => {
     'vespiary.socket',
     'vespiary-agent.socket',
     'vespiary-agent@.service',
+    'vespiary.slice',
     'vespiary-agents.slice',
     'vespiary-memory.socket',
     'vespiary-memory@.service',

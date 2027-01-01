@@ -2,13 +2,21 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
-import { createTestStore, DRIVERS } from '#test/stores.mjs';
+import {
+  createTestSchema,
+  createTestStore,
+  DRIVERS,
+  PG_URL,
+} from '#test/stores.mjs';
 
 import { readStoreTime } from '../index.mjs';
 import { migrate } from '../migrate.mjs';
 import * as grokPermissions from '../migrations/073_grok_permissions.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
+import { openPostgresStore } from '../postgres.mjs';
 import * as legacyHistory from './legacy-installation-history.mjs';
+
+/** @import { Queryable } from '../types.d.ts' */
 
 /** Expected upgrade history, independent of the production registry. */
 const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
@@ -73,6 +81,23 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '092_push_devices',
   '093_first_fix',
   '094_approval_job_index',
+  '095_ci_steps',
+  '097_ci_repairs',
+  '100_check_history',
+  '101_followup_filers',
+  '102_job_waits',
+  '103_text_search',
+  '104_page_sums',
+  '105_check_history_stopped',
+  '106_encrypted_chats',
+  '107_retired_role_tokens',
+  '108_new_install_gate_repair',
+  '109_stored_tasks',
+  '110_task_links',
+  '111_confirmation_window',
+  '112_converted_tokens',
+  '113_identity_proofs',
+  '114_linked_job_statistics',
 ]);
 
 const TABLES = [
@@ -99,6 +124,8 @@ const TABLES = [
   'link_codes',
   'approvals',
   'approval_messages',
+  'job_waits',
+  'tasks',
   'webauthn_credentials',
   'web_sessions',
   'push_devices',
@@ -109,6 +136,14 @@ const TABLES = [
   'installation_history',
   'kv',
 ];
+
+/**
+ * @param {string} approvalId - The approval of the hold
+ * @param {boolean} [released] - Whether it was answered
+ * @returns {string} The metadata of a job with a runner hold
+ */
+const hold = (approvalId, released) =>
+  JSON.stringify({ runnerHold: { approvalId, released } });
 
 for (const driver of DRIVERS) {
   describe(`store (${driver})`, () => {
@@ -292,8 +327,9 @@ for (const driver of DRIVERS) {
       assert.deepEqual(second, []);
       for (const table of TABLES) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
-        // Only the landing approval rule a new installation starts with.
-        assert.equal(row?.n, table === 'settings' ? 1 : 0, table);
+        // Only what a new installation starts with: the landing approval rule
+        // and the repair of failed checks.
+        assert.equal(row?.n, table === 'settings' ? 2 : 0, table);
       }
     });
 
@@ -311,6 +347,55 @@ for (const driver of DRIVERS) {
         assert.deepEqual(applied, []);
       });
     }
+
+    it('carries open runner holds over to job waits', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: MIGRATIONS.filter(({ id }) => id < '102'),
+      });
+      const jobs = {
+        parked: ['parked', hold('a_one')],
+        cancelled: ['cancelled', hold('a_two', false)],
+        released: ['queued', hold('a_three', true)],
+        unnamed: ['parked', hold('')],
+        plain: ['queued', '{}'],
+        ...(driver === 'sqlite' && { broken: ['parked', '{bad'] }),
+      };
+      for (const [id, [state, metadata]] of Object.entries(jobs)) {
+        await store.run(
+          `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode, rank,
+            state, max_attempts, created_by, created_at, updated_at, metadata)
+           VALUES (?,'p','t','t','agent','codex','ro',1,?,1,'user',1,7,?)`,
+          [id, state, metadata]
+        );
+      }
+      await store.run(
+        `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, state, created_at, expires_at)
+         VALUES ('a_one','A-1','runner.job','s','{}','x','pending',1,2)`
+      );
+      await migrate(store);
+      const waits = await store.all(
+        'SELECT job_id, kind, ref, created_at, done_at FROM job_waits ORDER BY job_id'
+      );
+      assert.deepEqual(
+        waits.map(row => ({ ...row, created_at: Number(row.created_at) })),
+        [
+          ['cancelled', 'a_two'],
+          ['parked', 'a_one'],
+        ].map(([job_id, ref]) => ({
+          job_id,
+          kind: 'runner',
+          ref,
+          created_at: 7,
+          done_at: null,
+        }))
+      );
+      const approval = await store.get(
+        'SELECT answered, server_filed FROM approvals'
+      );
+      assert.deepEqual({ ...approval }, { answered: null, server_filed: 0 });
+    });
 
     it('deduplicates queue rows without losing an uncertain landing', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
@@ -411,7 +496,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '094_approval_job_index');
+      assert.equal(applied.at(-1), '114_linked_job_statistics');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -499,7 +584,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '094_approval_job_index']
+        ['030_audit_publication', '114_linked_job_statistics']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -590,7 +675,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '094_approval_job_index');
+          assert.equal(applied.at(-1), '114_linked_job_statistics');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -625,9 +710,63 @@ for (const driver of DRIVERS) {
         '083_followup_identity',
         '084_followup_alias_sources',
         '094_approval_job_index',
+        '095_ci_steps',
+        '097_ci_repairs',
+        '100_check_history',
+        '101_followup_filers',
+        '102_job_waits',
+        '103_text_search',
+        '104_page_sums',
+        '105_check_history_stopped',
+        '106_encrypted_chats',
+        '107_retired_role_tokens',
+        '108_new_install_gate_repair',
+        '109_stored_tasks',
+        '110_task_links',
+        '111_confirmation_window',
+        '112_converted_tokens',
+        '113_identity_proofs',
+        '114_linked_job_statistics',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);
+    });
+
+    it('gives a migration more time than a statement', async test => {
+      if (driver !== 'postgres') {
+        test.skip('only PostgreSQL has such a limit');
+        return;
+      }
+      await using schema = await createTestSchema(String(PG_URL));
+      const limits = { statementMs: 500 };
+      const limited = openPostgresStore({ url: schema.url, limits });
+      const migrations = [
+        {
+          id: 'slow',
+          sqlite: '',
+          postgres: 'SELECT pg_sleep(0.7)',
+          /**
+           * Is slow too.
+           * @param {Queryable} db - The migration's transaction
+           * @returns {Promise<void>}
+           */
+          backfill: db => db.exec('SELECT pg_sleep(0.7)'),
+          repeatBackfill: true,
+        },
+      ];
+      try {
+        await assert.rejects(limited.exec('SELECT pg_sleep(0.7)'), {
+          code: '57014',
+        });
+        const applied = await migrate(limited, { migrations });
+        assert.deepEqual(applied, ['slow']);
+        const repeated = await migrate(limited, { migrations });
+        assert.deepEqual(repeated, []);
+        const limit = await limited.get('SHOW statement_timeout');
+        assert.equal(limit?.statement_timeout, '500ms');
+      } finally {
+        await limited.close();
+      }
     });
 
     it('resumes migrations after 032_git_host_grants', async () => {

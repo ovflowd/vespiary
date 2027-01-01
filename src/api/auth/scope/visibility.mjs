@@ -1,4 +1,5 @@
 import { forbidden, notFound } from '#core/errors.mjs';
+import { withoutSeen } from '#executor/check-report.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { issueKey, pageIssues } from '../page-issues.mjs';
@@ -168,17 +169,50 @@ export const requestPosterOf = auth => {
 };
 
 /**
- * Whose private chat requests a caller may read. An owner and the orchestrator,
- * which answers them, read every one; anyone else only their own person's.
+ * Whose private chats a caller may read: their own person's. An owner, a token
+ * with full access and the CLI on the server read nobody else's; only the
+ * orchestrator, which answers them, reads every one.
  *
  * @param {Auth} auth - The caller
  * @returns {string | null | undefined} Undefined for every one, the person id,
  * or null for a caller who is no person and so reads none
  */
 export const dmReaderOf = auth =>
-  auth.role === 'admin' || auth.role === 'orchestrator'
-    ? undefined
-    : (auth.personId ?? null);
+  auth.role === 'orchestrator' ? undefined : (auth.personId ?? null);
+
+/**
+ * Whose private chat requests a caller may know of, in counts, events and the
+ * log, which hold none of their text: an owner too, as the team must see that
+ * something waits.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {ReturnType<typeof dmReaderOf>} As `dmReaderOf`
+ */
+export const dmKnownBy = auth =>
+  auth.role === 'admin' ? undefined : dmReaderOf(auth);
+
+/**
+ * Whether there is no private chat the caller may not read. An orchestrator's
+ * console shows whatever it reads and writes, and a terminal cannot be cut.
+ *
+ * A chat that was closed before the conversation in the console began, and
+ * stayed so, is not in it. An owner can still tell the orchestrator to read one
+ * again, which only its instructions keep it from.
+ *
+ * @param {Services} services - The requests
+ * @param {Auth} auth - The caller
+ * @param {number} [since] - When that conversation began, none if unknown
+ * @returns {Promise<boolean>} True when it may watch the console
+ */
+export const readsEveryChat = async (services, auth, since) => {
+  const all = await services.requests.count({ activeSince: since });
+  const readable = await services.requests.count({
+    activeSince: since,
+    dmReader: dmReaderOf(auth),
+  });
+
+  return readable === all;
+};
 
 /**
  * Whether a request is a private chat of somebody else than the reader.
@@ -271,6 +305,30 @@ export const visibleJobItems = async (services, auth, items) => {
 };
 
 /**
+ * What a runner printed about its tests is for people. An agent that reads it
+ * could take a failure for a known one and wave it through. So no token gets
+ * it but one of a person, over REST and MCP alike.
+ *
+ * @template {{ metadata?: Record<string, any>, tests?: { seen?: boolean }[] }} T
+ * @param {Auth | null} auth - The caller, or null for a program in any case
+ * @param {T} item - A job, or how a check of a project does
+ * @returns {T} It as the caller may read it
+ */
+export const withoutSeenTests = (auth, item) => {
+  if (auth && isPerson(auth)) {
+    return item;
+  }
+  const { metadata, tests } = item;
+  return {
+    ...item,
+    ...(tests && { tests: tests.filter(test => !test.seen) }),
+    ...(Array.isArray(metadata?.checkRuns) && {
+      metadata: { ...metadata, checkRuns: withoutSeen(metadata.checkRuns) },
+    }),
+  };
+};
+
+/**
  * Jobs as a caller may read them: a parent out of its projects is left out
  * (`parentId: null`), so its id is not told either.
  *
@@ -311,6 +369,6 @@ export const withVisibleParents = async (services, auth, jobs) => {
         return item ? [{ ...item, authorized: saved.authorized === true }] : [];
       }),
     };
-    return { ...job, links, parentId };
+    return withoutSeenTests(auth, { ...job, links, parentId });
   });
 };

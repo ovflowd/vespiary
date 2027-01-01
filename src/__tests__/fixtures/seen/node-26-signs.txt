@@ -1,0 +1,128 @@
+⚠ todo throws after call (0.883686ms) # TODO
+⚠ todo throws option (0.099283ms) # TODO
+✔ todo passes option (0.105555ms) # TODO
+✔ todo with reason (0.065457ms) # later
+﹣ skip inside passes (0.089994ms) # why
+﹣ skip option (0.098962ms) # SKIP
+⚠ it todo throws (0.117148ms) # TODO
+✔ it todo no fn (0.050999ms) # TODO
+▶ suite all skipped
+  ﹣ a (0.099684ms) # SKIP
+✔ suite all skipped (0.291336ms)
+﹣ suite skipped (0.047973ms) # SKIP
+▶ suite todo
+  ⚠ c throws (0.17476ms) # TODO
+  ✔ d (0.061519ms) # TODO
+✔ suite todo (0.35007ms) # TODO
+▶ parent
+  ﹣ child skipped (0.068252ms) # SKIP
+✖ parent (0.774043ms)
+﹣ parent skip child passes (0.04632ms) # SKIP
+✔ expected failure (0.137357ms) # EXPECTED FAILURE
+✖ expected failure that passes (0.047232ms) # EXPECTED FAILURE
+✔ name # TODO in it (0.045859ms)
+✔ plain (0.030849ms)
+▶ hooked
+  ✔ e (0.035489ms)
+✔ hooked (0.07737ms)
+ℹ tests 19
+ℹ suites 4
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 5
+ℹ todo 8
+ℹ duration_ms 48.331005
+
+✖ failing tests:
+
+test at signs.test.mjs:4:1
+⚠ todo throws after call (0.883686ms) # TODO
+  AssertionError [ERR_ASSERTION]: x
+      at TestContext.<anonymous> (file:///work/shop/signs.test.mjs:4:56)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at signs.test.mjs:5:1
+⚠ todo throws option (0.099283ms) # TODO
+  AssertionError [ERR_ASSERTION]: x
+      at TestContext.<anonymous> (file:///work/shop/signs.test.mjs:5:59)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at signs.test.mjs:10:4
+⚠ it todo throws (0.117148ms) # TODO
+  AssertionError [ERR_ASSERTION]: x
+      at TestContext.<anonymous> (file:///work/shop/signs.test.mjs:10:42)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at signs.test.mjs:14:37
+⚠ c throws (0.17476ms) # TODO
+  AssertionError [ERR_ASSERTION]: x
+      at TestContext.<anonymous> (file:///work/shop/signs.test.mjs:14:65)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at node:internal/test_runner/test:1903:71
+      at node:internal/per_context/primordials:505:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:479:3)
+      at node:internal/per_context/primordials:505:9
+      at Array.map (<anonymous>) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at signs.test.mjs:15:1
+✖ parent (0.774043ms)
+  AssertionError [ERR_ASSERTION]: y
+      at TestContext.<anonymous> (file:///work/shop/signs.test.mjs:15:93)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at signs.test.mjs:18:1
+✖ expected failure that passes (0.047232ms) # EXPECTED FAILURE
+  'test was expected to fail but passed'

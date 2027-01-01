@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { Pool, types as pgTypes } from 'pg';
+import { DatabaseError, types as pgTypes } from 'pg';
 
 import { conflict } from '#core/errors.mjs';
 
+import { copyToSqliteFile } from './backup-copy.mjs';
 import {
   PG_INT8_OID,
+  PG_LIFT_LIMITS,
   PG_NUMERIC_OID,
   PG_POOL_SIZE,
   PG_RETRY_BASE_MS,
@@ -15,15 +17,26 @@ import {
   PG_TX_RETRIES,
   PG_UNIQUE_VIOLATION,
 } from './constants.mjs';
-import { duplicateKey } from './errors.mjs';
+import { CommitUnknown, duplicateKey, StoreAway } from './errors.mjs';
+import { markTransaction } from './open-transactions.mjs';
 import { toPostgresPlaceholders } from './placeholders.mjs';
+import {
+  createAnnouncement,
+  createPostgresCache,
+  holdCache,
+} from './postgres-cache.mjs';
+import { openPool } from './postgres-pool.mjs';
 import { routeQueries } from './query-router.mjs';
+import { onlyReads } from './sql.mjs';
 
-/** @import { PoolClient, QueryResult } from 'pg' */
+/** @import { PoolClient, QueryConfig, QueryResult } from 'pg' */
 /**
  * @import {
+ *   PostgresPool,
  *   PostgresStoreOptions,
  *   Queryable,
+ *   QueryRouter,
+ *   ReadCache,
  *   Row,
  *   SqlValue,
  *   Store,
@@ -90,10 +103,11 @@ const retryDelay = attempt => {
  * Query methods over a pool or a checked-out client, translating `?`
  * placeholders and reporting unique violations as `E_CONFLICT`.
  *
- * @param {Pool | PoolClient} client - Where the statements run
+ * @param {(request: QueryConfig) => Promise<QueryResult>} send - Runs one
+ * request there
  * @returns {Queryable} The query methods
  */
-const createQueries = client => {
+const createQueries = send => {
   /**
    * Runs one statement with `?` placeholders rewritten for postgres and values
    * made storable.
@@ -104,7 +118,7 @@ const createQueries = client => {
    */
   const query = async (sql, params) => {
     try {
-      const result = await client.query({
+      const result = await send({
         text: toPostgresPlaceholders(sql),
         values: params.map(storable),
         types,
@@ -170,24 +184,138 @@ const createQueries = client => {
      * @returns {Promise<void>}
      */
     async exec(sql) {
-      await client.query(sql);
+      await send({ text: sql });
     },
   };
+};
+
+/** What a statement has in it that changes something. */
+const WRITES = /\b(?:INSERT INTO|UPDATE|DELETE FROM)\b/i;
+
+/**
+ * Runs one statement outside of a transaction, which is saved with it.
+ *
+ * @param {Pick<PostgresPool, 'connect' | 'send'>} pool - The connections
+ * @param {QueryConfig} request - The statement
+ * @returns {Promise<QueryResult>} The driver's result
+ */
+const sendAlone = async ({ connect, send }, request) => {
+  const client = await connect();
+
+  try {
+    const result = await send(client, request);
+    client.release();
+
+    return result;
+  } catch (error) {
+    client.release(/** @type {Error} */ (error));
+
+    // The server's own answer says that nothing was saved.
+    throw error instanceof StoreAway &&
+      !(error.cause instanceof DatabaseError) &&
+      WRITES.test(request.text)
+      ? new CommitUnknown(error)
+      : error;
+  }
 };
 
 /**
  * Rolls back and returns the client to the pool, destroying it when even the
  * rollback fails.
  *
+ * @param {PostgresPool['send']} send - Runs a request on a client
  * @param {PoolClient} client - The client of the failed transaction
  * @returns {Promise<void>}
  */
-const rollback = async client => {
+const rollback = async (send, client) => {
   try {
-    await client.query('ROLLBACK');
+    await send(client, { text: 'ROLLBACK' });
     client.release();
   } catch (error) {
     client.release(/** @type {Error} */ (error));
+  }
+};
+
+/**
+ * The statements that open a transaction, sent as one.
+ *
+ * @param {TxOptions} options - Isolation, and whether the limits hold
+ * @returns {string} The statements
+ */
+const beginSql = ({ serializable, snapshot, unlimited }) => {
+  let begin = snapshot ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN';
+  if (serializable) {
+    begin = 'BEGIN ISOLATION LEVEL SERIALIZABLE';
+  }
+
+  return unlimited ? `${begin}; ${PG_LIFT_LIMITS}` : begin;
+};
+
+/**
+ * Commits, and makes sure of it.
+ *
+ * @param {PostgresPool['send']} send - Runs a request on a client
+ * @param {PoolClient} client - The client of the transaction
+ * @param {TxOptions} options - Whether the limits hold
+ * @returns {Promise<void>}
+ */
+const commit = async (send, client, options) => {
+  let result;
+  try {
+    result = await send(client, { text: 'COMMIT' }, options);
+  } catch (error) {
+    throw error instanceof StoreAway ? new CommitUnknown(error) : error;
+  }
+
+  // The answer to a COMMIT after a statement failed, without an error.
+  if (result.command !== 'COMMIT') {
+    throw new Error(
+      'the transaction was rolled back, because a statement in it had failed'
+    );
+  }
+};
+
+/**
+ * The queries of a transaction, noting what it writes for the read cache.
+ *
+ * @param {Queryable} db - The transaction's
+ * @param {ReturnType<ReadCache['transaction']> | undefined} changes - Where
+ * @returns {Queryable} The same queries
+ */
+const noted = (db, changes) =>
+  changes
+    ? routeQueries((run, statement) => {
+        if (!onlyReads(statement)) {
+          changes.note(statement);
+        }
+
+        return run(db);
+      })
+    : db;
+
+/**
+ * Commits and tells the read cache.
+ *
+ * @param {PostgresPool['send']} send - Runs a request on a client
+ * @param {PoolClient} client - The client of the transaction
+ * @param {TxOptions & { changes?: ReturnType<ReadCache['transaction']>,
+ * cache?: ReadCache }} options - Whether the limits hold, and the cache with
+ * what the transaction noted
+ * @returns {Promise<void>}
+ */
+const commitNoted = async (send, client, { changes, cache, ...options }) => {
+  const committed = changes?.committing();
+
+  try {
+    await commit(send, client, options);
+  } catch (error) {
+    if (error instanceof CommitUnknown) {
+      holdCache(cache);
+    }
+
+    throw error;
+  } finally {
+    committed?.();
   }
 };
 
@@ -196,32 +324,40 @@ const rollback = async client => {
  * failures of SERIALIZABLE transactions with jittered backoff.
  *
  * @template T
- * @param {{ pool: Pool, context: AsyncLocalStorage<Queryable> }} connection
- * - The pool, and where statements inside `fn` find their transaction
+ * @param {Pick<PostgresPool, 'connect' | 'send'> & { context: AsyncLocalStorage<Queryable>, cache?: ReadCache }} connection
+ * - The pool, where statements inside `fn` find their transaction, and the read
+ * cache
  * @param {(db: Queryable) => Promise<T>} fn - The transaction body
- * @param {TxOptions} options - Isolation and retry budget
+ * @param {TxOptions} options - Isolation, retry budget and limits
  * @returns {Promise<T>} What `fn` returned, once committed
  */
-const runTransaction = async ({ pool, context }, fn, options) => {
+const runTransaction = async (
+  { connect, send, context, cache },
+  fn,
+  options
+) => {
   const retries = options.serializable ? (options.retries ?? PG_TX_RETRIES) : 0;
 
   for (let attempt = 0; ; attempt++) {
-    const client = await pool.connect();
-    const db = createQueries(client);
+    const client = await connect();
+    const changes = cache?.transaction();
+    const db = noted(
+      createQueries(request => send(client, request, options)),
+      changes
+    );
 
     try {
-      await client.query(
-        options.serializable ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN'
-      );
+      await send(client, { text: beginSql(options) }, options);
 
-      const result = await context.run(db, () => fn(db));
+      const result = await markTransaction(() => context.run(db, () => fn(db)));
 
-      await client.query('COMMIT');
+      await commitNoted(send, client, { ...options, changes, cache });
       client.release();
 
       return result;
     } catch (error) {
-      await rollback(client);
+      changes?.undone();
+      await rollback(send, client);
 
       if (attempt >= retries || !isSerializationFailure(error)) {
         throw error;
@@ -233,33 +369,127 @@ const runTransaction = async ({ pool, context }, fn, options) => {
 };
 
 /**
+ * Where each statement of the store goes, and what the read cache hears of it.
+ *
+ * @param {{ direct: Queryable, context: AsyncLocalStorage<Queryable>, cache:
+ * ReadCache | undefined, say: (() => Promise<void>) | undefined }} store - The
+ * pool's queries, the transactions, the read cache, and how to say that this
+ * process writes
+ * @returns {QueryRouter} The router
+ */
+const routeStatements =
+  ({ direct, context, cache, say }) =>
+  async (run, statement) => {
+    const inside = context.getStore();
+
+    if (inside) {
+      return run(inside);
+    }
+
+    /**
+     * Sends it on the pool.
+     *
+     * @returns {ReturnType<typeof run>} What the database answers
+     */
+    const send = () => run(direct);
+
+    if (onlyReads(statement)) {
+      return cache ? cache.read(statement, send) : send();
+    }
+
+    await say?.();
+
+    try {
+      const result = await (cache ? cache.written(statement, send) : send());
+
+      return result;
+    } catch (error) {
+      if (error instanceof CommitUnknown) {
+        holdCache(cache);
+      }
+
+      throw error;
+    }
+  };
+
+/**
+ * Starts a transaction. A process that says it writes does so first: that is a
+ * change of its own.
+ *
+ * @template T
+ * @param {Parameters<typeof runTransaction>[0] & { say: (() => Promise<void>)
+ * | undefined }} connection - As for `runTransaction`
+ * @param {(db: Queryable) => Promise<T>} fn - The transaction body
+ * @param {TxOptions} options - Isolation, retry budget and limits
+ * @returns {Promise<T>} What `fn` returned, once committed
+ */
+const startTransaction = async ({ say, ...connection }, fn, options) => {
+  await say?.();
+
+  return runTransaction(connection, fn, options);
+};
+
+/**
  * Opens a postgres store over a connection pool.
  *
- * @param {PostgresStoreOptions} options - Connection URL, schema, pool size
- * and logger
+ * @param {PostgresStoreOptions} options - Connection URL, schema, pool size,
+ * logger, limits, and whether it keeps reads or says that it writes
  * @returns {Store} The store
  */
-export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
-  const pool = new Pool({
+export const openPostgresStore = ({
+  url,
+  schema,
+  max = PG_POOL_SIZE,
+  log,
+  limits,
+  cache: keeps,
+  announce,
+  verify,
+}) => {
+  // Tests tell the connections of one process from those of the next.
+  const name = verify ? `vespiary-${process.pid}` : 'vespiary';
+  const { connect, send, processes, hurry, close } = openPool({
+    log,
+    limits,
     connectionString: url,
     max,
     types,
-    application_name: 'vespiary',
+    application_name: name,
     ...(schema ? { options: `-c search_path=${schema}` } : {}),
   });
-
-  pool.on('error', error => {
-    log?.warn({ err: error }, 'postgres idle client error');
-  });
-
-  const direct = createQueries(pool);
+  const direct = createQueries(request =>
+    sendAlone({ connect, send }, request)
+  );
   /** @type {AsyncLocalStorage<Queryable>} */
   const context = new AsyncLocalStorage();
+  const cache = keeps
+    ? createPostgresCache({
+        db: direct,
+        /**
+         * Sends a named statement past the cache.
+         *
+         * @param {QueryConfig} request - The statement
+         * @returns {Promise<QueryResult>} The driver's result
+         */
+        ask: request => sendAlone({ connect, send }, { ...request, types }),
+        processes,
+        name,
+        verify,
+      })
+    : undefined;
+  const say = announce ? createAnnouncement(direct) : undefined;
 
   return {
     driver: 'postgres',
 
-    ...routeQueries(fn => fn(context.getStore() ?? direct)),
+    ...routeQueries(routeStatements({ direct, context, cache, say })),
+
+    /**
+     * What the read cache holds and did.
+     *
+     * @returns {ReturnType<Store['cacheStats']>} Null without one
+     */
+    cacheStats: () => cache?.stats() ?? null,
 
     /**
      * Whether the caller runs inside a transaction.
@@ -273,28 +503,30 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
      *
      * @template T
      * @param {(db: Queryable) => Promise<T>} fn - The transaction body
-     * @param {TxOptions} [options] - Isolation and retry budget
+     * @param {TxOptions} [options] - Isolation, retry budget and limits
      * @returns {Promise<T>} What `fn` returned, once committed
      */
     tx(fn, options = {}) {
       const active = context.getStore();
 
-      if (active) {
-        return fn(active);
-      }
-
-      return runTransaction({ pool, context }, fn, options);
+      return active
+        ? fn(active)
+        : startTransaction({ connect, send, context, cache, say }, fn, options);
     },
 
     /**
-     * Refuses: PostgreSQL has its own backups.
+     * Copies the database into `file` as a SQLite database, read as it is at
+     * one moment. It needs none of PostgreSQL's programs.
      *
+     * @param {string} file - An empty file, or none
      * @returns {Promise<void>}
      */
-    async backup() {
-      throw conflict(
-        'the store is PostgreSQL: back it up with pg_dump, not through Vespiary'
-      );
+    async backup(file) {
+      if (context.getStore()) {
+        throw conflict('a backup cannot run inside a transaction');
+      }
+
+      await copyToSqliteFile(this, file);
     },
 
     /**
@@ -304,17 +536,7 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
      */
     inspectFiles: async () => null,
 
-    /**
-     * Ends the pool; later calls are no-ops.
-     *
-     * @returns {Promise<void>}
-     */
-    async close() {
-      if (pool.ended) {
-        return;
-      }
-
-      await pool.end();
-    },
+    hurry,
+    close,
   };
 };

@@ -1,4 +1,6 @@
 import { checkRunsSchema } from '#executor/check-report.mjs';
+import { choose, commandsOf, plannable } from '#services/check-plan.mjs';
+import { listMark, stepsOf } from '#services/check-steps.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
   FALLBACK_BRANCH_PREFIX,
@@ -12,7 +14,8 @@ import {
 import { effectivePolicy } from './policy.mjs';
 import { joinsByItself, laneFor, policyFor } from './queue/policy.mjs';
 
-/** @import {Job, Project, SettingsService, KvService, JobsService} from '#services/types.d.ts' */
+/** @import {Job, Project, SettingsService, KvService, JobsService, Services} from '#services/types.d.ts' */
+/** @import {JobSteps} from './types.d.ts' */
 /** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'> & Partial<Pick<Job,'id'|'state'>>} Work */
 /** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'> & Partial<Pick<KvService,'keys'>>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>,workBases?:JobsService['workBases']}}} Lookup */
 
@@ -90,7 +93,7 @@ async function agreesWithEnrollment({ jobs }, project, job, target) {
 /** @param {Lookup} services - Settings and jobs
  * @param {Project} project - The job's project
  * @param {Work} [job] - The job
- * @returns {Promise<{checks:string[][],jobChecks?:string[][],queueReviewedWork:boolean}|undefined>} Queue policy if this branch uses the queue
+ * @returns {Promise<Awaited<ReturnType<typeof policyFor>>|undefined>} Queue policy if this branch uses the queue
  * @throws When the target has no queue that is on */
 async function checksBeforeQueue(services, project, job) {
   const { settings } = services;
@@ -132,6 +135,70 @@ export async function jobChecksFor(services, project, job) {
     const policy = await checksBeforeQueue(services, project, job);
     return policy?.jobChecks?.length ? policy.jobChecks : undefined;
   } catch {
+    return undefined;
+  }
+}
+
+/** What the gate of a job does without if the last lines of its author say so.
+ * Nobody looks at a job's own run, so only checks that the list lets go without
+ * a person, and only before a queue that checks the work again. What depends on
+ * the change itself is decided where the job runs.
+ *
+ * @param {Pick<Services,'settings'|'kv'|'jobs'|'checkHistory'>} services
+ * Settings, jobs and the history of checks
+ * @param {Project} project - The job's project
+ * @param {Job} [job] - The job
+ * @returns {Promise<JobSteps|undefined>} The steps it may name */
+export async function jobStepsFor(services, project, job) {
+  try {
+    if (!job || !project.providerOverrides.checkSteps) {
+      return;
+    }
+    const policy = await checksBeforeQueue(services, project, job);
+    if (!policy) {
+      return;
+    }
+    const { everything, steps, unreadable } = stepsOf(policy, project);
+    const open = steps.filter(step => plannable(step) && step.skipAlone);
+    const plans = await services.kv.get('checks.plans', project.id);
+    if (unreadable || !open.length || plans?.off?.mark === listMark(project)) {
+      return;
+    }
+    const root = await services.jobs.workRoot(job.id);
+    const { facts } = await services.checkHistory.planFacts(project.id, {
+      steps,
+      folder: '',
+      work: { entry: job.id, root },
+    });
+    const known = steps.map((step, i) => ({
+      ...facts[i],
+      when: false,
+      editsTests: [],
+      deletesTest: false,
+      required: Boolean(
+        step.ci &&
+        (policy.waitForRequiredCI || policy.requiredChecks?.includes(step.ci))
+      ),
+    }));
+    const proposals = new Map(
+      open.map(step => [
+        step.name,
+        { how: /** @type {const} */ ('skip'), sure: 100, text: '' },
+      ])
+    );
+    const { left } = choose(steps, known, { proposals, alone: true });
+    const may = new Set(left.map(item => item.name));
+    const offered = steps.flatMap(({ name, command, when, tests }) =>
+      may.has(name) ? [{ name, command, when, tests }] : []
+    );
+    // What the queue counts as settings of a check counts here too.
+    const named = [
+      ...commandsOf(project, steps),
+      ...policy.regenerate.map(rule => rule.command.join(' ')),
+    ];
+    return offered.length ? { everything, named, steps: offered } : undefined;
+  } catch {
+    // Whatever cannot be told offers nothing.
     return undefined;
   }
 }

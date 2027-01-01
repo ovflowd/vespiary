@@ -25,16 +25,17 @@ export const onePage = (total, size, resized) =>
 export const storageKey = prefix => {
   const { path, query } = location.value;
   const table = path.startsWith('/requests/') ? '/requests' : path;
-  const tab = table === '/security' ? (query.get('tab') ?? 'sessions') : '';
+  const tab = table === '/system' ? (query.get('tab') ?? 'sessions') : '';
   return `vespiary.rows.${table}.${tab}.${prefix}`;
 };
 
 /**
  * @param {URLSearchParams} query - Applied filters
  * @param {string} [prefix] - Query key prefix
+ * @param {number} [preset] - Rows per page of a table that starts with fewer
  * @returns {{ page: number; size: number; offset: number }} The current page number, row limit, and offset.
  */
-export const readPage = (query, prefix = '') => {
+export const readPage = (query, prefix = '', preset = DEFAULT_SIZE) => {
   // Older links used numeric size. The model catalogue uses named download sizes.
   const legacy = Number(query.get(`${prefix}size`));
   const size = Number(
@@ -42,7 +43,7 @@ export const readPage = (query, prefix = '') => {
       (sizes.includes(legacy) ? legacy : readPreference(storageKey(prefix)))
   );
   const page = Number(query.get(`${prefix}page`));
-  const limit = sizes.includes(size) ? size : DEFAULT_SIZE;
+  const limit = sizes.includes(size) ? size : preset;
   const current =
     Number.isInteger(page) && page > 0 && page <= 21474836 ? page : 1;
   return { page: current, size: limit, offset: (current - 1) * limit };

@@ -1,3 +1,5 @@
+import { untilStoreAnswers } from '#store/until-answers.mjs';
+
 import { validateGateSettings, writeGateConfig } from './gate-settings.mjs';
 import { registerSecurityRoutes } from './routes.mjs';
 
@@ -8,14 +10,18 @@ const GATE_SECTIONS = new Set(['security', 'messaging']);
 
 /**
  * Rewrites the gate config, logging a failure instead of throwing: it runs
- * detached from the event that caused it.
+ * detached from the event that caused it. While the database is away it tries
+ * again, or a rule that was saved would not hold until the next change.
  *
  * @param {ModuleContext} ctx - The module context
  * @returns {Promise<void>}
  */
 const rewriteGateConfig = async ctx => {
   try {
-    await writeGateConfig(ctx);
+    await untilStoreAnswers(() => writeGateConfig(ctx), {
+      log: ctx.log,
+      failure: 'could not rewrite the gate config',
+    });
   } catch (error) {
     ctx.log.error({ err: error }, 'could not rewrite the gate config');
   }
@@ -75,7 +81,6 @@ export const createSecurityModule = () => {
      * @returns {Promise<void>}
      */
     async start(ctx) {
-      await writeGateConfig(ctx);
       const rewrite = createGateRewriter(ctx);
       cleanups.push(
         ctx.services.settings.registerValidator(validateGateSettings),
@@ -85,6 +90,9 @@ export const createSecurityModule = () => {
           }
         })
       );
+      // Only now, or a change while it reads would be missed. Writes take turns,
+      // so the one for such a change comes after it.
+      await writeGateConfig(ctx);
     },
 
     /**

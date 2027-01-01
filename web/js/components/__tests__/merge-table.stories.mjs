@@ -9,6 +9,7 @@ import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { MergeTable, RetiredTable } from '../../pages/queue/merge-table.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
+import { breaks, flaky } from './check-fixtures.mjs';
 import {
   entry,
   expectNoOverflow,
@@ -221,9 +222,7 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
     landingChange.url
   );
   await expect(dialog.getByText(/^Look at it there before/)).toBeVisible();
-  await expect(
-    dialog.getByRole('button', { name: 'Confirm with passkey' })
-  ).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Land' })).toBeVisible();
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   await expect(post).not.toHaveBeenCalled();
   post.mockRestore();
@@ -498,6 +497,128 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
 
 const rejection =
   'The lightweight review rejected the result in CHANGELOG.md. Queue a fix or submit the change on the current target for a new review';
+const red = [
+  ['j_work_0', 'New failures in checks 1'],
+  ['j_work_1', 'New failures in checks 2'],
+  ['j_work_2', 'New failures in checks 3'],
+].map(([id, reason], i) =>
+  entry(id, 'failed', { reason, checks: ['j_target', `j_red_${i}`] })
+);
+/** What is known about a failed check is beside it, by the check or its test.
+ * @type {StoryObj<typeof MergeTable>} */
+export const FailedKnownChecks = {
+  parameters: { entries: red, query: '&state=failed' },
+  beforeEach: () => {
+    const real = api.get;
+    const known = {
+      checks: [flaky, breaks],
+      failures: [
+        { jobId: 'j_red_0', check: flaky.id, tests: ['test-cart'] },
+        { jobId: 'j_red_1', check: breaks.id, tests: null },
+        // Another test than the flaky one.
+        { jobId: 'j_red_2', check: flaky.id, tests: ['test-export'] },
+      ],
+    };
+    const get = spyOn(api, 'get').mockImplementation(async (path, options) =>
+      path === '/projects/project/checks?failed=j_red_0%2Cj_red_1%2Cj_red_2'
+        ? known
+        : real(path, options)
+    );
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await loaded(canvasElement);
+    await canvas.findByText(/The test “cart .*also failed by chance/);
+    await expect(canvas.getAllByText('Known flaky')).toHaveLength(1);
+    await expect(canvas.getAllByText('Breaks often')).toHaveLength(1);
+    await expect(canvas.getAllByText('Failed').length).toBeGreaterThan(2);
+    await expectNoOverflow(canvasElement);
+  },
+};
+/** @param {number[]} numbers - Which of them failed
+ * @returns {any[]} Entries of the queue */
+const failing = numbers =>
+  numbers.map(n =>
+    entry(`j_work_${n}`, 'failed', {
+      reason: 'New failures in checks 1',
+      checks: ['j_target', `j_red_${n}`],
+    })
+  );
+/** @returns {string[]} What was asked for beside failures */
+const asked = () =>
+  /** @type {any} */ (api.get).mock.calls.flatMap(
+    (/** @type {[string]} */ [path]) => (path.includes('failed=') ? path : [])
+  );
+/** @type {{resolve:()=>void,reject:()=>void}} */
+let answer = { resolve: () => {}, reject: () => {} };
+/** The notes are read again when other entries fail. Those shown stay until
+ * then, and also if that read fails.
+ * @type {StoryObj<typeof MergeTable>} */
+export const FailedOneMore = {
+  parameters: { entries: [], query: '&state=failed' },
+  beforeEach: () => {
+    const real = api.get;
+    let reads = 0;
+    const get = spyOn(api, 'get').mockImplementation(async (path, options) => {
+      if (!path.includes('/checks?failed=')) {
+        return real(path, options);
+      }
+      reads += 1;
+      if (reads > 1) {
+        await new Promise((resolve, reject) => {
+          answer = {
+            resolve: () => resolve(undefined),
+            reject: () => reject(new Error('No connection')),
+          };
+        });
+      }
+      const ids = decodeURIComponent(path.split('=')[1]).split(',');
+      return {
+        checks: [breaks],
+        failures: ids.map(jobId => ({
+          jobId,
+          check: breaks.id,
+          tests: null,
+        })),
+      };
+    });
+    return () => get.mockRestore();
+  },
+  render: () => {
+    const [entries, show] = useState(failing([1]));
+    return html`<button onClick=${() => show(failing([1, 0]))}>One more</button>
+      <button onClick=${() => show(failing([0, 1]))}>Other order</button>
+      <button onClick=${() => show(failing([0, 1, 2]))}>And another</button>
+      ${page([lane(entries, { project: 'p one' })])}`;
+  },
+  play: async ({ canvas }) => {
+    /** @param {string} name - Button */
+    const click = async name => {
+      await userEvent.click(canvas.getByRole('button', { name }));
+    };
+    await canvas.findByText('Breaks often');
+    await click('One more');
+    await waitFor(() =>
+      expect(asked()).toEqual([
+        '/projects/p%20one/checks?failed=j_red_1',
+        '/projects/p%20one/checks?failed=j_red_0%2Cj_red_1',
+      ])
+    );
+    await expect(canvas.getAllByText('Breaks often')).toHaveLength(1);
+    answer.resolve();
+    await waitFor(() =>
+      expect(canvas.getAllByText('Breaks often')).toHaveLength(2)
+    );
+    await click('Other order');
+    await click('And another');
+    await waitFor(() => expect(asked()).toHaveLength(3));
+    answer.reject();
+    await new Promise(resolve => {
+      setTimeout(resolve, 100);
+    });
+    await expect(canvas.getAllByText('Breaks often')).toHaveLength(2);
+  },
+};
 export const LongReason = tab(
   'failed',
   [
@@ -848,6 +969,47 @@ export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
 
+const longBranch =
+  'release/2027-01-keep-the-selected-project-in-the-picker-after-navigation';
+
+/** A branch name longer than the card leaves the project's name whole and the
+ * header's controls in view, and turning the grant on shares their row.
+ * @type {StoryObj<typeof MergeTable>} */
+export const LongBranchGrantOff = {
+  ...viewportAt(390, { entries: [] }),
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_review', 'waiting', { grantReview: 'waiting' }),
+          entry('j_ask', 'needs decision', { decisionRef: 'LAND' }),
+        ],
+        { base: longBranch, approvalMode: 'standing', approvalHours: 8 }
+      ),
+    ]),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(window.innerWidth).toBe(390);
+    await expectNoOverflow(canvasElement);
+    const project = canvasElement.querySelector('.merge-name h2 .truncate');
+    await expect(project?.scrollWidth).toBe(project?.clientWidth);
+    const turnOn = canvas.getByRole('button', { name: 'Approve for 8 h' });
+    await expect(turnOn.parentElement).toBe(
+      canvas.getByRole('button', { name: 'Include waiting work (1)' })
+        .parentElement
+    );
+    const edge = canvasElement
+      .querySelector('.merge-lane')
+      ?.getBoundingClientRect().right;
+    for (const control of canvasElement.querySelectorAll(
+      '.merge-head button'
+    )) {
+      await expect(control.getBoundingClientRect().right).toBeLessThanOrEqual(
+        Number(edge)
+      );
+    }
+  },
+};
+
 /** @param {number} width - Window width in CSS pixels
  * @returns {StoryObj} Job titles remain pointer targets in selection mode */
 const selectedTitlesAt = width => {
@@ -961,7 +1123,7 @@ export const ExpiredGrant = {
       )
     ).toBeVisible();
     const confirm = await within(dialog).findByRole('button', {
-      name: 'Confirm with passkey',
+      name: 'Start approval',
     });
     await expect(confirm).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

@@ -214,6 +214,9 @@ describe('orchestrator module routes', () => {
       controller.signal,
       AbortSignal.timeout(6000),
     ]);
+    // Kept: fetch cancels the body of a response that is garbage collected,
+    // which closes that stream and frees its place.
+    const open = [];
     try {
       for (const prefix of [
         'orchestrator',
@@ -225,6 +228,7 @@ describe('orchestrator module routes', () => {
           { token, signal }
         );
         assert.equal(response.status, 200);
+        open.push(response);
       }
       const refused = await daemon.httpFetch(
         '/api/v1/orchestrators/main/pane/stream',
@@ -233,6 +237,7 @@ describe('orchestrator module routes', () => {
       assert.equal(refused.status, 429);
       const message = await refused.text();
       assert.match(message, /Too many live console streams/);
+      assert.equal(open.length, 3);
     } finally {
       controller.abort();
     }

@@ -2,12 +2,18 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
-import { sqlList, textSearch, whereClause } from '#store/sql.mjs';
+import {
+  deleteInSteps,
+  sqlList,
+  textSearch,
+  whereClause,
+} from '#store/sql.mjs';
 import { actionsNamed, actionsReading } from '#web/lib/audit-actions.mjs';
 
 import { CHANGE_AREAS } from './changes.mjs';
 import { publicEventData, scrubActor, scrubText } from './logs/redaction.mjs';
 import { clampLimit } from './pagination.mjs';
+import { asServer } from './people-basics.mjs';
 
 /**
  * Extract a person id from a trusted principal used by approvals.
@@ -48,9 +54,9 @@ const toEntry = row => ({
 });
 
 /**
- * Records an administrative action. `data` passes through the redactor:
- * anything under a key that looks like a credential is masked. Pages that
- * show what the action is about are told to read it again.
+ * Writes one audit entry and tells the pages that show what it is about to
+ * read it again. Inside a transaction it is written at the end: the counter that
+ * numbers the entries is one row, locked until the commit.
  *
  * @param {ServiceDeps} deps - The store, the clock and the transactor
  * @param {{ actor: string, actorPersonId?: string | null, tokenId?: string | null, via: string,
@@ -58,26 +64,30 @@ const toEntry = row => ({
  * what, with which API token, through which surface, to what
  * @returns {Promise<string>} The entry's id
  */
-export const record = async ({ store, clock, tx }, entry) => {
+const append = async ({ store, clock, tx }, entry) => {
   const id = newId(ID_PREFIX.audit);
 
-  await store.run(
-    'INSERT INTO audit (id, at, actor, actor_person_id, token_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [
-      id,
-      clock.now(),
-      scrubActor(entry.actor),
-      entry.actorPersonId ?? null,
-      entry.tokenId ?? null,
-      scrubText(entry.via, Infinity),
-      scrubText(entry.action, Infinity),
-      entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
-      toJson(
-        publicEventData(
-          /** @type {Record<string,unknown>} */ (entry.data ?? {})
-        )
-      ),
-    ]
+  const values = [
+    id,
+    clock.now(),
+    scrubActor(entry.actor),
+    entry.actorPersonId ?? null,
+    entry.tokenId ?? null,
+    scrubText(entry.via, Infinity),
+    scrubText(entry.action, Infinity),
+    entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
+    toJson(
+      publicEventData(/** @type {Record<string,unknown>} */ (entry.data ?? {}))
+    ),
+  ];
+
+  await tx.last(() =>
+    asServer(() =>
+      store.run(
+        'INSERT INTO audit (id, at, actor, actor_person_id, token_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        values
+      )
+    )
   );
 
   const [subject = ''] = entry.action.split('.');
@@ -90,6 +100,18 @@ export const record = async ({ store, clock, tx }, entry) => {
 
   return id;
 };
+
+/**
+ * Records an administrative action. `data` passes through the redactor:
+ * anything under a key that looks like a credential is masked. What it records
+ * has often happened already, so no check of a request's caller may keep it
+ * out.
+ *
+ * @param {ServiceDeps} deps - The store, the clock and the transactor
+ * @param {Parameters<typeof append>[1]} entry - As `append` takes it
+ * @returns {Promise<string>} The entry's id
+ */
+export const record = (deps, entry) => asServer(() => append(deps, entry));
 
 /**
  * @typedef {{ area?: 'integrations', action?: string, actor?: string, search?: string,
@@ -310,11 +332,8 @@ const published = async (deps, query, range, limit) => {
  * @param {number} olderThan - The cut-off, in ms since the epoch
  * @returns {Promise<number>} How many entries were deleted
  */
-const prune = async ({ store }, olderThan) => {
-  const result = await store.run('DELETE FROM audit WHERE at < ?', [olderThan]);
-
-  return result.changes;
-};
+const prune = async ({ store }, olderThan) =>
+  deleteInSteps(store, 'audit', ['at < ?', olderThan]);
 
 /**
  * The audit log of administrative actions.

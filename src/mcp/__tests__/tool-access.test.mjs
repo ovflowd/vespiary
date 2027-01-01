@@ -56,6 +56,7 @@ const AGENT_PLUS = [
   'post_request',
   'request_approval',
   'report_progress',
+  'followups_add',
   'request_permission',
   'propose_checks',
 ];

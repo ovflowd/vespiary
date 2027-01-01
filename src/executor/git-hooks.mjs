@@ -1,24 +1,35 @@
 import { realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
 import { REAL_OBJECTS } from './constants.mjs';
 import { gitConfigEnv } from './git.mjs';
+import { startEgress } from './hook-egress.mjs';
 import { detectProcMode } from './sandbox-probe.mjs';
 
 /** @import {FileHandle} from 'node:fs/promises' */
 /** @import {ChildExit, LaunchSpec, Supervisor} from './types.d.ts' */
+
+/** The public certificates, where the common systems keep them. */
+const certificates = [
+  '/etc/ssl/certs',
+  '/etc/ca-certificates',
+  '/etc/pki/tls/certs',
+  '/etc/pki/ca-trust',
+].flatMap(dir => ['--ro-bind-try', dir, dir]);
 
 const network = [
   '--share-net',
   '--ro-bind-try',
   '/etc/resolv.conf',
   '/etc/resolv.conf',
-  '--ro-bind-try',
-  '/etc/ssl/certs',
-  '/etc/ssl/certs',
+  ...certificates,
 ];
+
+const RELAY = fileURLToPath(new URL('hook-relay.mjs', import.meta.url));
+const INSIDE = { relay: '/run/relay.mjs', socket: '/run/egress.sock' };
 
 const baseSandbox = [
   '--die-with-parent',
@@ -104,6 +115,71 @@ const hookSandbox = async (spec, path) => {
 const describeEnd = ({ code, signal, spawnError }) =>
   code === 0 ? null : (spawnError ?? signal ?? `exit code ${code}`);
 
+/** A sandbox without a network, whose one way out is the proxy.
+ * @param {string} socket - The socket of the proxy
+ * @param {string[]} command - The command and its arguments
+ * @returns {{ options: string[], argv: string[] }} What Bubblewrap gets more,
+ * and what it runs
+ */
+const listed = (socket, command) => ({
+  options: [
+    ...certificates,
+    '--ro-bind',
+    process.execPath,
+    process.execPath,
+    '--ro-bind',
+    RELAY,
+    INSIDE.relay,
+    '--ro-bind',
+    socket,
+    INSIDE.socket,
+  ],
+  argv: [process.execPath, INSIDE.relay, INSIDE.socket, ...command],
+});
+
+/**
+ * @param {NonNullable<LaunchSpec['prePush']>[number]} hook - One push command
+ * @param {{ cwd: string, sandbox: string[], env: NodeJS.ProcessEnv }} profile
+ * - Its folder, checked, and the sandbox of the job
+ * @param {Pick<Supervisor,'run'|'kill'>} supervisor - Job process group
+ * @param {FileHandle} log - Job stderr
+ * @returns {Promise<string|null>} What went wrong, if anything
+ */
+const runHook = async (hook, { cwd, sandbox, env }, supervisor, log) => {
+  let egress;
+  let reach = { options: hook.network ? network : [], argv: hook.command };
+  if (hook.hosts) {
+    try {
+      egress = await startEgress(hook.hosts, host => {
+        const line = `[vespiary] hook network: ${host} is not a listed host\n`;
+        log.write(line).catch(() => {});
+      });
+    } catch (error) {
+      const { message } = /** @type {Error} */ (error);
+      return `no proxy for the listed hosts, so it did not run: ${message}`;
+    }
+    reach = listed(egress.socket, hook.command);
+  }
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    supervisor.kill();
+  }, hook.timeoutSeconds * 1000);
+  try {
+    const result = await supervisor.run(
+      '/usr/bin/bwrap',
+      [...sandbox, ...reach.options, '--chdir', cwd, '--', ...reach.argv],
+      { cwd, env, stdio: ['ignore', log.fd, log.fd] }
+    );
+    return expired
+      ? `timed out after ${hook.timeoutSeconds} s`
+      : describeEnd(result);
+  } finally {
+    clearTimeout(timer);
+    await egress?.close();
+  }
+};
+
 /**
  * Run in the isolated wrapper before the daemon acquires push credentials.
  * @param {LaunchSpec} spec - Validated job launch
@@ -125,42 +201,13 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
   }
   const { sandbox, root, env } = profile;
   for (const hook of spec.prePush) {
-    const [command, ...args] = hook.command;
     const label = JSON.stringify(hook.command);
     await log.write(`[pre-push] ${label}\n`);
     const cwd = await realpath(join(spec.cwd, hook.cwd)).catch(() => null);
     /** @type {string|null} */
     let problem = 'its folder is not in the worktree';
     if (cwd && !relative(root, cwd).split('/').includes('..')) {
-      let expired = false;
-      const timer = setTimeout(() => {
-        expired = true;
-        supervisor.kill();
-      }, hook.timeoutSeconds * 1000);
-      try {
-        const result = await supervisor.run(
-          '/usr/bin/bwrap',
-          [
-            ...sandbox,
-            ...(hook.network ? network : []),
-            '--chdir',
-            cwd,
-            '--',
-            command,
-            ...args,
-          ],
-          {
-            cwd,
-            env,
-            stdio: ['ignore', log.fd, log.fd],
-          }
-        );
-        problem = expired
-          ? `timed out after ${hook.timeoutSeconds} s`
-          : describeEnd(result);
-      } finally {
-        clearTimeout(timer);
-      }
+      problem = await runHook(hook, { cwd, sandbox, env }, supervisor, log);
     }
     if (problem) {
       const message = `pre-push failed (${hook.failure}, ${problem}): ${label}`;

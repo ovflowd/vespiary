@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { nodes } from '../../__tests__/nodes.mjs';
+import { nodes, renderer } from '../../__tests__/nodes.mjs';
 import { stubWindow } from '../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/people');
-const { PersonForm } = await import('../forms/person-form.mjs');
-const { PeopleDialogs } = await import('../people/dialogs.mjs');
 const { ProfileIdentities } = await import('../people/identities.mjs');
+const { mayLink, PersonChat } = await import('../people/link-code.mjs');
 const { filterPeople, platformsOf } = await import('../people.mjs');
 const { permissionsText } = await import('../../lib/people.mjs');
+const { authState } = await import('../../lib/session.mjs');
 
 it('filterPeople matches names and aliases or selects a profile by id', () => {
   const people = [
@@ -51,24 +51,49 @@ describe('platformsOf', () => {
   });
 });
 
-describe('PeopleDialogs', () => {
-  it('gives both person forms the chat platforms and where to set one up', () => {
-    const forms = nodes(
-      PeopleDialogs({
-        adding: true,
-        editing: { id: 'p1', name: 'Casey', identities: {} },
-        linkCode: null,
-        platforms: ['telegram'],
-        chatSetup: '/setup/messaging',
-        close: () => {},
-        saved: () => {},
+describe('PersonChat', () => {
+  const person = { id: 'p1', name: 'Casey', identities: {} };
+  /**
+   * @param {Record<string, unknown>} props - What differs from another
+   * person's card without a passkey
+   * @returns {any} What its chat accounts are given
+   */
+  const shown = props =>
+    /** @type {any} */ (
+      PersonChat({
+        person,
+        passkeys: 0,
+        me: false,
+        onLinkCode() {},
+        ...props,
       })
-    ).filter(node => node.type === PersonForm);
-    assert.equal(forms.length, 2);
-    for (const form of forms) {
-      assert.deepEqual(form.props.platforms, ['telegram']);
-      assert.equal(form.props.chatSetup, '/setup/messaging');
-    }
+    ).props;
+
+  it('offers a link code for one’s own card, or somebody without a passkey', t => {
+    const previous = authState.value;
+    t.after(() => {
+      authState.value = previous;
+    });
+    authState.value = /** @type {any} */ ({
+      user: { rights: { admin: true } },
+    });
+    assert.ok(mayLink({ me: true, passkeys: 2 }));
+    assert.ok(mayLink({ me: false, passkeys: 0 }));
+    assert.ok(!mayLink({ me: false, passkeys: 1 }));
+    assert.ok(!mayLink({ me: false }));
+    assert.equal(typeof shown({}).onLink, 'function');
+    assert.equal(shown({}).theirs, false);
+    assert.equal(shown({ passkeys: 1 }).onLink, undefined);
+    assert.equal(shown({ passkeys: 1 }).theirs, true);
+    assert.equal(typeof shown({ passkeys: 1, me: true }).onLink, 'function');
+    assert.equal(typeof shown({ me: true }).onProve, 'function');
+    assert.equal(shown({ passkeys: 1 }).onProve, undefined);
+  });
+
+  it('only lists accounts in the directory', () => {
+    const { onLink, theirs, editable } = shown({ directory: true });
+
+    assert.deepEqual([onLink, theirs, editable], [undefined, false, false]);
   });
 });
 
@@ -76,9 +101,35 @@ describe('ProfileIdentities', () => {
   const props = {
     person: { name: 'Casey', identities: { telegram: ['123'] } },
     editable: true,
-    onEdit() {},
+    async onLink() {},
     async reload() {},
   };
+
+  it('marks accounts no link code came from, with one step to prove them', () => {
+    const person = {
+      name: 'Casey',
+      identities: { telegram: ['123', '456'] },
+      provenIdentities: ['telegram:123'],
+    };
+    const expand = renderer(type => type.name === 'Unproven');
+    /**
+     * @param {(() => Promise<void>) | undefined} onProve - What makes a code
+     * @returns {any[]} The chat accounts, expanded
+     */
+    const card = onProve =>
+      nodes(expand(ProfileIdentities({ person, onProve })));
+    const theirs = card(undefined);
+    const own = card(async () => {});
+
+    assert.deepEqual(
+      own.filter(node => node.props.id).map(node => node.props.unproven),
+      [false, true]
+    );
+    assert.match(JSON.stringify(own), /cannot approve from chat/);
+    assert.match(JSON.stringify(own), /Prove an account/);
+    assert.match(JSON.stringify(theirs), /Only .*Casey.*can prove one/);
+    assert.doesNotMatch(JSON.stringify(theirs), /Prove an account/);
+  });
 
   it('only offers setup after the channel list loads empty', () => {
     for (const platforms of [undefined, null, ['web'], ['telegram']]) {

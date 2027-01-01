@@ -3,9 +3,13 @@ import {
   mayApprove,
   namesOf,
   NEEDS_OWNER,
-  tally,
 } from '#git/queue/approvals.mjs';
+import { ORCHESTRATOR } from '#git/queue/constants.mjs';
 import { policyFor } from '#git/queue/policy.mjs';
+import { tally } from '#git/queue/tally.mjs';
+
+import { isPersonToken } from '../auth/rights.mjs';
+import { tokenDenial } from './token-landing.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from '#git/queue/merge.mjs' */
@@ -38,7 +42,12 @@ const standing = async (ctx, lane, entry) => {
   );
   /** @type {NonNullable<Viewed['counted']>} */
   const counted = kept.map(({ at }, i) => ({ name: names[i], at }));
-  if (granted && !kept.some(({ by }) => by === granted)) {
+  // The orchestrator is no standing approval, and waits for checks of its own.
+  if (
+    granted &&
+    granted !== ORCHESTRATOR &&
+    !kept.some(({ by }) => by === granted)
+  ) {
     const [name] = await namesOf(ctx, [granted]);
     counted.push({ name, standing: true });
   }
@@ -71,11 +80,16 @@ const UNKNOWN = 'Vespiary cannot tell who can approve this. Its log says why.';
  * @returns {Promise<Viewed>} Where its approvals stand, and why this caller cannot approve */
 const answerFor = async (ctx, auth, lane, entry) => {
   const view = await standing(ctx, lane, entry);
-  if (auth.via !== 'web' || !auth.personId) {
+  const token = isPersonToken(auth);
+  if (!token && (auth.via !== 'web' || !auth.personId)) {
     return { ...view, landingDenied: NEEDS_OWNER };
   }
   const actor = `person:${auth.personId}`;
-  const { denied } = await mayApprove(ctx, lane, entry, actor);
+  let { denied } = await mayApprove(ctx, lane, entry, actor);
+  if (!denied && token) {
+    const work = { lane: /** @type {Lane} */ (lane), entry };
+    denied = await tokenDenial(ctx, auth, work);
+  }
   return denied ? { ...view, landingDenied: denied } : view;
 };
 

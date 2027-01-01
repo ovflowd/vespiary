@@ -69,9 +69,10 @@ export const choiceOf = (approval, decision) => {
 /** @param {DecisionOption['action']} action - Selected action
  * @param {ApprovalDecision} decision - Authenticated human response */
 const authorizeAction = (action, decision) => {
+  // For a token, only `answerDecision` says so, once it checked the work.
   if (
     action?.type === 'land' &&
-    (!decision.passkeyConfirmed || decision.via !== 'web')
+    !(decision.passkeyConfirmed && ['web', 'token'].includes(decision.via))
   ) {
     throw forbidden('Use your passkey on the dashboard for landing decisions');
   }

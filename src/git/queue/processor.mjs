@@ -12,23 +12,28 @@ import {
 import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { judge } from './check-jobs.mjs';
+import { judgeAlone } from './check-jobs.mjs';
+import { keepPlan, planOutdated } from './check-plan.mjs';
+import { findCauses, markRed } from './ci-cause.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
+import { stopItself } from './edit-entry.mjs';
 import { discover } from './enrollment.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { sweep } from './equivalence.mjs';
-import { compare, failedGate, validateIntegration } from './evidence.mjs';
+import { compare, failedGate } from './evidence.mjs';
 import { awaitsNode, needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
 import { retire } from './hygiene.mjs';
-import { confirmLanding } from './inspect-landing.mjs';
+import { confirmLanding, current } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { leaseKey, leased } from './lease.mjs';
+import { settleChecks } from './left-out-checks.mjs';
 import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
+import { entryPolicy } from './planned-checks.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { retryRepair } from './repair-dispatch.mjs';
 import { assertPolicy, verifyRepair } from './repair.mjs';
@@ -39,7 +44,6 @@ import {
   settledWith,
   transient,
 } from './retry.mjs';
-import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { retryMessages, retryHostMessages } from './subjects.mjs';
@@ -53,37 +57,11 @@ import { restack, prepareFollowers, selectWork } from './train.mjs';
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { QueueWork } from './land.mjs' */
 
-/** Repeat every check of the evidence for one entry before its commit lands.
- * @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {Entry} e - Entry that is about to land
- * @param {string} mergeMethod - History policy
- * @returns {Promise<boolean>} False if its candidate changed */
-const current = async (ctx, p, e, mergeMethod) => {
-  const { jobs } = ctx.services;
-  if (e.direct) {
-    // Entries from before the upgrade can hold a rejected commit.
-    if (e.head !== e.candidate || e.reworked) {
-      throw conflict('Reviewed candidate changed. Retry to build a new one');
-    }
-    return true;
-  }
-  const integration = await jobs.get(e.integration ?? '');
-  const fresh = { ...e };
-  validateIntegration(
-    integration,
-    fresh,
-    digest(p.source),
-    landingMethod(e, mergeMethod)
-  );
-  return fresh.candidate === e.candidate && fresh.branch === e.branch;
-};
-
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork} work - Entry or batch, and resources held until persistence
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Requirements
- * @returns {Promise<{candidate:boolean}|undefined>} Set if the work must start over */
+ * @returns {Promise<{candidate:boolean,why?:string}|undefined>} Set if the work must start over */
 async function land(ctx, p, work, policy) {
   const { lane, entry: e } = work;
   const units = landingUnits(lane, e);
@@ -112,6 +90,14 @@ async function land(ctx, p, work, policy) {
   for (const item of units) {
     delete item.reason;
   }
+  const outdated = await planOutdated(ctx, p, { lane, entry: e, policy });
+  if (outdated) {
+    return {
+      candidate: false,
+      why: 'A check that was left out has to run now',
+    };
+  }
+  await keepPlan(ctx, p, { lane, entry: e, policy });
   const sha = await remote(ctx, p, work);
   if (sha !== tip.candidate) {
     return { candidate: sha === e.base };
@@ -151,7 +137,8 @@ const advance = async (ctx, p, work) => {
       failBatch(work, policy, error);
     }
     if (stale) {
-      requeue(work, policy, ctx.clock.now(), stale.candidate);
+      const again = { ...work, why: stale.why };
+      requeue(again, policy, ctx.clock.now(), stale.candidate);
     }
     return;
   }
@@ -190,15 +177,16 @@ export async function processProject(ctx, p, base) {
 
 /** @param {QueuePosition} work - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
- * @param {unknown} error - Cause */
-const park = ({ lane, entry }, policy, error) => {
+ * @param {unknown} error - Cause
+ * @param {number} now - Leader time */
+const park = ({ lane, entry }, policy, error, now) => {
   const reason = failureText(error);
   const unknown = error instanceof UnknownSwap;
   if (
     unknown ||
     (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok'))
   ) {
-    lane.paused = true;
+    stopItself(lane);
   }
   if (unknown) {
     doubt(lane, entry, reason);
@@ -219,6 +207,7 @@ const park = ({ lane, entry }, policy, error) => {
   unapprove(entry);
   entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
+  markRed(entry, { reason, error, policy, now });
 };
 
 /** @param {ModuleContext} ctx - Leader
@@ -236,6 +225,8 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
+  await findCauses(ctx, p, lane, { policy, stopped });
+  await settleChecks(ctx, p, lane);
   const first = await takeNext(ctx, p, lane, policy);
   const { entry, waiting } = selectWork(ctx, lane, first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
@@ -247,6 +238,7 @@ async function processLane(ctx, p, { base, id }) {
   }
   if (entry.inFlight) {
     await recover(ctx, p, { lane, entry, cleanup }, old);
+    await announce(ctx, p, lane, stopped);
     return;
   }
   if (startsLanding(lane, entry)) {
@@ -265,7 +257,7 @@ async function processLane(ctx, p, { base, id }) {
       await announce(ctx, p, lane, stopped);
       return;
     }
-    park({ lane, entry }, policy, error);
+    park({ lane, entry }, policy, error, ctx.clock.now());
   }
   restack(lane);
   // A batch prepares its own followers.
@@ -391,12 +383,12 @@ async function decide(ctx, p, work, { source, policy }) {
   const { entry: e, lane } = work;
   if (e.state === 'checking') {
     try {
-      await judge(ctx, p, e, policy);
+      await judgeAlone(ctx, p, work, policy);
     } catch (error) {
       if (failedGate(error) !== 'regression') {
         throw error;
       }
-      if (retryMessages(lane, e, policy.checks)) {
+      if (retryMessages(lane, e, entryPolicy(policy, e).checks)) {
         return;
       }
       if (e.repair?.pending) {

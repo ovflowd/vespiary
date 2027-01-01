@@ -262,7 +262,7 @@ export const syncClone = async (context, project, auth = {}) => {
       });
       convert = Boolean(current);
     }
-    await fetchBranches(context, repoDir, auth, convert);
+    await fetchBranches(context, repoDir, auth, { convert });
     if (convert) {
       // Only after a successful refetch. Keep the promisor for old local
       // branches whose commits the host may no longer have.

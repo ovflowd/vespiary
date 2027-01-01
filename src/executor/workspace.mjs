@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
@@ -11,7 +12,8 @@ import {
   integrateBase,
   stageResolution,
 } from './base-freshness.mjs';
-import { mergeBases, resolveCommit } from './branches.mjs';
+import { mergeBases } from './branches.mjs';
+import { withSoundClone } from './clone-repair.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { startOf } from './final-commits.mjs';
@@ -53,6 +55,29 @@ import {
  * } from './types.d.ts'
  */
 
+/** A commit that is built again of the same work has other dates, so another
+ * id. What it holds says that it is the same, so a check job reports that too.
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Job} job - The job
+ * @param {Workspace} workspace - Its checkout, before anything ran in it
+ * @returns {Promise<string|undefined>} A digest of the tree, parents and message of its commit, for a check job of the queue */
+async function contentOf(context, job, { repoDir, baseCommit }) {
+  if (!isCheckRun(job) || !repoDir) {
+    return;
+  }
+  const raw = await context.probe(
+    ['cat-file', 'commit', String(baseCommit)],
+    context.at(repoDir)
+  );
+  const end = raw?.indexOf('\n\n') ?? -1;
+  if (end === -1) {
+    return;
+  }
+  const headers = String(raw).slice(0, end).split('\n');
+  const kept = headers.filter(line => /^(?:tree|parent) /.test(line));
+  return hash('sha256', JSON.stringify([kept, String(raw).slice(end + 2)]));
+}
+
 /**
  * A git project's workspace: a worktree of the project's shared clone.
  *
@@ -93,15 +118,11 @@ const gitWorkspace = async (context, job, project, auth) => {
     await loadFiles(context, repoDir, commits, auth);
   }
 
+  // As the host named it, also when the clone no longer has it.
   const { defaultBranch } = project;
-  let defaultTip = null;
-  if (defaultBranch) {
-    defaultTip = await resolveCommit(
-      context,
-      repoDir,
-      `${TRACKING}${defaultBranch}`
-    );
-  }
+  const defaultTip = defaultBranch
+    ? (context.tips.get(repoDir)?.get(`${TRACKING}${defaultBranch}`) ?? null)
+    : null;
 
   return {
     cwd: worktree,
@@ -114,6 +135,14 @@ const gitWorkspace = async (context, job, project, auth) => {
     ...added,
   };
 };
+
+/** A git project's workspace, from a clone that is repaired if it has to be.
+ *
+ * @type {typeof gitWorkspace} */
+const soundGitWorkspace = (context, job, project, auth) =>
+  withSoundClone(context, { project, auth }, () =>
+    gitWorkspace(context, job, project, auth)
+  );
 
 /**
  * A file project's workspace: a worktree of its snapshot repository, which
@@ -162,8 +191,9 @@ const snapshotWorkspace = async (context, job, project) => {
     commonDir,
     ...added,
   };
-  if (context.isolated && readsHistory(job)) {
-    await shareHistory(context, job, workspace);
+  if (readsHistory(job)) {
+    const history = await shareHistory(context, job, workspace, { project });
+    await history.seal();
   }
 
   return workspace;
@@ -303,7 +333,9 @@ export const createWorkspaceManager = deps => {
     refreshBase(workspace, job, project, auth) {
       return locks.run(project.id, async () => {
         if (workspace.remote) {
-          await syncClone(context, project, auth);
+          await withSoundClone(context, { project, auth }, () =>
+            syncClone(context, project, auth)
+          );
         }
         await assertStillLockedDown(context, workspace);
         if (job.mode === 'rw' && !isIntegration(job)) {
@@ -394,7 +426,8 @@ async function prepareWorkspace(context, job, project, auth) {
     await recover(context, workspace, job, project);
     return workspace;
   }
-  const prepare = project.sourceKind === 'git' ? gitWorkspace : folderWorkspace;
+  const prepare =
+    project.sourceKind === 'git' ? soundGitWorkspace : folderWorkspace;
   const workspace = await prepare(context, job, project, auth);
   await recover(context, workspace, job, project);
   if (workspace.cwd !== workspace.root) {
@@ -405,5 +438,24 @@ async function prepareWorkspace(context, job, project, auth) {
       );
     }
   }
-  return integrateBase(context, workspace, job, { auth });
+  const testedContent = await contentOf(context, job, workspace);
+  if (testedContent) {
+    workspace.testedContent = testedContent;
+  }
+  if (!readsHistory(job) || !workspace.isGit) {
+    return integrateBase(context, workspace, job, { auth });
+  }
+  // All that is read of a review from here on has ids of its content.
+  const history = await shareHistory(
+    context,
+    job,
+    /** @type {Parameters<typeof shareHistory>[2]} */ (workspace),
+    { project, auth }
+  );
+  const reviewed = await integrateBase(context, workspace, job, {
+    auth,
+    history,
+  });
+  await history.seal();
+  return reviewed;
 }

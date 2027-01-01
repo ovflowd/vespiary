@@ -73,14 +73,16 @@ export const rateLimitText = (error, now = Date.now()) => {
 };
 
 /**
- * Whether a refusal says that the chat is turned off.
+ * Why a node could not answer: the chat is turned off, for which asking again
+ * would not help, or its store is away.
  *
  * @param {ApiError} error - What a request threw
- * @returns {boolean} True when asking again would not help
+ * @param {'off' | 'store'} reason - The reason to look for
+ * @returns {boolean} True when it is that one
  */
-const isOff = error =>
+const hasReason = (error, reason) =>
   /** @type {{ reason?: string } | undefined} */ (error.details)?.reason ===
-  'off';
+  reason;
 
 /**
  * Why the thread could not be loaded, in a sentence: the chat turned off, or
@@ -94,8 +96,13 @@ export const chatLoadError = error => {
     return error;
   }
 
+  // The error says itself that the database is away.
+  if (hasReason(error, 'store')) {
+    return error;
+  }
+
   return new Error(
-    isOff(error)
+    hasReason(error, 'off')
       ? 'The dashboard chat is turned off.'
       : 'Chat runs on the cluster leader. Open the dashboard there.'
   );
@@ -156,7 +163,9 @@ export const readWhenReady = async read => {
       return result;
     } catch (error) {
       const starting =
-        error instanceof ApiError && error.retryAfterSec > 0 && !isOff(error);
+        error instanceof ApiError &&
+        error.retryAfterSec > 0 &&
+        !hasReason(error, 'off');
       if (!starting || left === 0) {
         throw error;
       }

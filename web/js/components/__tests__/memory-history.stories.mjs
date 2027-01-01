@@ -1,8 +1,8 @@
 import { expect, fn, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
+import { MemoryAuthor } from '../memory-card.mjs';
 import { MemoryHistory } from '../memory-history.mjs';
-import { MemoryAuthor } from '../memory-list.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -51,7 +51,7 @@ export const Versions = {
   play: async ({ canvas, args }) => {
     await canvas.findByText('Run the tests.');
     await expect(canvas.getByText(/Skip the review/)).toBeVisible();
-    const [, oldest] = canvas.getAllByRole('button', { name: 'Restore' });
+    const [, oldest] = canvas.getAllByRole('button', { name: /^Restore / });
     await userEvent.click(oldest);
     await waitFor(() => expect(args.done).toHaveBeenCalled());
     await expect(args.close).toHaveBeenCalled();
@@ -81,6 +81,8 @@ export const Unavailable = {
   },
   play: async ({ canvas }) => {
     await canvas.findByText(/Memory unavailable/);
-    await expect(canvas.queryByRole('button', { name: 'Restore' })).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /^Restore / })
+    ).toBeNull();
   },
 };

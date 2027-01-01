@@ -6,7 +6,7 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
 import { turnedDownBy } from '../approvals.mjs';
-import { reviewKey } from '../grant-cover.mjs';
+import { reviewKey } from '../declined.mjs';
 import { laneFor } from '../policy.mjs';
 import { grantReview } from '../standing-grant.mjs';
 
@@ -195,6 +195,7 @@ const queueSettings = {
   maxRetries: [1, false],
   conflicts: [false, true],
   repairModels: [['claude'], true],
+  localRepairModel: ['ollama:qwen3', true],
   maxRepairAttempts: [0, true],
   requireLightweightReview: [false, true],
   gateRepairAttempts: [1, true],
@@ -216,6 +217,9 @@ const projectReview = {
   softLimit: [2, false, true],
   enabled: [false, true],
   maxRounds: [3, false, true],
+  autoExtend: [false, false],
+  autoExtendRounds: [1, false],
+  maxTotalRounds: [3, false, true],
   autoFix: [false, false],
   autoQueue: [false, false],
   reviewer: [{ provider: 'claude' }, true],
@@ -486,12 +490,15 @@ it('reads an answered request without options as turned down, unless it expired'
   ])) {
     const entry = { id: 'j_1', actor: 'pe_owner', candidate: 'abc' };
     const request = {
+      jobId: 'j_1',
       state,
       detail: { landing: { base: 'main' } },
       deciderPersonId: 'pe_owner',
       decidedAt: 1,
     };
-    const ctx = { services: { approvals: { list: async () => [request] } } };
+    const ctx = {
+      services: { approvals: { answersTo: async () => [request] } },
+    };
     const { all } = await turnedDownBy(
       /** @type {Parameters<typeof turnedDownBy>[0]} */ (
         /** @type {unknown} */ (ctx)

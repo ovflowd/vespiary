@@ -137,6 +137,7 @@ describe('orchestrator controller (tmux mode)', () => {
         approve: true,
         by: 'owner',
         via: 'web',
+        freshPasskey: true,
         roles: ['owner'],
       });
     }
@@ -156,7 +157,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.services.approvals.decide(approval.ref, {
       approve: true,
       by: 'owner',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
     await settle();

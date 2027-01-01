@@ -171,3 +171,23 @@ export const FirstFixes = {
     await expectTableFits(canvasElement);
   },
 };
+
+/** Numbers the server answered from memory, said with their time.
+ *
+ * @type {StoryObj<typeof UsagePage>}
+ */
+export const FromMemory = {
+  beforeEach: () => {
+    const asOf = Date.now() - 120_000;
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path.startsWith('/usage/limits')
+        ? { limits: [] }
+        : { rows: [row('claude', 3)], totals: row('', 3), asOf }
+    );
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const [first] = await canvas.findAllByText(/^As of /);
+    await expect(first).toBeVisible();
+  },
+};

@@ -7,14 +7,22 @@ import {
   memoryOutcomeSchema,
 } from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
-import { checkRunsSchema } from '#executor/check-report.mjs';
+import { seenRunsSchema } from '#executor/check-report.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
+import { fitsInteger } from '#store/sql.mjs';
 
-import { MAX_RECORDS } from './constants.mjs';
+import {
+  COPY_BYTES,
+  COPY_FINISHED_JOBS,
+  COPY_OPEN_JOBS,
+  COPY_PROJECTS,
+  COPY_TITLE_CHARS,
+  MAX_RECORDS,
+} from './constants.mjs';
 
 const nodeIdSchema = z.string().regex(/^n_[0-9a-z]{4,60}$/, 'not a node id');
 
@@ -36,6 +44,9 @@ export const joinBody = z.strictObject({
 
 export const swapBody = z.strictObject({});
 
+// Development builds of 0.3.0 still send these. Refusing them would lose a job.
+const ignored = z.unknown().optional();
+
 export const leaseBody = z.strictObject({
   protocol: z.number().int().positive().optional(),
   smoke: z.boolean().optional(),
@@ -49,6 +60,7 @@ export const leaseBody = z.strictObject({
   gpuCapacity: z.number().int().min(0).max(1000).nullable().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
   projects: z.array(z.string().min(1).max(100)).max(500).optional(),
+  heldProjects: z.array(z.string().min(1).max(100)).max(500).optional(),
   unavailable: z
     .partialRecord(
       z.enum(PROVIDER_IDS),
@@ -66,6 +78,7 @@ export const leaseBody = z.strictObject({
   providerLimits: z
     .record(z.string().min(1).max(32), z.number().int().min(0).max(1000))
     .optional(),
+  ruleProof: ignored,
 });
 
 const leaseRef = {
@@ -81,26 +94,34 @@ export const runningBody = z.strictObject({
   limits: launchLimits.optional(),
   usedAccountId: z.string().max(128).nullish(),
   usedAccountLabel: z.string().min(1).max(200).nullish(),
-  pid: z.number().int().min(0).nullable().optional(),
+  pid: z.preprocess(fitsInteger, z.number().int().min(0).nullable().optional()),
   branch: z.string().min(1).max(200).nullable().optional(),
 });
 
+// Windows has exit codes of 32 bits without a sign.
+const exitCode = z.preprocess(
+  fitsInteger,
+  z.number().int().nullable().optional()
+);
+
 export const completeBody = z.strictObject({
+  shadow: ignored,
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
-  exitCode: z.number().int().nullable().optional(),
+  exitCode,
   resultSummary: z.string().max(4000).nullable().optional(),
   resultText: z.string().max(RESULT_TEXT_MAX).nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const failBody = z.strictObject({
+  shadow: ignored,
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
-  checkRuns: checkRunsSchema.optional(),
+  checkRuns: seenRunsSchema.optional(),
   gateFailureSummary: z.string().max(1200).optional(),
   // A newer node may know more kinds. The text still says what happened.
   kind: z.preprocess(
@@ -110,7 +131,7 @@ export const failBody = z.strictObject({
   baseMoved: z.boolean().optional(),
   modelRejected: z.boolean().optional(),
   retryable: z.boolean().optional(),
-  exitCode: z.number().int().nullable().optional(),
+  exitCode,
   usageLimited: z
     .strictObject({ availableAt: z.number().int().min(0) })
     .optional(),
@@ -131,6 +152,23 @@ export const samplesBody = z.strictObject({
   records: z.array(sampleSchema).min(1).max(MAX_RECORDS),
 });
 
+// Usage that is final goes alone, before the job's result.
+const liveUsage = usageSchema.extend({
+  jobId: z.string().min(1).max(100),
+  snapshot: usageSchema.shape.snapshot
+    .unwrap()
+    .extend({ final: z.literal(false).optional() })
+    .required({ leaseToken: true }),
+});
+
+export const recordsBody = z.strictObject({
+  start: z.string().min(8).max(64),
+  seq: z.number().int().positive(),
+  sentAt: z.number().int(),
+  usage: z.array(liveUsage).max(MAX_RECORDS),
+  samples: z.array(sampleSchema).max(MAX_RECORDS),
+});
+
 export const nodeBody = z.strictObject({
   stats: z.record(z.string(), z.unknown()).optional(),
 });
@@ -145,4 +183,54 @@ export const tunnelQuery = z.strictObject({
   hours: z.coerce.number().int().min(0).max(168).default(24),
   limit: z.coerce.number().int().min(1).max(100).default(8),
   offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+});
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const copyBody = z.strictObject({ have: digest.optional() });
+
+const short = z.string().max(200);
+const moment = z.number().int().nonnegative();
+
+// Objects that drop unknown fields: a newer primary may send more, and a node
+// keeps none of it.
+const nodeCopy = z.object({
+  projects: z.array(z.object({ id: short, name: short })).max(COPY_PROJECTS),
+  jobs: z
+    .array(
+      z.object({
+        id: short,
+        projectId: short,
+        title: z.string().max(COPY_TITLE_CHARS).optional(),
+        kind: short,
+        state: short,
+        priority: z.number().int(),
+        createdAt: moment.optional(),
+        startedAt: moment.nullable().optional(),
+        finishedAt: moment.nullable().optional(),
+        here: z.boolean().optional(),
+      })
+    )
+    .max(COPY_OPEN_JOBS + COPY_FINISHED_JOBS),
+  cut: z.boolean(),
+});
+
+/** What a node takes of the answer to `/cluster/copy`. */
+export const copyAnswer = z.union([
+  z.object({ unchanged: z.literal(true) }),
+  z.object({
+    digest,
+    copy: nodeCopy.refine(
+      copy => Buffer.byteLength(JSON.stringify(copy)) <= COPY_BYTES,
+      'too large'
+    ),
+  }),
+]);
+
+/** The row a node keeps, with when and from whom it got it. */
+export const storedCopy = z.object({
+  primary: z.string(),
+  digest,
+  savedAt: moment,
+  copy: nodeCopy,
 });

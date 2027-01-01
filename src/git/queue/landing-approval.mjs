@@ -1,18 +1,19 @@
 import { forbidden, conflict, VespiaryError } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { nameContributors } from '../contributors.mjs';
+import { markSelfStarted, nameContributors } from '../contributors.mjs';
 import { askToTurnOn } from './alerts.mjs';
 import {
-  approver,
   countedApprovals,
   grantState,
   mayApprove,
+  partsOf,
   rulesFor,
   settle,
   turnedDownBy,
 } from './approvals.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
+import { dropGrant } from './declined.mjs';
 import { edit } from './edit-entry.mjs';
 import {
   approvalsOf,
@@ -23,6 +24,8 @@ import {
 import { restsOnGrant } from './grant-cover.mjs';
 import { policyFor } from './policy.mjs';
 import { group } from './summary.mjs';
+import { approver } from './tally.mjs';
+import { isTokenProof, tokenRefusal } from './token-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -67,6 +70,24 @@ export async function assertApprover(ctx, lane, id, actor) {
     throw already ? conflict(denied) : forbidden(denied);
   }
   return Boolean(own);
+}
+
+/** A token takes nothing back that its person said no to, and approves
+ * nothing they asked for.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Tested work
+ * @param {string} by - Person whose token approves */
+export async function assertTokenWork(ctx, lane, entry, by) {
+  const { vetoes } = await turnedDownBy(ctx, lane, entry);
+  /** @type {string|undefined} */
+  let why = 'You turned this down, and no token takes that back.';
+  if (!vetoes.includes(by)) {
+    why = await tokenRefusal(ctx, lane, partsOf(lane, entry), by);
+  }
+  if (why) {
+    throw forbidden(`${why} Approve it on the dashboard.`);
+  }
 }
 
 /** Keeps an owner's word on a landing as an answered approval.
@@ -162,7 +183,7 @@ export const endGrant = async (ctx, lane) => {
   if (state === 'stands') {
     return;
   }
-  delete lane.grant;
+  dropGrant(lane, ctx.clock.now(), { why: state, by: lane.grant.actor });
   for (const entry of lane.entries) {
     delete entry.accepted;
     if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {
@@ -246,10 +267,12 @@ const holdsApproval = async (ctx, lane, entry) => {
 /** Take back what no longer allows a landing: a standing approval, and every
  * approval that stopped counting, which is gone for good. The rest of a batch
  * keeps its own.
- * Work from before the queue kept the names of its people gets them first.
+ * Work from before the queue kept the names of its people, or the mark of work
+ * that Vespiary started, gets them first.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue without a push under way */
 export const withdrawEnded = async (ctx, lane) => {
+  await markSelfStarted(ctx, lane);
   if (lane.entries.some(e => e.inFlight)) {
     return;
   }
@@ -311,13 +334,16 @@ async function dropAnswered(ctx, entry) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project queue
  * @param {output<typeof controls>} input - What to approve
- * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey
+ * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey or token
  * @returns {Promise<boolean>} Whether they had a part in the work */
 export async function approve(ctx, lane, input, caller) {
   const own = await assertApprover(ctx, lane, input.id, caller.by);
   const entry = /** @type {Entry} */ (
     lane.entries.find(e => e.id === input.id)
   );
+  if (entry && isTokenProof(caller.passkey)) {
+    await assertTokenWork(ctx, lane, entry, caller.by);
+  }
   const bound = entry ? boundTo(lane, entry) : {};
   edit(lane.entries, input, { ...caller, ...bound });
   await dropAnswered(ctx, entry);

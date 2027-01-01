@@ -159,7 +159,8 @@ it('records only a confirmed update and cancels only its still queued push', asy
   const jobBranch = `vespiary/${owner.id}`;
   const publishedRun = { ...run, head_branch: jobBranch };
   api.set('/actions/runs/1', publishedRun);
-  const observe = watchPush(t.services, project.id, owner.id, {
+  const times = { projectId: project.id, jobId: owner.id, now: Date.now };
+  const observe = watchPush(t.services, times, {
     pushProject: project,
     transport: null,
     identity: null,
@@ -306,7 +307,8 @@ for (const relation of /** @type {const} */ ([
         actor
       );
     }
-    const observe = watchPush(t.services, project.id, publisher.id, {
+    const times = { projectId: project.id, jobId: publisher.id, now: Date.now };
+    const observe = watchPush(t.services, times, {
       pushProject: project,
       transport: null,
       identity: null,

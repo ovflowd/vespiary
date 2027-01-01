@@ -1,14 +1,21 @@
+import { isProofRun } from '#executor/integration-job.mjs';
+
 import { LEASE_CANDIDATES } from '../../constants.mjs';
+import { toJob } from '../../job-model.mjs';
 import { list as listNodes } from '../../nodes.mjs';
 import { fallbackPolicy } from '../availability.mjs';
 import { claimFitting } from '../claim-fitting.mjs';
+import { cancel } from '../control.mjs';
 import { parkTarget } from '../failure.mjs';
 import { routeJob } from '../fallbacks.mjs';
 import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
+import { fleetReader, leftToOthers } from '../own-review.mjs';
 import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
+import { lockJob } from '../rows.mjs';
+import { runsSomewhere } from '../runner-fit.mjs';
 import { findCandidates } from './candidates.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -17,20 +24,45 @@ import { findCandidates } from './candidates.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
 
+/** Without the code for it, the proof of a check rule would run as ordinary
+ * checks of the target.
+ * @param {QueueDeps} deps - Transaction
+ * @param {Row} candidate - Job that a development build of 0.3.0 queued */
+const endProof = async (deps, { id }) => {
+  const { state } = await lockJob(deps, String(id));
+  if (state === 'queued') {
+    await cancel(deps, String(id), {
+      by: 'merge-queue',
+      reason: 'Vespiary no longer proves check rules',
+    });
+  }
+};
+
 /**
  * Lock a review before checking the series decision that governs its claim.
  * @param {QueueDeps} deps - Transaction and settings
  * @param {Row} candidate - Eligible job
- * @param {{nodeId:string,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
+ * @param {{request:LeaseRequest,paused:boolean,fleet:ReturnType<typeof fleetReader>}} scheduling
+ * Node that asks for work, whether the review scheduler is paused, and the nodes
  * @returns {Promise<boolean>} Whether the job may be claimed now.
  */
-const canClaim = async (deps, candidate, { nodeId, paused }) => {
+const canClaim = async (deps, candidate, scheduling) => {
+  const { request, paused } = scheduling;
+  const { nodeId } = request;
+  if (isProofRun(toJob(candidate))) {
+    await endProof(deps, candidate);
+    return false;
+  }
   const avoids = await avoidsNode(deps, candidate, nodeId);
   if (avoids) {
     return false;
   }
   const local = await hasSource(deps, candidate, nodeId);
   if (!local) {
+    return false;
+  }
+  const left = await leftToOthers(deps, candidate, scheduling);
+  if (left) {
     return false;
   }
   const held = await reviewHold(deps, candidate, paused);
@@ -100,20 +132,22 @@ async function canParkRoute(deps, row, reason) {
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, time and whose turn it is
+ * @param {{now:number,skip:string[],never:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, providers skipped whatever the node says, time and whose turn it is
  * @returns {Promise<Row|undefined>} Claimed job
  */
 export const claimFirst = async (deps, request, filter) => {
-  const { now, skip } = filter;
+  const { now, skip, never } = filter;
   const policy = await fallbackPolicy(deps, request);
   const { review } = await deps.settings.get('swarm');
-  const routing = policy && { ...policy, skip, now };
-  const scheduling = { nodeId: request.nodeId, paused: review.paused };
+  const runs = runsSomewhere.bind(null, deps);
+  const routing = policy && { ...policy, skip, now, runs };
+  const fleet = fleetReader(deps);
+  const scheduling = { request, paused: review.paused, fleet };
 
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {
       ...filter,
-      skip: skip.filter(id => !policy?.reasons.has(id)),
+      skip: skip.filter(id => never.includes(id) || !policy?.reasons.has(id)),
       routing: Boolean(policy),
       order: filter.turns.order,
       offset,

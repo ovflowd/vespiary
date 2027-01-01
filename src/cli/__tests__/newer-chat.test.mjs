@@ -48,7 +48,7 @@ describe('chat settings of a newer version', () => {
     await d.services.settings.update('messaging', {
       progress: { level: 'quiet' },
     });
-    stored = storeNewerChat(db);
+    stored = await storeNewerChat(db);
     d.services.settings.invalidate();
   });
 
@@ -95,7 +95,7 @@ describe('chat settings of a newer version', () => {
     const first = await cli(init(home), options);
     assert.equal(first.code, 0, first.stderr);
     const path = join(home, 'vespiary.db');
-    const newer = storeNewerChat(path);
+    const newer = await storeNewerChat(path);
 
     for (const force of [[], ['--force']]) {
       const again = await cli([...init(home), ...force], options);

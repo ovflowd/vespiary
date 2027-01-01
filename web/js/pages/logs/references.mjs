@@ -7,9 +7,9 @@ import {
   dataId,
   targetId,
   useNames,
-} from '../security/names.mjs';
+} from '../system/names.mjs';
 
-/** @import { Names as ImportedNames } from '../security/names.mjs' */
+/** @import { Names as ImportedNames } from '../system/names.mjs' */
 /** @import { LogEntry } from './rows.mjs' */
 
 /** @typedef {ImportedNames} Names */

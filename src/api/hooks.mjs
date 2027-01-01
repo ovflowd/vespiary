@@ -5,13 +5,17 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import { ERROR_STATUS } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { asCaller } from '#services/people-basics.mjs';
+import { CommitUnknown } from '#store/errors.mjs';
+import { cachePage, readForPage } from '#store/page-reads.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
 import { accessUnchanged } from './auth/scope/stream-access.mjs';
 import { readScope } from './auth/scope/visibility.mjs';
 import { dashboardSessionTtlMs } from './auth/session-lifetime.mjs';
 import {
+  CACHED_GETS,
   CONTENT_SECURITY_POLICY,
+  IN_LINE_GETS,
   RATE_LIMIT,
   RETRY_AFTER_SEC,
   SAFE_METHODS,
@@ -167,6 +171,21 @@ export const registerRequestHooks = (app, services) => {
    */
   const sessionTtlMs = () => dashboardSessionTtlMs(services.settings);
 
+  // Takes a callback, as below. First, so who is calling is read there too.
+  app.addHook('onRequest', (request, reply, done) => {
+    const { url = '' } = request.routeOptions;
+
+    if (request.method !== 'GET' || IN_LINE_GETS.has(url)) {
+      done();
+      return;
+    }
+
+    readForPage(end => {
+      reply.raw.once('close', end);
+      done();
+    });
+  });
+
   app.addHook('onRequest', async (request, reply) => {
     const auth = await resolveAuth(request, {
       services,
@@ -175,6 +194,10 @@ export const registerRequestHooks = (app, services) => {
     });
 
     request.auth = auth;
+    // It has done its work, and the route's own query does not know it.
+    if (request.routeOptions.config.sessionProof === 'view') {
+      delete (/** @type {{ view?: string }} */ (request.query).view);
+    }
     if (auth) {
       reply.header('cache-control', 'no-store');
       // Hijacked replies, such as MCP's, skip the headers above.
@@ -185,6 +208,16 @@ export const registerRequestHooks = (app, services) => {
       const dashboard = await services.settings.get('dashboard');
 
       assertSameOrigin(request, dashboard.origins);
+
+      // A browser only shows what it gets. A program may act on it. A followed
+      // file is a stream, which would ask once whether others wrote.
+      if (
+        request.method === 'GET' &&
+        !(/** @type {{ follow?: string }} */ (request.query).follow) &&
+        CACHED_GETS.has(request.routeOptions.url ?? '')
+      ) {
+        cachePage();
+      }
     }
   });
 
@@ -224,7 +257,11 @@ const handleError = async (error, request, reply) => {
 
   if (status === ERROR_STATUS.E_UNAVAILABLE) {
     request.log.info({ err: error }, 'not available now');
-    reply.header('retry-after', RETRY_AFTER_SEC);
+
+    // Programs repeat what has the header, but this change may be saved.
+    if (!(error instanceof CommitUnknown)) {
+      reply.header('retry-after', RETRY_AFTER_SEC);
+    }
   } else if (status >= 500) {
     request.log.error({ err: error }, 'unhandled error');
   }

@@ -133,6 +133,7 @@ export default {
       requests: { open: 2, waiting: 5 },
       approvals: { pending: 1 },
       usage: { today: { inputTokens: 175000, costUsd: 1.75 } },
+      redMain: parameters.red,
     };
     const get = spyOn(api, 'get').mockImplementation(async path => {
       if (path.startsWith('/jobs/work')) {
@@ -581,6 +582,50 @@ export const PausedReviewsPage = {
           ids: ['work0', 'work2', 'work4', 'work6'],
         })
       );
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** What Vespiary does about a red step, or why it waits for a person.
+ *
+ * @type {StoryObj<typeof OverviewPage>}
+ */
+export const RedSteps = {
+  parameters: {
+    idle: true,
+    count: 0,
+    rights: { admin: true, actions: [], projects: null },
+    red: [
+      {
+        project: 'p_1',
+        name: 'customer-portal',
+        branch: 'main',
+        detail: 'CI / Unit tests on Linux',
+        reason: 'Vespiary is working on it',
+        steps: ['s_1'],
+      },
+      {
+        project: 'p_1',
+        name: 'customer-portal',
+        branch: 'release/2.0',
+        detail: '3 steps, first CodeQL / Analyze',
+        reason:
+          'GitHub did not start it because of a failed payment or a spending limit',
+        steps: ['s_2', 's_3', 's_4'],
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Vespiary is working on it/)).toBeVisible();
+    const post = spyOn(api, 'post').mockResolvedValue({ left: true });
+    try {
+      const [, second] = canvas.getAllByRole('button', { name: 'Leave it' });
+      await userEvent.click(second);
+      await expect(post).toHaveBeenCalledWith('/projects/p_1/ci/leave', {
+        steps: ['s_2', 's_3', 's_4'],
+      });
     } finally {
       post.mockRestore();
     }

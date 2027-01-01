@@ -105,7 +105,7 @@ it('materializes a reviewed folder read-only only in selected private homes', as
     approve: true,
     by: 'owner',
     roles: ['owner'],
-    via: 'cli',
+    via: 'socket',
   });
   const catalog = await readCatalog(services);
   assert.ok(catalog);
@@ -200,7 +200,7 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
       approve: name === 'write',
       by: 'human',
       roles: ['owner'],
-      via: 'cli',
+      via: 'socket',
     });
     const allowed = await pending;
     assert.equal(allowed, name === 'write');
@@ -234,6 +234,113 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
   assert.equal(denied, false);
 });
 
+it('asks again after a yes to a tool whose way does not count', async () => {
+  await using fixture = await createTestServices();
+  const { services, store } = fixture;
+  await createProject(services);
+  const job = await services.queue.enqueue(
+    { project: 'demo', title: 'test', prompt: 'test' },
+    { by: 'test' }
+  );
+  const server = /** @type {any} */ ({
+    name: 'docs',
+    tools: [{ name: 'write', description: 'Write', policy: 'once' }],
+  });
+  const gate = toolGate(services, job.id, [{ server, revision: 'v1' }]);
+  /**
+   * @param {string | null} answered - How the yes arrived
+   * @returns {Promise<boolean>} Whether the call went through
+   */
+  const call = async answered => {
+    const pending = gate({ server: 'docs', name: 'write' });
+    await waitUntil(async () => {
+      const rows = await services.approvals.pending();
+      return rows.length;
+    });
+    const [approval] = await services.approvals.pending();
+    await store.run(
+      "UPDATE approvals SET state = 'approved', answered = ? WHERE id = ?",
+      [answered, String(approval?.id)]
+    );
+
+    return pending;
+  };
+
+  const refused = await call('{"how":"mcp"}');
+  const allowed = await call(null);
+
+  assert.equal(refused, false);
+  assert.equal(allowed, true);
+});
+
+it('delivers no unsigned skill or server for a yes whose way does not count', async t => {
+  await using fixture = await createTestServices();
+  const { services, store } = fixture;
+  const skill = {
+    name: 'notes',
+    description: 'Notebook',
+    version: 'release',
+    publisher: 'example',
+    tags: [],
+    files: { 'SKILL.md': '# Notebook' },
+    checksum: '',
+  };
+  skill.checksum = hash('sha256', payload(skill));
+  t.mock.method(globalThis, 'fetch', async () => Response.json([skill]));
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: {
+      trustUnsigned: true,
+      name: 'example',
+      url: 'https://example.org/index.json',
+    },
+  });
+  await changeCatalog(services, { action: 'refresh', name: 'example' });
+  await changeCatalog(services, {
+    action: 'install',
+    hub: 'example',
+    name: skill.name,
+    checksum: skill.checksum,
+    global: true,
+    projects: {},
+  });
+  await changeCatalog(services, {
+    action: 'save',
+    server: {
+      name: 'docs',
+      publisher: 'example',
+      version: '1',
+      description: 'docs',
+      tags: [],
+      transport: 'http',
+      url: 'https://example.org',
+      global: true,
+      projects: {},
+      jobs: {},
+      tools: [{ name: 'read', description: 'Read' }],
+    },
+  });
+  /**
+   * @param {string | null} answered - How each yes arrived
+   * @returns {Promise<(boolean | undefined)[]>} Whether the skill and the
+   * server are approved
+   */
+  const approvedWith = async answered => {
+    await store.run("UPDATE approvals SET state = 'approved', answered = ?", [
+      answered,
+    ]);
+    const catalog = await readCatalog(services);
+
+    return [catalog?.skills.notes?.approved, catalog?.servers.docs?.approved];
+  };
+
+  const refused = await approvedWith('{"how":"mcp"}');
+  const old = await approvedWith(null);
+
+  assert.deepEqual(refused, [false, false]);
+  assert.deepEqual(old, [true, true]);
+});
+
 it('passes the exact tool request over the job socket and fails closed', async () => {
   await using fixture = await createTestServices();
   const root = fixture.paths.home;
@@ -253,4 +360,56 @@ it('passes the exact tool request over the job socket and fails closed', async (
     await close();
   }
   await assert.rejects(authorize(root, 'docs', 'read', { file: 'manual' }));
+});
+
+it('delivers to jobs that OpenCode runs, unless their model has no tools', async () => {
+  await using fixture = await createTestServices();
+  const { services, paths } = fixture;
+  await services.kv.set('agent-catalog', 'catalog', {
+    servers: {},
+    hubs: {},
+    skills: {
+      notes: {
+        skill: {
+          name: 'notes',
+          version: '1',
+          status: 'verified',
+          files: { 'SKILL.md': '# Notes' },
+        },
+        hub: 'example',
+        global: true,
+        projects: {},
+      },
+    },
+  });
+  const runtime = /** @type {any} */ ({
+    ctx: { services },
+    paths,
+    isolated: true,
+  });
+  /** @type {[string, string|null, boolean, object?][]} */
+  const cases = [
+    ['ollama', 'qwen3', true],
+    ['mlx', 'some/model', true],
+    ['perplexity', 'perplexity-agent/anthropic/claude-sonnet-5', true],
+    ['perplexity', 'perplexity/sonar', false],
+    ['perplexity', null, false],
+    // It reads a stranger's log, whichever agent runs it.
+    ['claude', 'haiku', false, { createdBy: 'ci-repair', mode: 'ro' }],
+    ['ollama', 'qwen3', false, { createdBy: 'ci-repair', mode: 'ro' }],
+  ];
+  for (const [index, [provider, model, delivered, more]] of cases.entries()) {
+    const id = `j_case_${index}`;
+    const job = { id, provider, projectId: 'demo', ...more };
+    const item = /** @type {any} */ ({ id, state: { job, model } });
+    const run = /** @type {any} */ ({ env: {}, files: [] });
+    await mkdir(paths.job(id).dir, { recursive: true });
+    await deliver(runtime, item, run, '2.0.0');
+    assert.equal(
+      Object.keys(run.env).length > 0,
+      delivered,
+      `${provider} ${model}`
+    );
+    await collectCalls(runtime, item);
+  }
 });

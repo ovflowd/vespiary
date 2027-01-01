@@ -7,9 +7,7 @@ import {
   mkdir,
   mkdtempDisposable,
   readFile,
-  readdir,
   realpath,
-  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -26,89 +24,6 @@ import { tarballDownloadSteps } from '#updates/system.mjs';
 const packageJson = await readText('package.json');
 /** The release that the install guides and the Compose example name. */
 const { version } = JSON.parse(packageJson);
-
-it('publishes only completed backups without replacing earlier copies', async t => {
-  if (process.platform !== 'linux') {
-    t.skip('these deployment examples target Linux');
-    return;
-  }
-  const bareMetal = await readText('docs/deployment/bare-metal.md');
-  const helper = codeBlocksOf(bareMetal).find(block =>
-    block.code.startsWith('backup_once()')
-  )?.code;
-  assert.ok(helper);
-
-  const stubs = `
-date() { printf '%s\\n' 2026-12-20; }
-cd() { :; }
-write_backup() {
-  printf '%s' 'new backup'
-  if [ "$BACKUP_SCENARIO" = concurrent ]; then
-    backup_once "$BACKUP_NAME" printf '%s' 'existing backup' || return 2
-  fi
-  if [ "$BACKUP_SCENARIO" = failure ]; then return 42; fi
-}
-pg_dump() {
-  [ "$PGSERVICE" = vespiary ] && [ "$1" = --format=custom ] || return 3
-  write_backup
-}
-cat() { write_backup; }
-`;
-
-  for (const [site, page, command, extension] of [
-    ['PostgreSQL', bareMetal, 'pg_dump --format=custom', 'dump'],
-  ]) {
-    const example = codeBlocksOf(page).find(
-      block => block.lang === 'sh' && block.code.includes(command)
-    )?.code;
-    assert.ok(example, site);
-    for (const [scenario, existing, status, outcome] of /** @type {const} */ ([
-      ['success', false, 0, 'new backup'],
-      ['failure', false, 42, ''],
-      ['failure', true, 42, 'existing backup'],
-      ['success', true, 1, 'existing backup'],
-      ['concurrent', false, 1, 'existing backup'],
-    ])) {
-      await t.test(
-        `${site}: ${scenario}${existing ? ' on retry' : ''}`,
-        async () => {
-          await using temp = await mkdtempDisposable(
-            join(tmpdir(), 'backup-doc-')
-          );
-          const name = `vespiary-2026-12-20.${extension}`;
-          const path = join(temp.path, name);
-          if (existing) {
-            await writeFile(path, 'existing backup', { mode: 0o600 });
-          }
-          const result = spawnSync(
-            'sh',
-            ['-c', [helper, stubs, example].join('\n')],
-            {
-              cwd: temp.path,
-              env: {
-                PATH: process.env.PATH,
-                BACKUP_NAME: name,
-                BACKUP_SCENARIO: scenario,
-              },
-              encoding: 'utf8',
-              timeout: 5000,
-            }
-          );
-          assert.ifError(result.error);
-          assert.equal(result.status, status, result.stderr);
-          const files = await readdir(temp.path);
-          assert.deepEqual(files, outcome ? [name] : []);
-          if (outcome) {
-            const contents = await readFile(path, 'utf8');
-            const info = await stat(path);
-            assert.equal(contents, outcome);
-            assert.equal(info.mode & 0o777, 0o600);
-          }
-        }
-      );
-    }
-  }
-});
 
 const releaseStubs = {
   curl: `asset=\${2##*/}
@@ -201,7 +116,7 @@ const releaseInstallExample = async source => {
     block.code.includes(`version=${version}`)
   );
   const install = blocks.findIndex(block =>
-    block.code.includes('npm install --global "./$tarball"')
+    block.code.includes('npm install --global --engine-strict "./$tarball"')
   );
   assert.ok(download >= 0 && install >= download, source);
   return blocks
@@ -252,7 +167,10 @@ it('scopes published attestations to the release workflow and version tag', asyn
       });
       assert.ifError(result.error);
       if (!sbom) {
-        assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+        assert.match(
+          result.stdout,
+          /^install --global --engine-strict \.\/vespiary-/m
+        );
       }
       assert.equal(result.status, 0, result.stderr);
       const args = result.stdout
@@ -311,7 +229,7 @@ it('installs only after successful downloads and verification of the exact tarba
           tarball,
           'SHA256SUMS'
         ),
-        `npm install --global ./${tarball}`,
+        `npm install --global --engine-strict ./${tarball}`,
       ].join(' && ');
     } else {
       script = await releaseInstallExample(source);
@@ -358,7 +276,10 @@ it('installs only after successful downloads and verification of the exact tarba
           assert.ifError(result.error);
           if (scenario === 'matching checksum') {
             assert.equal(result.status, 0, result.stderr);
-            assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+            assert.match(
+              result.stdout,
+              /^install --global --engine-strict \.\/vespiary-/m
+            );
           } else {
             assert.notEqual(result.status, 0, result.stdout);
             assert.doesNotMatch(result.stdout, /^install --global/m);

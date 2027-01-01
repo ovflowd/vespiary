@@ -5,7 +5,7 @@ import { which } from '#cli/system.mjs';
 
 /** @typedef {{ command: string, args: string[] }} Command */
 
-/** Keeps Node's debugger closed. Vespiary's own Node, 24.12 or later, knows it. */
+/** Keeps Node's debugger closed. Vespiary's own Node knows it. */
 export const NO_DEBUG_SIGNAL = '--disable-sigusr1';
 
 /** The longest `#!` line Linux reads. */

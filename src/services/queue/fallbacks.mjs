@@ -2,6 +2,7 @@ import { checkWorker } from '#git/queue/repair-policy.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
 import { PROVIDER_DOWN, unavailablePin } from './availability.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
@@ -13,11 +14,14 @@ import {
   reviewCandidateSpecs,
   reviewExclusions,
 } from './refusal-targets.mjs';
+import { onlyOn, personsChoice, reviewMove } from './review-failover.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps } from '../types.d.ts' */
 /** @import { FallbackPolicy } from './availability.mjs' */
+/** @typedef {{excluded?: Awaited<ReturnType<typeof reviewExclusions>>, parkOnExhaustion?: boolean, move?: Awaited<ReturnType<typeof reviewMove>>}} Retry Restrictions of a refusal retry or a picked review */
+/** @typedef {{metadata: Row, retryModel: boolean, excluded?: Awaited<ReturnType<typeof reviewExclusions>>, independent?: unknown}} Route Target restrictions */
 
 /** Encodes a target exactly as stored in attemptedTargets.
  * @param {string} provider - Target provider
@@ -72,17 +76,19 @@ const roleAllows = (providers, row, { provider, model }, reported) => {
 
 /** @param {Row} row - Queued job
  * @param {ReturnType<typeof fallbackTarget>} target - Candidate
- * @param {{metadata: Row, retryModel: boolean, excluded?: Awaited<ReturnType<typeof reviewExclusions>>}} policy - Target restrictions
+ * @param {Route} route - Target restrictions
  * @returns {boolean} Whether routing may choose this target
  */
-function canReplace(row, target, { metadata, retryModel, excluded }) {
+function canReplace(row, target, route) {
+  const { metadata, retryModel, excluded, independent } = route;
   const { provider, model } = target;
   const allowed =
     provider === row.provider ? retryModel : !providerPinned(row, metadata);
   return (
     allowed &&
     !rejected(target, metadata) &&
-    !refusedTarget(excluded, provider, model)
+    !refusedTarget(excluded, provider, model) &&
+    !refusedTarget(independent, provider, model)
   );
 }
 
@@ -137,18 +143,18 @@ function fallbackWait(metadata, { provider, model }, { reasons, skip, now }) {
  * @param {QueueDeps} deps - Account picker
  * @param {Pick<Settings,'providers'|'swarm'>} config - Routing defaults
  * @param {Row} row - Queued job
- * @param {{excluded?: Awaited<ReturnType<typeof reviewExclusions>>, retryModel:boolean, fallbacks:string[]}} policy - Routing restrictions
+ * @param {{excluded?: Awaited<ReturnType<typeof reviewExclusions>>, retryModel:boolean, fallbacks:string[], project:Parameters<typeof reviewCandidateSpecs>[2], held?:boolean}} policy - Routing restrictions
  * @returns {Promise<Iterable<string>>} Candidate specs in preference order
  */
 async function replacementSpecs(
   deps,
   config,
   row,
-  { excluded, retryModel, fallbacks }
+  { excluded, retryModel, fallbacks, project, held }
 ) {
-  if (excluded) {
+  if (excluded || held) {
     const accounts = await deps.accounts.list();
-    return reviewCandidateSpecs(config, accounts);
+    return reviewCandidateSpecs(config, accounts, project);
   }
   if (!retryModel) {
     return fallbacks;
@@ -163,48 +169,74 @@ async function replacementSpecs(
 }
 
 /**
- * Resolve a replacement before claiming, preserving node and role restrictions.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Queued job
  * @param {FallbackPolicy & {skip:string[]}} options - Policy and availability
- * @param {{excluded?: Awaited<ReturnType<typeof reviewExclusions>>, parkOnExhaustion?: boolean}} [retry] - Refusal retry restrictions
- * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,skipped:string[]}|{park:string}|null>} First eligible target or permanent incompatibility
+ * @param {Retry} retry - Restrictions of the retry or the review
+ * @returns {Promise<{providers:Settings['providers'],targets:ReturnType<typeof fallbackTarget>[],route:Route,only:string|undefined,waiting:boolean}>}
+ * The candidates in order and what narrows them
  */
-const replacement = async (deps, row, options, retry = {}) => {
+async function replacementPlan(deps, row, options, { excluded, move }) {
   const { nodeId, fallbacks } = options;
-  const { excluded } = retry;
   const project = await deps.projects.get(row.project_id);
   const providers = await deps.settings.get('providers');
   const swarm = await deps.settings.get('swarm');
   const config = { providers, swarm };
   const metadata = schedulingMetadata(row);
-  const skipped = [];
-  let waiting = false;
   const retryModel =
     rejected(row, metadata) || refusedTarget(excluded, row.provider, row.model);
-  const choices = await replacementSpecs(deps, config, row, {
-    excluded,
-    retryModel,
-    fallbacks,
-  });
-  const route = { metadata, retryModel, excluded };
+  const independent = move?.independent;
+  const route = { metadata, retryModel, excluded, independent };
+  const source = { excluded, retryModel, fallbacks, project };
+  /** @param {boolean} [held] - Consider every reviewer
+   * @returns {Promise<ReturnType<typeof fallbackTarget>[]>} Targets in order */
+  const targetsOf = async held => {
+    const narrowed = { ...source, held };
+    const specs = await replacementSpecs(deps, config, row, narrowed);
+    return [...specs].map(spec =>
+      fallbackTarget(config, project.providerOverrides, spec, nodeId)
+    );
+  };
+  const targets = await targetsOf(move?.held);
+  // Every reviewer counts for that, not only the ones listed as fallbacks.
+  let reviewers = targets;
+  if (move?.set) {
+    reviewers = await targetsOf(true);
+  }
+  const takes = reviewers.filter(target => canReplace(row, target, route));
+  const only = onlyOn(row, move?.set, { retryModel, takes });
+  // A held review waits for a node rather than for a repaired setting.
+  const waiting = Boolean(only || move?.away || (move?.held && !excluded));
+  return { providers, targets, route, only, waiting };
+}
+
+/**
+ * Resolve a replacement before claiming, preserving node and role restrictions.
+ * @param {QueueDeps} deps - Services
+ * @param {Row} row - Queued job
+ * @param {FallbackPolicy & {skip:string[]}} options - Policy and availability
+ * @param {Retry} [retry] - Restrictions of a refusal retry or a picked review
+ * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,skipped:string[]}|{park:string}|null>} First eligible target or permanent incompatibility
+ */
+const replacement = async (deps, row, options, retry = {}) => {
+  const { nodeId } = options;
+  const { excluded } = retry;
+  const plan = await replacementPlan(deps, row, options, retry);
+  const { providers, route, only } = plan;
   const availability = { ...options, now: deps.clock.now() };
   const fit = { ...options, providers, nodeId: excluded ? nodeId : undefined };
-  for (const spec of choices) {
-    const target = fallbackTarget(
-      config,
-      project.providerOverrides,
-      spec,
-      nodeId
-    );
-    if (!canReplace(row, target, route)) {
+  const skipped = [];
+  let { waiting } = plan;
+  for (const target of plan.targets) {
+    const leaves = only !== undefined && target.provider !== only;
+    if (leaves || !canReplace(row, target, route)) {
       continue;
     }
     if (target.problem) {
       skipped.push(target.problem);
       continue;
     }
-    const wait = fallbackWait(metadata, target, availability);
+    const wait = fallbackWait(route.metadata, target, availability);
     if (wait && !excluded) {
       waiting = true;
       continue;
@@ -307,14 +339,19 @@ const routeUnavailable = async (deps, candidate, options) => {
   if (!reason) {
     return false;
   }
+  if (personsChoice(metadata, reason)) {
+    return null;
+  }
+  const move = await reviewMove(deps, candidate, {
+    runs: options.runs,
+    reason,
+    excluded: Boolean(excluded),
+  });
   const target = await replacement(
     deps,
     candidate,
     { ...options, reasons },
-    {
-      excluded,
-      parkOnExhaustion: refused || PROVIDER_DOWN.test(reason),
-    }
+    { excluded, move, parkOnExhaustion: refused || PROVIDER_DOWN.test(reason) }
   );
   return explain(target, reason);
 };
@@ -406,7 +443,7 @@ export const routeJob = async (deps, candidate, nodeId, routing) => {
  * @param {{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}} target - Replacement
  * @returns {Promise<void>}
  */
-export const recordFallback = async ({ store }, candidate, target) => {
+export const recordFallback = async (deps, candidate, target) => {
   const metadata = schedulingMetadata(candidate);
   delete metadata.usageLimitUntil;
   metadata.fallback = {
@@ -416,7 +453,7 @@ export const recordFallback = async ({ store }, candidate, target) => {
     toModel: target.model,
     reason: `Ran on ${target.provider} because ${candidate.provider} ${target.reason}`,
   };
-  await store.run(
+  await deps.store.run(
     'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = NULL, metadata = ? WHERE id = ?',
     [
       target.provider,
@@ -427,6 +464,13 @@ export const recordFallback = async ({ store }, candidate, target) => {
       candidate.id,
     ]
   );
+  await record(deps, {
+    actor: 'vespiary',
+    via: 'daemon',
+    action: 'job.failover',
+    target: candidate.id,
+    data: metadata.fallback,
+  });
 };
 
 /**
@@ -445,6 +489,11 @@ export const rejectModel = async (deps, row) => {
   row.metadata = toJson(metadata);
   const { fallbacks } = await deps.settings.get('swarm');
   const excluded = await reviewExclusions(deps, row, metadata);
+  const move = await reviewMove(deps, row, {
+    runs: undefined,
+    reason: '',
+    excluded: false,
+  });
   return replacement(
     deps,
     row,
@@ -455,6 +504,6 @@ export const rejectModel = async (deps, row) => {
       skip: [],
       reported: true,
     },
-    { excluded, parkOnExhaustion: true }
+    { excluded, move, parkOnExhaustion: true }
   );
 };

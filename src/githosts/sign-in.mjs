@@ -16,12 +16,12 @@ import { inspectApp } from './github-app.mjs';
 /** @import { z } from 'zod' */
 
 /**
- * Verify a credential before storing it in the git account service.
+ * Asks the host about a credential.
  * @param {ConnectionDeps} deps - Host and services
  * @param {z.output<typeof accountBody>} body - API request
- * @returns {Promise<GitAccountRecord>} Account
+ * @returns {Promise<[any, any]>} The account to store and its grant
  */
-export const createManagedAccount = async (deps, body) => {
+const verifyAccount = async (deps, body) => {
   const { permissions, secret, label, isDefault, appId, method } = body;
   const kind = hostKind.safeParse(body.hostType);
   if (
@@ -44,7 +44,7 @@ export const createManagedAccount = async (deps, body) => {
       privateKey: secret,
       selected: permissions.selection,
     });
-    return deps.services.git.createAccount(
+    return [
       {
         label,
         host,
@@ -55,8 +55,8 @@ export const createManagedAccount = async (deps, body) => {
         secret,
         isDefault,
       },
-      state
-    );
+      state,
+    ];
   }
   if (method !== 'token') {
     throw invalid('A PAT connection needs a personal access token');
@@ -67,7 +67,7 @@ export const createManagedAccount = async (deps, body) => {
     token: secret,
   });
   validateReplacement(state);
-  return deps.services.git.createAccount(
+  return [
     {
       label,
       host,
@@ -78,8 +78,26 @@ export const createManagedAccount = async (deps, body) => {
       isDefault,
       expiresAt: state.inspection.expiresAt,
     },
-    state
-  );
+    state,
+  ];
+};
+
+/**
+ * Verify a credential before storing it in the git account service.
+ * @template [T=GitAccountRecord]
+ * @param {ConnectionDeps} deps - Host and services
+ * @param {z.output<typeof accountBody>} body - API request
+ * @param {(input:any,state:any)=>Promise<T>} [store] - Writes the verified account
+ * @returns {Promise<T>} What `store` returned
+ */
+export const createManagedAccount = async (
+  deps,
+  body,
+  store = /** @type {any} */ (deps.services.git.createAccount)
+) => {
+  const [input, state] = await verifyAccount(deps, body);
+
+  return store(input, state);
 };
 
 /**

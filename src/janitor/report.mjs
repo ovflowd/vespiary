@@ -1,4 +1,10 @@
 import { ALERT_COOLDOWN_MS, KV_NAMESPACE } from './constants.mjs';
+import {
+  acceptStore,
+  askAboutStore,
+  cleanupWaits,
+  HOW_TO_KEEP,
+} from './empty-store.mjs';
 import { runJanitor } from './janitor.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -13,11 +19,12 @@ import { runJanitor } from './janitor.mjs';
  * cooldown.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {JanitorReport} report - The pass's report
+ * @param {{ report: JanitorReport, held: boolean }} pass - The pass's report,
+ * and whether it left the files alone
  * @param {JanitorState} state - The node's janitor state, updated in place
  * @returns {Promise<void>}
  */
-const raiseAlert = async (ctx, report, state) => {
+const raiseAlert = async (ctx, { report, held }, state) => {
   if (report.apply && !report.alert && state.lastAlertAt) {
     await ctx.services.eventsLog.append('alert', {
       subject: { kind: 'node', id: ctx.nodeId },
@@ -37,6 +44,9 @@ const raiseAlert = async (ctx, report, state) => {
     return;
   }
 
+  const cleanup = held
+    ? `no files are cleaned up, because the database does not know the old files here. To keep this database and clean up, ${HOW_TO_KEEP}`
+    : `cleanup is running in ${report.level} mode`;
   state.lastAlertAt = report.at;
   await ctx.services.eventsLog.append('alert', {
     subject: { kind: 'node', id: ctx.nodeId },
@@ -44,7 +54,7 @@ const raiseAlert = async (ctx, report, state) => {
       level: report.level === 'critical' ? 'error' : 'warn',
       kind: 'disk',
       subjectTitle: ctx.config.cluster.nodeName,
-      text: `Disk ${Math.round(report.disk.usedPct)}% full on ${ctx.config.cluster.nodeName}: cleanup is running in ${report.level} mode`,
+      text: `Disk ${Math.round(report.disk.usedPct)}% full on ${ctx.config.cluster.nodeName}: ${cleanup}`,
       details: { usedPct: report.disk.usedPct, mode: report.level },
     },
   });
@@ -92,11 +102,21 @@ export const recordPass = async (ctx, report) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {JanitorDeps} deps - The system the janitor works on
- * @param {{ apply: boolean, full: boolean }} request - Apply or dry run, forced
- * full or not
+ * @param {{ apply: boolean, full: boolean, scheduled?: boolean }} request
+ * - Apply or dry run, forced full or not, and whether nobody asked for it
  * @returns {Promise<JanitorReport>} The pass's report
  */
 export const runPass = async (ctx, deps, request) => {
+  const waits = await cleanupWaits(ctx);
+  const held = waits && Boolean(request.scheduled);
+  const answered = waits && !held && request.apply;
+  if (answered) {
+    await acceptStore(ctx);
+  }
+  // Alerts end after a week or when dismissed, the wait does not.
+  if (held) {
+    await askAboutStore(ctx);
+  }
   const saved = await ctx.services.kv.get(KV_NAMESPACE, `state:${ctx.nodeId}`);
   /** @type {JanitorState} */
   const state = saved ?? {};
@@ -106,16 +126,17 @@ export const runPass = async (ctx, deps, request) => {
     nodeId: ctx.nodeId,
     now: ctx.clock.now(),
     apply: request.apply,
-    full: request.full,
+    // A dry run shows all that the answer would clean up.
+    full: request.full || (waits && !held),
     leader: ctx.isLeader(),
-    satellite: ctx.config.cluster.mode === 'satellite',
+    held,
     isolated: Boolean(ctx.config.executor.agentUser),
     lastFullAt: state.lastFullAt ?? null,
     deps,
     log: ctx.log.child({ component: 'janitor' }),
   });
   const next = { ...state, lastFullAt: report.lastFullAt };
-  await raiseAlert(ctx, report, next);
+  await raiseAlert(ctx, { report, held }, next);
   await recordPass(ctx, report);
   await ctx.services.kv.set(KV_NAMESPACE, `state:${ctx.nodeId}`, next);
   await ctx.services.kv.set(KV_NAMESPACE, `report:${ctx.nodeId}`, report);

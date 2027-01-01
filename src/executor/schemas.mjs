@@ -5,7 +5,7 @@ import { fixUsage } from '#services/fix-usage.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
-import { checkRunsSchema } from './check-report.mjs';
+import { checkRunsSchema, seenRunsSchema } from './check-report.mjs';
 import {
   DEFAULT_CANCEL_GRACE_MS,
   GPU_PROBE_OUTPUT_MAX,
@@ -66,6 +66,23 @@ export const launchSpecSchema = z.strictObject({
         })
         .optional(),
       commands: z.array(z.array(z.string()).min(1)),
+      // Commands that the author's last lines can leave out.
+      optional: z
+        .strictObject({
+          base: z.string().min(1),
+          everything: z.array(z.string()),
+          named: z.array(z.string()),
+          steps: z.array(
+            z.strictObject({
+              name: z.string(),
+              index: z.number().int().min(0),
+              command: z.array(z.string()).min(1),
+              when: z.array(z.string()),
+              tests: z.array(z.string()),
+            })
+          ),
+        })
+        .optional(),
       root: z.string().min(1),
       resumeArgs: z.array(z.string()),
       recheck: z.string().min(1).max(200).optional(),
@@ -89,6 +106,8 @@ export const launchSpecSchema = z.strictObject({
   review: z
     .strictObject({
       root: z.string().min(1),
+      // The repository its Git reads come from.
+      history: z.string().min(1).optional(),
       commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
       account: z.boolean(),
       files: z.array(z.string()).optional(),
@@ -119,7 +138,15 @@ export const launchSpecSchema = z.strictObject({
       hooksPath: z.string().optional(),
     })
     .optional(),
-  prePush: policyFields.shape.prePush.optional(),
+  prePush: z
+    .array(
+      policyFields.shape.prePush.unwrap().element.extend({
+        // The command reaches these through a proxy and nothing else.
+        hosts: policyFields.shape.hookHosts.unwrap().optional(),
+      })
+    )
+    .max(33)
+    .optional(),
   setup: z
     .strictObject({
       command: z.string().min(1),
@@ -139,8 +166,9 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  * queue stores.
  */
 export const jobStatusSchema = z.object({
-  checkRuns: checkRunsSchema.optional(),
+  checkRuns: seenRunsSchema.optional(),
   gatePassed: z.boolean().optional(),
+  checksLeftOut: z.array(z.string().max(60)).max(64).optional(),
   rechecked: z.boolean().optional(),
   gateFailureSummary: z.string().max(1200).optional(),
   mergeReport: z.array(z.string().max(100)).max(64).optional(),
@@ -211,6 +239,14 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
     host: z.union([z.ipv4(), z.ipv6()]),
     port: z.number().int().min(1).max(65_535),
   }),
+  // `vespiary doctor`, and a node about to lease: what a job needs, tried on a
+  // job folder the daemon made for this.
+  z.strictObject({
+    op: z.literal('check'),
+    jobId: z.string().min(1).max(128),
+    env: z.record(z.string(), z.string()),
+    commands: z.array(z.string().max(4096)).max(32),
+  }),
   z.strictObject({
     op: z.literal('launch'),
     holdForMemory: z.literal(true).optional(),
@@ -240,4 +276,13 @@ export const agentReplySchema = z.strictObject({
     })
     .optional(),
   refused: z.boolean().nullable().optional(),
+  // Why no wrapper can start the job asked for.
+  problem: z.string().max(SANDBOX_PROBE_STDERR_MAX).optional(),
+  check: z
+    .strictObject({
+      problem: z.string().max(SANDBOX_PROBE_STDERR_MAX).nullable(),
+      sandbox: z.string().max(SANDBOX_PROBE_STDERR_MAX).nullable(),
+      missing: z.array(z.string().max(4096)).max(32),
+    })
+    .optional(),
 });

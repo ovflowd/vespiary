@@ -36,6 +36,7 @@ const {
   pageRefusal,
 } = await import('../rights.mjs');
 const { navGroups } = await import('../../components/navigation.mjs');
+const { status } = await import('../status.mjs');
 const { ICON_NAMES } = await import('../../components/icons.mjs');
 const { ProjectLink } = await import('../../components/project-link.mjs');
 const { JobActions } = await import('../../components/job-actions.mjs');
@@ -101,13 +102,14 @@ const holding = (permissions, projects) => ({
 
 describe('dashboard rights', () => {
   it('opens every page to an owner, and none of theirs to anyone else', () => {
-    for (const path of ['/settings', '/security/tokens', '/people', '/']) {
+    for (const path of ['/settings', '/system', '/people', '/']) {
       assert.equal(pageAllowed(path, OWNER), true, path);
     }
 
     for (const path of [
       '/settings',
       '/settings/dashboard',
+      '/system',
       '/security',
       '/people',
       '/integrations/git',
@@ -237,15 +239,24 @@ describe('dashboard rights', () => {
     const sre = holding(['ask', 'operate'], null);
     const lead = holding(['ask', 'manage'], ['p1']);
 
-    for (const path of ['/settings', '/people', '/security']) {
+    for (const path of ['/settings', '/people', '/system', '/security']) {
       assert.equal(pageRefusal(path, admin), null, path);
       assert.equal(pageRefusal(path, sre), 'manage', path);
       assert.equal(pageRefusal(path, lead), 'manage', path);
     }
 
-    for (const path of ['/integrations', '/runners/ci']) {
+    for (const path of [
+      '/integrations',
+      '/integrations/runners',
+      '/integrations/runners/rn_1',
+      '/runners/ci',
+    ]) {
       assert.equal(pageRefusal(path, sre), null, path);
       assert.equal(pageRefusal(path, lead), 'operate', path);
+    }
+
+    for (const path of ['/integrations/git/ga_1', '/integrations/agents']) {
+      assert.equal(pageRefusal(path, sre), 'owner', path);
     }
 
     assert.equal(pageRefusal('/updates', admin), 'owner');
@@ -369,6 +380,17 @@ describe('Sidebar navigation', () => {
     const pages = paths(OWNER);
     assert.equal(pages[pages.indexOf('/nodes') + 1], '/tunnel');
     assert.ok(!paths(MEMBER).includes('/tunnel'));
+  });
+
+  it('shows Primary on a satellite only, and to owners only', t => {
+    t.after(() => {
+      status.value = null;
+    });
+    assert.ok(!paths(OWNER).includes('/primary'));
+
+    status.value = /** @type {any} */ ({ node: { mode: 'satellite' } });
+    assert.ok(paths(OWNER).includes('/primary'));
+    assert.ok(!paths(MEMBER).includes('/primary'));
   });
 });
 

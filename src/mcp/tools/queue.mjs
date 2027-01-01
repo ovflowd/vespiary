@@ -9,6 +9,7 @@ import {
 import {
   assertMayChangeJob,
   QUEUE_RUNNERS,
+  countedNew,
   mutationResult,
 } from '#api/routes/queue-again.mjs';
 import { assertPersonMayEnqueue } from '#api/routes/queue-enqueue.mjs';
@@ -27,7 +28,7 @@ import {
 } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { searchInput } from './history.mjs';
-import { jobId } from './input-schemas.mjs';
+import { jobId, waitInput } from './input-schemas.mjs';
 import {
   WHOLE_JOB,
   jobLine,
@@ -101,6 +102,7 @@ const queueEnqueueInput = z.strictObject({
   parent_id: jobId
     .optional()
     .describe('the job this one reviews or follows up'),
+  ...waitInput,
   account_id: enqueueSchema.shape.accountId,
   account_failover: enqueueSchema.shape.accountFailover,
   provider: enqueueSchema.shape.provider,
@@ -202,6 +204,8 @@ export const queueTools = [
         prompt: args.prompt,
         kind: args.kind,
         parentId: args.parent_id,
+        dependsOn: args.depends_on,
+        startAfter: args.start_after,
         accountId: args.account_id,
         accountFailover: args.account_failover,
         provider: args.provider,
@@ -222,10 +226,8 @@ export const queueTools = [
         delete input.accountFailover;
       }
       const actor = await authorizeEnqueue(call, args);
-      const { job, approvalRef } = await enqueueWatched(
-        call.services,
-        input,
-        actor
+      const { job, approvalRef } = await countedNew(call, input, () =>
+        enqueueWatched(call.services, input, actor)
       );
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'queue.enqueue', job.id, {

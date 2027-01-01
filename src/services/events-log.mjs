@@ -4,13 +4,14 @@ import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { deliveryData, keepActors } from '#services/logs/redaction.mjs';
 import { fromJson, num } from '#store/columns.mjs';
-import { sqlList, whereClause } from '#store/sql.mjs';
+import { deleteInSteps, sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   ALERT_VIEWS,
   dismissAlerts,
   endAlerts,
   hasFreshAlert,
+  hasOpenAlert,
   sweepAlerts,
   withLifecycle,
 } from './alert-lifecycle.mjs';
@@ -67,6 +68,8 @@ const toEvent = row => ({
   level: num(row.level),
 });
 
+/** @typedef {ServiceDeps & { read: ReturnType<typeof createEventReader> }} ReaderDeps The store and the event reader */
+
 /** Events a reader keeps: the alerts and states one inbox reads, twice. */
 const CACHED_EVENTS = 2000;
 
@@ -78,21 +81,21 @@ const CACHED_EVENTS = 2000;
  * @returns {(row: Row) => VespiaryEvent} Maps a row to an event of its own
  */
 const createEventReader = () => {
-  /** @type {Map<unknown, { raw: unknown, event: VespiaryEvent }>} */
+  /** @type {Map<unknown, { raw: string, event: VespiaryEvent }>} */
   const cache = new Map();
 
   return row => {
+    // PostgreSQL parses the column anew each time, so only its text can match.
+    const raw =
+      typeof row.data === 'string' ? row.data : JSON.stringify(row.data);
     let entry = cache.get(row.id);
     cache.delete(row.id);
-    if (!entry || entry.raw !== row.data) {
-      entry = { raw: row.data, event: toEvent(row) };
+    if (entry?.raw !== raw) {
+      entry = { raw, event: toEvent(row) };
     }
-    // PostgreSQL parses the column anew each time, so it would never match.
-    if (typeof row.data === 'string') {
-      cache.set(row.id, entry);
-      if (cache.size > CACHED_EVENTS) {
-        cache.delete(cache.keys().next().value);
-      }
+    cache.set(row.id, entry);
+    if (cache.size > CACHED_EVENTS) {
+      cache.delete(cache.keys().next().value);
     }
     // Readers mark alerts as resolved on the event they get.
     return { ...entry.event, data: { ...entry.event.data } };
@@ -179,8 +182,7 @@ const list = async ({ store }, query = {}) => {
 /**
  * The most recent events, newest first.
  *
- * @param {ServiceDeps & { read: ReturnType<typeof createEventReader> }} deps
- * - The store and the event reader
+ * @param {ReaderDeps} deps - The store and the event reader
  * @param {{ limit?: number, before?: number, types?: string[], alerts?: keyof typeof ALERT_VIEWS }} [query]
  * - A page cursor, exact types or prefixes, and alerts still open or already
  * over
@@ -233,7 +235,7 @@ const latest = async ({ store }, type, filter = {}) => {
  * The orchestrator an event is about: events from before there were several
  * carry no id and were all `main`'s.
  *
- * @param {VespiaryEvent} event - An `orchestrator.*` event
+ * @param {Pick<VespiaryEvent, 'data'>} event - An `orchestrator.*` event
  * @returns {string} The orchestrator's id
  */
 export const orchestratorOf = event =>
@@ -242,16 +244,20 @@ export const orchestratorOf = event =>
     : MAIN_ORCHESTRATOR;
 
 /**
- * The newest `orchestrator.state` event of one orchestrator. Every
- * orchestrator writes the same type, so the newest row of the type can be
- * another one's; the data column is JSON in one dialect and JSONB in the
- * other, so the match happens here, over a bounded window of newest rows.
+ * The newest `orchestrator.state` event of each orchestrator. All of them
+ * write the same type, so the newest row of the type can be any one's; the
+ * data column is JSON in one dialect and JSONB in the other, so the match
+ * happens here, over a bounded window of newest rows.
  *
- * @param {ServiceDeps} deps - The store
- * @param {string} [id] - The orchestrator, `main` by default
- * @returns {Promise<VespiaryEvent | null>} The event, or null
+ * @param {ReaderDeps} deps - The store and the event reader
+ * @param {string[]} ids - The orchestrators
+ * @returns {Promise<Map<string, VespiaryEvent>>} The events by orchestrator,
+ * without those that wrote none
  */
-const orchestratorState = async ({ store }, id = MAIN_ORCHESTRATOR) => {
+const orchestratorStates = async ({ store, read }, ids) => {
+  const wanted = new Set(ids);
+  /** @type {Map<string, VespiaryEvent>} */
+  const states = new Map();
   let before = Number.MAX_SAFE_INTEGER;
 
   for (
@@ -263,20 +269,39 @@ const orchestratorState = async ({ store }, id = MAIN_ORCHESTRATOR) => {
       'SELECT * FROM events WHERE type = ? AND id < ? ORDER BY id DESC LIMIT ?',
       ['orchestrator.state', before, ORCHESTRATOR_STATE_PAGE]
     );
-    const events = rows.map(toEvent);
-    const match = events.find(event => orchestratorOf(event) === id);
-    if (match) {
-      return match;
+    for (const row of rows) {
+      // Looking for one that never reported passes thousands of rows, which
+      // would push the alerts out of the reader.
+      const id = orchestratorOf({ data: fromJson(row.data, {}) });
+      if (wanted.delete(id)) {
+        states.set(id, read(row));
+      }
+      if (!wanted.size) {
+        return states;
+      }
     }
 
-    if (events.length < ORCHESTRATOR_STATE_PAGE) {
-      return null;
+    if (rows.length < ORCHESTRATOR_STATE_PAGE) {
+      return states;
     }
 
-    before = events.at(-1)?.id ?? 0;
+    before = Number(rows.at(-1)?.id);
   }
 
-  return null;
+  return states;
+};
+
+/**
+ * The newest `orchestrator.state` event of one orchestrator.
+ *
+ * @param {ReaderDeps} deps - The store and the event reader
+ * @param {string} [id] - The orchestrator, `main` by default
+ * @returns {Promise<VespiaryEvent | null>} The event, or null
+ */
+const orchestratorState = async (deps, id = MAIN_ORCHESTRATOR) => {
+  const states = await orchestratorStates(deps, [id]);
+
+  return states.get(id) ?? null;
 };
 
 /**
@@ -298,13 +323,8 @@ const maxId = async ({ store }) => {
  * @param {number} olderThan - The cut-off, in ms since the epoch
  * @returns {Promise<number>} How many events were deleted
  */
-const prune = async ({ store }, olderThan) => {
-  const result = await store.run('DELETE FROM events WHERE at < ?', [
-    olderThan,
-  ]);
-
-  return result.changes;
-};
+const prune = async ({ store }, olderThan) =>
+  deleteInSteps(store, 'events', ['at < ?', olderThan]);
 
 /**
  * Event types whose latest row is read as current state (a chat channel's
@@ -328,12 +348,13 @@ const STATE_EVENT_TYPES = Object.freeze([
  */
 const trim = async ({ store }, maxRows) => {
   const kept = `type NOT IN ${sqlList(STATE_EVENT_TYPES)}`;
-  const result = await store.run(
-    `DELETE FROM events WHERE ${kept} AND id < (SELECT id FROM events WHERE ${kept} ORDER BY id DESC LIMIT 1 OFFSET ?)`,
-    [...STATE_EVENT_TYPES, ...STATE_EVENT_TYPES, Math.max(0, maxRows - 1)]
-  );
 
-  return result.changes;
+  return deleteInSteps(store, 'events', [
+    `${kept} AND id < (SELECT id FROM events WHERE ${kept} ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+    ...STATE_EVENT_TYPES,
+    ...STATE_EVENT_TYPES,
+    Math.max(0, maxRows - 1),
+  ]);
 };
 
 /**
@@ -364,18 +385,32 @@ const emitRemoteEvents = async ({ store, events, nodeId }, last) => {
 };
 
 /**
+ * Notes where the table ends now, for a tail that starts later: what other
+ * nodes write in between is told then.
+ *
+ * @param {ServiceDeps & { tail: { after: number } }} deps - The store and the
+ * note
+ * @returns {Promise<void>}
+ */
+const followFromHere = async deps => {
+  deps.tail.after = await maxId(deps);
+};
+
+/**
  * Cluster members share one events table: poll it for rows written by other
  * nodes and re-emit them on the local bus (flagged `remote`), so SSE clients
  * and modules here see the whole cluster. Change signals have no row there,
- * so their marks are read too. The first poll only finds where the table
- * ends; a poll still running when the next is due skips it.
+ * so their marks are read too. Without `followFromHere` the first poll only
+ * finds where the table ends; a poll still running when the next is due skips
+ * it.
  *
- * @param {ServiceDeps} deps - The store, the bus, this node's id and logger
+ * @param {ServiceDeps & { tail: { after: number } }} deps - The store, the bus,
+ * this node's id and logger
  * @param {{ intervalMs?: number }} [options] - The poll interval
  * @returns {() => Promise<void>} Stops the tail, once its poll ended
  */
 const startRemoteTail = (deps, options = {}) => {
-  let last = -1;
+  let last = deps.tail.after;
   /** @type {Map<string, string> | null} */
   let marks = null;
 
@@ -438,15 +473,17 @@ const startRemoteTail = (deps, options = {}) => {
  * @param {ServiceDeps} deps - The store, transactor, bus, node id and logger
  * @returns {BoundOperations<{ append: typeof append, changed: typeof changed,
  * list: typeof list, recent: typeof recent, latest: typeof latest,
- * orchestratorState: typeof orchestratorState, maxId: typeof maxId, prune:
- * typeof prune, trim: typeof trim, startRemoteTail: typeof startRemoteTail,
+ * orchestratorState: typeof orchestratorState, orchestratorStates: typeof
+ * orchestratorStates, maxId: typeof maxId, prune:
+ * typeof prune, trim: typeof trim, followFromHere: typeof followFromHere,
+ * startRemoteTail: typeof startRemoteTail,
  * sweepAlerts: typeof sweepAlerts, endAlerts: typeof endAlerts, hasFreshAlert:
- * typeof hasFreshAlert, dismissAlerts: typeof dismissAlerts }>} The bound event log
+ * typeof hasFreshAlert, hasOpenAlert: typeof hasOpenAlert, dismissAlerts: typeof dismissAlerts }>} The bound event log
  * operations
  */
 export const createEventsLogService = deps =>
   bindOperations(
-    { ...deps, read: createEventReader() },
+    { ...deps, read: createEventReader(), tail: { after: -1 } },
     {
       append,
       changed,
@@ -454,13 +491,16 @@ export const createEventsLogService = deps =>
       recent,
       latest,
       orchestratorState,
+      orchestratorStates,
       maxId,
       prune,
       trim,
+      followFromHere,
       startRemoteTail,
       sweepAlerts,
       endAlerts,
       hasFreshAlert,
+      hasOpenAlert,
       dismissAlerts,
     }
   );

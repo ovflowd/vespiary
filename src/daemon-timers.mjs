@@ -1,5 +1,9 @@
 import { every } from '#core/schedule.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
+import {
+  dropDeletedUploads,
+  dropUnknownUploads,
+} from '#messaging/web-chat.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 
 import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
@@ -11,9 +15,54 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 /** @import { Shutdown } from './shutdown.mjs' */
 
 /**
+ * Marks tasks done while the jobs that say their work landed are still there.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<void>}
+ */
+const settleTasks = async ({ isLeader, services }) => {
+  if (isLeader()) {
+    await services.tasks.settle();
+  }
+};
+
+/**
+ * Starts the tasks of a node that keeps the store: a satellite does not.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {typeof DEFAULT_INTERVALS} intervals - The intervals
+ * @param {(name: string, ms: number, task: () => Promise<unknown>) => void} periodic - Runs a task periodically
+ * @returns {void}
+ */
+const startPrimaryTimers = (ctx, intervals, periodic) => {
+  const { services, log } = ctx;
+
+  periodic('landing-waits', intervals.landingWaitsMs, async () => {
+    if (!ctx.isLeader()) {
+      return;
+    }
+
+    const failed = await services.queue.releaseLanded();
+
+    if (failed.length) {
+      log.warn({ failed }, 'could not start jobs that wait for a landing');
+    }
+  });
+  periodic('unknown-uploads', intervals.housekeepingMs, () =>
+    dropUnknownUploads(ctx)
+  );
+  // Not at start: an update can still be rolled back then, to a version that
+  // cannot read what this seals.
+  periodic('seal-chats', intervals.sealChatsMs, () =>
+    services.privateText.sealHistory()
+  );
+};
+
+/**
  * Starts the core periodic tasks: lease reclaim, approval expiry, the node
- * heartbeat, housekeeping, the check of the store's files, clock sync and the
- * remote event tail.
+ * heartbeat, housekeeping, the check of the store's files, the cleanup of
+ * dashboard chat files, the sealing of old private chats, jobs that wait for
+ * a landing, clock sync and the remote event tail.
  *
  * @param {ModuleContext} ctx - The module context
  * @param
@@ -70,8 +119,18 @@ export const startTimers = (ctx, core) => {
   periodic('request-maintenance', 60_000, async () => {
     await services.requests.closeObsolete();
     await services.requests.checkStale();
+    await settleTasks(ctx);
   });
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
+
+  // Not only on the leader: a node that led before still has the files it got.
+  periodic('deleted-uploads', intervals.deletedUploadsMs, () =>
+    dropDeletedUploads(ctx)
+  );
+
+  if (ctx.config.cluster.mode !== 'satellite') {
+    startPrimaryTimers(ctx, intervals, periodic);
+  }
 
   if (storeClock) {
     periodic('clock-sync', intervals.clockSyncMs, () => storeClock.sync());

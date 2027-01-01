@@ -252,7 +252,7 @@ export const rootProblem = (real, where) => {
 
   for (const own of protectedPaths) {
     if (isInside(real, own, platform) || isInside(own, real, platform)) {
-      return "the folder holds or is inside Vespiary's own files";
+      return "the folder holds or is inside Vespiary's own files or a CLI's sessions";
     }
   }
 

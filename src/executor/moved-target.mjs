@@ -2,6 +2,7 @@ import { scrubError } from '#core/scrub.mjs';
 import { needsCredential } from '#git/credential-wait.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { MAX_BASE_REQUEUES } from '#services/constants.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 
 import { resumeArgs } from './completion-gate.mjs';
 import { STALE_BASE } from './constants.mjs';
@@ -222,6 +223,9 @@ export async function checkTarget(runtime, item, session) {
       await transport.dispose();
     }
   } catch (error) {
+    if (isStoreAway(error)) {
+      throw error;
+    }
     const waits = await jailBroke(runtime, error);
     if (waits) {
       // Decided here: who catches this does not try the jail a second time.

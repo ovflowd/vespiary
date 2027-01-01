@@ -13,6 +13,11 @@ import {
   STALE_DECISION_MS,
 } from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
+import {
+  chatAccountNotices,
+  removedAccountNotices,
+  upgradeRemovalNotice,
+} from './notification-chat-notices.mjs';
 import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
 import {
@@ -24,10 +29,12 @@ import {
   termsNotices,
   tokenNotices,
 } from './notification-sources.mjs';
+import { tokenLandingNotices } from './token-landings.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
-/** @import { Approval } from './types.d.ts' */
+/** @import { Approval, Person } from './types.d.ts' */
+/** @import { ApprovalScope } from './approval-decision.mjs' */
 
 /**
  * Walk source cursors with a hard work limit even if the source keeps growing.
@@ -96,7 +103,8 @@ export const derive = async (s, scope, now) => {
         r.title,
         'Waiting for a reply',
         r.createdAt,
-        `/requests/${r.id}`,
+        // Somebody else's private chat: nobody but they can open it.
+        r.dm ? '/requests' : `/requests/${r.id}`,
       ]),
       personId: r.personId,
       personName: r.personName,
@@ -187,18 +195,37 @@ const isOverdue = (approval, now) =>
   approval.createdAt <= now - STALE_DECISION_MS;
 
 /**
- * @param {Services} s - Live sources
  * @param {Approval} approval - Pending approval
+ * @param {ApprovalScope} scope - Its projects
  * @param {Scope['person']} person - Whose inbox, if a person's
- * @returns {Promise<boolean>} Whether that person may answer it neither way
+ * @returns {boolean} Whether that person may answer it neither way
  */
-const isHidden = async (s, approval, person) => {
-  if (!person) {
-    return false;
+const isHidden = (approval, scope, person) =>
+  Boolean(person) &&
+  [true, false].every(
+    approve =>
+      !mayDecide(/** @type {Person} */ (person), approval, scope, { approve })
+  );
+
+/**
+ * Their projects. Only what a person may answer depends on the jobs that the
+ * options of a decision name, so for anybody else nothing looks at those.
+ *
+ * @param {Services} s - Live sources
+ * @param {Approval[]} approvals - Pending approvals
+ * @param {Scope['person']} person - Whose inbox, if a person's
+ * @returns {Promise<Map<string, ApprovalScope>>} By approval id
+ */
+const placesOf = async (s, approvals, person) => {
+  if (person) {
+    return s.approvals.scopesOf(approvals);
   }
-  const scope = await s.approvals.scopeOf(approval);
-  return [true, false].every(
-    approve => !mayDecide(person, approval, scope, { approve })
+  const projects = await s.approvals.projectsOf(approvals);
+  return new Map(
+    approvals.map(({ id }) => [
+      id,
+      { project: projects.get(id) ?? null, targets: new Map() },
+    ])
   );
 };
 
@@ -214,16 +241,15 @@ const isHidden = async (s, approval, person) => {
 const approvalItems = async (s, scope, approvals, now) => {
   /** @type {Item[]} */
   const rows = [];
-  for (const approval of approvals) {
-    if (approval.expiresAt <= now) {
-      continue;
-    }
-    const hidden = await isHidden(s, approval, scope.person);
-    if (hidden) {
-      continue;
-    }
-    const project = await s.approvals.projectOf(approval);
-    if (!allows(scope, 'approval', project)) {
+  const open = approvals.filter(({ expiresAt }) => expiresAt > now);
+  const places = await placesOf(s, open, scope.person);
+  for (const approval of open) {
+    const place = /** @type {ApprovalScope} */ (places.get(approval.id));
+    const { project } = place;
+    if (
+      isHidden(approval, place, scope.person) ||
+      !allows(scope, 'approval', project)
+    ) {
       continue;
     }
     const change = changeOf(approval);
@@ -282,6 +308,7 @@ const otherSources = async (s, scope, now, rows) => {
     await storeNotices(s, scope, now, rows);
     if (scope.person && can(scope.person, 'instance.owner')) {
       await approvalsInDmNotice(s, now, rows);
+      await upgradeRemovalNotice(s, now, rows);
     }
   }
   await alertNotices(s, now, rows, { recovered, scope });
@@ -291,6 +318,9 @@ const otherSources = async (s, scope, now, rows) => {
   if (scope.recipientId) {
     await webNotices(s, scope.recipientId, rows, recovered);
     await tokenNotices(s, scope.recipientId, now, rows);
+    await chatAccountNotices(s, scope.recipientId, now, rows);
+    await removedAccountNotices(s, scope.recipientId, now, rows);
+    await tokenLandingNotices(s, scope.recipientId, now, rows);
   }
 };
 
@@ -300,16 +330,23 @@ const otherSources = async (s, scope, now, rows) => {
 async function ciNotices(s, projectIds, rows) {
   const incidents = await s.ci.red(projectIds, true);
   for (const incident of incidents) {
-    const { project, name, branch, since, sha, at, url, detail } = incident;
-    const notice = item('ci', project + since, [
-      `CI red on ${branch} since ${since.slice(0, 12)}: ${detail}`,
-      name,
+    const { project, name, branch, since, at, url, detail, reason, steps } =
+      incident;
+    const from = since ? ` since ${since.slice(0, 12)}` : '';
+    const notice = item('ci', incident.notice ?? project + since, [
+      `CI red on ${branch}${from}: ${detail}`,
+      [name, reason].filter(Boolean).join(' · '),
       at,
       `/projects?ci=${encodeURIComponent(project)}`,
       'critical',
     ]);
     notice.projectId = project;
-    notice.ci = { project, name, sha, url };
+    const sha = incident.fixable ? incident.sha : undefined;
+    notice.ci = { project, name, sha, url, steps };
+    if (reason && url) {
+      // Vespiary built this address itself, so chat may link it.
+      notice.change = [url];
+    }
     rows.push(notice);
   }
 }

@@ -1,14 +1,12 @@
 import { InvalidArgumentError } from 'commander';
 
-import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 import { agoInWords } from '#core/time.mjs';
 
 import { enc, intArg } from '../arguments.mjs';
-import { LOOPBACK_URL_HOSTS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { readSecret } from '../input.mjs';
+import { passkeyOptions } from '../passkey-session.mjs';
 
 /** @import { Tries, Work } from '#git/queue/entry-work.mjs' */
 /** @import {Command} from 'commander' */
@@ -24,7 +22,7 @@ export const registerMerge = (io, program) => {
   const merge = program
     .command('merge-queue')
     .description(
-      'manage reviewed work (approve or grant with a passkey on the dashboard)'
+      'manage reviewed work (approve on the dashboard or with `approvals choose` and your token, grant with a passkey)'
     );
   registerPolicy(io, merge);
   registerReconcile(io, merge);
@@ -135,6 +133,8 @@ function registerPolicy(io, merge) {
       if (patch) {
         value = { ...value, ...patch };
         await client.patch(url, {
+          // All overrides are sent back, so only for the version read.
+          expectedVersion: project.version,
           providerOverrides: { ...overrides, mergeQueue: value },
         });
       }
@@ -149,35 +149,6 @@ function registerPolicy(io, merge) {
     }
     ctx.out.result(value, data => ctx.out.line(JSON.stringify(data, null, 2)));
   });
-}
-
-/** @param {CommandContext} ctx - Command with a session source
- * @param {Client} client - Explicit dashboard URL
- * @returns {Promise<{headers:{cookie:string,origin:string}}>} Owner session headers */
-export async function passkeyOptions(ctx, client) {
-  const { target } = client;
-  if (target.kind !== 'http' || target.token) {
-    throw invalid('Use --url with a fresh passkey session and no API token');
-  }
-  const url = new URL(target.url);
-  const secure = url.protocol === 'https:';
-  if (!secure && !LOOPBACK_URL_HOSTS.has(url.hostname)) {
-    throw invalid('Use HTTPS for remote passkey sessions');
-  }
-  if (!ctx.opts.session) {
-    throw invalid('Provide --session with a fresh owner passkey session');
-  }
-  const session = await readSecret({
-    io: ctx.io,
-    out: ctx.out,
-    flag: '--session',
-    value: ctx.opts.session,
-    label: 'passkey session',
-  });
-  const cookie = `${
-    secure ? SESSION_COOKIE : SESSION_COOKIE_INSECURE
-  }=${encodeURIComponent(session)}`;
-  return { headers: { cookie, origin: url.origin } };
 }
 
 /** @param {Io} io - Streams

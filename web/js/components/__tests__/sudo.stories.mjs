@@ -14,6 +14,7 @@ export default {
   subcomponents: { SudoHost },
   args: {
     sentences: ['Make Bob an owner'],
+    minutes: 10,
     confirm: fn(async () => {}),
     problem: null,
     settle: fn(),
@@ -30,6 +31,9 @@ export const Short = {
   play: async context => {
     await opened(context);
     const { args, canvasElement } = context;
+    await expect(
+      within(canvasElement).getByText(/does not ask again for 10 minutes/)
+    ).toBeVisible();
     const button = within(canvasElement).getByRole('button', {
       name: 'Use passkey',
     });
@@ -102,6 +106,23 @@ export const Failed = {
     await expect(
       canvas.getByRole('button', { name: 'Use passkey' })
     ).toBeEnabled();
+  },
+};
+
+/**
+ * An owner's own window is the one named.
+ *
+ * @type {StoryObj<typeof SudoDialog>}
+ */
+export const LongerWindow = {
+  args: { minutes: 45 },
+  play: async context => {
+    await opened(context);
+    await expect(
+      within(context.canvasElement).getByText(
+        /does not ask again for 45 minutes/
+      )
+    ).toBeVisible();
   },
 };
 

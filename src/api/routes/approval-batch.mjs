@@ -4,10 +4,12 @@ import { can } from '#access/index.mjs';
 import { askerOf } from '#access/principal.mjs';
 import { assertConfirmed, counted, isConfirmed } from '#access/sensitive.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
-import { newId } from '#core/ids.mjs';
+import { assertTokenWork } from '#git/queue/landing-approval.mjs';
 import {
   assertMayDismissLanding,
   checkLandingChoice,
+  landingItem,
+  landingWork,
   notePasskey,
 } from '#git/queue/landing-decision.mjs';
 import {
@@ -16,6 +18,7 @@ import {
   opensOwnerDialog,
 } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { noteTokenLanding } from '#services/token-landings.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
@@ -24,13 +27,16 @@ import {
   hasAction,
   holdsEverywhere,
   isPerson,
+  isPersonToken,
   principalOf,
   refusal,
 } from '../auth/rights.mjs';
 import { visibleApproval } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
+import { runBatch } from './approval-run.mjs';
 import { optionAction } from './landing-action.mjs';
 import { assertLandingConfirmed } from './merge-queue.mjs';
+import { proofOf } from './token-landing.mjs';
 
 /** @import { Approval, ApprovalDecision, Permission } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -76,14 +82,11 @@ export const deciderOf = auth =>
  * Throws unless the caller may withdraw a request: who manages its project, or
  * every project where it is of none.
  *
- * @param {Pick<RouteContext, 'services'>} ctx - Services
  * @param {Auth} auth - The caller
- * @param {Approval} approval - The request
- * @returns {Promise<void>}
+ * @param {{ id: string, name: string } | null} project - The request's
+ * @returns {void}
  */
-export const assertMayWithdraw = async (ctx, auth, approval) => {
-  const project = await ctx.services.approvals.projectOf(approval);
-
+export const refuseWithdrawer = (auth, project) => {
   if (project) {
     assertMayIn(auth, 'manage', project);
   } else if (
@@ -93,6 +96,20 @@ export const assertMayWithdraw = async (ctx, auth, approval) => {
   ) {
     throw forbidden('Only who manages every project may withdraw this');
   }
+};
+
+/**
+ * `refuseWithdrawer` with the request's project as it is stored now.
+ *
+ * @param {Pick<RouteContext, 'services'>} ctx - Services
+ * @param {Auth} auth - The caller
+ * @param {Approval} approval - The request
+ * @returns {Promise<void>}
+ */
+export const assertMayWithdraw = async (ctx, auth, approval) => {
+  const project = await ctx.services.approvals.projectOf(approval);
+
+  refuseWithdrawer(auth, project);
 };
 
 /** @param {Auth} auth - Caller authenticated at the boundary */
@@ -193,11 +210,8 @@ export const landsMany = async (ctx, request) => {
   const auth = authOf(request);
 
   if (input.action === 'review' && input.reviewChoice === 'land') {
-    const selected = await selectedApprovals(ctx, auth, input.ids);
-
     return {
       line: 'landing',
-      since: Math.max(...selected.map(({ createdAt }) => createdAt)),
       sentence: `Accept the open findings of ${counted(new Set(input.ids).size, 'review')}`,
     };
   }
@@ -226,56 +240,50 @@ export const bulkApprove = async (ctx, request) => {
   const auth = authOf(request);
   assertOwner(auth);
   const { ids } = validate(bulkBody, request.body, 'body');
+  // As of the route's check, so that a long batch does not run out of time.
+  const freshPasskey = isConfirmed(auth, ctx.clock.now());
   const { batch, decided, skipped } = await runBatch(ids, (id, key) =>
     ctx.services.approvals.approveSelected(id, key, {
       ...deciderOf(auth),
       by: auth.personId ? `person:${auth.personId}` : auth.actor,
       principal: askerOf(auth),
       via: auth.via,
+      freshPasskey,
     })
   );
   return { batch, approved: decided, skipped };
 };
 
-/**
- * @param {string[]} ids - Selected ids or refs
- * @param {(id:string,batch:string)=>Promise<string>} apply - Decide one request
- * @returns {Promise<{ batch: string, decided: string[], skipped: { id: string, reason: string }[] }>}
- * Completed decisions and the reasons other selections were skipped.
- */
-async function runBatch(ids, apply) {
-  const batch = newId('batch');
-  const decided = [];
-  const skipped = [];
-  for (const id of new Set(ids)) {
-    try {
-      const ref = await apply(id, batch);
-      decided.push(ref);
-    } catch (error) {
-      if (
-        !isVespiaryError(error) ||
-        ![
-          'E_CONFLICT',
-          'E_CONFIRM',
-          'E_FORBIDDEN',
-          'E_INVALID',
-          'E_NOT_FOUND',
-        ].includes(error.code)
-      ) {
-        throw error;
-      }
-      skipped.push({ id, reason: error.message });
+/** A landing takes a passkey, or a person's token for work they did not ask
+ * for.
+ * @param {RouteContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {Approval} pending - Landing decision
+ * @param {{ actor: string, now?: number }} by - Who approves, and as of when */
+const confirmLanding = async (ctx, auth, pending, { actor, now }) => {
+  const project = await ctx.services.approvals.projectOf(pending);
+  await assertLandingConfirmed(
+    ctx,
+    auth,
+    `Land the tested work of the decision ${pending.ref}`,
+    { project: project ?? undefined, now, token: true }
+  );
+  if (isPersonToken(auth)) {
+    const work = await landingWork(ctx, pending);
+    if (!work) {
+      throw conflict('Tested candidate changed');
     }
+    await assertTokenWork(ctx, work.lane, work.entry, actor);
   }
-  return { batch, decided, skipped };
-}
+  await notePasskey(ctx, pending, { by: actor, passkey: proofOf(auth) });
+};
 
 /**
  * @param {RouteContext} ctx - Services
  * @param {Auth} auth - Caller
  * @param {Approval} pending - Visible request
  * @param {z.output<typeof decisionAnswer> & { now?: number }} input - The chosen
- * option and note, and `now` as of `assertConfirmed`
+ * option and note, and `now` as of `assertConfirmed`, which a batch passes
  * @returns {Promise<Approval>} The updated request with its recorded decision.
  */
 export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
@@ -283,15 +291,7 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
   // Not on `optionAction`: the CLI on the server is refused a landing too.
   if (landing?.lands) {
-    const project = await ctx.services.approvals.projectOf(pending);
-    await assertLandingConfirmed(
-      ctx,
-      auth,
-      `Land the tested work of the decision ${pending.ref}`,
-      { project: project ?? undefined, now }
-    );
-    const passkey = auth.confirmedWith;
-    await notePasskey(ctx, pending, { by: actor, passkey });
+    await confirmLanding(ctx, auth, pending, { actor, now });
   }
   // The route asked before. What is vouched for below is checked here, in case
   // the decision only became one that needs it since.
@@ -309,10 +309,14 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
       via: auth.via,
       principal: askerOf(auth),
       passkeyConfirmed: landing?.lands === true || action !== null,
+      freshPasskey: isConfirmed(auth, now ?? ctx.clock.now()),
       landingChecked: landing?.allowed,
       ownLanding: landing?.own,
       ...deciderOf(auth),
     });
+  if (landing?.lands && isPersonToken(auth)) {
+    await noteTokenLanding(ctx, auth, String(landingItem(pending)));
+  }
   return approval;
 }
 
@@ -362,28 +366,32 @@ export async function dismissApproval(ctx, auth, pending) {
 }
 
 /**
- * Whether the dismiss route would let the caller: what its guard and
- * `dismissApproval` check.
+ * Which requests the dismiss route would let the caller close: what its guard
+ * and `dismissApproval` check.
  *
  * @param {ModuleContext} ctx - Services
  * @param {Auth} auth - Caller
- * @param {Approval} pending - Visible pending request
- * @returns {Promise<boolean>} Whether they may
+ * @param {readonly Approval[]} approvals - Visible pending requests
+ * @param {Awaited<ReturnType<ModuleContext['services']['approvals']['scopesOf']>>} scopes - Their projects
+ * @returns {Promise<Set<string>>} The ids of those they may
  */
-export async function mayDismissApproval(ctx, auth, pending) {
+export async function mayDismissApprovals(ctx, auth, approvals, scopes) {
   if (!DISMISS_ACTIONS.some(action => hasAction(auth, action))) {
-    return false;
+    return new Set();
   }
-  try {
-    await assertMayCloseLanding(ctx, auth, pending);
-  } catch (error) {
-    // Dismissing would fail the same way, and the list still has to open.
-    if (!isVespiaryError(error)) {
-      throw error;
+  const closable = [];
+  for (const pending of approvals) {
+    try {
+      await assertMayCloseLanding(ctx, auth, pending);
+      closable.push(pending);
+    } catch (error) {
+      // Dismissing would fail the same way, and the list still has to open.
+      if (!isVespiaryError(error)) {
+        throw error;
+      }
     }
-    return false;
   }
-  return ctx.services.approvals.mayDismiss(pending.id, dismisserOf(auth));
+  return ctx.services.approvals.mayDismiss(closable, dismisserOf(auth), scopes);
 }
 
 /** @param {RouteContext} ctx - Services
@@ -401,18 +409,17 @@ async function dismissSelected(ctx, request, pending, batch) {
   return pending.ref;
 }
 
-/** Accepting open findings takes a confirmation newer than the request.
+/** Accepting open findings takes a passkey confirmation.
  * @param {Auth} auth - Caller
- * @param {Approval} pending - Selected review
  * @param {string|undefined} choice - Review action
  * @param {number} now - When the batch was sent
  * @returns {boolean} Whether a passkey confirmed that the review lands */
-function confirmsReview(auth, pending, choice, now) {
+function confirmsReview(auth, choice, now) {
   if (choice !== 'land') {
     return false;
   }
-  if (!isConfirmed(auth, now, pending.createdAt)) {
-    throw forbidden('Confirm with your passkey after the review request.');
+  if (!isConfirmed(auth, now)) {
+    throw forbidden('Accepting open findings takes your passkey.');
   }
   return true;
 }
@@ -459,7 +466,7 @@ export const bulkDecide = async (ctx, request) => {
     if (isDecision(pending)) {
       throw conflict('Choose one of the decision options');
     }
-    const confirmed = confirmsReview(auth, pending, reviewChoice, now);
+    const confirmed = confirmsReview(auth, reviewChoice, now);
     if (input.action === 'cancel') {
       if (pending.kind === 'approval' || pending.kind === 'land') {
         throw conflict('This request cannot be withdrawn in bulk');
@@ -470,6 +477,7 @@ export const bulkDecide = async (ctx, request) => {
       await ctx.services.approvals.decide(pending.id, {
         reviewChoice,
         passkeyConfirmed: confirmed,
+        freshPasskey: isConfirmed(auth, now),
         approve: input.action === 'review',
         by: auth.actor,
         principal: askerOf(auth),

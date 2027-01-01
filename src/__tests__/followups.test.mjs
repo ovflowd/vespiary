@@ -99,7 +99,7 @@ it('counts only what needs a person and serves each part of the list', async () 
     assert.deepEqual(page.cleanUps, [
       { projectId: project.id, project: 'demo', open: 2, jobId: null },
     ]);
-    assert.equal(page.review.autoCleanUp, false);
+    assert.equal(page.review.autoCleanUp, true);
   }
   const { projects } = await api('/projects');
   assert.deepEqual(
@@ -157,7 +157,10 @@ it('lets the orchestrator start a clean-up, held while a runner asks for work', 
       for: 'person',
     });
     assert.match(listed.text, /1 need the owner, 2 are for agents/);
-    assert.match(listed.text, /access-control in src\/feature\.mjs#urgent/);
+    assert.match(
+      listed.text,
+      /access-control, reported 1x\.\n> In src\/feature\.mjs#urgent/
+    );
     const missing = await call(orchestrator, 'followups_clean_up', {
       project: 'nowhere',
     });

@@ -1,17 +1,13 @@
 import { useState } from 'preact/hooks';
 
-import { CopyValue } from '../../components/buttons/copy-value.mjs';
 import { ChannelCard } from '../../components/channels/channel-card.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
-import { InlineCode } from '../../components/markdown.mjs';
-import { Notice } from '../../components/notice.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { PageHeader } from '../../components/ui/page-header.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { integrationStatus } from '../../lib/integration-kinds.mjs';
 import { signsInOnNodes } from '../../lib/login.mjs';
 import { useNodes } from '../../lib/provider-hosts.mjs';
 import { useAccounts } from '../../lib/resources.mjs';
@@ -37,8 +33,7 @@ import { useChannels } from '../messaging.mjs';
 import { RemoteSettings } from '../projects/remote-form.mjs';
 import { PinAction, useRemotes } from '../projects/remotes-panel.mjs';
 import { kindOf, useRunners } from '../runners.mjs';
-import { PoolCard } from '../runners/pool-card.mjs';
-import { PoolForm } from '../runners/pool-form.mjs';
+import { PoolPage } from '../runners/pool-page.mjs';
 import {
   IntegrationItem,
   itemStatus,
@@ -319,42 +314,6 @@ const FileInstance = ({ id, leave }) => {
 };
 
 /**
- * What keeps a pool from working: what Installed says about a GitHub pool, and
- * slots its node does not have yet, with the command that adds them.
- *
- * @param
- * {{ pool: any, node?: string, kind: RunnerKind, item: any }}
- * props - The pool, its node's name, its kind, and a GitHub pool as an
- * integration
- * @returns {Markup} The notices, or nothing for a pool that works
- */
-const PoolProblems = ({ pool, node, kind, item }) =>
-  html`${
-    item?.status === 'failing'
-      ? html`<${Notice}
-          tone="danger"
-          title=${integrationStatus(item.status).label}
-        >
-          <p><${InlineCode} text=${item.detail} /></p>
-        <//>`
-      : null
-  }
-  ${
-    pool.status?.state === 'not-installed'
-      ? html`<${Notice}
-          title=${`Install the ${kind.unit}s on ${node ?? 'its node'} first`}
-        >
-          <p>Run this there as root:</p>
-          <div class="copy-command">
-            <${CopyValue}
-              value=${`sudo vespiary install runners --kind ${pool.kind}`}
-            />
-          </div>
-        <//>`
-      : null
-  }`;
-
-/**
  * A runner pool of any kind. A GitHub pool is an integration too, which has
  * the test of its credential.
  *
@@ -382,28 +341,17 @@ const PoolInstance = ({ id, leave }) => {
     found=${Boolean(pool)}
   >
     ${() =>
-      html`<${PoolProblems}
-          pool=${pool}
-          node=${node}
-          kind=${kind}
-          item=${item}
-        />
-        <${PoolCard}
-          pool=${pool}
-          node=${node}
-          kind=${kind}
-          reload=${reload}
-          onTest=${item && (() => runTest(item, reload))}
-          onRemoved=${leave}
-        />
-        ${
-          kind.unknown
-            ? null
-            : html`<${Card} title="Settings">
-                <${PoolForm} pool=${pool} kinds=${kinds} onDone=${reload} />
-              <//>`
-        }
-        <${SharedSettings} section="runners" />`}
+      html`<${PoolPage}
+        pool=${pool}
+        node=${node}
+        kind=${kind}
+        kinds=${kinds}
+        item=${item}
+        reload=${reload}
+        onTest=${item && (() => runTest(item, reload))}
+        onRemoved=${leave}
+        shared=${html`<${SharedSettings} section="runners" />`}
+      />`}
   <//>`;
 };
 

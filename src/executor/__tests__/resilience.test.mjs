@@ -21,7 +21,18 @@ import { waitUntil } from '#test/wait.mjs';
 import * as limits from '../limits.mjs';
 import { stateDir, stateFile } from '../state.mjs';
 
+/** @import { QueueService } from '#services/types.d.ts' */
 /** @import { PidInfo } from '../types.d.ts' */
+
+/**
+ * Asks for each lease on its own, as a satellite asks its primary.
+ *
+ * @param {QueueService} queue - The queue to change
+ */
+const renewOneByOne = queue => {
+  queue.heartbeats = leases =>
+    leases.map(({ id, token }) => queue.heartbeat(id, token));
+};
 
 // The replacement lease needs room while the first attempt still holds its
 // reservation. Pin the reading before the harness imports the leasing loop.
@@ -472,6 +483,7 @@ describe('executor resilience', () => {
       },
       { what: 'the new lease to wait for the old attempt' }
     );
+    renewOneByOne(h.services.queue);
     h.services.queue.heartbeat = async () => {
       throw unauthenticated(TOKEN_REFUSED);
     };
@@ -519,6 +531,7 @@ describe('executor resilience', () => {
         { what: 'the new lease to wait for the old attempt' }
       );
       let renewals = 0;
+      renewOneByOne(h.services.queue);
       h.services.queue.heartbeat = async () => {
         renewals += 1;
         throw failure();

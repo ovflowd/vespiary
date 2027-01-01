@@ -48,16 +48,27 @@ export const createAuthContext = ctx => {
    */
   const checkSetupCode = async (request, value) => {
     setupThrottle.check(request.ip);
+    // Counted before the wait for the store, or guesses sent at once would all
+    // be let in before the first one counts.
+    const takeBack = setupThrottle.fail(request.ip);
+    /** @type {boolean} */
+    let valid;
 
-    const valid = await webSessions.verifySetupCode(value);
+    try {
+      valid = await webSessions.verifySetupCode(value);
+    } catch (error) {
+      // Nobody said that the code is wrong.
+      takeBack();
+      throw error;
+    }
 
     if (!valid) {
-      setupThrottle.fail(request.ip);
-
       throw unauthenticated(
         'the setup code is wrong or expired: get a new one with `vespiary setup-code`'
       );
     }
+
+    takeBack();
   };
 
   /**
@@ -74,15 +85,22 @@ export const createAuthContext = ctx => {
     const previous = sessionIdOf(request);
 
     const ttlMs = await sessionTtlMs();
+    const { confirmationMinutes } = await dashboardSettings();
     const session = await webSessions.create({
       credentialId,
       previous,
       ttlMs,
+      confirmationMinutes,
       ip: request.ip ?? null,
       userAgent: request.headers['user-agent'] ?? null,
     });
 
-    setSessionCookie(reply, { request, sessionId: session.sessionId, ttlMs });
+    setSessionCookie(reply, {
+      request,
+      sessionId: session.sessionId,
+      keys: webSessions.browserKeys(session.sessionId),
+      ttlMs,
+    });
 
     return session.expiresAt;
   };

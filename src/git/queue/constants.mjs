@@ -26,3 +26,7 @@ export const REPAIR_REVIEW_RULE = [
 
 /** Who may look at a queue and change it at all. */
 export const OPERATORS = /** @type {const} */ (['steer', 'operate', 'manage']);
+
+/** Who approves where the orchestrator may. It is no person and holds no
+ * grant: the queue works its approval out again each time. */
+export const ORCHESTRATOR = 'orchestrator';

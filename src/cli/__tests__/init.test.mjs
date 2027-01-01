@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
@@ -8,9 +15,11 @@ import { parse as parseYaml } from 'yaml';
 import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { createSecrets, parseMasterKey } from '#core/secrets.mjs';
 import { createIntegrationsModule } from '#integrations/index.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { openStore } from '#store/index.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
@@ -401,6 +410,32 @@ describe('vespiary init (non-interactive)', () => {
     );
   });
 
+  it('starts no new installation with a database others can read', async () => {
+    const open = 'postgres://vespiary:hush@db.invalid/vespiary';
+    const fresh = join(temp.dir, 'exposed');
+    /**
+     * @param {string} url - The store
+     * @returns {Promise<CliResult>} What init said
+     */
+    const start = url =>
+      cli(['init', '--non-interactive', '--home', fresh, '--store', url], {
+        env,
+        cwd: temp.dir,
+      });
+
+    const refused = await start(open);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /not encrypted.*sslmode=disable/);
+    assert.doesNotMatch(refused.stderr, /hush/);
+    await assert.rejects(stat(join(fresh, 'config.yaml')));
+
+    const accepted = await start(`${open}?sslmode=disable`);
+    assert.match(accepted.stderr, /ENOTFOUND|EAI_AGAIN/);
+    // Now it exists, and only the daemon and doctor speak of it.
+    const existing = await start(open);
+    assert.match(existing.stderr, /ENOTFOUND|EAI_AGAIN/);
+  });
+
   it('never persists a config that does not load', async () => {
     const original = await readFile(join(home, 'config.yaml'), 'utf8');
     const member = await cli([...args, '--cluster', 'member'], {
@@ -472,6 +507,63 @@ describe('vespiary init (non-interactive)', () => {
       bad.stderr,
       /capability must be one of agents, runners, files/
     );
+  });
+
+  it('records a master key that it made beside old private chats', async () => {
+    const lost = join(temp.dir, 'lost-key');
+    const run = () =>
+      cli(
+        [
+          'init',
+          '--non-interactive',
+          '--home',
+          lost,
+          '--listen',
+          '127.0.0.1:0',
+          '--capabilities',
+          'none',
+          '--json',
+        ],
+        { env, cwd: temp.dir }
+      );
+    const marks = async () => {
+      const store = openStore({
+        driver: 'sqlite',
+        url: join(lost, 'vespiary.db'),
+      });
+      try {
+        const rows = await store.all(
+          "SELECT key FROM kv WHERE namespace = 'private-text'"
+        );
+        return rows.map(row => row.key);
+      } finally {
+        await store.close();
+      }
+    };
+    const first = await run();
+    assert.equal(first.code, 0, first.stderr);
+    const none = await marks();
+    assert.deepEqual(none, []);
+    const { masterKey } = first.json();
+    const store = openStore({
+      driver: 'sqlite',
+      url: join(lost, 'vespiary.db'),
+    });
+    await store.run(
+      `INSERT INTO requests (id, title, text, source, chat_kind, from_label, status, created_at, updated_at)
+       VALUES ('r_old', 'Private chat', 'of before', 'chat', 'dm', 'Ana', 'closed', 1, 1)`
+    );
+    await store.close();
+    await rm(masterKey.file);
+
+    const second = await run();
+
+    assert.equal(second.code, 0, second.stderr);
+    assert.equal(second.json().masterKey.created, true);
+    const key = await readFile(masterKey.file);
+    const made = createSecrets(parseMasterKey(key));
+    const recorded = await marks();
+    assert.deepEqual(recorded, [`made:${made.keyId}`]);
   });
 
   it('leaves a home the daemon starts from, with the seeded data', async () => {
@@ -909,8 +1001,9 @@ describe('vespiary init --join', () => {
   });
 
   it('refuses tokens without the node role', async () => {
+    await primary.services.people.create({ name: 'Olga', roles: ['owner'] });
     const created = await cli(
-      ['tokens', 'create', '--role', 'observer', '--json'],
+      ['tokens', 'create', '--allow', 'none', '--json'],
       {
         env: { VESPIARY_SOCKET: primary.socket },
       }
@@ -957,7 +1050,9 @@ for (const role of ['orchestrator', 'swarm']) {
           'perplexity:anthropic/claude-sonnet-5',
           '--json',
         ],
-        { env: { HOME: temp.dir, TEST_PROVIDER_KEY: 'synthetic-provider-key' } }
+        {
+          env: { HOME: temp.dir, TEST_PROVIDER_KEY: 'synthetic-provider-key' },
+        }
       );
       assert.equal(result.code, 0, result.stderr);
       assert.ok(result.json().settings.includes('providers'));

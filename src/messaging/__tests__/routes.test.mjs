@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { openStore } from '#store/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
+import { createProven } from '#test/proven.mjs';
 import { ageSessions } from '#test/sessions.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { webHeaders } from '../../api/auth/__tests__/session-case.mjs';
 import { createMessagingModule } from '../index.mjs';
 import { createPlatform as createMemoryPlatform } from '../platforms/memory.mjs';
 import { describeChannel } from '../routes/channel-store.mjs';
@@ -165,6 +166,7 @@ describe('messaging routes', () => {
     await waitUntil(
       () => module.hub()?.runtime('telegram')?.config.group === '-100123'
     );
+    await statusIs('telegram', 'connected');
     const test = await call('/channels/telegram/test', {
       method: 'POST',
       body: { text: 'hello from the CLI' },
@@ -180,7 +182,7 @@ describe('messaging routes', () => {
   });
 
   it('lets an owner approve their agent token’s requests in chat', async () => {
-    const owner = await d.services.people.create({
+    const owner = await createProven(d.services, {
       name: 'Owner',
       roles: ['owner'],
       identities: { telegram: ['42'] },
@@ -300,7 +302,7 @@ describe('messaging routes', () => {
      */
     const read = async () => {
       const response = await d.httpFetch(`${API}/channels/wa/qr`, {
-        headers: { cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}` },
+        headers: webHeaders(d.services, session.sessionId),
       });
       const body = await response.json();
 
@@ -492,6 +494,13 @@ describe('messaging routes', () => {
       body: JSON.stringify({ kind: 'info', text: 'build is green' }),
     });
     assert.equal(ok.status, 202);
+    const queued = await ok.json();
+    assert.match(String(Object(queued).note), /^Joins the daily digest/);
+    const person = await call('/notify', {
+      method: 'POST',
+      body: { kind: 'info', text: 'build is green' },
+    });
+    assert.deepEqual(Object.keys(person.body), ['id']);
     const refused = await d.httpFetch(`${API}/notify`, {
       method: 'POST',
       token: observer.token,

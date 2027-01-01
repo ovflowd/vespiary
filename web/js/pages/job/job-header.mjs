@@ -13,6 +13,7 @@ import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { PushBadge } from '../queue/push-badge.mjs';
 import { HeaderParents } from './header-parents.mjs';
+import { JobTask } from './task-link.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -55,6 +56,7 @@ export const JobHeader = ({
       ${children}
     </div>
     <${IssueLinks} links=${job.links} />
+    <${JobTask} job=${job} />
   </header>`;
 };
 

@@ -1,5 +1,6 @@
 import { can, projectResource } from '#access/index.mjs';
 import { DAY_MS } from '#core/constants.mjs';
+import { invalid } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { getValue, setValue } from './kv.mjs';
@@ -7,27 +8,79 @@ import { toPeople } from './people-read.mjs';
 
 /** @import { KvService, ServiceDeps } from './types.d.ts' */
 /** @typedef {{ id: string, name: string }} Approver */
+/** @typedef {{ id: string | null, name: string }} Place A project */
 /** @typedef {Approver & { projects: string[] | null }} Right Where somebody
  * can approve landings: null for every project, as an owner */
 
 const LOST = 'landing.approvers.lost';
 
+/** @param {ServiceDeps['store']} store - The store
+ * @returns {ReturnType<typeof toPeople>} Everyone with a passkey */
+const passkeyHolders = async store => {
+  const rows = await store.all(
+    'SELECT * FROM people WHERE id IN (SELECT person_id FROM webauthn_credentials) ORDER BY name'
+  );
+  return toPeople(store, rows);
+};
+
+/** @param {Awaited<ReturnType<typeof toPeople>>[number]} person - Somebody
+ * @param {Place} project - Where
+ * @returns {boolean} Whether their rights let them approve landings there */
+const approvesIn = (person, { id, name }) =>
+  can(person, 'decision.authorize', projectResource({ id: id ?? '', name }));
+
+/** Stands for a project nobody was given a right on by name. */
+const UNNAMED = { id: '', name: '' };
+
+/** Where a number has to be reachable: on the project it is for, or for the
+ * rule of all projects on each Git project that follows it.
+ * @param {ServiceDeps['store']} store - The store
+ * @param {Place} [project] - The one project, if it is for one
+ * @returns {Promise<Place[]>} At least one */
+const boundBy = async (store, project) => {
+  if (project) {
+    return [project];
+  }
+  const rows = await store.all(
+    "SELECT id, name, provider_overrides FROM projects WHERE source_kind = 'git' ORDER BY name"
+  );
+  const following = rows.filter(row => {
+    const overrides = /** @type {Record<string, any>} */ (
+      fromJson(row.provider_overrides, {})
+    );
+    return overrides.rules?.minApprovals === undefined;
+  });
+
+  return following.length
+    ? following.map(({ id, name }) => ({ id: String(id), name: String(name) }))
+    : [UNNAMED];
+};
+
 /**
- * Everyone who can approve landings anywhere: an owner with a passkey.
+ * Refuses a number of approvals that cannot be reached: more than the people
+ * with a passkey who may approve landings there. One can always be asked for.
  *
  * @param {ServiceDeps} deps - The store
- * @returns {Promise<Approver[]>} The people
+ * @param {number} wanted - The new minimum
+ * @param {Place} [project] - The one project, if it is for one
+ * @returns {Promise<void>}
  */
-export const landingApprovers = async ({ store }) => {
-  const rows = await store.all(
-    'SELECT id, name, roles FROM people WHERE id IN (SELECT person_id FROM webauthn_credentials) ORDER BY name'
-  );
+export const assertReachable = async ({ store }, wanted, project) => {
+  const people = await passkeyHolders(store);
+  const places = await boundBy(store, project);
+  const [{ name, count }] = places
+    .map(place => ({
+      name: place.name,
+      count: people.filter(person => approvesIn(person, place)).length,
+    }))
+    .toSorted((a, b) => a.count - b.count);
 
-  return rows
-    .filter(({ roles }) =>
-      can({ roles: fromJson(roles, []) }, 'decision.authorize')
-    )
-    .map(({ id, name }) => ({ id, name }));
+  if (wanted > Math.max(1, count)) {
+    const where = name ? `the project ${name}` : 'every project';
+    throw invalid(
+      `Only ${count} ${count === 1 ? 'person' : 'people'} can approve landings of ${where}, so ${wanted} approvals can never be reached`
+    );
+  }
 };
 
 /**
@@ -37,10 +90,7 @@ export const landingApprovers = async ({ store }) => {
  * @returns {Promise<Right[]>} The people, those who may nowhere included
  */
 export const landingRights = async ({ store }) => {
-  const rows = await store.all(
-    'SELECT * FROM people WHERE id IN (SELECT person_id FROM webauthn_credentials) ORDER BY name'
-  );
-  const people = await toPeople(store, rows);
+  const people = await passkeyHolders(store);
   const projects = await store.all('SELECT id, name FROM projects');
 
   return people.map(person => ({
@@ -49,8 +99,8 @@ export const landingRights = async ({ store }) => {
     projects: can(person, 'instance.owner')
       ? null
       : projects.flatMap(({ id, name }) =>
-          can(person, 'decision.authorize', projectResource({ id, name }))
-            ? [id]
+          approvesIn(person, { id: String(id), name: String(name) })
+            ? [String(id)]
             : []
         ),
   }));

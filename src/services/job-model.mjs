@@ -3,6 +3,7 @@ import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, num } from '#store/columns.mjs';
 
+import { withoutPlan } from './check-plan.mjs';
 import { FAILURE_KINDS } from './constants.mjs';
 import { ownBranch } from './job-branch.mjs';
 import { seriesMetrics } from './review/metrics.mjs';
@@ -122,12 +123,23 @@ const jobError = error =>
 
 /**
  * The metadata of a job. An older node leaves the note about an earlier cancel
- * on a job that it queues again.
+ * on a job that it queues again, and development builds of 0.3.0 left what they
+ * found out about check rules.
  * @param {Row} row - Job data
  * @returns {Record<string,any>} Its metadata, with that note only on the job it is about
  */
 const jobMetadata = row => {
-  const { cancelled, ...metadata } = fromJson(row.metadata, {}) ?? {};
+  const {
+    cancelled,
+    checkShadow: _checkShadow,
+    proofResult: _proofResult,
+    shadowBase: _shadowBase,
+    ruleProof,
+    ...metadata
+  } = fromJson(row.metadata, {}) ?? {};
+  if (ruleProof) {
+    metadata.ruleProof = true;
+  }
   return cancelled &&
     row.state === 'cancelled' &&
     cancelled.at >= Number(row.finished_at)
@@ -238,6 +250,7 @@ const RESULT_KEYS = [
   'baseCommit',
   'checkProblems',
   'checkRuns',
+  'checksLeftOut',
   'commit',
   'committed',
   'commits',
@@ -268,6 +281,7 @@ const RESULT_KEYS = [
   'subjectBody',
   'targetCommit',
   'targetConflicts',
+  'testedContent',
   'testsKept',
   'testsOnlyFix',
   'worktree',
@@ -278,6 +292,7 @@ const RUN_KEYS = new Set([
   'baseCommit',
   'checkProblems',
   'checkRuns',
+  'checksLeftOut',
   'commit',
   'committed',
   'diffStat',
@@ -299,6 +314,7 @@ const RUN_KEYS = new Set([
   'subjectBody',
   'targetCommit',
   'targetConflicts',
+  'testedContent',
   'testsKept',
   'testsOnlyFix',
 ]);
@@ -398,7 +414,8 @@ function reviewEvidence(row, text, expected, actual) {
       /^```vespiary-review\r?$/m.test(text) &&
       !/\nVERDICT: [^\n]+$/.test(text.trimEnd())
     ) {
-      return findingsVerdict(text, expected, actual, row.reviewFiles);
+      const prose = withoutPlan(text, row.prompt);
+      return findingsVerdict(prose, expected, actual, row.reviewFiles);
     }
     return structuredVerdict(text, expected, actual);
   }

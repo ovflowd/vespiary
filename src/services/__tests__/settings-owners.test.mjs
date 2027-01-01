@@ -81,6 +81,8 @@ describe('settings for owners', () => {
       .map(path => path.join('.'));
     assert.deepEqual(found.toSorted(), [
       'instance.publicUrl',
+      'messaging.approvals.inDm',
+      'messaging.approvals.inDmKinds',
       // Compared by channel when it is a list, below.
       'messaging.channels',
       'messaging.voice.openai.apiKey',
@@ -89,6 +91,7 @@ describe('settings for owners', () => {
       'messaging.voice.transcriber',
       'messaging.voice.whisperCpp.binary',
       'messaging.voice.whisperCpp.model',
+      'messaging.web.retentionDays',
       'orchestrator.promptAppend',
       'swarm.defaultMode',
       'swarm.mergeQueue.repair.models',
@@ -254,6 +257,7 @@ describe('fields of a project for owners', () => {
           land: { checks: [] },
           protectedBranches: ['next'],
           review: { enabled: false },
+          ciRepair: { enabled: true },
           brandNew: 'x',
         },
       }),
@@ -263,6 +267,7 @@ describe('fields of a project for owners', () => {
         'providerOverrides.land.checks',
         'providerOverrides.protectedBranches',
         'providerOverrides.review.enabled',
+        'providerOverrides.ciRepair.enabled',
         'providerOverrides.brandNew',
       ]
     );
@@ -276,7 +281,7 @@ const OPEN = [
   'instance.timezone',
   'landing.countOwnApprovals',
   'landing.minApprovals',
-  'messaging.approvals.inDm',
+  'landing.orchestratorApproves',
   'messaging.approvals.reactions',
   'messaging.approvals.timeoutSec',
   'messaging.attachments.maxBytes',
@@ -285,7 +290,6 @@ const OPEN = [
   'messaging.progress.level',
   'messaging.rateLimit.perHour',
   'messaging.web.enabled',
-  'messaging.web.retentionDays',
   'orchestrator.account',
   'orchestrator.accountFailover',
   'orchestrator.console.defaultSize.columns',
@@ -431,6 +435,9 @@ describe('what somebody who is no owner may set', () => {
     ...PROVIDER_IDS.map(id => `providerOverrides.${id}`),
     'providerOverrides.review.softLimit',
     'providerOverrides.review.maxRounds',
+    'providerOverrides.review.autoExtend',
+    'providerOverrides.review.autoExtendRounds',
+    'providerOverrides.review.maxTotalRounds',
     ...['reviewer', 'fix'].flatMap(target =>
       ['provider', 'model', 'effort'].map(
         key => `providerOverrides.review.${target}.${key}`
@@ -464,6 +471,7 @@ describe('what somebody who is no owner may set', () => {
     'providerOverrides.protectedBranches',
     'providerOverrides.land',
     'providerOverrides.mergeQueue',
+    'providerOverrides.ciRepair',
     ...[
       'convergence',
       'autoShipWhenTriaged',

@@ -5,7 +5,12 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
+import { cloneProblemOf } from '#executor/clone-holds.mjs';
+import { diskProblemOf } from '#executor/disk-room.mjs';
 import { sandboxProblemOf } from '#executor/jail-health.mjs';
+import { startProblemOf } from '#executor/launch-breaker.mjs';
+import { followLimits } from '#executor/node-limits.mjs';
+import { agentStats } from '#providers/agent-report.mjs';
 
 import {
   HEARTBEAT_MS,
@@ -21,6 +26,7 @@ import {
   forgetRemoved,
   loginStats,
 } from './follow-accounts.mjs';
+import { dropRefusedCopy, expireCopy, followCopy } from './follow-copy.mjs';
 import { followRules } from './follow-rules.mjs';
 import { longestWait } from './forward-port.mjs';
 import { createNodeOps } from './node-ops.mjs';
@@ -168,10 +174,10 @@ const report = async (ctx, client, stats) => {
  * comes from its own settings the primary cannot read, its build id, whether
  * it has an agent user, which Git hooks need, why it could not apply the
  * primary's rules, and whether the primary's accounts are signed in here. Then
- * mirrors the primary's drain flag and capabilities and follows its accounts
- * and its rules. The rules come last, since jobs may be leased from then on.
- * What it reports rides in the stats, which an older primary keeps without
- * reading.
+ * mirrors the primary's drain flag and capabilities and follows its accounts,
+ * the limits its dashboard set for this node and its rules. The rules come
+ * last, since jobs may be leased from then on. What it reports rides in the
+ * stats, which an older primary keeps without reading.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
@@ -184,6 +190,9 @@ const heartbeat = async (ctx, client, log) => {
   const build = await ownBuild();
   const logins = await loginStats(ctx, log);
   const gitSandbox = sandboxProblemOf(ctx.nodeId);
+  const launchProblem = startProblemOf(ctx.nodeId);
+  const cloneProblem = cloneProblemOf(ctx.nodeId);
+  const diskProblem = diskProblemOf(ctx.nodeId);
   const limits = await ctx.services.usageWindows
     ?.list({ includeUnreportedCodex: true })
     .catch(() => undefined);
@@ -191,6 +200,7 @@ const heartbeat = async (ctx, client, log) => {
     ...self.stats,
     ...capacity,
     ...logins,
+    ...agentStats(ctx),
     ...(limits && {
       codexLimits: limits
         .filter(record => record.provider === 'codex')
@@ -199,6 +209,9 @@ const heartbeat = async (ctx, client, log) => {
     // An alert here stays here, and jobs wait on the primary. Nothing is
     // said before the first try, so the primary keeps what it knows.
     ...(gitSandbox !== undefined && { gitSandbox }),
+    ...(launchProblem !== undefined && { launchProblem }),
+    ...(cloneProblem !== undefined && { cloneProblem }),
+    ...(diskProblem !== undefined && { diskProblem }),
     build,
     agentUser: ctx.config.executor.agentUser !== null,
     rulesProblem: rulesState(ctx).problem,
@@ -212,7 +225,9 @@ const heartbeat = async (ctx, client, log) => {
 
   await mirrorCapabilities(ctx, self, result.capabilities);
   await followAccounts(ctx, result.accounts, log);
+  await followLimits(ctx, result.limits, log);
   await followRules(ctx, result.rules, log);
+  await followCopy(ctx, client, log);
 };
 
 /**
@@ -313,6 +328,7 @@ export const createSatelliteAgent = (ctx, options) => {
    */
   const round = async () => {
     await forgetRemoved(ctx, log);
+    await expireCopy(ctx, client.baseUrl, log);
 
     try {
       if (!joined) {
@@ -352,6 +368,7 @@ export const createSatelliteAgent = (ctx, options) => {
 
       const forgotten = isVespiaryError(error) && FORGOTTEN.has(error.code);
       joined &&= !forgotten;
+      await dropRefusedCopy(ctx, error, log);
 
       const loud = failures === 1 || failures % WARN_EVERY_FAILURES === 0;
 

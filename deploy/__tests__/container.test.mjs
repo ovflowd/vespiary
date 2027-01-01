@@ -771,7 +771,7 @@ describe('compose', async () => {
           '',
           undefined,
           'node-a',
-          'postgres://vespiary:test@postgres:5432/vespiary',
+          'file:/run/vespiary-db/url',
         ],
         [
           'cluster overrides from .env',
@@ -932,7 +932,10 @@ describe('compose', async () => {
         node.environment.VESPIARY_MASTER_KEY,
         /^\$\{VESPIARY_MASTER_KEY:\?/
       );
-      assert.match(node.environment.VESPIARY_STORE_URL, /^postgres:\/\//);
+      assert.equal(
+        node.environment.VESPIARY_STORE_URL,
+        'file:/run/vespiary-db/url'
+      );
       names.add(node.environment.VESPIARY_NODE_NAME);
     }
     assert.equal(names.size, 2, 'node names must differ');

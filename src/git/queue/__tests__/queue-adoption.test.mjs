@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { adoptQueues } from '../adoption.mjs';
+import { adoptQueues, saveControl } from '../adoption.mjs';
 import { digest, laneFor, policyFor } from '../policy.mjs';
 import { readLane } from '../state.mjs';
 
@@ -32,7 +32,10 @@ const projectWith = (t, overrides) =>
     source: 'https://example.test/o/demo.git',
     defaultBranch: 'main',
     pushBranches: true,
-    providerOverrides: { mergeQueue: { enabled: true, ...overrides } },
+    providerOverrides: {
+      // As on an upgraded installation, which alone has older grants.
+      mergeQueue: { enabled: true, gateRepairAttempts: 0, ...overrides },
+    },
   });
 
 /** The settings that every release counted for a queue.
@@ -285,6 +288,38 @@ it('does not bring back a grant that the update ended when a setting is put back
   assert.equal(lane.paused, true);
 });
 
+/** @type {[string,boolean[],true|undefined][]} */
+const pauses = [
+  ['of the queue itself', [true], true],
+  ['of the queue itself and of somebody', [true, false], undefined],
+  ['of somebody and of the queue itself', [false, true], undefined],
+];
+for (const [whose, marks, expected] of pauses) {
+  it(`keeps a pause ${whose}`, async () => {
+    await using t = await createTestServices();
+    const ctx = contextOf(t);
+    const p = await projectWith(t, standing);
+    const { key, formerKey } = await laneFor(ctx, p, 'main');
+    // The queue in use now, and the one in use before the update.
+    const keys = [key, formerKey];
+    for (const [i, own] of marks.entries()) {
+      const at = keys.at(i - marks.length) ?? key;
+      await t.services.kv.set(ns, at, {
+        project: p.id,
+        name: p.name,
+        base: 'main',
+        key: at,
+        entries: [],
+        paused: true,
+        ...(own && { stoppedItself: true }),
+      });
+    }
+    await adoptQueues(ctx, p, 'main');
+    const lane = await readLane(ctx, p);
+    assert.deepEqual([lane.paused, lane.stoppedItself], [true, expected]);
+  });
+}
+
 it('keeps a qualified implicit lane from earlier terms for the same repository', async () => {
   await using t = await createTestServices();
   const ctx = contextOf(t);
@@ -326,4 +361,26 @@ it('keeps a qualified implicit lane from earlier terms for the same repository',
   const lane = await readLane(ctx, updated);
   assert.equal(lane.base, 'refs/heads/next');
   assert.equal(lane.entries[0]?.id, id);
+});
+
+it('keeps what an owner left out of the grants of queues it brings back or revokes', async () => {
+  await using t = await createTestServices();
+  const ctx = contextOf(t);
+  const p = await projectWith(t, standing);
+  const id = await work(t, p);
+  const key = await inUse(t, p, [entry(id, { state: 'waiting' })]);
+  const left = await t.services.kv.get(ns, key);
+  left.grant.excludedCommits = ['left-out'];
+  await t.services.kv.set(ns, key, left);
+
+  const old = await readLane(ctx, p);
+  await saveControl(ctx, p, { old, lane: old, action: 'revoke' });
+  const revoked = await t.services.kv.get(ns, key);
+  assert.equal(revoked.grant, undefined);
+  assert.deepEqual(revoked.declined, ['left-out']);
+
+  await t.services.kv.set(ns, key, left);
+  await adoptQueues(ctx, p, 'main');
+  const { declined } = await readLane(ctx, p);
+  assert.deepEqual(declined, ['left-out']);
 });

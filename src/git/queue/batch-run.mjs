@@ -1,4 +1,3 @@
-import { approver } from './approvals.mjs';
 import { allowLanding, askFor, stepOut } from './aside.mjs';
 import {
   candidateFor,
@@ -9,8 +8,8 @@ import {
   releaseAll,
   truncate,
 } from './batch.mjs';
-import { judge, startChecks } from './check-jobs.mjs';
-import { resetCheckWait } from './edit-entry.mjs';
+import { countTarget, judge, startChecks } from './check-jobs.mjs';
+import { resetCheckWait, stopItself } from './edit-entry.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
@@ -20,6 +19,7 @@ import { ApprovalEnded } from './landing-approval.mjs';
 import { transient } from './retry.mjs';
 import { ciReady, holdGranted } from './standing-grant.mjs';
 import { failureText } from './summary.mjs';
+import { approver } from './tally.mjs';
 import { SettingsChanged } from './terms.mjs';
 import { prepare } from './train.mjs';
 
@@ -92,7 +92,7 @@ export function failBatch({ lane, entry: e }, policy, error) {
     (policy.pauseOnRedBase && e.baseline?.some(v => v !== 'ok'))
   ) {
     // No entry fails here, so the queue itself has to say why it stopped.
-    lane.paused = true;
+    stopItself(lane);
     lane.pauseReason = reason;
     releaseAll(lane, e);
     return;
@@ -210,7 +210,9 @@ async function probe(ctx, p, work, inputs) {
     }
     batch.good = size;
     batch.goodChecks = e.checks;
+    await countTarget(ctx, lane, view);
   } catch (error) {
+    await countTarget(ctx, lane, view);
     e.baseline = view.baseline;
     if (beyondBatch(error)) {
       e.results = view.results;
@@ -308,6 +310,9 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
     Object.assign(item, {
       state: 'needs decision',
       checks: e.checks,
+      // What these checks ran, and what that means for who may approve.
+      ran: e.ran,
+      needsLook: e.needsLook,
       results: view.results,
       baseline: view.baseline,
       // The evidence is the tested commit of the batch, which contains this one.
@@ -342,7 +347,7 @@ async function decide(ctx, p, { lane, entry: e }, policy) {
  * @param {Entry} entry - Leader or single entry
  * @param {string} reason - What was observed */
 export function doubt(lane, entry, reason) {
-  lane.paused = true;
+  stopItself(lane);
   for (const item of landingUnits(lane, entry)) {
     item.state = 'unknown: verify';
     item.reason = reason;

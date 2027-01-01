@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { createGateRewriter } from '../index.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { createGateRewriter, createSecurityModule } from '../index.mjs';
 
 /**
  * A write pass that waits until the test releases it, recording the settings
@@ -68,5 +73,31 @@ describe('gate config rewriter', () => {
     writer.release();
     await second;
     assert.deepEqual(writer.passes, [1, 2]);
+  });
+
+  it('follows a change that is saved while the module starts', async context => {
+    await using t = await createTestServices();
+    const { settings } = t.services;
+    const { getAll } = settings;
+    let changed = false;
+    context.mock.method(settings, 'getAll', async () => {
+      const value = await getAll();
+
+      if (!changed) {
+        changed = true;
+        await settings.update('security', { gate: { extraDeny: ['halt'] } });
+      }
+
+      return value;
+    });
+    const module = createSecurityModule();
+    const config = { cluster: { mode: 'standalone' }, executor: {} };
+
+    await module.start?.(/** @type {any} */ ({ ...t, config }));
+    await waitUntil(async () => {
+      const text = await readFile(join(t.paths.home, 'gate.json'), 'utf8');
+      return JSON.parse(text).extraDeny.includes('halt');
+    });
+    await module.stop?.();
   });
 });

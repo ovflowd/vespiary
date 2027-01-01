@@ -60,6 +60,122 @@ so the updater will not offer the first release. Install 0.1.0 explicitly.
    If Claude Code blocks every Bash call, check for a [stale hook](security.md#recovering-a-stale-hook).
    Undrain each ready node with `vespiary nodes undrain <id>`.
 
+## Upgrade to 0.3.0
+
+Skip this section for a new installation.
+
+1. [Back up the database, master key and configuration](deployment/bare-metal.md#backups).
+2. [Move to Node.js 26](#move-to-nodejs-26) first. The version you have runs on it too.
+3. With PostgreSQL, stop every member sharing the database before starting any on 0.3.0.
+4. Read [which chat accounts are removed](#chat-accounts-are-removed).
+5. Replace old role tokens, before or after: **tokens with a role and no person stop working** and
+   get a 401, `/metrics` scrapers and other machines' CLIs included. Convert each under
+   **System → API tokens** or with `vespiary tokens convert <id>`, or make a new one
+   ([how](security.md#converting-an-old-token)). `vespiary doctor` names them.
+6. Expect to sign in once more on each browser and installed app, and reload tabs left open.
+7. With PostgreSQL, change a password of `change-me` first: 0.3.0 does not start with it.
+8. After updating, [run `vespiary install service` again](#refresh-systemd-units), and on runner
+   nodes `vespiary install runners` with the options of the first install.
+
+You can go back to 0.2.2 without restoring the backup. Keep Node.js 26, or go back to 24 with it.
+On 0.2.2:
+
+- The removed chat accounts stay removed. Restore the backup to get them back.
+- A settings section saved on 0.3.0 with a setting 0.2.2 does not know is read as its defaults.
+  Write down `dashboard.origins`, `dashboard.rpId` and `dashboard.sessionTtlHours` first: without
+  them a dashboard behind a proxy refuses sign-in, and `vespiary config set` on the server sets them
+  again. The same goes for `janitor` and for the merge queue with a local repair model set.
+- Remove `store.synchronous` and `store.cache` from `config.yaml`: 0.2.2 does not start with them.
+- Role tokens that 0.3.0 stopped work again.
+- Private chat text that 0.3.0 encrypted, older chats included, reads as
+  `[Encrypted. Update Vespiary to read this.]`.
+- **Allow orchestrator to approve** does nothing. The switch stays saved and works again after you
+  upgrade again.
+
+### Chat accounts are removed
+
+**The upgrade removes every chat account that nothing shows to be its person's own.** Chat notices
+and approvals from a removed account stop until it is linked again. To people without it, a message
+from it is a stranger's.
+
+An account stays only when the audit log shows that a link code was sent from it, one that its
+person made on the dashboard or that was made on the server, and nobody removed it since. All others
+go: ids typed on the dashboard, with the CLI or in the config file, accounts linked with another
+owner's code, and links older than the audit log keeps (`janitor.auditRetentionDays`, 365 days
+unless changed). Every link code made before the upgrade ends, and the requests still open from a
+removed account are closed.
+
+To link again:
+
+1. Sign in to the dashboard and press **Link code** on your own card under **Profile**.
+2. Send `/link <code>` from the chat account, in a private message to the bot.
+3. For somebody with no passkey, an owner makes the code under **People** and hands it over. On the
+   server, `vespiary people link-code <name>` does the same.
+
+Each person whose accounts went reads which in their dashboard notifications, and on any account
+they keep. Owners see who is affected, for 30 days.
+
+## Move to Node.js 26
+
+Vespiary 0.3.0 needs Node.js 26.13 or later. The Docker image has it, so Docker, Compose and Helm
+need nothing. Everywhere else, move to Node.js 26 before you update Vespiary. The version you have
+runs on it too.
+
+1. Drain the node with `vespiary nodes drain <id>` on the primary and wait until it runs nothing.
+2. Install Node.js 26 the way you installed Node.js 24. The **Update** button for Node.js stays
+   within the installed major version, so it cannot do this. On Debian and Ubuntu, the build from
+   nodejs.org also needs `apt-get install -y libatomic1`. If `/usr/local/bin/node` links to a
+   [release folder](#nodejs), unpack the new folder beside the old one and point the links for
+   `node`, `npm` and `npx` to it.
+3. With nvm, or if `readlink -f "$(command -v vespiary)"` names a folder of the old Node.js, that
+   folder holds Vespiary too. [Install it again](#vespiary-in-the-folder-of-the-old-nodejs) with
+   the new one.
+4. If `node` has another path now, repeat what wrote the old one down, with the options you used
+   before: `vespiary install service`, and as root `vespiary install system-updates` and the unit of
+   the [signer](deployment/bare-metal.md#commit-signing), which
+   `vespiary signer setup --print-unit --group vespiary` prints.
+5. Restart Vespiary with `sudo systemctl restart vespiary`, and `vespiary-signer` too if you have it.
+   **Updates** shows the Node.js that Vespiary runs.
+6. Update Vespiary as usual, unless step 3 did, and undrain the node.
+
+For [Coder on Azure](deployment/coder.md#upgrades), push the new template before a workspace starts
+again, and raise `node_version` if you set it. The old template installs Node.js 24 on every start.
+If its `vespiary_version` is `latest`, it also installs the new Vespiary, which does not run there.
+
+If you update on an older Node.js anyway:
+
+- The installers and `npm install --engine-strict` change nothing if the `node` on your PATH is too
+  old. They do not see which one the service starts. If only that one is old, Vespiary does not start
+  after the update.
+- A [cluster update](#cluster-update) leaves a satellite with an old Node.js as it is and says so. A
+  machine that updates itself puts the previous version back and restarts it.
+- `npm install` without `--engine-strict` only warns. While the old daemon still runs, its agents are
+  blocked. After a restart Vespiary does not start.
+
+Whenever Vespiary does not start, its log says why and its data is unchanged: install Node.js 26,
+repeat step 4 and start it again.
+
+A folder or a shell can keep an older Node.js for a project. Commands typed there need the full path
+of a newer one in front, such as `/usr/local/bin/node /usr/local/bin/vespiary queue ls`. For an MCP
+client, see [Claude Code](mcp.md#claude-code).
+
+### Vespiary in the folder of the old Node.js
+
+nvm keeps the global packages of each Node.js apart, so the new one has no `vespiary`. Install the
+new release with it, as the user you installed it with, and let the service start that copy:
+
+```sh
+nvm install 26
+nvm alias default 26
+curl -fsSLo install.sh https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh
+sh install.sh --no-init
+vespiary install service --systemd-user   # with the options you used before
+systemctl --user restart vespiary
+```
+
+Without nvm, leave out its two lines. The old copy stays in the old folder. Install agent CLIs you
+had there with npm again too.
+
 ## Where the versions come from
 
 | Component                          | Installed                                                                        | Latest                                                                                                                                             |
@@ -256,8 +372,9 @@ How a run goes:
    `system:packages` to confirm. Vespiary files an approval, `updates.system`, naming the node and
    every package with its installed and candidate version, and saves the request, which waits for
    it. Both are audited (`updates.apply`, with the packages and the approval's ref).
-2. Someone approves it on the dashboard, with [their passkey](security.md#sensitive-actions), or
-   with the CLI (`vespiary approvals approve <ref>`). Chat can only deny it. Denied, withdrawn or
+2. Someone approves it on the dashboard, with [their passkey](security.md#sensitive-actions), with
+   the CLI (`vespiary approvals approve <ref>`) or with their own
+   [token](security.md#tokens). Chat can only deny it. Denied, withdrawn or
    expired, the request closes as cancelled (`updates.cancel`). Cancelling the request withdraws the
    approval.
 3. Approved, the node is drained, unless it already was, and waits until no job runs there at all,
@@ -378,8 +495,9 @@ not there fails with the key's id: refresh the keys, upgrade Vespiary and instal
 | Vespiary on Kubernetes                            | Upgrade the Helm release using [the deployment's image pin](#upgrade-a-helm-deployment).                                                                                                                                                                                                                         |
 
 The Vespiary command follows the [manual install](../README.md#quick-start). The tarball command
-verifies the exact download before installing it and quotes shell paths. If you run npm directly,
-run `umask go-w` first so Vespiary trusts the installed hooks.
+verifies the exact download before installing it and quotes shell paths. With `--engine-strict`, npm
+changes nothing if the `node` on your PATH is too old. If you run npm directly, run `umask go-w` first so
+Vespiary trusts the installed hooks.
 
 For Compose, use the Compose files from the target release and prepare the host for
 [review isolation](deployment/docker.md#review-isolation) before running the command.
@@ -456,6 +574,23 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
    verified result the primary stops waiting. Inspect the card, node logs and doctor before
    repairing the node and starting a fresh preview. Package rollback does not revert store data.
 
+Version 0.3 [encrypts private chats](security.md#private-chats). New text is encrypted at once. What
+was written before is encrypted about 10 minutes after the start, when an automatic rollback can no
+longer happen, and in a cluster only once every running member has the new version and the same
+[master key](configuration.md#the-master-key). Backups made until then hold it in plain text.
+
+On SQLite, Vespiary then rewrites the database file once (`VACUUM`), so that no plain copy of the
+old text stays in it, also not of what was cleared or pruned before. It answers nothing while that runs, longer for a larger database, and
+needs free disk space of about twice the database's size. If that fails, as on a full disk, a log
+line says so and the next start tries again.
+
+Going back to a version without that encryption loses nothing, but it cannot read what is
+encrypted. It shows `[Encrypted. Update Vespiary to read this.]` instead, to the person and the
+orchestrator, and sends that notice in place of an answer not yet sent, which then counts as sent.
+Let answers go out before you go back. The text is readable again once you update, and what the
+older version wrote in plain text is encrypted then. An automatic rollback can also happen after
+new text was encrypted.
+
 Going back from 0.2 to 0.1 keeps people working. 0.1 knows no [groups](messaging.md#groups), so it
 gives somebody in groups of your own, or in different groups per project, only the actions they
 have in all their projects, and shows them as `observer`. It gives nobody more, except whoever is
@@ -465,8 +600,9 @@ An automatic rollback does not wait for that. What you change in 0.1 about someb
 permissions counts when you update again; everybody else is back in their groups.
 
 0.1 refuses every [token](security.md#tokens) that acts as its person, so what uses one gets a 401
-until you update again, also after an automatic rollback. For what must work in 0.1 too, keep its
-older token, or make one on the server with `vespiary tokens create --role`.
+until you update again, also after an automatic rollback. For what must work in 0.1 too, make a
+token with `vespiary tokens create --role` on the server once 0.1 runs. It stops working when you
+update to 0.3.0 again.
 
 An older version shows your dashboard conversations as one thread, with an empty bubble for each
 message you cleared. They are apart again when you update.

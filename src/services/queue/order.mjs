@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { conflict, invalid } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 
@@ -68,6 +70,10 @@ const moveTarget = (index, othersCount, to) => {
   return Math.max(0, Math.min(othersCount, targets[to]));
 };
 
+/** How often a move looks again for a moment when nobody holds a queued job. */
+const RENUMBER_TRIES = 100;
+const RENUMBER_WAIT_MS = 50;
+
 /**
  * Re-ranks a queued job inside the caller's transaction.
  *
@@ -75,7 +81,8 @@ const moveTarget = (index, othersCount, to) => {
  * @param {Row} row - The job's row
  * @param {QueueMove} to - The move
  * @param {Actor} actor - Who moved it
- * @returns {Promise<void>}
+ * @returns {Promise<number | undefined>} A priority without room between two of
+ * its jobs, which has to be renumbered first
  */
 const moveRow = async (deps, row, to, actor) => {
   const { id } = row;
@@ -90,19 +97,10 @@ const moveRow = async (deps, row, to, actor) => {
 
   const neighbour = target < index ? others[target] : others[target - 1];
   const priority = Number(neighbour?.priority ?? row.priority);
-  const first = rankAt(others, target, priority);
-  let { rank } = first;
+  const { rank, tight } = rankAt(others, target, priority);
 
-  if (first.tight) {
-    await renumber(deps, priority);
-
-    const fresh = await queuedOrder(deps);
-
-    ({ rank } = rankAt(
-      fresh.filter(item => item.id !== id),
-      target,
-      priority
-    ));
+  if (tight) {
+    return priority;
   }
 
   await deps.store.run(
@@ -120,9 +118,32 @@ const moveRow = async (deps, row, to, actor) => {
 };
 
 /**
+ * Makes room between the queued jobs of a priority.
+ *
+ * @param {QueueDeps} deps - The store and transactor
+ * @param {number} priority - The priority
+ * @returns {Promise<void>}
+ */
+const makeRoom = async (deps, priority) => {
+  for (let tries = 0; tries < RENUMBER_TRIES; tries++) {
+    const done = await deps.tx.run(() => renumber(deps, priority));
+
+    if (done) {
+      return;
+    }
+
+    // Not in step with another move that tries the same.
+    await sleep(RENUMBER_WAIT_MS * (1 + Math.random()));
+  }
+
+  throw conflict('The queue is busy, so the job was not moved. Try again');
+};
+
+/**
  * Re-ranks a queued job one step or to an end of the queue. Jumping over a
  * job of another priority takes that job's priority, so the visible order
- * always changes the way the human asked.
+ * always changes the way the human asked. Locks only that job. Two moves at once
+ * can end up with one rank, which the time they were queued then decides.
  *
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
@@ -135,19 +156,35 @@ export const move = async (deps, id, to, actor) => {
     throw invalid(`move must be one of ${QUEUE_MOVES.join(', ')}`);
   }
 
-  await deps.tx.run(async () => {
-    const row = await lockJob(deps, id);
+  /** @returns {Promise<{ tight?: number, job?: Job }>} The job once moved, or the priority to renumber first */
+  const step = () =>
+    deps.tx.run(async () => {
+      const row = await lockJob(deps, id);
 
-    if (row.state !== 'queued') {
-      throw conflict(
-        `only queued jobs can be moved (job ${id} is ${row.state})`
-      );
-    }
+      if (row.state !== 'queued') {
+        throw conflict(
+          `only queued jobs can be moved (job ${id} is ${row.state})`
+        );
+      }
 
-    await moveRow(deps, row, to, actor);
-  });
+      const tight = await moveRow(deps, row, to, actor);
 
-  return reload(deps, id);
+      if (tight !== undefined) {
+        return { tight };
+      }
+
+      const job = await reload(deps, id);
+
+      return { job };
+    });
+  let result = await step();
+
+  while (result.tight !== undefined) {
+    await makeRoom(deps, result.tight);
+    result = await step();
+  }
+
+  return /** @type {Job} */ (result.job);
 };
 
 /**
@@ -163,7 +200,7 @@ export const move = async (deps, id, to, actor) => {
 export const setPriority = async (deps, id, priority, { by, revision }) => {
   const value = parseInput(prioritySchema, priority, 'priority');
 
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (revision !== undefined && revision !== Number(row.updated_at)) {
@@ -182,7 +219,7 @@ export const setPriority = async (deps, id, priority, { by, revision }) => {
     }
 
     if (Number(row.priority) === value) {
-      return;
+      return reload(deps, id);
     }
 
     const rank = await endRank(deps, value);
@@ -199,7 +236,7 @@ export const setPriority = async (deps, id, priority, { by, revision }) => {
       previousPriority: Number(row.priority),
       by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };

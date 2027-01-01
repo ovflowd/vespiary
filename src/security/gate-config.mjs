@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { BACKUP_KEY_FILE, RESTORE_PENDING_FILE } from '#core/constants.mjs';
 import { createPaths, resolveHome } from '#core/paths.mjs';
 
 import {
@@ -72,6 +73,8 @@ export const rulesFromConfig = config => ({
 export const gateProtection = paths => ({
   protectedPaths: [
     paths.masterKey,
+    join(paths.home, BACKUP_KEY_FILE),
+    join(paths.home, RESTORE_PENDING_FILE),
     paths.db,
     paths.config,
     paths.socket,

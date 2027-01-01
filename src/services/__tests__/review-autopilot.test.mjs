@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { quoteLines } from '#core/text.mjs';
 import { refreshPulls } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
@@ -65,8 +66,8 @@ it('continues the exact branch through a restart, fixes only blockers and approv
   assert.equal(fix.mode, 'rw');
   assert.equal(fix.provider, 'claude');
   assert.ok(fix.priority > 0);
-  assert.ok(fix.prompt.includes(defect));
-  assert.ok(fix.prompt.includes(changes));
+  assert.ok(fix.prompt.includes(quoteLines(defect)));
+  assert.ok(fix.prompt.includes(quoteLines(changes)));
   assert.equal(fix.branch, work.branch);
   assert.match(fix.prompt, /npm test/);
   await finish(t, 'B1 fixed: opens job safely', { commit: next });

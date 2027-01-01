@@ -25,6 +25,15 @@ export const REST_ROUTES = {
   'POST /api/v1/accounts/:id/test': 'owner',
   'POST /api/v1/alerts/dismiss': 'operate',
   'GET /api/v1/backup': 'owner',
+  'GET /api/v1/backups': 'owner',
+  'GET /api/v1/backups/:id/file': 'owner',
+  'GET /api/v1/backups/status': 'owner',
+  'POST /api/v1/backups': 'owner',
+  'POST /api/v1/backups/:id/restore': 'owner',
+  'POST /api/v1/backups/:id/restore/credentials': 'owner',
+  'POST /api/v1/backups/key/change': 'owner',
+  'POST /api/v1/backups/key/show': 'owner',
+  'POST /api/v1/backups/upload': 'owner',
   'GET /api/v1/board': 'read@S',
   'PUT /api/v1/board': 'owner',
   'POST /api/v1/cluster/complete': 'none',
@@ -45,6 +54,9 @@ export const REST_ROUTES = {
   'GET /api/v1/cluster/tunnel/sessions': 'owner',
   'POST /api/v1/cluster/updates': 'none',
   'POST /api/v1/cluster/usage': 'none',
+  'POST /api/v1/cluster/records': 'none',
+  'POST /api/v1/cluster/copy': 'none',
+  'GET /api/v1/cluster/primary-view': 'owner',
   'POST /api/v1/cluster/waits': 'none',
   'GET /api/v1/environment': 'none',
   'GET /api/v1/executor': 'read',
@@ -164,9 +176,51 @@ export const REST_ROUTES = {
   'GET /api/v1/sources/writes/:id/files': 'read',
   'GET /api/v1/status': 'read',
   'GET /api/v1/tasks': 'read',
+  'GET /api/v1/tasks/planned': 'read',
+  'POST /api/v1/tasks/planned': {
+    needs: 'request@P',
+    body: place => ({ project: place, title: 'Planned' }),
+  },
+  // Without a Git account no issue is listed or found, which is no refusal.
+  'GET /api/v1/tasks/planned/issues': {
+    needs: 'request@P',
+    path: place => `/api/v1/tasks/planned/issues?project=${place}`,
+  },
+  'POST /api/v1/tasks/planned/issues': {
+    needs: 'request@P',
+    body: place => ({ project: place, issue: '1' }),
+  },
+  'GET /api/v1/tasks/planned/:id': 'read@P',
+  // Somebody else wrote the task of the test. Who may only post requests
+  // changes their own, which planned-tasks.test.mjs shows.
+  'PATCH /api/v1/tasks/planned/:id': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1, title: 'Changed' }),
+  },
+  'POST /api/v1/tasks/planned/:id/move': {
+    needs: 'steer@P',
+    body: () => ({ to: 'top' }),
+  },
+  'GET /api/v1/tasks/planned/:id/start': 'steer@P',
+  'POST /api/v1/tasks/planned/:id/start': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1 }),
+  },
+  // These take `queue` too, which every group that holds `steer` has.
+  'GET /api/v1/tasks/planned/:id/jobs': 'steer@P',
+  'POST /api/v1/tasks/planned/:id/jobs': {
+    needs: 'steer@P',
+    body: (_, ids) => ({ job: ids.job }),
+  },
+  // The job is not linked, which is answered only to who may unlink.
+  'DELETE /api/v1/tasks/planned/:id/jobs/:jobId': {
+    needs: 'steer@P',
+    path: (_, ids) => `/api/v1/tasks/planned/${ids.task}/jobs/${ids.job}`,
+  },
   'GET /api/v1/tokens': 'read',
   'POST /api/v1/tokens': 'read',
   'DELETE /api/v1/tokens/:id': 'read',
+  'POST /api/v1/tokens/:id/convert': 'owner',
   'GET /api/v1/updates': 'read',
   'POST /api/v1/updates/apply': 'owner',
   'POST /api/v1/updates/check': {
@@ -178,11 +232,14 @@ export const REST_ROUTES = {
   'DELETE /api/v1/updates/requests/:id': 'owner',
   'GET /api/v1/usage': 'read',
   'GET /api/v1/usage/limits': 'read',
+  'GET /alerts': 'public',
   'GET /approvals/:ref': 'public',
   'GET /assets/:digest/*': 'public',
   'GET /healthz': 'public',
   'GET /integrations/git': 'public',
   'GET /jobs/:id': 'public',
+  'GET /requests': 'public',
+  'GET /requests/:id': 'public',
   'DELETE /mcp': 'public',
   'GET /mcp': 'public',
   'POST /mcp': 'read',

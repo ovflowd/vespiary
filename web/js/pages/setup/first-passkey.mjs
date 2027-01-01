@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons/submit-button.mjs';
-import { Fieldset } from '../../components/fields/fieldset.mjs';
 import { FormActions } from '../../components/fields/form-actions.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { FormError } from '../../components/ui/form-error.mjs';
-import { platformLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { identityPlaceholder, isPhonePlatform } from '../../lib/identities.mjs';
 import { focusPageTitle } from '../../lib/page-focus.mjs';
 import { navigate } from '../../lib/router.mjs';
 import {
@@ -30,66 +27,19 @@ import { SetupFrame } from './frame.mjs';
 /**
  * @typedef {object} SetupCheck
  * @property {{ id: string, name: string }[]} owners - The owners there are
- * @property {string[]} platforms - Platforms with a chat channel
  */
 
 /** The select's value for an owner who is not listed yet. */
 const NEW_OWNER = '';
 /**
- * The owner's chat identity, on a platform that has a channel: optional, and
- * left out when no channel is set up yet.
- *
- * @param
- * {{ platforms: string[], platform: string, setPlatform: (id: string) => void, id: string, setId: (id: string) => void, error?: string }}
- * props - The platforms with a channel, the one picked, the id typed, their
- * setters and the inline error
- * @returns {Markup} The fields, or a note
- */
-const ChatIdentity = ({
-  platforms,
-  platform,
-  setPlatform,
-  id,
-  setId,
-  error,
-}) => {
-  if (platforms.length === 0) {
-    return html`<p class="muted small">
-      Once a chat channel is set up, link your chat account from the People page
-      with a link code.
-    </p>`;
-  }
-
-  return html`<${Fieldset} legend="Your chat account (optional)">
-    <${SelectField}
-      label="Platform"
-      value=${platform}
-      onChange=${setPlatform}
-      options=${platforms.map(item => ({ value: item, label: platformLabel(item) }))}
-    />
-    <${TextField}
-      label=${isPhonePlatform(platform) ? 'Your number there' : 'Your user ID there'}
-      value=${id}
-      onInput=${setId}
-      placeholder=${identityPlaceholder(platform)}
-      error=${error}
-      hint="Lets Vespiary recognize your messages. You can leave it empty and link your account from the People page later."
-    />
-  <//>`;
-};
-
-/**
  * @typedef {object} OwnerDraft
  * @property {string} who - An owner's id, or empty for a new one
  * @property {string} name - A new owner's name
- * @property {string} platform - The platform of their chat account
- * @property {string} platformId - Their id there, if given
  * @property {string} label - The passkey's name
  */
 
 /**
- * Who the owner is: one of the owners there are, or a new one with a name and
- * maybe a chat account.
+ * Who the owner is: one of the owners there are, or a new one with a name.
  *
  * @param
  * {{ check: SetupCheck, draft: OwnerDraft, set: (key: keyof OwnerDraft) => (value: string) => void, errors: Record<string, string> }}
@@ -112,45 +62,26 @@ const OwnerFields = ({ check, draft, set, errors }) =>
   ${
     draft.who === NEW_OWNER
       ? html`<${TextField}
-            label="Your name"
-            value=${draft.name}
-            onInput=${set('name')}
-            required=${true}
-            autocomplete="name"
-            error=${errors['person.name'] ?? errors.person}
-            hint="You are added to People as the owner."
-          />
-          <${ChatIdentity}
-            platforms=${check.platforms}
-            platform=${draft.platform}
-            setPlatform=${set('platform')}
-            id=${draft.platformId}
-            setId=${set('platformId')}
-            error=${errors[`person.identities.${draft.platform}.0`]}
-          />`
+          label="Your name"
+          value=${draft.name}
+          onInput=${set('name')}
+          required=${true}
+          autocomplete="name"
+          error=${errors['person.name'] ?? errors.person}
+          hint="You are added to People as the owner. Link your chat account later, from your profile."
+        />`
       : null
   }`;
 
 /**
  * What the passkey's registration says about its owner: an owner's id, or
- * the new owner with their chat account if given.
+ * the new owner.
  *
  * @param {OwnerDraft} draft - The form's values
- * @returns {string | { name: string, identities: Record<string, string[]> }}
- * The owner
+ * @returns {string | { name: string }} The owner
  */
-const ownerOf = draft => {
-  if (draft.who !== NEW_OWNER) {
-    return draft.who;
-  }
-
-  const id = draft.platformId.trim();
-
-  return {
-    name: draft.name.trim(),
-    identities: draft.platform && id ? { [draft.platform]: [id] } : {},
-  };
-};
+const ownerOf = draft =>
+  draft.who === NEW_OWNER ? { name: draft.name.trim() } : draft.who;
 
 /**
  * Who the owner is, the passkey's name, and the passkey itself.
@@ -164,8 +95,6 @@ const OwnerStep = ({ code, check, onBack }) => {
   const initial = {
     who: check.owners[0]?.id ?? NEW_OWNER,
     name: '',
-    platform: check.platforms[0] ?? '',
-    platformId: '',
     label: deviceLabel(),
   };
   const edits = useDraftForm({

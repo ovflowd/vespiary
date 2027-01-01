@@ -11,6 +11,7 @@ import { CpuFields } from '../../components/forms/cpu-fields.mjs';
 import { FOLDER_TRUST } from '../../components/forms/project-form.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
+import { Notice } from '../../components/notice.mjs';
 import { FormError } from '../../components/ui/form-error.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
@@ -19,7 +20,7 @@ import { html } from '../../lib/html.mjs';
 import { isFileProject, kindLabel } from '../../lib/project-sources.mjs';
 import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ProjectPolicies } from '../settings/merge-project.mjs';
+import { ProjectPolicies, ruleProps } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { saveProject, useProjectDraft } from './project-draft.mjs';
 import { EditAccountField } from './project-git.mjs';
@@ -239,7 +240,7 @@ export const EditProject = ({
         checked=${draft.pushBranches}
         onChange=${set('pushBranches')}
       />
-      ${project.ci && html`<${CiSettings} form=${form} value=${{ ...project.ci.settings, ...draft.preferences.ci }} onChange=${(/** @type {any} */ ci) => set('preferences')({ ...draft.preferences, ci })} />`}
+      ${project.ci && html`<${CiPane} project=${project} form=${form} />`}
       ${panes}
       <${DraftStatus} form=${form} />
       <${FormError}
@@ -255,6 +256,30 @@ export const EditProject = ({
       />
     <//>
   </form>`;
+};
+
+/** What is watched on GitHub, and whether Vespiary repairs it.
+ * @param {{project:any,form:ReturnType<typeof useProjectDraft>}} props - GitHub project and its draft
+ * @returns {Markup} The fields */
+const CiPane = ({ project, form }) => {
+  const { preferences } = form.values;
+  /** @param {Record<string,unknown>} changed - New overrides
+   * @returns {void} */
+  const change = changed =>
+    form.set('preferences')({ ...preferences, ...changed });
+  return html`<${CiSettings}
+      form=${form}
+      value=${{ ...project.ci.settings, ...preferences.ci }}
+      onChange=${(/** @type {any} */ ci) => change({ ci })}
+    />
+    <${Locked} locked=${!isAdmin()}
+      ><${CheckField}
+        label="Repair CI without being asked"
+        checked=${preferences.ciRepair?.enabled === true}
+        hint="When a step turns red after landing, Vespiary finds out why and repairs broken code, up to 16 jobs a day. A person approves a repair that changes what CI runs."
+        onChange=${(/** @type {boolean} */ enabled) => change({ ciRepair: { enabled } })}
+    /><//>
+    ${preferences.ciRepair?.enabled && project.ci.repairsWait && html`<${Notice} tone="warn"><p>${project.ci.repairsWait}.</p><//>`}`;
 };
 
 /**
@@ -277,8 +302,7 @@ function useProjectPolicies(project, form) {
       draftForm=${form}
       patch=${draft.mergeQueue ?? {}}
       edit=${set('mergeQueue')}
-      rules=${draft.rules}
-      editRules=${set('rules')}
+      ...${ruleProps(form)}
       onInvalid=${setQueueError}
       git=${{ value: draft.policy, onInput: set('policy'), onInvalid: setGitError }}
     />`;

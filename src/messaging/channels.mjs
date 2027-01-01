@@ -1,5 +1,6 @@
 import { notFound } from '#core/errors.mjs';
 import { withTimeout } from '#core/schedule.mjs';
+import { untilStoreAnswers } from '#store/until-answers.mjs';
 
 import {
   channelDisabled,
@@ -117,15 +118,18 @@ export class ChannelSet {
   /**
    * Runs channel changes one at a time: settings changes, `connect` and the
    * supervisor all go through here. The starts they make go on in the
-   * background.
+   * background. While the database is away, one waits for it.
    *
-   * @param {() => Promise<void>} task - The work
+   * @param {() => Promise<void>} task - The work, which may run more than once
    * @param {string} failure - Logged when it fails
    * @returns {Promise<void>}
    */
   serialized(task, failure) {
-    this.#tail = runAfter(this.#tail, task, error =>
-      this.#deps.log.error({ err: error }, failure)
+    const { log, running: wanted } = this.#deps;
+    this.#tail = runAfter(
+      this.#tail,
+      () => untilStoreAnswers(task, { log, failure, wanted }),
+      error => log.error({ err: error }, failure)
     );
 
     return this.#tail;

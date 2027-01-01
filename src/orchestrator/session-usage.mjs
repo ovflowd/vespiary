@@ -26,22 +26,24 @@ export const SessionUsage = class SessionUsage extends SessionEvents {
    * Blames the account a turn failed on: cooled down until the reset on a
    * usage limit, else its last error.
    *
-   * @param {string} accountId - The account
+   * @param {{ id: string, held?: string | null }} account - The account, and
+   * the credential the turn had, by fingerprint
    * @param {string} error - The error
    * @param {UsageLimit | null} limit - The usage limit it is, if any
    * @param {AccountFailure} [failure] - What kind
    * of error it is, unless its text tells
    * @returns {Promise<void>}
    */
-  async blameAccount(accountId, error, limit, failure) {
+  async blameAccount({ id, held }, error, limit, failure) {
     const { accounts } = this.services;
     if (limit) {
-      await accounts.setCooldown(accountId, {
+      await accounts.setCooldown(id, {
         until: cooldownUntil(limit, this.clock.now()),
         error,
+        held,
       });
     } else {
-      await accounts.setError(accountId, error, failure);
+      await accounts.setError(id, error, { failure, held });
     }
   }
 

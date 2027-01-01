@@ -304,6 +304,9 @@ export const clearInstructions = async (root, cwd) => {
       const isFolder = entry.isDirectory();
       if (
         loaded(name, basename(dir)) ||
+        // They hide files from search tools.
+        own === '.ignore' ||
+        own === '.rgignore' ||
         (PARENTS.has(own) && !isFolder) ||
         (searched && (own === '.git' || (name === 'HEAD' && !isFolder)))
       ) {

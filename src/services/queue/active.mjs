@@ -1,13 +1,14 @@
 import { conflict } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
-import { OFFLINE_GIT } from '#executor/constants.mjs';
-import { git, gitEnvironmentFrom } from '#executor/git.mjs';
+import { gitEnvironmentFrom } from '#executor/git.mjs';
+import { withCopy } from '#executor/verified-repo.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
-import { publishedJob } from '../ci.mjs';
+import { recordFailures, recordLost } from '../check-history.mjs';
+import { publishedJob } from '../ci-receipt.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
@@ -21,7 +22,14 @@ import { nodeNames } from './job-node.mjs';
 import { recordMemory } from './memory.mjs';
 import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
-import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
+import {
+  assertHolder,
+  jobSubject,
+  lockJob,
+  lockSeriesJob,
+  reload,
+  revokeJobTokens,
+} from './rows.mjs';
 
 /** @import { launchLimits } from '#executor/controls.mjs' */
 /** @import { output } from 'zod' */
@@ -82,7 +90,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
   const { store, tx, clock, leaseTtlMs } = deps;
   const { pid = null, branch = null } = info;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
@@ -135,9 +143,9 @@ export const markRunning = async (deps, id, token, info = {}) => {
         limits: info.limits,
       });
     }
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -194,12 +202,20 @@ async function recoverReviewFiles({ store, paths }, id, token, result) {
     return;
   }
   const { reviewBase, reviewCommit } = fromJson(row.metadata, {});
-  if (reviewCommit !== baseCommit) {
+  if (reviewCommit !== baseCommit || !sha.safeParse(reviewBase).success) {
     return;
   }
-  const cwd = row.source_kind === 'path' ? row.source : paths.repo(row.name);
-  const env = { ...gitEnvironmentFrom(process.env), ...OFFLINE_GIT };
-  return reviewPaths(reviewBase, reviewCommit, args => git(args, { cwd, env }));
+  const repoDir =
+    row.source_kind === 'path' ? row.source : paths.repo(row.name);
+  const at = {
+    repoDir,
+    env: gitEnvironmentFrom(process.env),
+    home: paths.home,
+  };
+  // A copy of the daemon's, where each id is that of its content.
+  return withCopy(at, [String(reviewBase), reviewCommit], run =>
+    reviewPaths(reviewBase, reviewCommit, run)
+  ).catch(() => undefined);
 }
 
 /**
@@ -234,18 +250,22 @@ const pushNote = (push, node) => {
 export const complete = async (deps, id, token, result = {}) => {
   const reviewFiles = await recoverReviewFiles(deps, id, token, result);
 
-  await deps.tx.run(async () => {
-    const row = await lockJob(deps, id);
+  const job = await deps.tx.run(async () => {
+    const row = await lockSeriesJob(deps, id);
 
     assertHolder(row, token);
     await startUsage(deps, row, result.attempt);
 
     const now = deps.clock.now();
-    const fields = await publishedJob(deps, row, result.metadata ?? {});
-    const { issueText, checkedOutBase, ...rest } = fields;
+    const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
+    // Evidence of this attempt alone, which `publishedJob` reads.
+    delete rest.replacedCommit;
     const input = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, round, ...push } = completionOutcome(row, input);
-    await fileKnownChecks(deps, row, metadata.checkRuns);
+    await recordChecks(deps, row, metadata);
+
+    // After the checks, as its insert shares the project lock they take alone.
+    await publishedJob(deps, row, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     const completed = { ...result, metadata, round };
     await onCompletion(deps, { ...row, branch }, completed, now);
@@ -277,6 +297,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     await stageFinish(deps, { ...toJob(row), metadata }, issueText);
     await closeObsolete(deps, id);
+    await revokeJobTokens(deps, id);
     const node = await deps.store.get('SELECT name FROM nodes WHERE id = ?', [
       row.lease_node,
     ]);
@@ -287,9 +308,9 @@ export const complete = async (deps, id, token, result = {}) => {
       title: row.title,
       ...pushNote(push, node?.name),
     });
-  });
 
-  const job = await reload(deps, id);
+    return reload(deps, id);
+  });
   const summary = result.resultText || result.resultSummary || '';
   void suggestMemories(deps, job, summary);
   void drainIssues(deps, id);
@@ -307,7 +328,7 @@ export const complete = async (deps, id, token, result = {}) => {
  * @returns {Promise<Job>} The job
  */
 export const fail = async (deps, id, token, failure) => {
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
@@ -317,7 +338,15 @@ export const fail = async (deps, id, token, failure) => {
     if (kind) {
       await storeFailureKind(deps, row, kind, retry);
     }
-    await fileKnownChecks(deps, row, failure.checkRuns);
+    const evidence = failure.checkRuns;
+    const runs = await fileKnownChecks(deps, row, evidence);
+    // Its insert shares a lock on the project that the calls above want alone.
+    await recordFailures(deps, row, {
+      evidence,
+      runs,
+      kind,
+      failed: true,
+    });
     await applyFailure(deps, row, {
       error: failure.error,
       checkRuns: failure.checkRuns,
@@ -330,27 +359,38 @@ export const fail = async (deps, id, token, failure) => {
       exitCode: failure.exitCode,
       baseMoved: failure.baseMoved,
       modelRejected: failure.modelRejected,
-      usageLimited: failure.usageLimited,
+      ...waitOf(kind, failure.usageLimited),
       guardToken: token,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
- * Requeues (or parks) every leased or running job whose lease expired: its
- * node crashed or lost contact. Safe to call from every node at any time.
+ * A node sends a full disk as a wait that costs no attempt, which every release
+ * of the primary takes. This one counts such retries on their own.
+ *
+ * @param {string | undefined} kind - What ended the job
+ * @param {JobFailure['usageLimited']} usageLimited - The wait it asks for
+ * @returns {{ diskFull?: true, usageLimited?: JobFailure['usageLimited'] }}
+ * Which of the two it is
+ */
+const waitOf = (kind, usageLimited) =>
+  kind === 'disk' && usageLimited ? { diskFull: true } : { usageLimited };
+
+/**
+ * Take the leases back in one transaction.
  *
  * @param {QueueDeps} deps - The store, transactor, clock and backoff
- * @returns {Promise<{ requeued: string[], parked: string[] }>} The jobs
- * reclaimed, by outcome
+ * @returns {Promise<{ requeued: string[], parked: string[], lost: Row[] }>} The
+ * jobs reclaimed, by outcome, and as their nodes held them
  */
-export const reclaimExpired = deps =>
+const reclaimLeases = deps =>
   deps.tx.run(async () => {
     // Give satellites a full period to reconnect after a primary restart.
     if (deps.clock.now() - deps.startedAt < deps.leaseTtlMs) {
-      return { requeued: [], parked: [] };
+      return { requeued: [], parked: [], lost: [] };
     }
     const skipLocked =
       deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
@@ -379,8 +419,22 @@ export const reclaimExpired = deps =>
       reclaimed[outcome === 'parked' ? 'parked' : 'requeued'].push(row.id);
     }
 
-    return reclaimed;
+    return { ...reclaimed, lost: rows };
   });
+
+/**
+ * Requeues (or parks) every leased or running job whose lease expired: its
+ * node crashed or lost contact. Safe to call from every node at any time.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and backoff
+ * @returns {Promise<{ requeued: string[], parked: string[] }>} The jobs
+ * reclaimed, by outcome
+ */
+export const reclaimExpired = async deps => {
+  const { lost, ...reclaimed } = await reclaimLeases(deps);
+  await recordLost(deps, lost);
+  return reclaimed;
+};
 
 /**
  * Stage issue delivery alongside successful write-mode completion.
@@ -410,4 +464,15 @@ async function drainIssues(deps, id) {
   } catch {
     deps.log.warn({ jobId: id }, 'Will retry pending issue outcome');
   }
+}
+
+/** @param {QueueDeps} deps - Primary
+ * @param {Row} row - Locked job
+ * @param {Row} metadata - Stored job evidence */
+async function recordChecks(deps, row, metadata) {
+  const { checkRuns: evidence, baseCommit: tested } = metadata;
+  const { mergeReport: verdicts } = metadata;
+  const runs = await fileKnownChecks(deps, row, evidence);
+  // Last, for the same reason as in `fail`.
+  await recordFailures(deps, row, { evidence, runs, tested, verdicts });
 }

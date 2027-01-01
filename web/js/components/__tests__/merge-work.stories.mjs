@@ -547,7 +547,7 @@ export const StandingApproval = {
     try {
       await ask('Cancel');
       await expect(post).not.toHaveBeenCalled();
-      await ask('Confirm with passkey');
+      await ask('Start approval');
       await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
       await expect(post.mock.calls[0][1]).toMatchObject({
         action: 'grant',

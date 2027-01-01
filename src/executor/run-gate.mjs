@@ -13,7 +13,9 @@ import { cutStart, cutText } from '#core/text.mjs';
 import { correctedFence } from '#src/review/contract.mjs';
 import { summarizeGateFailure } from '#web/lib/gate-failure.mjs';
 
-import { changedFiles, checkCommand } from './check-command.mjs';
+import { authorSkips } from './author-plan.mjs';
+import { changedFiles, checkCommand, checkOutcome } from './check-command.mjs';
+import { withResolutionsStaged } from './check-index.mjs';
 import {
   correctedReport,
   repairEvidence,
@@ -128,10 +130,11 @@ const describeFailed = (run, command, outcome, { tail, cut }) => {
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
+ * @param {number} gateRound - Candidate check round
  * @returns {Promise<{ error: string; feedback: string; summary: string; judgment?:boolean; stop?:boolean } | null>}
  * The first failed check's evidence, or null when all checks pass.
  */
-const checkGate = async (run, supervisor, io) => {
+const checkGate = async (run, supervisor, io, gateRound) => {
   const gate = run.spec.gate;
   if (!gate) {
     return null;
@@ -142,9 +145,10 @@ const checkGate = async (run, supervisor, io) => {
     run.spec.timeoutMs
   );
   try {
-    const ctx = { run, supervisor, output: io.output };
+    const ctx = { run, supervisor, output: io.output, gateRound };
     const decisions = [];
-    for (const [index, argv] of gate.commands.entries()) {
+    const commands = await authorSkips(ctx, io.collector.result().finalText);
+    for (const [index, argv] of commands) {
       const attempt = await checkCommand(ctx, index);
       const { record, exit: result, known } = attempt;
       if (known.length && record.state !== 'blocked') {
@@ -241,8 +245,11 @@ export async function finishGate(run, supervisor, io, runAgent) {
     return first;
   }
   let { exit } = first;
-  while (canCheck(exit, io, supervisor)) {
-    const check = await checkGate(run, supervisor, io);
+  for (let round = 1; canCheck(exit, io, supervisor); round++) {
+    const check = await withResolutionsStaged(
+      { run, supervisor, output: io.output },
+      () => checkGate(run, supervisor, io, round)
+    );
     let failure = check;
     if (!failure) {
       failure = await checkHooks(run, supervisor, io);
@@ -373,18 +380,6 @@ function canCheck(exit, io, supervisor) {
     !io.collector.result().isError &&
     supervisor.reason === 'exit'
   );
-}
-
-/** @param {CheckRun} record - Check evidence
- * @param {ChildExit} result - Process outcome
- * @param {Supervisor} supervisor - Run controls
- * @returns {string} Reason for the failure */
-function checkOutcome(record, result, supervisor) {
-  return record.state === 'blocked'
-    ? 'new failure or incomplete test report'
-    : String(
-        result.spawnError ?? result.code ?? result.signal ?? supervisor.reason
-      );
 }
 
 /**

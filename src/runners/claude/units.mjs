@@ -37,7 +37,7 @@ export const hardening = manifest => [
   'ProtectKernelModules=yes',
   'ProtectControlGroups=yes',
   'LockPersonality=yes',
-  `InaccessiblePaths=-${manifest.vespiaryHome} -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml`,
+  `InaccessiblePaths=-${manifest.vespiaryHome} -/run/vespiary-agent -/run/vespiary-signer -/run/postgresql -/etc/vespiary/bootstrap.yaml`,
 ];
 
 /**

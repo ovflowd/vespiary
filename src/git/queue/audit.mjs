@@ -4,6 +4,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 
 import { resolveApproval } from './alerts.mjs';
 import { releaseAll } from './batch.mjs';
+import { countChecks } from './check-jobs.mjs';
 import { saveLane } from './state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
@@ -61,6 +62,15 @@ export async function saveOutcome(ctx, old, lane, outcome) {
       await ctx.services.ci.landed(lane.project, lane.base);
     }
   });
+  // The landing is saved, so nothing that fails here may look like a failed one.
+  const landed = entries.filter(e => e.state === 'landed');
+  const commits = landed.flatMap(e => e.candidate ?? []);
+  await countChecks(
+    ctx,
+    lane,
+    commits,
+    landed.flatMap(e => e.checks ?? [])
+  );
   return records.map(item => item.key);
 }
 

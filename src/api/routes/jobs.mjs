@@ -216,6 +216,39 @@ const deleteJobs = async (ctx, request) => {
 };
 
 /**
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - Who asks
+ * @param {Job} job - The job
+ * @returns {Promise<Record<string, unknown>>} Why it has not started, as far
+ * as they may know it
+ */
+const whyQueued = async (ctx, auth, job) => {
+  if (job.state !== 'queued') {
+    return {};
+  }
+
+  const waitsForLanding = await ctx.services.queue.landingWait(job.id);
+
+  if (waitsForLanding || auth.role !== 'admin') {
+    return { waitsForLanding };
+  }
+
+  const { reason, until } = await ctx.services.accounts.resolve(job.provider, {
+    pinned: job.accountId,
+    accountFailover: job.metadata.accountFailover === true,
+  });
+
+  if (reason) {
+    return { accountHold: reason, accountHoldUntil: until };
+  }
+
+  const nodes = await ctx.services.nodes.list();
+  const hold = await ctx.services.queue.jobHold(job.id, nodes);
+
+  return hold ? { accountHold: hold } : {};
+};
+
+/**
  * A job by id; a job's own token may read it too.
  *
  * @param {RouteContext} ctx - The route context
@@ -239,23 +272,7 @@ const getJob = async (ctx, request) => {
     };
   }
   const stack = await ctx.services.jobs.tree(job);
-  let accountHold;
-  let accountHoldUntil;
-  if (auth.role === 'admin' && job.state === 'queued') {
-    const { reason, until } = await ctx.services.accounts.resolve(
-      job.provider,
-      {
-        pinned: job.accountId,
-        accountFailover: job.metadata.accountFailover === true,
-      }
-    );
-    accountHold = reason;
-    accountHoldUntil = until;
-    if (!accountHold) {
-      const nodes = await ctx.services.nodes.list();
-      accountHold = await ctx.services.queue.jobHold(id, nodes);
-    }
-  }
+  const waiting = await whyQueued(ctx, auth, job);
   let queueTarget;
   if (
     job.state === 'succeeded' &&
@@ -274,7 +291,7 @@ const getJob = async (ctx, request) => {
     ...decorated,
     queueTarget,
     resultSummary,
-    ...(accountHold && { accountHold, accountHoldUntil }),
+    ...waiting,
     stack,
     resources,
     ...(catalog ? { catalog } : {}),
@@ -425,18 +442,21 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/jobs/:id/output',
+    config: { sessionProof: 'view' },
     preHandler: ownJob,
     handler: readJobFile('output'),
   },
   {
     method: 'GET',
     url: '/jobs/:id/log',
+    config: { sessionProof: 'view' },
     preHandler: ownJob,
     handler: readJobFile('log'),
   },
   {
     method: 'GET',
     url: '/jobs/:id/setup',
+    config: { sessionProof: 'view' },
     preHandler: ownJob,
     handler: readJobFile('setup'),
   },

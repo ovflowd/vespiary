@@ -15,6 +15,11 @@ import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
 import { resolveHome } from '#core/paths.mjs';
+import { leftBehind } from '#store/left-behind.mjs';
+import {
+  placeholderPassword,
+  storeExposure,
+} from '#store/postgres-exposure.mjs';
 
 import { SERVICE_KINDS } from '../constants.mjs';
 
@@ -192,20 +197,40 @@ export const mergedConfig = async (existing, input, home) => {
 /**
  * Writes config.yaml only once the merged result loads (schema and
  * cross-field rules), so a rejected flag combination is never persisted and
- * merged back into every later run.
+ * merged back into every later run. A new installation may not start with a
+ * database that others on the way can read.
  *
  * @param {string} configFile - The config file
  * @param {Record<string, unknown>} config - The merged config
- * @param {{ env: NodeJS.ProcessEnv, home: string }} options - The environment
- * and data directory to load it with
+ * @param {{ env: NodeJS.ProcessEnv, home: string, created?: boolean }} options
+ * - The environment and data directory to load it with, and whether there was
+ * no config before
  * @returns {Promise<void>}
  */
-export const writeCheckedConfig = async (configFile, config, { env, home }) => {
+export const writeCheckedConfig = async (
+  configFile,
+  config,
+  { env, home, created = false }
+) => {
   const staged = join(dirname(configFile), `.${basename(configFile)}.init`);
 
   try {
     await writeBootstrapConfig(staged, config);
-    await loadBootstrapConfig({ env, configFile: staged, home });
+    const { store } = await loadBootstrapConfig({
+      env,
+      configFile: staged,
+      home,
+    });
+    let refused =
+      placeholderPassword(store) || (created && storeExposure(store));
+
+    if (!refused) {
+      refused = await leftBehind(store, home);
+    }
+
+    if (refused) {
+      throw invalid(refused);
+    }
   } finally {
     await rm(staged, { force: true });
   }

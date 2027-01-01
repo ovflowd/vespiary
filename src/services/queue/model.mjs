@@ -13,9 +13,11 @@ import { accountFields, changeAccount } from './account.mjs';
 import {
   resetProviderWait,
   accountEdit,
+  byPerson,
   schedulingMetadata,
 } from './metadata.mjs';
 import { validatePin } from './pin.mjs';
+import { noteRetarget } from './review-retarget.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -429,7 +431,7 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     input,
     'model'
   );
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
     assertRevision(row, actor.revision);
     const provider = patch.provider ?? row.provider;
@@ -445,6 +447,15 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     });
     const { model, effort: level, targets } = edit;
     const available = resetProviderWait(row, metadata, provider);
+    if (byPerson({ by, principal: actor.principal })) {
+      metadata.providerChosen = true;
+    }
+    noteRetarget(row, metadata, {
+      provider,
+      model,
+      effort: level,
+      node_targets: targets,
+    });
     await deps.store.run(
       'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [
@@ -466,8 +477,9 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
       model,
       by,
     });
+
+    return reload(deps, id);
   });
-  return reload(deps, id);
 };
 
 /**

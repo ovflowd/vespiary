@@ -1,6 +1,7 @@
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -276,6 +277,44 @@ describe('job workspaces', () => {
       manager.prepare(job('j_plain3', checks), project(folder)),
       { name: 'PermanentJobError', message: /not a git repository: checks/ }
     );
+  });
+
+  it('says of a check job what it tests, whatever the id of the commit', async t => {
+    const { source, manager } = await setup(t);
+    let jobs = 0;
+    /** @param {object} [fields] - What the job is
+     * @returns {Promise<{sha:string,content:string|undefined}>} The commit at the tip, and what the job says of it */
+    const tested = async (fields = { createdBy: 'merge-queue' }) => {
+      const sha = git(source, ['rev-parse', 'HEAD']);
+      const task = job(`j_content${jobs++}`, {
+        mode: 'ro',
+        baseRef: sha,
+        metadata: { checks: [['true']] },
+        ...fields,
+      });
+      const workspace = await manager.prepare(task, project(source));
+      return { sha, content: workspace.testedContent };
+    };
+    const amend = (/** @type {string[]} */ ...args) =>
+      git(source, ['commit', '--amend', '--quiet', ...args]);
+    const first = await tested();
+    const tree = git(source, ['rev-parse', 'HEAD^{tree}']);
+    assert.equal(
+      first.content,
+      hash('sha256', JSON.stringify([[`tree ${tree}`], 'init\n']))
+    );
+    amend('--no-edit', '--date=2001-01-01T00:00:00Z');
+    const again = await tested();
+    assert.notEqual(again.sha, first.sha);
+    assert.equal(again.content, first.content, 'other dates alone');
+    amend('-m', 'another title');
+    const renamed = await tested();
+    assert.notEqual(renamed.content, first.content);
+    git(source, ['commit', '--allow-empty', '--quiet', '-m', 'another title']);
+    const later = await tested();
+    assert.notEqual(later.content, renamed.content, 'another parent');
+    const other = await tested({ createdBy: 'person:a' });
+    assert.equal(other.content, undefined, 'only a check job of the queue');
   });
 
   it('picks another job branch when a `vespiary` branch blocks the default one', async t => {

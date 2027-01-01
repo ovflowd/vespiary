@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { visibleProject } from '#api/auth/scope/visibility.mjs';
-import { forbidden, notFound } from '#core/errors.mjs';
+import { conflict, forbidden, notFound } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { ISSUE_REQUESTS_NAMESPACE } from '#services/constants.mjs';
 import {
@@ -54,6 +54,22 @@ const writeProject = async (call, args) => {
   }
   assertIssueWrites(project);
   return { project, sender };
+};
+
+/**
+ * The project of an approved write as it is now: the approval can take an hour,
+ * and an owner can turn writes off or change the repository meanwhile.
+ * @param {ToolCall} call - Authenticated caller
+ * @param {Project} asked - The project the approval names
+ * @returns {Promise<Project>} The current project
+ */
+const approvedProject = async (call, asked) => {
+  const project = await visibleProject(call.services, call.auth, asked.id);
+  assertIssueWrites(project);
+  if (project.source !== asked.source) {
+    throw conflict('The project has another repository now, ask again');
+  }
+  return project;
 };
 
 /**
@@ -228,8 +244,9 @@ export const issueTools = [
            * @returns {Promise<ToolResult>} The provider outcome for the approved comment.
            */
           async act() {
+            const current = await approvedProject(call, project);
             const data = await call.services.issues.write(
-              project,
+              current,
               { key: args.number, change: { ...change, approved: true } },
               writerOf(call)
             );
@@ -278,8 +295,9 @@ export const issueTools = [
          * @returns {Promise<ToolResult>} The provider outcome for the approved update.
          */
         async act() {
+          const current = await approvedProject(call, project);
           const data = await call.services.issues.write(
-            project,
+            current,
             { key: args.number, change: args.patch },
             writerOf(call)
           );

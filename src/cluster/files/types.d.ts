@@ -118,7 +118,10 @@ export interface ShareState {
   deny: string[];
   limits: FilesConfig['limits'];
   budget: { day: number; bytes: number };
-  commits: Map<string, { at: number; result: Record<string, unknown> }>;
+  commits: Map<
+    string,
+    { at: number; result: Promise<Record<string, unknown>> }
+  >;
   /**
    * Fetches waiting for, or allowed by, the person on the node. Kept in the
    * daemon's memory only: a file would be one a job running as the daemon's
@@ -169,6 +172,8 @@ export interface QueuedDrop {
   sha256: string;
   /** Who asked for it: checked again, and audited, when it is delivered. */
   by: Requester;
+  /** Who sent the file in the dashboard chat: it goes when they are removed. */
+  uploader?: string | null;
   /** The member that holds its bytes: the only one that sends it. */
   member: string;
   queuedAt: number;

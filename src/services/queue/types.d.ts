@@ -1,5 +1,14 @@
 import type { FailureKind } from '../models.d.ts';
 
+/** One answer a job waits for before it may run. */
+export interface JobWait {
+  kind: string;
+  id: string;
+  ref?: string;
+  state?: string;
+  since: number;
+}
+
 export interface LeaseRequest {
   nodeId: string;
   capacity?: number | null;
@@ -20,6 +29,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  /** Ids of projects whose clone the node found damaged: it takes none. */
+  heldProjects?: string[];
   signedOut?: string[];
   /** A satellite's account targets, kept to explain the jobs it refuses. */
   pendingTerms?: string[];

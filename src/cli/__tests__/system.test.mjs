@@ -159,7 +159,10 @@ describe('systemd unit', () => {
     const withSocket = renderUnit({ ...options, socket: true });
     assert.match(withSocket, /^Requires=vespiary\.socket$/m);
     assert.match(withSocket, /^After=vespiary\.socket$/m);
-    assert.match(withSocket, /^After=network-online\.target$/m);
+    assert.match(
+      withSocket,
+      /^After=network-online\.target postgresql\.service$/m
+    );
     assert.doesNotMatch(renderUnit(options), /vespiary\.socket/);
   });
 

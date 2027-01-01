@@ -134,7 +134,7 @@ for (const action of ['install', 'remove']) {
     await d.services.approvals.decide(current.servers[name].approvalId, {
       approve: true,
       by: 'owner',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
     const approved = await readCatalog(d.services);
@@ -180,7 +180,7 @@ it('rejects a project toggle from an older tab before requesting approval', asyn
   await d.services.approvals.decide(saved.servers[name].approvalId, {
     approve: true,
     by: 'owner',
-    via: 'cli',
+    via: 'socket',
     roles: ['owner'],
   });
   const approved = await readCatalog(d.services);
@@ -238,7 +238,6 @@ it('keeps local removal, configuration, updates and receipts after 366 days of a
       apply: true,
       level: 0,
       busy: new Set(),
-      satellite: false,
       isolated: false,
       idleMs: 0,
       retentionDays: 0,

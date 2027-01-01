@@ -1,17 +1,17 @@
+import { DEFAULT_CONFIRM_MINUTES } from '#config/constants.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { forbidden, VespiaryError } from '#core/errors.mjs';
 import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { lacksChange } from '#services/approval-input.mjs';
 import {
   GATE_OWNER_KIND,
-  OWNER_APPROVAL_KINDS,
   PERMISSIONS,
   PERSON_ROLES,
-  SYSTEM_UPDATE_KIND,
   TRUSTED_ROLES,
 } from '#services/constants.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
+import { answerRule } from './answers.mjs';
 import { approvesForServer, grantsOf } from './groups.mjs';
 import { matchesRoles } from './index.mjs';
 
@@ -24,18 +24,12 @@ import { matchesRoles } from './index.mjs';
  * @typedef {object} SensitiveAction
  * @property {SensitiveLine} line - The line of the list it is on
  * @property {string} sentence - What would happen, for the prompt
- * @property {number} [since] - A confirmation must be newer than this
  * @property {boolean} [sessionOnly] - Refused to the CLI on the server too
+ * @property {boolean} [person] - A person's token may take it too
  * @property {string} [page] - Its address on the dashboard, if not its line's
  * @property {string} [where] - What the menu calls that page
  */
-/** @typedef {{ page?: string, where?: string, token: boolean }} Line */
-
-/**
- * How long a passkey confirmation counts, in the browser session it was given
- * in. Using the dashboard does not prolong it.
- */
-export const CONFIRMED_MS = 10 * MINUTE_MS;
+/** @typedef {{ page?: string, where?: string, token: boolean, within?: number }} Line */
 
 const NAME_MAX = 80;
 
@@ -65,20 +59,35 @@ export const SENSITIVE = Object.freeze({
     token: false,
   },
   /** API tokens and MCP clients. */
-  tokens: { page: '/#/security', where: 'Security', token: false },
+  tokens: { page: '/#/system', where: 'System', token: false },
   /**
    * Accepting a review's open findings, and landing: approving it, granting it
-   * for some hours and settling one (`assertLandingConfirmed`).
+   * for some hours and settling one (`assertLandingConfirmed`). A person's own
+   * token may approve one.
    */
   landing: { page: '/#/approvals', where: 'Approvals', token: false },
+  /**
+   * How long a passkey confirmation counts. Changing it takes one this new,
+   * however long the window is, so a long window cannot keep itself open.
+   */
+  confirmation: {
+    page: '/#/settings/dashboard',
+    where: 'Settings',
+    token: false,
+    within: 10 * MINUTE_MS,
+  },
   /** Approvals only owners may give, many at once, and standing ones. */
   approvals: { page: '/#/approvals', where: 'Approvals', token: false },
   /** Commands on the server, protections, MCP servers, skills, machines. */
   commands: { token: true },
+  /** How many jobs a node runs and what they may take of its machine. */
+  limits: { page: '/#/nodes', where: 'Nodes', token: false },
   /** Updates of Vespiary, its tools and system packages. */
   updates: { token: true },
   /** Backups, which hold everything. */
   backups: { token: true },
+  /** Another backup key, and putting a backup in place of the database. */
+  restores: { page: '/#/system', where: 'System', token: false },
 });
 
 /** @typedef {keyof typeof SENSITIVE} SensitiveLine */
@@ -296,56 +305,53 @@ const approvalSentence = ({ kind, ref, detail }) => {
 };
 
 /**
- * What approving a request does that is on the list, or null for one that is
- * not: denying never is, nor is one more review round, nor one tool call of an
- * MCP server that is allowed already. Neither is what only owners may give, for
- * anybody else, nor an edit that does not show its change: no passkey helps
- * them, and the decision itself says so (`approvals.decide`).
- *
  * @param {Pick<Approval, 'kind' | 'ref' | 'detail'>} approval - The request
+ * @param {SensitiveLine} line - Its line
+ * @returns {string} What approving it does
+ */
+const lineSentence = (approval, line) => {
+  if (line === 'updates') {
+    return `Approve the system upgrade ${approval.ref}`;
+  }
+
+  return line === 'landing'
+    ? `Accept the open findings of a review (${approval.ref})`
+    : approvalSentence(approval);
+};
+
+/**
+ * What approving a request does that is on the list, or null for one that is
+ * not: denying never is, nor is what `answerRule` gives no line. Neither is
+ * what only owners may give, for anybody else, nor an edit that does not show
+ * its change: no passkey helps them, and the decision itself says so
+ * (`approvals.decide`).
+ *
+ * @param {Pick<Approval, 'kind' | 'ref' | 'detail'> &
+ * { serverFiled?: boolean }} approval - The request
  * @param {Pick<ApprovalDecision, 'approve' | 'reviewChoice'> & { owner?: boolean }}
  * decision - The answer, and whether an owner gives it
  * @returns {SensitiveAction | null} The action
  */
 export const approvalAction = (approval, decision) => {
   const { approve, reviewChoice, owner = true } = decision;
-  const { kind, ref, detail } = approval;
-  const place = {
+  const { line, ways } = answerRule(approval, { reviewChoice });
+
+  if (!approve || lacksChange(approval) || !line) {
+    return null;
+  }
+
+  if (!owner && line !== 'updates') {
+    return null;
+  }
+
+  return {
+    line,
+    person: ways.includes('token'),
     // The address chat already links to: notices drop what follows a `#`.
-    page: `/approvals/${encodeURIComponent(ref)}`,
+    page: `/approvals/${encodeURIComponent(approval.ref)}`,
     where: 'Approvals',
+    sentence: lineSentence(approval, line),
   };
-
-  if (!approve || lacksChange(approval)) {
-    return null;
-  }
-
-  if (kind === SYSTEM_UPDATE_KIND) {
-    return {
-      line: 'updates',
-      ...place,
-      sentence: `Approve the system upgrade ${ref}`,
-    };
-  }
-
-  if (!owner) {
-    return null;
-  }
-
-  if (kind === 'approval' && reviewChoice === 'land') {
-    return {
-      line: 'landing',
-      ...place,
-      sentence: `Accept the open findings of a review (${ref})`,
-    };
-  }
-
-  // A server and one call of its tools are requests of the same kind.
-  const toolCall = kind === 'mcp-server' && detail.tool !== undefined;
-
-  return OWNER_APPROVAL_KINDS.includes(kind) && !toolCall
-    ? { line: 'approvals', ...place, sentence: approvalSentence(approval) }
-    : null;
 };
 
 /**
@@ -369,16 +375,33 @@ export const isAsked = (auth, lines) => {
 };
 
 /**
+ * Until when a session's confirmation counts: as long as the window was when
+ * it was given, and never longer than the window is now. Using the dashboard
+ * does not prolong it.
+ *
+ * @param {{ createdAt: number, confirmedUntil?: number | null }} session - When
+ * it was confirmed, and until when that was to count
+ * @param {number} minutes - The window now
+ * @returns {number} The last time it counts at
+ */
+export const confirmationEnd = ({ createdAt, confirmedUntil }, minutes) =>
+  Math.min(
+    // A session from before this was kept had the window of its time.
+    confirmedUntil ?? createdAt + DEFAULT_CONFIRM_MINUTES * MINUTE_MS,
+    createdAt + minutes * MINUTE_MS
+  );
+
+/**
  * Whether a browser session holds a fresh passkey confirmation of its person.
+ * One covers everything, also what was asked for after it.
  *
  * @param {Auth} auth - The caller
  * @param {number} now - The time
- * @param {number} [since] - When what is confirmed came up, if it must be
- * confirmed after that
+ * @param {number} [within] - How new it must be, when the window is too long
  * @returns {boolean} True when it does
  */
-export const isConfirmed = (auth, now, since = -Infinity) => {
-  const { authenticatedAt } = auth;
+export const isConfirmed = (auth, now, within = Infinity) => {
+  const { authenticatedAt, confirmedUntil = -Infinity } = auth;
 
   return Boolean(
     auth.via === 'web' &&
@@ -386,8 +409,8 @@ export const isConfirmed = (auth, now, since = -Infinity) => {
     auth.personId &&
     authenticatedAt !== undefined &&
     authenticatedAt <= now &&
-    now - authenticatedAt <= CONFIRMED_MS &&
-    authenticatedAt > since
+    now <= confirmedUntil &&
+    now - authenticatedAt <= within
   );
 };
 
@@ -429,8 +452,9 @@ export const refuseElsewhere = async (services, action) => {
 /**
  * Throws unless the caller may take a sensitive action now. The CLI on the
  * server always may, since whoever opens its socket has the server. A session
- * needs a passkey confirmation of the last ten minutes. A token may only what
- * its line says, with full power.
+ * needs a passkey confirmation that still counts. A token may only what
+ * its line says, with full power, or what a person's token may (`person`),
+ * which the decision itself then checks.
  *
  * Call it before anything has happened: the dashboard shows the sentence,
  * asks for the passkey and sends the same request again.
@@ -457,22 +481,23 @@ export const assertConfirmed = async (
   }
 
   if (auth.via === 'web') {
-    if (!isConfirmed(auth, now, action.since)) {
+    const line = /** @type {Line} */ (SENSITIVE[action.line]);
+
+    if (!isConfirmed(auth, now, line.within)) {
       throw new VespiaryError('E_CONFIRM', action.sentence, {
-        details: { line: action.line },
+        details: { line: action.line, minutes: auth.confirmationMinutes },
       });
     }
 
     return;
   }
 
-  if (
-    auth.via === 'token' &&
-    auth.role === 'admin' &&
-    SENSITIVE[action.line].token &&
-    !action.sessionOnly
-  ) {
-    return;
+  if (auth.via === 'token' && !action.sessionOnly) {
+    const full = auth.role === 'admin' && SENSITIVE[action.line].token;
+
+    if (full || (action.person && auth.personRoles !== undefined)) {
+      return;
+    }
   }
 
   await refuseElsewhere(services, action);

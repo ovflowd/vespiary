@@ -39,6 +39,17 @@ describe('jobLimitText', () => {
     );
   });
 
+  it("says a number set in the node's settings", () => {
+    assert.equal(
+      jobLimitText(node({ limit: 6, source: 'dashboard', dashboard: 6 })),
+      '6, set in its settings'
+    );
+    assert.equal(
+      jobLimitText(node({ limit: 0, source: 'dashboard', dashboard: 0 })),
+      'Paused in its settings'
+    );
+  });
+
   it('reads an older server, which reports only the configured capacity', () => {
     assert.equal(jobLimitText({ capacity: 2 }), '2, set on this node');
     assert.equal(jobLimitText({ capacity: null }), 'Set in its own settings');

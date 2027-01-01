@@ -188,14 +188,18 @@ it('keeps consecutive protected fixes under review across refresh after publicat
       username: 'x',
       expiresAt: null,
     };
-    const observe = watchPush(services.services, project.id, 'j_test', {
-      pushProject: { ...project, protection },
-      transport: account,
-      identity: null,
-      signing: null,
-      notes: [],
-      tools: null,
-    });
+    const observe = watchPush(
+      services.services,
+      { projectId: project.id, jobId: 'j_test', now: services.clock.now },
+      {
+        pushProject: { ...project, protection },
+        transport: account,
+        identity: null,
+        signing: null,
+        notes: [],
+        tools: null,
+      }
+    );
     assert.ok(observe);
     // The local bare fixture has no host. Probe GitHub on each advertisement
     // and pass successful push observations straight through to the store.

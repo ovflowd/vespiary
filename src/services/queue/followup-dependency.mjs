@@ -5,6 +5,7 @@ import { sha } from '../review/verdict.mjs';
 import { fixBase, fixReserved, inheritContext } from './continuation.mjs';
 import { parkTarget } from './failure.mjs';
 import { holdsOnlyCopy } from './job-node.mjs';
+import { syncSentinel } from './job-waits.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { possibleTarget } from './node-target.mjs';
 import { findLockedJob } from './rows.mjs';
@@ -17,11 +18,12 @@ import { findLockedJob } from './rows.mjs';
  * @param {ServiceDeps} deps - Enqueue transaction
  * @param {string} job - New fix job
  * @param {string} [root] - Earlier fix's review root */
-export async function markFollowupFix({ store }, job, root) {
-  await store.run(
+export async function markFollowupFix(deps, job, root) {
+  await deps.store.run(
     'UPDATE jobs SET followup_fix=1, followup_wait_for=?, available_at=? WHERE id=?',
     [root ?? null, root ? 8640000000000000 : null, job]
   );
+  await syncSentinel(deps, job);
 }
 
 /** @param {QueueDeps} deps - Lease transaction
@@ -129,6 +131,7 @@ async function savePin(deps, row, { work, node, target, commit, kept }) {
       row.id,
     ]
   );
+  await syncSentinel(deps, row.id);
   await tx.append(
     'job.updated',
     { kind: 'job', id: row.id },

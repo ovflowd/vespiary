@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { createDefaultModules, createModuleRegistry } from '#src/modules.mjs';
+import { StoreAway } from '#store/errors.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
@@ -157,6 +158,72 @@ describe('module registry', () => {
     ]);
     assert.equal(registry.isStopping('orchestrator'), false);
   });
+
+  it('starts a module once the database is back, after those before it', async () => {
+    /** @type {string[]} */
+    const log = [];
+    const registry = createModuleRegistry({
+      modules: [
+        recorder(log, 'git', {
+          async start() {
+            log.push('start git');
+            if (log.length < 4) {
+              throw new StoreAway(new Error('read ECONNRESET'));
+            }
+          },
+        }),
+        recorder(log, 'executor'),
+      ],
+      ctx: context({ leader: true }),
+    });
+
+    await registry.start();
+
+    assert.ok(registry.isRunning('git'));
+    // What a failed start left behind goes before the next.
+    assert.deepEqual(log, [
+      'start git',
+      'stop git',
+      'start git',
+      'stop git',
+      'start git',
+      'start executor',
+    ]);
+  });
+
+  for (const why of ['the daemon stops', 'another node leads']) {
+    it(`tries to start no module any more once ${why}`, async () => {
+      const state = { leader: true };
+      let starts = 0;
+      const tried = Promise.withResolvers();
+      const registry = createModuleRegistry({
+        modules: [
+          recorder([], 'orchestrator', {
+            leaderOnly: true,
+            async start() {
+              starts += 1;
+              tried.resolve(undefined);
+              throw new StoreAway(new Error('read ECONNRESET'));
+            },
+          }),
+        ],
+        ctx: context(state),
+      });
+      const starting = registry.start();
+      await tried.promise;
+
+      if (why === 'the daemon stops') {
+        await registry.stop();
+      } else {
+        state.leader = false;
+        await registry.setLeader(false);
+      }
+      await starting;
+
+      assert.equal(starts, 1);
+      assert.equal(registry.isRunning('orchestrator'), false);
+    });
+  }
 
   it('ships a stub for every module so the daemon boots', () => {
     const modules = createDefaultModules();

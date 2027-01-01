@@ -1,15 +1,18 @@
 import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
-import { branchWarning } from '#services/work-base.mjs';
 
-import { approver, landingRight, mayApprove, settle } from './approvals.mjs';
+import { landingRight, mayApprove, settle } from './approvals.mjs';
 import { batchBinding, batchNotice, landingRange } from './batch.mjs';
-import { checkedAgain } from './carried-approvals.mjs';
-import { waitsForChecks } from './check-reports.mjs';
+import { checkedBases, checksAgain } from './carried-approvals.mjs';
+import { waitedFor } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
+import { before, withWarning } from './grant-cover.mjs';
+import { landingWarning } from './grant-reviews.mjs';
 import { choseLanding } from './landing-approval.mjs';
+import { keptFrom } from './orchestrator-approval.mjs';
+import { leftOut } from './planned-checks.mjs';
 import {
   comparison,
   digest,
@@ -19,6 +22,7 @@ import {
 } from './policy.mjs';
 import { waitedLong } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
+import { approver } from './tally.mjs';
 
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -138,14 +142,14 @@ const authorizedBy = (approval, key) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
- * @param {string} key - Candidate binding
+ * @param {{key:string,checked:boolean}} candidate - Its binding, and `checksAgain` of its base
  * @returns {Promise<{landing:NonNullable<DecisionOrigin['landing']>,bound?:string}>} Trusted facts */
-const landingFacts = async (ctx, lane, entry, key) => {
+const landingFacts = async (ctx, lane, entry, { key, checked }) => {
   const project = await ctx.services.projects.get(lane.project);
   const page = await projectPage(ctx, project);
   const commits = landingRange(lane, entry);
 
-  const bound = await boundToCommit(ctx, lane, entry);
+  const bound = boundToCommit(entry, checked);
   const landing = {
     key,
     base: lane.base,
@@ -156,38 +160,17 @@ const landingFacts = async (ctx, lane, entry, key) => {
   return { landing, bound };
 };
 
-/** @param {ModuleContext} ctx - Daemon
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @returns {Promise<string|undefined>} Why an approval of it does not carry over to a rebuilt commit */
-const boundToCommit = async (ctx, lane, entry) => {
+/** @param {Entry} entry - Tested candidate
+ * @param {boolean} checked - Whether work rebuilt on its base is checked again
+ * @returns {string|undefined} Why an approval of it does not carry over to a rebuilt commit */
+const boundToCommit = (entry, checked) => {
   if (entry.repair) {
     return 'An agent changed this work to make it fit';
   }
-  const project = await ctx.services.projects.get(lane.project);
-  const policy = await policyFor(ctx, project);
-  const checked = await checkedAgain(ctx, project, lane.base, policy);
   return checked
     ? undefined
     : 'Nothing checks this work again once it is rebuilt';
 };
-
-/** The displayed warning can be redacted. Compare its version and branch
- * identities independently of the text stored for a person.
- * @param {ModuleContext} ctx - Daemon
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @returns {Promise<{warning?:string,marker?:{version:number,branches:string}}>} Warning and identity */
-async function landingWarning(ctx, lane, entry) {
-  const project = await ctx.services.projects.get(lane.project);
-  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
-  const source = bases.get(entry.id);
-  const warning = branchWarning(source, lane.base);
-  const marker = warning
-    ? { version: 1, branches: digest(JSON.stringify([source, lane.base])) }
-    : undefined;
-  return { warning, marker };
-}
 
 /** @param {Approval} approval - Stored request
  * @param {Awaited<ReturnType<typeof landingWarning>>} current - Current warning
@@ -229,10 +212,10 @@ const approvalFor = async (ctx, lane, entry, key) => {
       return stored;
     }
   }
-  const { landing, bound } = await landingFacts(ctx, lane, entry, key);
-  const waited = waitsForChecks(entry)
-    ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
-    : '';
+  const checked = await checksAgain(ctx, lane, entry);
+  const facts = { key, checked };
+  const { landing, bound } = await landingFacts(ctx, lane, entry, facts);
+  const why = await keptFrom(ctx, lane, entry);
 
   const scope = bound
     ? `${bound}, so the approval is for this commit only.`
@@ -241,7 +224,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${before(warning, entry, why)}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${leftOut(entry)}${waitedFor(entry)} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,
@@ -291,17 +274,27 @@ const laneOf = async (ctx, id, base) => {
   }
 };
 
+/** @param {Approval} approval - Any approval
+ * @returns {string|undefined} The work a landing decision asks about */
+export const landingItem = approval => {
+  if (!isDecision(approval)) {
+    return;
+  }
+  const { landing, options } = decisionDetail(approval);
+  const action = options.find(o => o.action?.type === 'land')?.action;
+  return landing && action?.type === 'land' ? action.workItem : undefined;
+};
+
 /** The queue entry that a landing decision asks about, as it is now.
  * @param {ModuleContext} ctx - Daemon
  * @param {Approval} approval - Landing decision
  * @returns {Promise<QueuePosition|undefined>} Nothing if the tested candidate changed */
 export const landingWork = async (ctx, approval) => {
-  const { landing, options } = decisionDetail(approval);
-  const action = options.find(o => o.action?.type === 'land')?.action;
-  if (!landing || action?.type !== 'land') {
+  const { landing } = decisionDetail(approval);
+  const workItem = landingItem(approval);
+  if (!landing || !workItem) {
     return;
   }
-  const { workItem } = action;
   const lane = await laneOf(ctx, workItem, landing.base);
   const entry = lane?.entries.find(e => e.id === workItem);
   if (
@@ -386,7 +379,23 @@ export const assertMayDismissLanding = async (ctx, approval, actor) => {
   }
 };
 
+/** @param {Lane} lane - Current queue
+ * @param {string} id - Queued work
+ * @param {string} sha - Candidate the decision names
+ * @returns {Entry|undefined} The entry, if exactly that candidate was tested */
+const testedEntry = (lane, id, sha) =>
+  lane.entries.find(
+    e =>
+      e.id === id &&
+      e.candidate === sha &&
+      e.state === 'needs decision' &&
+      e.checkedHead === e.candidate &&
+      e.checkedBase === e.base
+  );
+
 /** File a decision and attach any landing proposal to its tested candidate.
+ * The host is asked before the transaction. In it, `saveLane` writes only over
+ * the queue as it was read.
  * @param {ModuleContext} ctx - Daemon
  * @param {DecisionInput} input - Decision options
  * @param {DecisionOrigin} origin - Requester identity
@@ -407,19 +416,13 @@ export const fileDecision = async (ctx, input, origin) => {
   const job = await ctx.services.jobs.get(action.workItem);
   const project = await ctx.services.projects.get(job.projectId);
   const policy = await policyFor(ctx, project);
+  const checked = await checkedBases(ctx, project, policy);
 
   return ctx.services.kv.transaction(async () => {
     for (const base of laneBases(policy)) {
       const old = await readLane(ctx, project, base);
       const lane = structuredClone(old);
-      const entry = lane.entries.find(
-        e =>
-          e.id === job.id &&
-          e.candidate === action.sha &&
-          e.state === 'needs decision' &&
-          e.checkedHead === e.candidate &&
-          e.checkedBase === e.base
-      );
+      const entry = testedEntry(lane, job.id, action.sha);
       if (!entry) {
         continue;
       }
@@ -439,12 +442,12 @@ export const fileDecision = async (ctx, input, origin) => {
         }
       }
 
-      const { landing } = await landingFacts(ctx, lane, entry, key);
-      const approval = await ctx.services.approvals.createDecision(input, {
-        ...origin,
-        key: `land:${key}`,
-        landing: { ...landing, quoted: true },
-      });
+      const facts = { key, checked: Boolean(checked.get(base)) };
+      const { landing } = await landingFacts(ctx, lane, entry, facts);
+      const approval = await ctx.services.approvals.createDecision(
+        withWarning(input, entry),
+        { ...origin, key: `land:${key}`, landing: { ...landing, quoted: true } }
+      );
       if (entry.decisionRef !== approval.ref) {
         entry.decisionRef = approval.ref;
         await saveLane(ctx, old, lane);

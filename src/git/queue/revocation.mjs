@@ -1,5 +1,9 @@
+import { SWITCH_NAMESPACE } from '#services/orchestrator-switch.mjs';
+
 import { saveControl } from './adoption.mjs';
 import { landingUnits } from './batch.mjs';
+import { ORCHESTRATOR } from './constants.mjs';
+import { dropGrant } from './declined.mjs';
 import { restsOnGrant } from './grant-cover.mjs';
 import { ApprovalEnded, takeBack } from './landing-approval.mjs';
 import { readLane, saveLane } from './state.mjs';
@@ -17,7 +21,7 @@ export async function revoke(ctx, p, old, { input, actor, behind }) {
   const { audit } = ctx.services;
   const { id, action } = input;
   const lane = structuredClone(old);
-  delete lane.grant;
+  dropGrant(lane, ctx.clock.now(), { why: 'revoked', by: actor });
   for (const entry of lane.entries) {
     delete entry.accepted;
   }
@@ -25,7 +29,8 @@ export async function revoke(ctx, p, old, { input, actor, behind }) {
   // entries already selected for the next push to their decision state.
   if (!lane.entries.some(e => e.inFlight)) {
     for (const entry of lane.entries) {
-      if (entry.state === 'landing' && restsOnGrant(entry)) {
+      const noPerson = restsOnGrant(entry) || entry.actor === ORCHESTRATOR;
+      if (entry.state === 'landing' && noPerson) {
         takeBack(lane, entry);
       }
     }
@@ -36,6 +41,9 @@ export async function revoke(ctx, p, old, { input, actor, behind }) {
       lane,
       action,
     });
+    // Whoever withdraws an approval does not want work to go on landing
+    // without a person.
+    await ctx.services.kv.set(SWITCH_NAMESPACE, p.id, { on: false });
     await audit.record({
       actor,
       ...behind,

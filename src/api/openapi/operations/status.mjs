@@ -148,7 +148,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Show the instance at a glance',
     description:
-      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.version` is the version of SQLite or of the PostgreSQL server, and `store.backupAt` when the last backup was made (`null` when none was). `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `store.searchIndex` is `false` for a PostgreSQL store without the extension `pg_trgm`, or without the right to use it, where searches of jobs and logs read all text. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
     roles: READ,
     projects: 'scoped',
   },
@@ -181,7 +181,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Report tokens and cost',
     description:
-      'Grouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
+      'Grouped usage with totals. Group by fix for first attempts and passes by project and model, including fallback spend and time. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days. A report that takes long to compute is answered from memory for up to 30 seconds, and once more up to 5 minutes old while it is computed again; `asOf` is when its numbers were read, in ms.',
     roles: READ,
     projects: 'scoped',
     query: usageQuery(DOCS_CLOCK),
@@ -239,17 +239,6 @@ export const STATUS_OPERATIONS = [
     roles: READ,
     projects: 'scoped',
     query: logsQuery(DOCS_CLOCK),
-  },
-  {
-    method: 'GET',
-    path: `${V1}/backup`,
-    id: 'getBackup',
-    tag: 'Status',
-    summary: "Download a backup of this node's SQLite store",
-    description:
-      "A consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`.",
-    roles: ADMIN,
-    produces: 'binary',
   },
   {
     method: 'GET',

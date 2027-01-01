@@ -14,7 +14,7 @@ import { blockedActions } from './reach.mjs';
 /**
  * The dialogs a node card opens.
  *
- * @typedef {'housekeeping' | 'update' | 'files' | 'tunnel' | 'info'} NodeDialogKind
+ * @typedef {'limits' | 'housekeeping' | 'update' | 'files' | 'tunnel' | 'info'} NodeDialogKind
  */
 
 /**
@@ -70,6 +70,23 @@ const removeNode = async node => {
 
   return ok;
 };
+
+/**
+ * The gear of a node. A satellite's own dashboard cannot set it: the primary's
+ * values would replace whatever it saved.
+ *
+ * @param {{ node: any, selfId: string | undefined, onClick: () => void }}
+ * props - The node, the node serving the dashboard and what opens its settings
+ * @returns {Markup} Settings
+ */
+const SettingsButton = ({ node, selfId, onClick }) =>
+  html`<${CardAction}
+    label=${`Settings of ${node.name}`}
+    text="Settings"
+    icon="settings"
+    denied=${node.role === 'satellite' && node.id === selfId ? "Set these in the primary's dashboard" : null}
+    onClick=${onClick}
+  />`;
 
 /**
  * @param {{ node: any, updates: number, onClick: () => void }} props - The
@@ -147,6 +164,7 @@ export const NodeActions = ({
     remove=${removable ? html`<${ActionButton} class="small icon danger" label=${`Remove ${node.name}`} opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" /><//>` : null}
   >
     ${info}
+    ${admin && html`<${SettingsButton} node=${node} selfId=${selfId} onClick=${() => open('limits')} />`}
     ${mayEverywhere('manage') && html`<${NodeModels} node=${node} initial=${models} />`}
     ${admin && html`<${UpdateButton} node=${node} updates=${updates} onClick=${() => open('update')} />`}
     <${DrainButton} node=${node} onClick=${() => run(toggleDrain)} />

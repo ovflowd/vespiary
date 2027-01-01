@@ -1,10 +1,10 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
-import { cutText, truncate } from '#core/text.mjs';
 import { orchestratorOf } from '#services/events-log.mjs';
 import { publicEventData } from '#services/logs/redaction.mjs';
 import { PUSH_CAUSES } from '#web/lib/push-outcome.mjs';
 
+import { lineExcerpt } from './approval-text.mjs';
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
 import { gateFailureInChat } from './gate-failure.mjs';
@@ -26,13 +26,23 @@ import { STATES, todo } from './style.mjs';
 export const short = id => `\`${shortId(id)}\``;
 
 /**
+ * Text somebody else may have had a part in, such as a title, an error or a
+ * node's name, as a line quotes it.
+ *
+ * @param {unknown} value - The text, if any
+ * @param {number} limit - The most characters of it
+ * @returns {string} The code span, or nothing
+ */
+const quoted = (value, limit) =>
+  value ? lineExcerpt(String(value), limit) : '';
+
+/**
  * An optional detail appended to a line.
  *
  * @param {unknown} value - The detail, if any
- * @returns {string} ": detail", cut short, or nothing
+ * @returns {string} ": detail", quoted, or nothing
  */
-const suffix = value =>
-  value ? `: ${cutText(String(value), DETAIL_CHARS)}` : '';
+const suffix = value => (value ? `: ${quoted(value, DETAIL_CHARS)}` : '');
 
 /**
  * A node's capabilities as chat shows them.
@@ -70,9 +80,62 @@ const doneLine = (data, job) => {
   const cause = PUSH_CAUSES[/** @type {PushCause} */ (data.pushCause)];
   const where =
     typeof data.savedOn === 'string'
-      ? `. Work saved on node ${truncate(data.savedOn, TITLE_CHARS)}`
+      ? `. Work saved on node ${quoted(data.savedOn, TITLE_CHARS)}`
       : '';
   return `${about(`${STATES.succeeded}, branch not pushed`, job)}${cause ? `: ${cause}` : ''}${where}`;
+};
+
+/**
+ * A parked job, worded by why it was parked. One that waits for an approval has
+ * no line: the approval asks for itself.
+ *
+ * @param {EventData} data - Event data
+ * @param {string} job - The job's short id and title
+ * @returns {ProgressLine | null} The line
+ */
+const parkedLine = ({ reason, error }, job) => {
+  /**
+   * @param {string} state - State wording
+   * @param {string} detail - What follows the job
+   * @param {string} action - What a person can do
+   * @returns {ProgressLine} A line every preset but the default one sends
+   */
+  const asks = (state, detail, action) => [
+    0,
+    `${about(state, job)}${detail}\n${todo(action)}`,
+  ];
+
+  if (reason === 'approval') {
+    return null;
+  }
+  if (reason === 'held') {
+    return [2, about(STATES.held, job)];
+  }
+  if (reason === 'attempts') {
+    return asks(
+      `${STATES.parked} after its last attempt`,
+      '',
+      'retry or cancel it.'
+    );
+  }
+  if (reason === 'target') {
+    return asks(
+      `${STATES.parked}, it cannot run as set up`,
+      suffix(error),
+      'fix that and retry it, or cancel it.'
+    );
+  }
+  // A dependency is named in a sentence of the scheduler's.
+  const sentence = String(reason ?? '');
+  const named = sentence.replaceAll(/\bj_[a-z0-9]{22}\b/g, shortId);
+
+  return named === sentence
+    ? asks(STATES.parked, '', 'retry or cancel it.')
+    : asks(
+        STATES.parked,
+        suffix(named),
+        'retry the job it names, or cancel this one.'
+      );
 };
 
 /**
@@ -93,7 +156,7 @@ const jobLine = (type, data, job, gate) => {
     case 'job.progress':
       return [
         2,
-        `Job ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${cutText(String(data.text ?? ''), PROGRESS_CHARS)}`,
+        `Job ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${quoted(data.text, PROGRESS_CHARS)}`,
       ];
     case 'job.succeeded':
       return [1, doneLine(data, job)];
@@ -105,15 +168,10 @@ const jobLine = (type, data, job, gate) => {
     case 'job.requeued':
       return [
         2,
-        `${about(STATES.requeued, job)} (${String(data.reason ?? 'retry')})`,
+        `${about(STATES.requeued, job)} (${quoted(data.reason, DETAIL_CHARS) || 'retry'})`,
       ];
     case 'job.parked':
-      return data.reason === 'held'
-        ? [2, about(STATES.held, job)]
-        : [
-            0,
-            `${about(`${STATES.parked} after its last attempt`, job)}\n${todo('retry or cancel it.')}`,
-          ];
+      return parkedLine(data, job);
     case 'job.cancelled':
       return [2, about(STATES.cancelled, job)];
     default:
@@ -171,6 +229,13 @@ const orchestratorName = id =>
     : 'Orchestrator';
 
 /**
+ * @param {unknown} count - How many
+ * @returns {string} "1 job" or "3 jobs"
+ */
+const jobCount = count =>
+  `${Number(count ?? 0)} ${count === 1 ? 'job' : 'jobs'}`;
+
+/**
  * The line for a queue, orchestrator or node event (orchestrator state changes
  * aside).
  *
@@ -179,9 +244,11 @@ const orchestratorName = id =>
  * @returns {ProgressLine | null} The line, or null for an event that has none
  */
 const clusterLine = (type, data) => {
+  const node = quoted(data.name, TITLE_CHARS);
+
   switch (type) {
     case 'queue.cleared':
-      return [1, `Queue cleared: ${Number(data.count ?? 0)} job(s)`];
+      return [1, `Queue cleared: ${jobCount(data.count)}`];
     case 'orchestrator.restarted':
       return [1, `${orchestratorName(data.orchestratorId)} restarted`];
     case 'orchestrator.nudged':
@@ -192,19 +259,16 @@ const clusterLine = (type, data) => {
         `Handed over: ${String(data.kind ?? 'claim')} ${short(String(data.id ?? ''))} from ${String(data.from)} to ${String(data.to)}`,
       ];
     case 'node.joined':
-      return [2, `Node ${String(data.name ?? data.nodeId)} joined`];
+      return [2, `Node ${node} joined`];
     case 'node.left':
-      return [1, `Node ${String(data.name ?? data.nodeId)} left`];
+      return [1, `Node ${node} left`];
     case 'node.draining':
       return [
         1,
-        `Node ${String(data.nodeId)} ${data.draining ? 'draining' : 'back in service'}`,
+        `Node ${node} ${data.draining ? 'draining' : 'back in service'}`,
       ];
     case 'node.capabilities':
-      return [
-        1,
-        `Node ${String(data.nodeId)} now does: ${capabilityText(data.capabilities)}`,
-      ];
+      return [1, `Node ${node} now does: ${capabilityText(data.capabilities)}`];
     default:
       return null;
   }
@@ -221,17 +285,17 @@ const ORCHESTRATOR_STATE_LEVELS = Object.freeze({
 });
 
 /**
- * A job's title for a progress line, when the job still exists.
+ * A job's title, when the job still exists.
  *
  * @param {Services} services - Jobs access
  * @param {string} id - Job id
- * @returns {Promise<string>} The title, cut short, or '' when the job is gone
+ * @returns {Promise<string>} The title as written, or '' when the job is gone
  */
-const jobTitle = async (services, id) => {
+export const jobTitle = async (services, id) => {
   try {
     const job = await services.jobs.get(id);
 
-    return truncate(job.title, TITLE_CHARS);
+    return job.title;
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       return '';
@@ -242,11 +306,28 @@ const jobTitle = async (services, id) => {
 };
 
 /**
+ * A node's name, for the events that carry only its id.
+ *
+ * @param {Services} services - Nodes access
+ * @param {string} type - Event type
+ * @param {EventData} data - Event data
+ * @returns {Promise<EventData>} It with the name, or the id of a node that is gone
+ */
+const withNodeName = async (services, type, data) => {
+  if (!type.startsWith('node.') || data.name) {
+    return data;
+  }
+  const nodes = await services.nodes.list();
+  const node = nodes.find(({ id }) => id === data.nodeId);
+  return { ...data, name: node?.name ?? data.nodeId };
+};
+
+/**
  * Names the job an event is about: its short id and title.
  *
  * @param {Services} services - Jobs access
  * @param {VespiaryEvent} event - A `job.*` event
- * @returns {Promise<string>} "`abc123` Title", or '' when the event names no
+ * @returns {Promise<string>} "`abc123` `Title`", or '' when the event names no
  * job
  */
 const jobLabel = async (services, event) => {
@@ -261,16 +342,13 @@ const jobLabel = async (services, event) => {
     return '';
   }
 
-  const given =
-    typeof data.title === 'string' ? truncate(data.title, TITLE_CHARS) : '';
+  let title = typeof data.title === 'string' ? data.title : '';
 
-  if (given) {
-    return `${short(jobId)} ${given}`.trim();
+  if (!title) {
+    title = await jobTitle(services, jobId);
   }
 
-  const title = await jobTitle(services, jobId);
-
-  return `${short(jobId)} ${title}`.trim();
+  return `${short(jobId)} ${quoted(title, TITLE_CHARS)}`.trim();
 };
 
 /**
@@ -320,7 +398,8 @@ export const createLineWriter = services => {
     }
 
     if (!event.type.startsWith('job.')) {
-      return clusterLine(event.type, data);
+      const named = await withNodeName(services, event.type, data);
+      return clusterLine(event.type, named);
     }
 
     const job = await jobLabel(services, event);

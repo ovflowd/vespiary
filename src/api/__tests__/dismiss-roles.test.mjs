@@ -42,12 +42,12 @@ const personIn = async (group, held) => {
     name,
     groups: [{ group, projects: held }],
   });
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId: `cred-${name}`,
     personId: id,
     userLabel: name,
   });
-  const headers = { cookie, origin: ORIGIN };
+  const headers = { ...signed, origin: ORIGIN };
   sessions.set(name, headers);
 
   return headers;

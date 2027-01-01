@@ -11,12 +11,15 @@ import { recordOutcomes } from './followup-outcomes.mjs';
 import {
   KEEPER,
   KNOWN_CHECK,
+  LEARNED,
+  OUTSIDE,
   refOf,
   REOPENED,
   severities,
   TRIAGED,
   worthFiling,
 } from './followup-rules.mjs';
+import { tellStuck, usedUp } from './followup-stuck.mjs';
 import { reportersOf, withReporter } from './followup-work.mjs';
 
 /** @import { Context as ImportedContext, Series } from './autopilot.mjs' */
@@ -83,11 +86,17 @@ export async function report({ deps, root, project }, round, item, options) {
   if (!saved) {
     return create(deps, latest, item, { projectId: root.projectId, announce });
   }
-  const { set, params } = assignments(updated(saved, latest, item));
+  const change = updated(saved, latest, item);
+  const { set, params } = assignments(change);
   await store.run(`UPDATE review_followups SET ${set} WHERE id=?`, [
     ...params,
     saved.id,
   ]);
+  if (usedUp(saved, change.tries)) {
+    const row = { ...saved, ...change };
+    const reported = 'It was closed as fixed and was reported again.';
+    await tellStuck(deps, [{ row, reported }]);
+  }
   return String(saved.id);
 }
 
@@ -180,11 +189,14 @@ function updated(saved, latest, item) {
     ...((fresh || saved.source_digest !== latest.source_digest) && {
       review_outcomes: '{}',
     }),
+    ...(fresh && { filed_by: null }),
     reports:
       Number(saved.reports) + Number(!reporters.includes(latest.work_id)),
     landed: fresh ? latest.landed : Number(saved.landed || latest.landed),
     ...withheld(saved, latest, JSON.stringify({ ...before, severity })),
     ...(reopens(saved, worse) && REOPENED),
+    // Vespiary closed it as the work of a job, so that job did not fix it.
+    ...(closed && saved.job_id && { tries: Number(saved.tries) + 1 }),
   };
 }
 
@@ -268,6 +280,16 @@ export function hasUnfiledFindings(history) {
   return leftovers(history).some(({ item, round }) => !round.filed?.[item.id]);
 }
 
+/** File the notes of the reviews so far, which block nothing.
+ * @param {Pick<Context,'deps'|'root'|'project'|'data'>} ctx - Locked work item */
+export async function fileMinors(ctx) {
+  for (const { item, round } of leftovers(ctx.data.history)) {
+    if (!item.blocks && worthFiling(item)) {
+      await file(ctx, round, [item]);
+    }
+  }
+}
+
 /** File what an approved work item leaves behind.
  * @param {Context} ctx - Locked work item */
 export async function fileRemaining(ctx) {
@@ -306,13 +328,10 @@ export async function fileAfterLoop(deps, work, fresh) {
   if (fresh) {
     await file(ctx, fresh, (fresh.findings ?? []).filter(fileOutside));
   }
-  for (const { item, round } of leftovers(
-    fresh ? [...history, fresh] : history
-  )) {
-    if (!item.blocks && worthFiling(item)) {
-      await file(ctx, round, [item]);
-    }
-  }
+  await fileMinors({
+    ...ctx,
+    data: { ...data, history: fresh ? [...history, fresh] : history },
+  });
 }
 
 /**
@@ -336,10 +355,10 @@ export async function knownFindings({ deps, root, data, project }) {
   const source = digest(project.source);
   const rows = await deps.store.all(
     `SELECT f.fingerprint,f.finding FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0 AND f.private_context=0
-       AND f.landed=1 AND f.reason<>? AND f.dismissed_at IS NULL AND f.issue_url IS NULL
+       AND f.landed=1 AND f.reason NOT IN (?, ?, ?) AND f.dismissed_at IS NULL AND f.issue_url IS NULL
        AND f.export_started_at IS NULL
        ORDER BY f.seen_at DESC, f.id LIMIT 200`,
-    [root.projectId, source, KNOWN_CHECK]
+    [root.projectId, source, KNOWN_CHECK, OUTSIDE, LEARNED]
   );
   const own = [];
   for (const { item, round } of leftovers(data.history)) {

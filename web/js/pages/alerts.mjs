@@ -11,11 +11,11 @@ import { may } from '../lib/rights.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
-import { useNames } from './security/names.mjs';
+import { useNames } from './system/names.mjs';
 
 /** @import { Markup, Resource, LiveEvent } from '../types.d.ts' */
 /** @import { Paging } from '../components/paging.mjs' */
-/** @import { Names } from './security/names.mjs' */
+/** @import { Names } from './system/names.mjs' */
 /**
  * @typedef {{events: LiveEvent[]; next: string}} AlertPage
  */

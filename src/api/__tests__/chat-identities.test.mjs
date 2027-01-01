@@ -101,7 +101,7 @@ const addPerson = async (name, person) => {
     userLabel: name,
   });
   people[name] = id;
-  callers[name] = { cookie: session.cookie, origin: d.url };
+  callers[name] = { ...session.headers, origin: d.url };
 };
 
 before(async () => {
@@ -234,7 +234,9 @@ describe('whose chat account a request came from', () => {
 
   it('stays for owners, the orchestrator and the sender', async () => {
     for (const who of ['Olga', 'admin', 'orchestrator', 'Vera']) {
-      for (const id of [ids.group, ids.dm]) {
+      // A private chat opens to its sender and the orchestrator alone.
+      const own = who === 'orchestrator' || who === 'Vera';
+      for (const id of own ? [ids.group, ids.dm] : [ids.group]) {
         const { body } = await read(who, `/requests/${id}`);
         assert.equal(body.chatId, id === ids.dm ? TELEGRAM : GROUP, who);
         assert.equal(body.sessionId, SESSION, who);

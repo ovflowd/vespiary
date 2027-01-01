@@ -25,6 +25,14 @@ const refuse = (times, { clock, windowMs, what }) => {
 };
 
 /**
+ * @param {number[]} times - Failure times
+ * @param {number} at - One of them
+ * @returns {number[]} The others: two in the same ms are two failures
+ */
+const without = (times, at) =>
+  times.includes(at) ? times.toSpliced(times.indexOf(at), 1) : times;
+
+/**
  * Caps failed guesses of a short secret such as the setup code, on top of the
  * per-minute rate limit: per client, so a stranger's few wrong guesses cannot
  * lock the owner out of their own setup, and in all, ten times higher, so
@@ -108,10 +116,11 @@ export const createFailureThrottle = ({
      * client when full.
      *
      * @param {string} key - The client
-     * @returns {void}
+     * @returns {() => void} Takes this failure back
      */
     fail(key) {
       const current = recent(key);
+      const at = clock.now();
 
       // Re-inserting moves the client to the end of the Map's order.
       failures.delete(key);
@@ -124,8 +133,13 @@ export const createFailureThrottle = ({
         }
       }
 
-      failures.set(key, [...current, clock.now()]);
-      total = [...within(total), clock.now()];
+      failures.set(key, [...current, at]);
+      total = [...within(total), at];
+
+      return () => {
+        failures.set(key, without(failures.get(key) ?? [], at));
+        total = without(total, at);
+      };
     },
 
     /**

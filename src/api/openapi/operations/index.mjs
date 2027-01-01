@@ -1,4 +1,5 @@
 import { ACCESS_OPERATIONS } from './access.mjs';
+import { BACKUP_OPERATIONS } from './backups.mjs';
 import { CATALOG_OPERATIONS } from './catalog.mjs';
 import { CHAT_OPERATIONS } from './chat.mjs';
 import { CLUSTER_OPERATIONS } from './cluster.mjs';
@@ -21,6 +22,7 @@ import { ROOT_OPERATIONS } from './root.mjs';
 import { RUNNER_OPERATIONS } from './runners.mjs';
 import { SOURCE_OPERATIONS } from './sources.mjs';
 import { STATUS_OPERATIONS } from './status.mjs';
+import { TASK_OPERATIONS } from './tasks.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -33,9 +35,11 @@ import { STATUS_OPERATIONS } from './status.mjs';
  */
 export const OPERATIONS = [
   ...STATUS_OPERATIONS,
+  ...BACKUP_OPERATIONS,
   ...QUEUE_OPERATIONS,
   ...REFERENCE_OPERATIONS,
   ...JOB_OPERATIONS,
+  ...TASK_OPERATIONS,
   ...FOLLOWUP_OPERATIONS,
   ...REQUEST_OPERATIONS,
   ...CONFIG_OPERATIONS,

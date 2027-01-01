@@ -422,10 +422,10 @@ const landPart = async (state, drop) => {
 export const landDrop = async (state, drop) => {
   await using stack = new AsyncDisposableStack();
   const real = await pinDirectory(stack, drop.root.real);
-  const landed = await landPart(state, {
-    ...drop,
-    root: { ...drop.root, real },
-  });
+  // One at a time: each counts what the inbox holds, then adds to it.
+  const landed = await state.holding.run('land', () =>
+    landPart(state, { ...drop, root: { ...drop.root, real } })
+  );
 
   await rm(drop.part, { force: true });
 
@@ -444,7 +444,8 @@ export const landDrop = async (state, drop) => {
  * Turns a staged drop into a new file in an inbox root after checking its
  * size and sha256, or hands it to `finish` (which holds it for the person on
  * the node). Never overwrites: a clash gets `name (n).ext`. A commit resent
- * for the same drop answers what the first one did.
+ * for the same drop answers what the first one does, also while that runs: its
+ * promise is noted before anything else.
  *
  * @param {ShareState} state - The share
  * @param {{ root: string, upload: string, name: string, size: number, sha256: string }}
@@ -457,17 +458,39 @@ export const landDrop = async (state, drop) => {
 export const commitDrop = async (state, params, finish = landDrop) => {
   forgetCommits(state);
 
-  const done = state.commits.get(params.upload);
+  const { upload } = params;
+  const known = state.commits.get(upload);
 
-  if (done) {
-    return done.result;
+  if (known) {
+    return known.result;
   }
 
+  const result = settleDrop(state, params, finish);
+  state.commits.set(upload, { at: state.clock.now(), result });
+
+  try {
+    return await result;
+  } catch (error) {
+    state.commits.delete(upload);
+
+    throw error;
+  }
+};
+
+/**
+ * Lands or holds a staged drop, for `commitDrop`.
+ *
+ * @param {ShareState} state - The share
+ * @param {Parameters<typeof commitDrop>[1]} params - The drop
+ * @param {typeof landDrop} finish - What becomes of the checked drop
+ * @returns {ReturnType<typeof landDrop>} The answer
+ */
+const settleDrop = async (state, params, finish) => {
   const root = await rootFor(state, params.root, INBOX);
   const name = checkDropName(params.name, state.deny, state.platform);
   await using stack = new AsyncDisposableStack();
   const dir = await pinDirectory(stack, state.options.stagingDir, true);
-  const result = await finish(state, {
+  const landed = await finish(state, {
     part: partOf(state, dir, params.upload),
     root,
     name,
@@ -475,7 +498,5 @@ export const commitDrop = async (state, params, finish = landDrop) => {
     sha256: params.sha256,
   });
 
-  state.commits.set(params.upload, { at: state.clock.now(), result });
-
-  return result;
+  return landed;
 };

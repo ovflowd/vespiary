@@ -6,9 +6,10 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { RouteEntry } from '../types.d.ts' */
 
 /** @typedef {{ status: number, error?: string, body: unknown }} Answer */
 /** @typedef {'x0' | 'alpha' | 'bravo'} Place */
@@ -56,6 +57,9 @@ const SESSION_ONLY = {
   ...reasons('an owner lets reviews go on without asking in person only', [
     'GET /api/v1/standing-approvals',
     'DELETE /api/v1/standing-approvals/:ref',
+  ]),
+  ...reasons('a stolen token may not cut a person off from their chats', [
+    'DELETE /api/v1/people/:id/identities/:platform/:platformId',
   ]),
   ...reasons('a person accepts the terms of a service themselves', [
     'POST /api/v1/accounts',
@@ -128,6 +132,7 @@ const VOLATILE = new Set([
   'at',
   'uptime',
   'uptimeSec',
+  'asOf',
   'startedAt',
   'lastSeenAt',
   'lastSeenAgoMs',
@@ -200,7 +205,7 @@ const addCaller = async (name, person, permissions) => {
       });
 
       return {
-        cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+        ...webHeaders(d.services, sessionId),
         origin: ORIGIN,
       };
     },
@@ -230,7 +235,7 @@ before(async () => {
 
 after(() => d.stop());
 
-/** @type {Map<string, Things>} */
+/** @type {Map<string, [Things, Things]>} */
 const shared = new Map();
 
 /** @type {Place[]} */
@@ -245,23 +250,24 @@ const PLACES = ['x0', 'alpha', 'bravo'];
 const isNamed = key => /:(id|ref)\b/.test(key) || Object.hasOwn(BODIES, key);
 
 /**
- * What a call is about: something new for one that may change it.
+ * What the calls of a session and of a token are about, each their own:
+ * nothing another call may have changed.
  *
  * @param {string} project - The project
- * @param {string} key - The route
- * @returns {Promise<Things>} Its ids
+ * @returns {Promise<[Things, Things]>} Their ids
  */
-const things = async (project, key) => {
+const things = async project => {
   const known = shared.get(project);
 
-  if (known && (key.startsWith('GET ') || !isNamed(key))) {
+  if (known) {
     return known;
   }
 
-  const made = await makeThings(project);
-  shared.set(project, made);
+  const mine = await makeThings(project);
+  const theirs = await makeThings(project);
+  shared.set(project, [mine, theirs]);
 
-  return made;
+  return [mine, theirs];
 };
 
 /**
@@ -427,6 +433,18 @@ const routeKeys = () => [
 ];
 
 /**
+ * @param {string} key - The route
+ * @returns {RouteEntry[]} What the server registered for it
+ */
+const entriesOf = key => {
+  const [method = '', url] = key.split(' ');
+
+  return d.daemon.server.routes.filter(
+    route => route.url === url && route.method.includes(method)
+  );
+};
+
+/**
  * Whether a route may ask for a passkey, which no token can give. A token must
  * then never get further than the session, which has just confirmed: it is
  * refused, or told of a mistake in the request in another order.
@@ -434,12 +452,30 @@ const routeKeys = () => [
  * @param {string} key - The route
  * @returns {boolean} True when it names a line of the sensitive actions
  */
-const asksPasskey = key => {
-  const [method = '', url] = key.split(' ');
+const asksPasskey = key => entriesOf(key).some(route => route.sensitive);
 
-  return d.daemon.server.routes.some(
-    route =>
-      route.url === url && route.method.includes(method) && route.sensitive
+/**
+ * Whether a route refuses every token, whatever its session is answered.
+ *
+ * @param {string} key - The route
+ * @returns {boolean} True when it is marked so
+ */
+const refusesTokens = key => entriesOf(key).some(route => route.noToken);
+
+/**
+ * Whether the answers may differ: the session was asked for its passkey, and
+ * the token got no further.
+ *
+ * @param {string} key - The route
+ * @param {{ status: number }} wanted - The session's answer
+ * @param {{ status: number }} got - The token's
+ * @returns {boolean} True when they may
+ */
+const isExcused = (key, wanted, got) => {
+  const refused = got.status >= 400 && got.status < 500;
+
+  return (
+    asksPasskey(key) && refused && (got.status === 403 || wanted.status >= 400)
   );
 };
 
@@ -455,22 +491,29 @@ const asksPasskey = key => {
 const compare = async (name, key, place) => {
   const { session, token } = callers[name] ?? assert.fail(name);
   const project = place === 'x0' ? 'alpha' : place;
+  const reads = key.startsWith('GET ');
+  const [mine, other] = await things(project);
   // Each caller gets their own things where the call may change them.
-  const mine = await things(project, key);
-  const theirs = await things(project, key);
+  const theirs = reads ? mine : other;
   const cookie = await session();
   const wanted = await call(key, place, cookie, mine);
   const got = await call(key, place, token, theirs);
+
+  // What was refused is as it was.
+  if (!reads && (wanted.status < 400 || got.status < 400)) {
+    shared.clear();
+  }
+
+  // No token changes people or sign-ins (`no-token.test.mjs`).
+  if (refusesTokens(key)) {
+    return got.status === 403 ? null : `${key}: a token got ${got.status}`;
+  }
 
   if (isDeepStrictEqual(got, wanted)) {
     return null;
   }
 
-  const refused = got.status === 403 || (got.status < 500 && got.status >= 400);
-
-  return asksPasskey(key) &&
-    refused &&
-    (got.status === 403 || wanted.status >= 400)
+  return isExcused(key, wanted, got)
     ? null
     : `${key} (${place}): ${firstDifference(wanted, got)}`;
 };
@@ -492,7 +535,7 @@ const firstDifference = (wanted, got, path = '') => {
     }
   }
 
-  return `${path} is ${JSON.stringify(wanted)?.slice(0, 80)} for the session, ${JSON.stringify(got)?.slice(0, 80)} for the token`;
+  return `${path} expected ${JSON.stringify(wanted)?.slice(0, 80)}, got ${JSON.stringify(got)?.slice(0, 80)} for the token`;
 };
 
 describe('a token with everything its person may do', () => {

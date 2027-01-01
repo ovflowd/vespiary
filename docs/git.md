@@ -167,6 +167,31 @@ Hooks see an empty `/proc` when the host prevents Bubblewrap from mounting a fre
 Use `warn` to continue on failure. Repository hook mode invokes Git's pre-push hook
 without a ref update stream. Manual retry pushes are blocked when hooks require a new isolated job.
 
+### Network for hooks
+
+The commands before a push and the repository's pre-push hook have **no network**. Change that with
+`hookNetwork`, for all projects or one (**Network for hooks** in the Git policy):
+
+| `hookNetwork` | What they reach                                                             |
+| ------------- | --------------------------------------------------------------------------- |
+| `none`        | Nothing outside their own sandbox. The default                              |
+| `allowlist`   | The hosts in `hookHosts`, such as `["registry.npmjs.org"]`, through a proxy |
+| `all`         | Everything the node reaches, also its own local services                    |
+
+With `allowlist`, the sandbox still has no network of its own: its one way out is an HTTP proxy that
+Vespiary runs, named in `HTTP_PROXY` and `HTTPS_PROXY`. A program that ignores these, such as `ssh`,
+reaches nothing. Node.js, npm, curl and Git over HTTPS use them. A host is an exact name or IPv4
+address, without wildcard or port, and every port of it is open, so list a registry's download hosts
+too. A listed name is trusted with whatever address it resolves to, this machine's own included. The job's log names each host that was refused. The proxy connects directly, also on a machine
+that needs a proxy of its own to get out.
+
+A [satellite](cluster.md#rules-from-the-primary) applies its own `hookNetwork` as well, so allow the
+network there too. A command with its own `network` keeps it, whatever `hookNetwork` says: `true` is
+all traffic, `false` none. The setting does not cover [checks](review-convergence.md#completion-checks-and-moving-bases),
+setup commands, or the hooks an agent's own `git commit` runs: these have the network the job has.
+A command that cannot be given what it may reach, for example where Bubblewrap cannot make a
+sandbox, does not run and counts as failed.
+
 A queue delivery raises an alert. Use the [merge queue](merge-queue.md) to enroll
 reviewed jobs. It has its own settings. Git policy stores landing preferences,
 auto-merge and pre/post-merge hooks for planning only. Its retention is active: branches of

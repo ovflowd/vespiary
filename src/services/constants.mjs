@@ -10,12 +10,14 @@ export const JOB_STATES = /** @type {const} */ ([
   'parked',
 ]);
 export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
+/** Tries of the same work after it failed, before a person decides. */
+export const WORK_TRIES = 2;
 /**
  * What ended a failed job besides its own work, kept in `failure_kind`:
  * `connection` the node went away or restarted, `process` the job's process
  * ended without a result, `pressure` the node stayed short of memory, `disk`
  * its disk was full, `sandbox` Git cannot run in its sandbox there, `git` a Git
- * command got no answer, `git-credentials` its grant needs a login,
+ * command got no answer or the node's clone is damaged, `git-credentials` its grant needs a login,
  * `start` the job could not be prepared and `refused` it
  * never can.
  * `memory`, `tasks` and `timeout` are limits of the job, and `setup` is the
@@ -40,6 +42,11 @@ export const FAILURE_KINDS = /** @type {const} */ ([
 ]);
 /** ACTIVE_STATES as an SQL list, for `state IN ${ACTIVE_STATES_SQL}`. */
 export const ACTIVE_STATES_SQL = `(${ACTIVE_STATES.map(state => `'${state}'`).join(', ')})`;
+
+/** Condition on `jobs`: nobody else has to answer before the job may run. */
+export const NO_OPEN_WAIT =
+  'NOT EXISTS (SELECT 1 FROM job_waits w WHERE w.job_id=jobs.id AND w.done_at IS NULL)';
+
 export const FINISHED_STATES = /** @type {const} */ ([
   'succeeded',
   'failed',
@@ -61,6 +68,16 @@ export const TASK_STATES = /** @type {const} */ ([
   'needs-attention',
   'finished',
 ]);
+/** What the list of written tasks can be narrowed to, by how far they are. */
+export const TASKS_SHOWN = /** @type {const} */ ([
+  'open',
+  'todo',
+  'active',
+  'needs-you',
+  'done',
+  'left-out',
+]);
+export const TASK_SORTS = /** @type {const} */ (['order', 'updated', 'title']);
 /** The longest text a job search looks for. */
 export const MAX_JOB_SEARCH = 200;
 export const COMMIT_SUBJECT_MAX = 100;
@@ -150,13 +167,8 @@ export const TOKEN_ROLES = /** @type {const} */ ([
   'runner',
   'operator',
 ]);
-/** Those a token can still be made with, all but `node` on the server only. */
-export const HAND_TOKEN_ROLES = /** @type {const} */ ([
-  'admin',
-  'operator',
-  'observer',
-  'node',
-]);
+/** The roles a token can still be made with by hand: a machine's. */
+export const HAND_TOKEN_ROLES = /** @type {const} */ (['node']);
 
 export const AUTH_KINDS = /** @type {const} */ ([
   'api_key',
@@ -209,6 +221,9 @@ export const ACCOUNT_LABEL_MAX = 100;
  * commits later with a lower id.
  */
 export const PG_EVENTS_LOCK = 770_002;
+
+/** The pause between two looks for a change whose COMMIT got no answer. */
+export const COMMIT_RETRY_MS = 500;
 
 /**
  * kv namespace mapping a node token id to the node id it joined as; pruned
@@ -295,8 +310,21 @@ export const SOURCE_WRITE_KIND = 'source.write';
  * cannot ask its user (no elicitation); the call is repeated once approved.
  */
 export const MCP_CONFIRM_KIND = 'mcp.confirm';
+
+/** Jobs deleted from the history, by id. Their entries are kept for good. */
+export const DELETED_JOBS_NAMESPACE = 'jobs.deleted';
+
+/**
+ * Files of deleted dashboard chat uploads, by name, and removed people, by id.
+ * Kept for good too.
+ */
+export const DELETED_UPLOADS_NAMESPACE = 'web-chat.deleted-uploads';
+
 /** Internal request attribution keyed by job id. */
 export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
+
+/** What each source of a job was for when the job was queued. */
+export const JOB_SOURCE_BASES_NAMESPACE = 'job.source-bases';
 
 export const ISSUE_WRITE_KIND = 'issue.write';
 /**
@@ -319,15 +347,6 @@ export const CHECKS_KEY = 'checks:';
  * others are of the kind `gate`, which whoever approves answers.
  */
 export const GATE_OWNER_KIND = 'gate.owner';
-
-/**
- * Every approval kind only an owner may give, whatever the project. All but one
- * tool call of an MCP server need a fresh passkey (`approvalAction`).
- */
-export const OWNER_APPROVAL_KINDS = Object.freeze([
-  ...CATALOG_APPROVAL_KINDS,
-  GATE_OWNER_KIND,
-]);
 
 /** Approval kinds that mean something only while the job that needs them runs. */
 export const JOB_BOUND_KINDS = Object.freeze([
@@ -370,6 +389,8 @@ export const MAX_BASE_REQUEUES = 3;
  * went away. One that brings its nodes down ends all the same.
  */
 export const MAX_CONNECTION_REQUEUES = 3;
+/** Free retries of a job whose node's disk was full; then they count. */
+export const MAX_DISK_REQUEUES = 3;
 /** After this many losses on one node, a job prefers another one. */
 export const NODE_LOSSES = 2;
 /** How long it waits for the other node before it goes back. */
@@ -440,6 +461,34 @@ export const CONVERSATION_NAME_CHARS = 60;
  */
 export const MAX_OPEN_PER_ACCOUNT = 100;
 export const REQUEST_TITLE_MAX = 80;
+/**
+ * The hand-off reason of a private chat whose question only a person may
+ * decide. The request keeps it, and the orchestrator may not answer it.
+ */
+export const PRIVATE_DECISION =
+  'Only a person may decide this. The orchestrator asks an owner without your private chat.';
+
+/** Why a request left the orchestrator's queue when it was too slow. */
+export const LATE_NOTE = 'The orchestrator did not answer.';
+
+/** Why something waits after a restore, where a person reads it. A request
+ * with it is not handed back to the orchestrator. */
+export const RESTORED = 'Restored from a backup: check what happened since';
+
+/** What a plain column holds when its text is in the sealed one beside it. */
+export const SEALED_MARKER = '[Encrypted. Update Vespiary to read this.]';
+/** What sealed text reads as under another master key. */
+export const UNREADABLE =
+  '[Cannot be read: encrypted with another master key.]';
+/** A private chat's request title: never the first line of its text. */
+export const PRIVATE_TITLE = 'Private chat';
+/** The old rows of private chats sealed in one transaction. */
+export const SEAL_BATCH = 200;
+/** The kv namespace and key that hold the id of the key chats are sealed with. */
+export const CHAT_KEY = /** @type {const} */ ({
+  namespace: 'private-text',
+  key: 'key-id',
+});
 
 export const PROGRESS_TEXT_MAX = 2000;
 export const OUTPUT_TAIL_LINES = 200;
@@ -496,6 +545,15 @@ export const DELETE_CHUNK = 500;
 /** Job ids one delete request may name, and a delete's reply lists. */
 export const MAX_DELETE_IDS = 1000;
 
+/**
+ * Samples one statement writes, well below what either database takes in
+ * parameters.
+ */
+export const SAMPLES_PER_WRITE = 500;
+
+/** Job ids one query names. */
+export const JOB_IDS_PER_QUERY = 10_000;
+
 export const SAMPLE_LIMIT = 360;
 export const MAX_SAMPLE_LIMIT = 10_000;
 
@@ -524,8 +582,42 @@ export const LEASE_TOKEN_BYTES = 24;
  */
 export const BACKUP_DIR_PREFIX = 'backup-';
 export const BACKUP_FILE_NAME = 'vespiary.db';
+/** Left free on the disk of the data directory by an upload or a restore. */
+export const DISK_RESERVE_BYTES = 256 * 1024 ** 2;
+/** An uploaded backup is verified in a folder under `run/` named so. */
+export const UPLOAD_DIR_PREFIX = 'upload-';
+/** The plain copy a list of a backup's credentials is read from, in `run/`. */
+export const OFFER_DIR_PREFIX = 'offer-';
 /** A backup holds every secret, encrypted, and every token's hash. */
 export const BACKUP_FILE_MODE = 0o600;
 
 /** Transaction options for read-modify-write operations on PostgreSQL. */
 export const SERIALIZABLE = Object.freeze({ serializable: true });
+
+/** The kv namespace of when each node was added, by node id. */
+export const NODE_JOINED = 'node-joined';
+
+/** kv namespace of what is installed from the catalog. */
+export const CATALOG_NAMESPACE = 'agent-catalog';
+
+/** kv namespace of the answers kept for tools that are asked about once a job. */
+export const CATALOG_DECISIONS = 'catalog-decisions';
+/** kv namespace, per project: its last clean-up of follow-ups. */
+export const FOLLOWUP_CLEAN_UPS = 'followups.clean-up';
+
+/**
+ * A node seen this recently still runs: two heartbeats of the cluster.
+ */
+export const LIVE_NODE_MS = 30_000;
+
+/** Where the kv table keeps when the last backup was made, for doctor. */
+export const LAST_BACKUP = Object.freeze({
+  namespace: 'store',
+  key: 'last-backup',
+});
+
+/** Where the kv table keeps how the last restore from the dashboard ended. */
+export const LAST_RESTORE = Object.freeze({
+  namespace: 'store',
+  key: 'last-restore',
+});

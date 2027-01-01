@@ -1,5 +1,9 @@
 import { scrubError } from '#core/scrub.mjs';
-import { jobTotal, viewedJobCapacity } from '#executor/capacity.mjs';
+import {
+  jobTotal,
+  ownJobCapacity,
+  viewedJobCapacity,
+} from '#executor/capacity.mjs';
 import { backoff } from '#runners/github/pass.mjs';
 import { startSlot } from '#runners/github/slot.mjs';
 import { runsAgents } from '#services/nodes.mjs';
@@ -29,13 +33,13 @@ const nodeRoom = async (ctx, pool, node) => {
     return Number.POSITIVE_INFINITY;
   }
 
-  const swarm = await ctx.services.settings.get('swarm');
-  const capacity =
-    node.id === ctx.nodeId
-      ? (ctx.config?.cluster?.capacity ?? swarm.maxConcurrentJobs)
-      : (jobTotal(
-          viewedJobCapacity(node, { settings: null, runnerSlots: 0 })
-        ) ?? 0);
+  let view = viewedJobCapacity(node, { settings: null, runnerSlots: 0 });
+
+  if (node.id === ctx.nodeId) {
+    view = await ownJobCapacity(ctx);
+  }
+
+  const capacity = jobTotal(view) ?? 0;
   const held = await ctx.services.nodes.held();
   const inUse = await ctx.services.runners.slotsInUse(pool.nodeId);
 

@@ -43,17 +43,17 @@ The original requester and the principal who escalated it are recorded separatel
 `request_clarification` with a note to continue the thread. Approval of the proposed action
 requires an independent decision.
 
-A completed orchestrator reply that looks like an owner question is converted to a decision
-when the orchestrator has no pending decision. An explicit final sentence such as “Waiting
-for the owner.” also counts. Mentioning that wait in a progress summary does not.
-The card identifies the source. Automated
-questions offer a written answer or deferral. Use the tool to supply precise choices.
-`vespiary doctor` flags a detected wait when Vespiary could not file the approval.
+A completed orchestrator reply that looks like an owner question becomes a request that waits
+for a person, not an approval, unless a question of the orchestrator is already open. An explicit
+final sentence such as “Waiting for the owner.” also counts. Mentioning that wait in a progress
+summary does not. The person's reply goes back to the orchestrator. `vespiary doctor` flags a
+detected wait when Vespiary could not post the request.
 
 ## Act on a choice
 
-- At a review cap, request one extra round with `extend_review_cap` or end the review series with
-  `cancel_review`. `review_allowance` shows the cap for the work item, including approved
+- The review loop [asks about its rounds itself](review-autopilot.md#automatic-extensions). A
+  decision can still add one round with `extend_review_cap` or end the review series with
+  `cancel_review`, and `review_allowance` shows the cap for the work item, including approved
   extensions. File minor review findings as follow-ups before landing reviewed work.
 - The merge queue files a decision when the checked candidate needs approval. An explicit
   `land` option must reference the same tested candidate and project policy. The approval it gives

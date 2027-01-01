@@ -4,7 +4,6 @@ import { ReviewActions, ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons/action-button.mjs';
 import { ChildList } from '../components/child-list.mjs';
 import { confirmAction } from '../components/dialog.mjs';
-import { Disclosure } from '../components/disclosure.mjs';
 import { valueOf } from '../components/fields/field.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
@@ -14,13 +13,11 @@ import { IssueLinks } from '../components/reference-chip.mjs';
 import { Relations } from '../components/relations.mjs';
 import { SkeletonCard, SkeletonText } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { StartFailure } from '../components/terms.mjs';
 import { Card } from '../components/ui/card.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
-import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { dropReason } from '../lib/merge-reasons.mjs';
@@ -34,6 +31,7 @@ import { JobApprovals } from './job/approval-notice.mjs';
 import { JobChanges, showsChanges } from './job/changes.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
+import { JobError } from './job/job-error.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
 import { fencedDiff, readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
@@ -164,31 +162,6 @@ const JobFiles = ({ job, tab, setTab }) => {
             kind=${kind}
             active=${active}
           />`
-    }
-  <//>`;
-};
-
-/**
- * @param {{job: any}} props - The job with a failed attempt
- * @returns {Markup} The job's last error and details, or null when there is no
- * error
- */
-export const JobError = ({ job }) => {
-  const [open, setOpen] = useState(false);
-  if (!job.error) {
-    return null;
-  }
-  const gate = gateFailureSummary(job);
-  return html`<${Notice} tone="danger" role="status" title="Last error">
-    <p>${gate ?? html`<${StartFailure} source=${job} />`}</p>
-    ${
-      gate &&
-      html`<${Disclosure}
-        label="Show output"
-        onToggle=${(/** @type {Event & {currentTarget: HTMLDetailsElement}} */ event) => setOpen(event.currentTarget.open)}
-      >
-        ${open && html`<${LogView} jobId=${job.id} kind="output" active=${false} gateEvidence=${job.error} />`}
-      <//>`
     }
   <//>`;
 };

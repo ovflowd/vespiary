@@ -6,6 +6,11 @@ import { parseAgentList } from '#providers/install-plan.mjs';
 import { POSTGRES_URL } from '../constants.mjs';
 import { readSecret } from '../input.mjs';
 import {
+  checkLocalDatabase,
+  localStoreUrl,
+  setupCommand,
+} from '../local-postgres.mjs';
+import {
   parseAccountArg,
   parseGroupArgs,
   parsePersonArg,
@@ -18,7 +23,8 @@ import { readInitFile } from './config-file.mjs';
 /**
  * The store the `--store` flag names.
  *
- * @param {string | undefined} store - `sqlite`, a postgres URL, or nothing
+ * @param {string | undefined} store - `sqlite`, `postgres` for the one of this
+ * machine, a postgres URL, or nothing
  * @returns {InitInput['store']} The store, or undefined without the flag
  */
 const storeFromFlag = store => {
@@ -30,13 +36,41 @@ const storeFromFlag = store => {
     return { driver: 'sqlite', url: null };
   }
 
+  if (store === 'postgres') {
+    return { driver: 'postgres', url: localStoreUrl() };
+  }
+
   if (!POSTGRES_URL.test(store)) {
     throw invalid(
-      '--store takes sqlite or a postgres:// URL (env:NAME / file:/path also work)'
+      '--store takes sqlite, postgres or a postgres:// URL (env:NAME / file:/path also work)'
     );
   }
 
   return { driver: 'postgres', url: store };
+};
+
+/**
+ * Refuses `--store postgres` where this machine's database is not ready, before
+ * init writes anything.
+ *
+ * @param {string | undefined} store - The `--store` value
+ * @returns {Promise<void>}
+ */
+const assertLocalDatabase = async store => {
+  if (store !== 'postgres') {
+    return;
+  }
+
+  const { problem } = await checkLocalDatabase(localStoreUrl());
+
+  if (problem) {
+    const { command, lists } = await setupCommand();
+    const how = lists ? 'run as root the steps this lists' : 'set it up with';
+
+    throw invalid(
+      `--store postgres: ${problem}. On Debian, Ubuntu and Arch, ${how}: ${command}`
+    );
+  }
 };
 
 /**
@@ -244,6 +278,7 @@ export const inputFromFlags = async ctx => {
     opts.installAgents ?? file?.init.installAgents
   );
   const settings = settingsFromFlags(opts, io.cwd);
+  await assertLocalDatabase(opts.store);
   const join = await joinFromFlags(ctx);
 
   if (opts.owner) {

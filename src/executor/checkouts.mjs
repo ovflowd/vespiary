@@ -118,7 +118,7 @@ export const takeBack = async (context, request, gitDir, named) => {
  * The modes of a checkout until git is done with it. No other folder has them, so
  * they also say that no job had it yet.
  */
-const UNFINISHED = 0o3700;
+export const UNFINISHED = 0o3700;
 
 /**
  * Whether the start that made a checkout was cut off.

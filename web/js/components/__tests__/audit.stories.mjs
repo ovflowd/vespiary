@@ -2,7 +2,7 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { location } from '../../lib/router.mjs';
-import { AuditPanel } from '../../pages/security/audit-panel.mjs';
+import { AuditPanel } from '../../pages/system/audit-panel.mjs';
 import { expectLiveAlignment } from './live-alignment.mjs';
 import { openFilters } from './open-filters.mjs';
 

@@ -18,6 +18,10 @@ listing. To cover earlier reviews too, pass `--include-waiting` and use its `wai
 Each authorization needs its own fresh owner dashboard session. Read the session from standard
 input with `--session -`, or use `@file` or `env:NAME`. Use HTTPS for a remote dashboard and no token.
 
+A session is written `<cookie>~<key>`, both from the developer tools of the signed-in browser: the
+value of the `__Host-vsp_session` cookie (`vsp_session` over plain HTTP) and the `vespiary.key` entry
+of the dashboard's local storage.
+
 ```sh
 vespiary merge-queue grant demo --base main --scope "$scope" --url https://dashboard.example --session -
 vespiary merge-queue revoke demo --base main
@@ -82,9 +86,20 @@ vespiary status
 any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
 acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
 read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
-`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as adding
-people, making tokens or adding Git accounts. Those need the dashboard, or the CLI on the server.
+`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
+tokens or adding Git accounts, and [no token changes people or sign-ins](security.md#what-no-token-changes):
+`people`, `groups` and `auth` commands that change something are refused. Those need the dashboard, or
+the CLI on the server.
 Everybody can also make their own on the dashboard, under **Profile → API tokens**.
+
+A token from before Vespiary 0.3.0 that has a role and no person can be
+[turned into yours](security.md#converting-an-old-token) on the server, and keeps its value. One that
+somebody else made only becomes theirs (`--for <name>`):
+
+```sh
+vespiary tokens ls
+vespiary tokens convert t_abc123 --allow queue --ttl 30d
+```
 
 ## Conventions
 
@@ -107,7 +122,10 @@ Everybody can also make their own on the dashboard, under **Profile → API toke
 | `vespiary daemon`     | Runs the daemon in the foreground, one per home                                    |
 | `vespiary status`     | Node, leader, each orchestrator's state, queue counts, today's usage               |
 | `vespiary doctor`     | Checks the installation, the daemon and the agents' logins. Exits 1 on any failure |
-| `vespiary backup`     | Copies the SQLite store through the daemon, the only safe way while it runs        |
+| `vespiary backup`     | Copies the database through the daemon into one encrypted file                     |
+| `vespiary backup-key` | Shows or changes the key that backups are encrypted with                           |
+| `vespiary restore`    | Puts a backup in place of the database of a stopped node                           |
+| `vespiary store`      | `move` takes the database of a stopped node to SQLite or PostgreSQL, `undo` back   |
 | `vespiary setup-code` | Prints a one-time code for registering the first passkey                           |
 | `vespiary version`    | Prints the version                                                                 |
 | `vespiary events`     | Follows live events, or prints the newest with `--recent`                          |
@@ -122,7 +140,8 @@ Everybody can also make their own on the dashboard, under **Profile → API toke
 each account.
 
 `doctor` also checks Node, git, the config, the store, each enabled orchestrator, chat channels,
-accounts, passkey origins, file permissions and disk space, and says how many jobs this node runs at
+accounts, passkey origins, file permissions, disk space and [empty or broken files of the project
+clones](architecture.md#clones-after-a-machine-stopped), and says how many jobs this node runs at
 once and which setting decides it ([capacity](cluster.md#capacity)). It fails when the orchestrator,
 swarm or reviewer agent CLI is missing on a node that fills that role (a satellite never runs the
 orchestrator, and a node with capacity 0 runs no jobs), or when the executor leases no jobs, and
@@ -139,19 +158,40 @@ the default `vespiary@localhost`, whose signatures no forge verifies, and adds t
 checks](#git): accounts whose test failed or whose token expires within 14 days, and profiles whose
 key the host does not list (a profile whose key nothing can check is `info`, not a warning). It
 warns while an installed component has a [security advisory](updates.md#security-advisories) a
-newer version fixes. On Linux it warns when the daemon holds no SQLite lock on its database, and
+newer version fixes. It names the database, its version and the age of the last backup, warning when
+there is none or it is older than a week, and the old databases that a move or a restore kept. On
+Linux it warns when the daemon holds no SQLite lock on its database, and
 fails when a file of it was deleted under the daemon. When the daemon does not answer, doctor checks
-a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running.
+a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running. It
+warns when the way to a PostgreSQL on another machine is [open to
+others](configuration.md#bootstrap-config).
 With an agent user it warns, as the log does at each start, about [programs and settings of the
 daemon's user that belong to another user](security.md#agent-user), who can change them, and names
 their paths and what to do. It does not walk the home again: it shows what the start found and that
 is still there. It also warns while the start is still looking, when it could not, and when the daemon
 is older than the CLI and does not say.
 
-`vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
-connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program
-may open a live `vespiary.db` ([bare-metal.md](deployment/bare-metal.md#backups)). With PostgreSQL,
-use `pg_dump`.
+`vespiary backup <file>` writes a checked copy of the database as one SQLite file, made through the
+daemon's own connection, encrypted with the backup key, atomically and with mode 0600; `--force`
+replaces a file that exists. No other program may open a live `vespiary.db`
+([bare-metal.md](deployment/bare-metal.md#backups)). The first time, it shows the key on a terminal
+and says to save it: without it a backup is lost. `vespiary backup-key show` shows it again, and
+`vespiary backup-key change` makes a new one, after which older backups still need the old one. The
+text of [private chats](security.md#private-chats) is in the copy encrypted with the master key, so
+keep that key apart from the backups.
+
+`vespiary restore <file>`, `vespiary store move <to>` and `vespiary store undo` work on the database
+itself: run them on the server, as the user of the daemon, while it is stopped. They take `--home`
+and `--config`, and `move` and `restore` ask before they act unless you pass `--yes`. Restore only a
+backup that you made: where the database holds nothing yet, `restore` also asks about its settings
+that run programs or decide who signs in, and it asks what projects that only the backup has would
+run; `--accept-settings` answers both. Onto an empty installation it also lists the backup's
+credentials with where each can be sent, and asks whether to keep them (`--keep-credentials`; see
+[keeping the credentials](deployment/bare-metal.md#keeping-the-credentials-on-an-empty-installation)).
+`--key-file` gives the key of a backup made with another one,
+and `--plain` takes an unencrypted backup from before 0.3.0. See
+[restoring](deployment/bare-metal.md#restoring) and
+[moving](deployment/bare-metal.md#moving-between-sqlite-and-postgresql).
 
 `doctor` checks with what the daemon runs with, not with its own shell's environment, which a
 service's (its `PATH`, `VESPIARY_AGENT_USER` in a systemd unit) never reaches. Over the daemon's
@@ -188,7 +228,10 @@ The rest are groups of subcommands:
   the job tries to [recover them on the previous node](architecture.md#jobs). The daemon reports
   `resumed` for parked jobs and jobs cancelled while waiting, keeping their place. Failed jobs
   and other cancellations with attempts left go to the end of their priority with the same ID
-  and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs
+  and attempt count (`retried`). Otherwise you get a `new` job and its ID. `queue show <id>` has one
+  `waits for` line for each approval the job
+  [still waits for](architecture.md#waiting-for-somebodys-answer), such as
+  `runner approval A-12 (pending)`; only an admin can run such a job again, without that answer. Successful jobs
   start from the current tip of the branch they were for. The job page also offers the original
   base commit when recorded. Use Ctrl+K or Cmd+K to find a job in the dashboard.
   The old `resume`, `retry` and `rerun` commands and REST routes retain their original
@@ -215,7 +258,9 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
-- `tasks`, [the issues jobs work on](issues.md#tasks): `ls` with `--state`, `--project` and `--search`
+- `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
+  `candidates`, `link`, `unlink`, `issues`, `add-issue`. `ls` lists
+  [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md).
@@ -257,8 +302,9 @@ The rest are groups of subcommands:
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
   `roles` (the [roles](messaging.md#groups) there are), `groups` (the roles of one person),
-  `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
-  connected bots), `rm` (their passkeys, invites, Git accounts and API tokens go too), and their
+  `link` (only for somebody with no passkey), `unlink` (no token may), `link-code`, `names` (looks
+  up the names behind chat identities with the connected bots), `rm` (their passkeys, invites, Git
+  accounts and API tokens go too), and their
   dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's
   and their open invites, `invite <name>` makes a one-time link that adds a passkey for them
   (`--role` adds them first, `--ttl`, `--label`)
@@ -266,7 +312,8 @@ The rest are groups of subcommands:
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
-  Use `messaging progress attention`, the default, for only what asks you to act and
+  Use `messaging progress attention`, the default, for what asks you to act, jobs that gave up
+  and a daily digest of landed work, and
   `config set messaging.notifications.channels.wa.dm.finished 30m` for a half-hourly digest
   on the channel named `wa`. See [notification settings](messaging.md#what-vespiary-sends).
   Use `config set messaging.notifications.reminderMinutes 60` to enable repeat reminders
@@ -280,10 +327,12 @@ The rest are groups of subcommands:
   a script that [sets up a new cloud machine](deployment/cloud.md) instead, and `--ssh <host>` sets a
   Linux machine up over your own `ssh`, or updates it, also one that cannot open the primary
   ([cluster.md](cluster.md#adding-a-machine-over-ssh))),
-  `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
+  `capabilities` (what a node does: `agents`, `runners`, `files`), `limits` (what a node may take of
+  its machine, [capacity.md](capacity.md#set-a-nodes-limits)), `tunnel` (a satellite's tunnel:
   `nodes tunnel` for the local listener or a satellite's own end,
   `nodes tunnel <id>` for one satellite on the primary;
-  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm` (ends the node's token too), and
+  [cluster.md](cluster.md#tunnel-status)), `primary` (on a satellite, what its primary last sent it,
+  [cluster.md](cluster.md#what-a-node-keeps-of-its-primary)), `drain`, `undrain`, `rm` (ends the node's token too), and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
   `held`, `accept` and `reject` (drops and fetches that wait for you)
@@ -302,9 +351,8 @@ The rest are groups of subcommands:
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
 - `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`, and
   `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
-  given). `--for` can be left out while there is one owner. `--role node|operator|observer|admin`
-  instead makes one that belongs to nobody, on the server only: `node` for a machine, the others for
-  MCP clients until 0.3.0
+  given). `--for` can be left out while there is one owner. `--role node` instead makes one for a
+  machine, which belongs to nobody
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,
   `sessions`, `logout`, `logout-all`
@@ -357,7 +405,8 @@ Most pages match the group of the same name.
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
   and `nodes files held|accept|reject` on the node itself for what waits for you there), and
-  `nodes tunnel <id>` for a satellite's Tunnel.
+  `nodes tunnel <id>` for a satellite's Tunnel, `nodes primary` for a satellite's Primary page, and
+  `nodes limits <id>` for a node's settings.
 - Updates: `updates ls|releases|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
 - Job: `jobs logs <id> -f` (`--pretty` for the transcript, `--stderr` for the Stderr tab,
@@ -452,13 +501,21 @@ CLIs, runtimes and accounts. The primary applies its order and skips providers u
 usage limits reset. When a provider is signed out or its
 accounts are cooling down or out of usage, the queue tries the first eligible alternative.
 A bare provider uses its defaults. The job records the switch and reason in
-`metadata.fallback`. Pinned jobs keep their account. Run `vespiary swarm fallbacks set`
-without targets to turn fallback off.
+`metadata.fallback`, and the audit log records each move. Pinned jobs keep their account. A
+provider that a person named for a job, when queuing it or changing its model, is not replaced
+while it is signed out, disabled or not installed: the job waits for them. Run
+`vespiary swarm fallbacks set` without targets to turn fallback off.
+
+A review whose provider Vespiary picked also moves without a listed target, once no node can run
+its provider. It takes another reviewer the loop would choose, so it stays independent where the
+loop requires that, and the set review provider comes first. A node that is offline, draining or
+at a usage limit counts for such a review only in its first 5 minutes in the queue.
 
 ## Examples
 
 ```sh
 vespiary queue add -p web --priority 10 @task.md
+vespiary queue add -p web --after-landed j_example "Document the new field"
 vespiary queue add -p web --cpu-cores 2.5 --cpu-affinity 0-3 "Check the build"
 vespiary queue add -p ml --gpu "Benchmark the model in a CUDA container"
 vespiary queue move j_01... top
@@ -795,6 +852,9 @@ vespiary init --non-interactive --accept-terms \
   --install-agents claude,codex --service systemd-user
 ```
 
+- `--store sqlite|postgres|<url>` chooses the database of a new installation. `postgres` is this
+  machine's, over its socket ([Database](deployment/bare-metal.md#database)). Without the flag a
+  terminal is asked, and unattended runs use SQLite.
 - `--account <provider[:kind]=source>` takes the kind `key` (the default), `oauth` or `login`. A
   `login` account uses the CLI's own login on this machine and has no source.
 - `--join <url> --token <t>` sets the node up as a satellite of a primary
@@ -872,5 +932,10 @@ rule that let the daemon upgrade its own system packages with apt, each run appr
 and data directory (`vespiary` and `/var/lib/vespiary` by default), `--node` the root-owned Node.js
 the unit runs, `--print` shows what it writes (with `--remove`, what that takes out, removing
 nothing), and `--remove` takes it all out.
+
+`vespiary install postgres` (as root) sets up PostgreSQL on Debian, Ubuntu or Arch for a new
+installation: it lists its commands, asks (`--yes` does not), and runs them. `--user` names the
+daemon's user, `--print` only prints, and an existing server's settings are left alone
+([Database](deployment/bare-metal.md#database)).
 
 `vespiary install completion bash|zsh|fish` prints a completion script.

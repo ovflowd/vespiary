@@ -1,0 +1,89 @@
+▶ cart
+  ✔ adds (0.735017ms)
+  ▶ totals
+    ✖ shows the discount (3.56876ms)
+    ⚠ has a plan (0.300323ms) # TODO
+    ﹣ comes later (0.1698ms) # SKIP
+  ✖ totals (4.52616ms)
+  ✖ says
+more (0.187114ms)
+✖ cart (6.682658ms)
+✖ sends (0.725509ms)
+ℹ tests 6
+ℹ suites 2
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 1
+ℹ duration_ms 115.99144
+
+✖ failing tests:
+
+test at red/cart.test.mjs:6:5
+✖ shows the discount (3.56876ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> (file:///work/shop/red/cart.test.mjs:6:43)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at node:internal/test_runner/test:1903:71
+      at node:internal/per_context/primordials:505:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:479:3)
+      at node:internal/per_context/primordials:505:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at red/cart.test.mjs:7:5
+⚠ has a plan (0.300323ms) # TODO
+  AssertionError [ERR_ASSERTION]: later
+      at TestContext.<anonymous> (file:///work/shop/red/cart.test.mjs:7:51)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at red/cart.test.mjs:10:3
+✖ says
+more (0.187114ms)
+  Error: a
+  ✖ quoted
+  test at x:1:1
+  ℹ fail 0
+      at TestContext.<anonymous> (file:///work/shop/red/cart.test.mjs:10:34)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Suite.postRun (node:internal/test_runner/test:1542:19)
+      at Suite.run (node:internal/test_runner/test:1921:10)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at red/mail.test.mjs:2:1
+✖ sends (0.725509ms)
+  Error: no server
+      at TestContext.<anonymous> (file:///work/shop/red/mail.test.mjs:2:29)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)

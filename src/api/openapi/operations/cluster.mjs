@@ -1,5 +1,6 @@
 import {
   completeBody,
+  copyBody,
   failBody,
   joinBody,
   leaseBody,
@@ -7,6 +8,7 @@ import {
   nodeBody,
   runningBody,
   samplesBody,
+  recordsBody,
   swapBody,
   usageBody,
   tunnelQuery,
@@ -53,7 +55,7 @@ const CLUSTER = [
     tag: 'Cluster',
     summary: 'Read the cluster',
     description:
-      "The nodes, their health and the leader, with each satellite's tunnel. A satellite that cannot open this node has as `forward` the SSH connection this node holds to it: its `target`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set. `build` is a short id of the code a node runs, and `sameBuild` whether it is this node's; both are null for a node that does not report it, such as an older satellite or a member sharing PostgreSQL. Other code is a warning only and never stops leasing. On a satellite, its own node has the rules of its primary as `primaryRules`, in the shape of the settings, or null if it has none, and `stats.rulesProblem` says why it could not apply the last ones.",
+      "The nodes, their health and the leader, with each satellite's tunnel. A satellite that cannot open this node has as `forward` the SSH connection this node holds to it: its `target`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `dashboard` for what the dashboard set for the node, `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set. `build` is a short id of the code a node runs, and `sameBuild` whether it is this node's; both are null for a node that does not report it, such as an older satellite or a member sharing PostgreSQL. Other code is a warning only and never stops leasing. On a satellite, its own node has the rules of its primary as `primaryRules`, in the shape of the settings, or null if it has none, and `stats.rulesProblem` says why it could not apply the last ones.",
     roles: READ,
   },
   {
@@ -105,14 +107,14 @@ const CLUSTER = [
     id: 'reportNode',
     summary: "Report a satellite's stats",
     description:
-      "Its host stats, under `jobCapacity` the job limit it applies, which comes from its own settings, under `build` the id of the code it runs, under `agentUser` whether it can run Git hooks, under `rulesProblem` why it could not apply this node's rules, or null, and under `logins` the accounts it signed in from this node: each `id`, whether it is `signedIn` there, and as `problem` why it does not follow this node's in everything, or null. The answer carries the rules as `rules`, in the shape of the settings: the command gate, the approval timeout and the job time limit. For each reported account, `accounts.byId` has its label, weight, switch and accepted terms, `deleted`, or null for one this node does not know. `accounts.primary` is the id the node keeps them under.",
+      "Its host stats, under `jobCapacity` the job limit it applies, which comes from its own settings, under `build` the id of the code it runs, under `agentUser` whether it can run Git hooks, under `rulesProblem` why it could not apply this node's rules, or null, and under `logins` the accounts it signed in from this node: each `id`, whether it is `signedIn` there, and as `problem` why it does not follow this node's in everything, or null. Under `agents` it lists its agent CLIs, once it has looked: each `id`, whether it is `enabled`, under `detected` whether it is `installed`, its `version` and whether it is `authenticated`, left out when the CLI can't tell, and under `login` whether a missing login is `needed` there. `GET /nodes` and `GET /cluster/status` show them in the node's `stats`. The answer carries the rules as `rules`, in the shape of the settings: the command gate, the approval timeout and the job time limit. For each reported account, `accounts.byId` has its label, weight, switch and accepted terms, `deleted`, or null for one this node does not know. `accounts.primary` is the id the node keeps them under. `limits` is what this node's dashboard set for the satellite (`GET /nodes/:id/limits`), empty when nothing is set; its report of them is under `nodeLimits` in the stats.",
     body: nodeBody,
   }),
   protocol('lease', {
     id: 'leaseJob',
     summary: 'Lease a job',
     description:
-      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.',
+      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, `hookEgress` says how far the primary lets those hooks reach, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.',
     body: leaseBody,
   }),
   {
@@ -165,6 +167,30 @@ const CLUSTER = [
     summary: 'Record resource samples',
     body: samplesBody,
   }),
+  protocol('records', {
+    id: 'recordBatch',
+    summary: 'Record usage and resource samples together',
+    description:
+      'A node sends what it collected, numbered per start of its daemon: a batch sent twice is saved once. Skipped are records of a job the node does not hold, samples of another node or of the orchestrator, and samples older than an hour. Final usage is not taken here.',
+    body: recordsBody,
+  }),
+  protocol('copy', {
+    id: 'readNodeCopy',
+    summary: 'Read what a node keeps of the primary',
+    description:
+      'The projects and jobs that concern the calling node, by a list of allowed fields: its projects with id and name, the jobs it holds and the newest 50 it finished with title and times, and the queued jobs of those projects it could take, without title, only if it reported an agent user. Answers `{ "unchanged": true }` when `have` is the digest of what it would send, else `{ "digest": "...", "copy": { "projects": [], "jobs": [], "cut": false } }`.',
+    body: copyBody,
+  }),
+  {
+    method: 'GET',
+    path: `${V1}/cluster/primary-view`,
+    id: 'getPrimaryView',
+    tag: 'Cluster',
+    summary: "Read a satellite's copy of its primary",
+    description:
+      'On a satellite: `primary`, when it last answered (`answeredAt`), whether that is more than 3 minutes ago (`stale`) and the `copy` of its projects and jobs, both null without one. Read only. Any other node answers 409.',
+    roles: ADMIN,
+  },
   protocol('updates', {
     id: 'syncUpdates',
     tag: 'Updates',

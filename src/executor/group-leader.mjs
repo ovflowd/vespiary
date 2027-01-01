@@ -88,7 +88,7 @@ const finish = async result => {
   }
   finished = true;
   if (process.connected) {
-    process.disconnect();
+    process.disconnect?.();
   }
 };
 

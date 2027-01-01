@@ -9,14 +9,13 @@ import {
 } from '#services/log-levels.mjs';
 import { cursorOf } from '#services/logs/cursor.mjs';
 import { LOG_PAGE, MAX_LOG_PAGE } from '#services/logs/index.mjs';
-import { canReadAlert } from '#services/notification-posts.mjs';
 
 import { authOf } from '../auth/caller.mjs';
-import { withoutOthersDms } from '../auth/event-filter.mjs';
+import { alertView, withoutOthersDms } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { holdsEverywhere, readerOf } from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
-import { dmReaderOf, visibleProject } from '../auth/scope/visibility.mjs';
+import { dmKnownBy, visibleProject } from '../auth/scope/visibility.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
@@ -27,6 +26,7 @@ import { timeSchema } from './usage.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { Clock, VespiaryEvent } from '#core/types.d.ts' */
 /** @import { LogEntry, LogQuery } from '#services/types.d.ts' */
+/** @import { EventView } from '../auth/scope/events.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 /**
@@ -45,6 +45,18 @@ import { timeSchema } from './usage.mjs';
  */
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof logScope>>>} EventScope */
+
+/** @type {EventView} */
+const EVERY_EVENT = {
+  /**
+   * @param {VespiaryEvent} event - Any log entry
+   * @returns {Promise<VespiaryEvent>} The same
+   */
+  filter: async event => event,
+
+  /** Nothing to look up. */
+  load: async () => {},
+};
 
 /**
  * Define the query for `GET /logs`.
@@ -164,8 +176,12 @@ const listInScope = async (ctx, query, scope) => {
       limit: MAX_LOG_PAGE,
     });
 
-    for (const entry of result.entries) {
-      const shown = await scope.filter(asEvent(entry));
+    const events = result.entries.map(asEvent);
+
+    await scope.load(events);
+
+    for (const [index, entry] of result.entries.entries()) {
+      const shown = await scope.filter(events[index]);
 
       if (shown) {
         const visible = { ...entry, data: shown.data };
@@ -197,30 +213,27 @@ const listInScope = async (ctx, query, scope) => {
 /**
  * @param {RouteContext} ctx - Daemon
  * @param {Auth} auth - Current caller
- * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * @returns {Promise<{ projects: readonly string[] | undefined } & EventView | null>}
  * Log visibility, with alert headlines hidden from restricted readers and
- * private chat requests from those who do not read them.
+ * private chat requests from those who may not know of them.
  */
 const logScope = async (ctx, auth) => {
   const scope = await grantScope(ctx, auth);
 
-  if (dmReaderOf(auth) === undefined) {
+  if (dmKnownBy(auth) === undefined) {
     return scope;
   }
 
-  /** @type {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} */
-  const filter = scope ? scope.filter : async event => event;
-
   return {
     projects: scope?.projects,
-    filter: withoutOthersDms(auth, ctx.services, filter),
+    ...withoutOthersDms(auth, ctx.services, scope ?? EVERY_EVENT),
   };
 };
 
 /**
  * @param {RouteContext} ctx - Daemon
  * @param {Auth} auth - Current caller
- * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * @returns {Promise<{ projects: readonly string[] | undefined } & EventView | null>}
  * What the caller's grants let it read, or null for everything.
  */
 const grantScope = async (ctx, auth) => {
@@ -232,6 +245,7 @@ const grantScope = async (ctx, auth) => {
   if (person.roles.includes('owner')) {
     return scope;
   }
+  const alerts = alertView(ctx.services, async () => person);
   return {
     projects: scope?.projects,
     /**
@@ -241,10 +255,18 @@ const grantScope = async (ctx, auth) => {
      */
     async filter(event) {
       if (event.type === 'alert') {
-        const allowed = await canReadAlert(ctx.services, event, person);
-        return allowed ? event : null;
+        return alerts.filter(event);
       }
       return scope ? scope.filter(event) : event;
+    },
+
+    /**
+     * @param {VespiaryEvent[]} events - A page of the log
+     * @returns {Promise<void>}
+     */
+    async load(events) {
+      await alerts.load(events);
+      await scope?.load(events.filter(({ type }) => type !== 'alert'));
     },
   };
 };

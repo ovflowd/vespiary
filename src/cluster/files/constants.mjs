@@ -168,3 +168,6 @@ export const DELIVER_EVERY_MS = 30_000;
 
 /** Where the primary keeps the drops that wait for their node, in its kv. */
 export const FILES_QUEUE_NS = 'node-files-queue';
+
+/** Where the primary keeps each node's narrowing of what it shares. */
+export const FILES_POLICY_NS = 'node-files';

@@ -158,7 +158,7 @@ const PoolFields = ({ pool, ceiling }) => html`
   />
   <${TextField}
     label=${POOL.maxConcurrentJobs}
-    hint="Per node. A node can override it with its own capacity."
+    hint="Per node. A node's gear on the Nodes page can set another."
     type="number"
     min=${0}
     value=${String(pool.valueOf('maxConcurrentJobs') ?? '')}

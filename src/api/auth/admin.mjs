@@ -1,4 +1,4 @@
-import { conflict, notFound, forbidden } from '#core/errors.mjs';
+import { conflict, notFound } from '#core/errors.mjs';
 import { wizardBody } from '#services/web-setup.mjs';
 
 import { audit } from '../audit.mjs';
@@ -25,7 +25,6 @@ import {
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
-/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { RouteSpec } from '../types.d.ts' */
 /** @import { AuthContext } from './types.d.ts' */
 
@@ -60,26 +59,14 @@ const createSetupCode = async (ctx, request, reply) => {
 };
 
 /**
- * The setup code makes the first owner. Nobody has a passkey before that, so
- * a token is sent to the server instead of the dashboard.
+ * The setup code makes the first owner.
  *
- * @param {AuthContext} _ctx - The auth route context
- * @param {FastifyRequest} request - The request
  * @returns {SensitiveAction} The action
- * @throws {VespiaryError} `E_FORBIDDEN` for a token
  */
-const opensSetup = (_ctx, request) => {
-  if (authOf(request).via === 'token') {
-    throw forbidden(
-      'a token cannot make a setup code: run `vespiary setup-code` on the server'
-    );
-  }
-
-  return {
-    line: 'waysIn',
-    sentence: 'Make the code that sets up the first owner',
-  };
-};
+const opensSetup = () => ({
+  line: 'waysIn',
+  sentence: 'Make the code that sets up the first owner',
+});
 
 /**
  * Only the session identifies whose profile to return. Tokens have no profile.
@@ -122,6 +109,7 @@ export const ADMIN_ROUTES = [
   {
     method: 'POST',
     url: '/auth/wizard',
+    noToken: true,
     preHandler: admin,
     /**
      * Attribute setup to the owner even when they use another passkey.
@@ -141,6 +129,7 @@ export const ADMIN_ROUTES = [
   {
     method: 'POST',
     url: '/auth/setup-code',
+    noToken: true,
     preHandler: admin,
     sensitive: { lines: ['waysIn'], action: opensSetup },
     handler: createSetupCode,
@@ -154,6 +143,7 @@ export const ADMIN_ROUTES = [
   {
     method: 'PATCH',
     url: '/auth/passkeys/:id',
+    noToken: true,
     preHandler: admin,
     sensitive: { lines: ['waysIn'], action: movesPasskey },
     handler: updatePasskey,
@@ -161,6 +151,7 @@ export const ADMIN_ROUTES = [
   {
     method: 'DELETE',
     url: '/auth/passkeys/:id',
+    noToken: true,
     preHandler: admin,
     handler: removePasskey,
   },
@@ -191,12 +182,14 @@ export const ADMIN_ROUTES = [
   {
     method: 'DELETE',
     url: '/auth/invites/:id',
+    noToken: true,
     preHandler: admin,
     handler: revokeInvite,
   },
   {
     method: 'POST',
     url: '/auth/invites',
+    noToken: true,
     preHandler: admin,
     sensitive: { lines: ['waysIn'], action: invites },
     handler: createInvite,

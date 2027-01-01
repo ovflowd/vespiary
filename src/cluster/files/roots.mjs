@@ -385,7 +385,9 @@ export const resolveIn = async (state, root, path, stack) => {
   const own = await ownPaths(state);
 
   if (own.protectedPaths.some(mine => isInside(mine, real, platform))) {
-    throw forbidden("the path leads to Vespiary's own files");
+    throw forbidden(
+      "the path leads to Vespiary's own files or a CLI's sessions"
+    );
   }
 
   const leaf = names.pop();

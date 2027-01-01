@@ -18,10 +18,12 @@ import { ACTIVE_STATES_SQL } from '../constants.mjs';
  * are open
  */
 export const waits = async ({ store, clock }, id, token) => {
+  // CROSS JOIN makes SQLite begin with the links: it would otherwise go
+  // through each queued job.
   const row = await store.get(
     `SELECT
-       (SELECT COUNT(*) FROM job_relations r JOIN jobs child ON child.id = r.job_id
-         WHERE r.related_id = job.id AND r.relation = 'parent'
+       (SELECT COUNT(*) FROM job_relations r CROSS JOIN jobs child
+         WHERE child.id = r.job_id AND r.related_id = job.id AND r.relation = 'parent'
            AND child.state IN ('queued', 'leased', 'running')) AS sub_jobs,
        (SELECT COUNT(*) FROM approvals a
          WHERE a.state = 'pending' AND a.expires_at > ?

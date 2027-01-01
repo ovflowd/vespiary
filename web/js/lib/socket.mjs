@@ -6,6 +6,7 @@ import {
   LIVE_RETRY_MS,
   LIVE_SILENCE_MS,
 } from './constants.mjs';
+import { liveProtocols, viewUrl } from './page-key.mjs';
 
 /** @import { LiveStream } from '../types.d.ts' */
 
@@ -121,7 +122,7 @@ class Stream {
    * @returns {void}
    */
   fallBack() {
-    this.#source = new EventSource(`${API_BASE}${this.path}`);
+    this.#source = new EventSource(viewUrl(this.path));
     for (const [type, listener] of this.#listeners) {
       this.#source.addEventListener(type, listener);
     }
@@ -185,7 +186,7 @@ export class LiveSocket {
    */
   open(path, last) {
     if (this.#blocked) {
-      return new EventSource(`${API_BASE}${path}`);
+      return new EventSource(viewUrl(path));
     }
 
     this.#bindLifecycle();
@@ -238,7 +239,8 @@ export class LiveSocket {
     this.#wait(() => this.#lose(), LIVE_OPEN_TIMEOUT_MS);
     try {
       this.#socket = new WebSocket(
-        `${location.origin.replace('http', 'ws')}${API_BASE}/live`
+        `${location.origin.replace('http', 'ws')}${API_BASE}/live`,
+        liveProtocols()
       );
     } catch {
       // Some browsers throw where a policy forbids it.

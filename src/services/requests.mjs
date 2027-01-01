@@ -2,16 +2,17 @@ import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
+import { conflict, hasErrorCode, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { initialWaitingOn } from '#core/request-routing.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { MAX_OPEN_PER_ACCOUNT, REQUEST_TITLE_MAX } from './constants.mjs';
+import { MAX_OPEN_PER_ACCOUNT, PRIVATE_DECISION } from './constants.mjs';
 import { prioritySchema } from './input-schemas.mjs';
 import { requestNotices as notices } from './notification-query.mjs';
+import { aadOf, openColumn, sealWhen } from './private-text.mjs';
 import { markDelivered, parentOf } from './request-delivery.mjs';
 import {
   answerBacklog,
@@ -42,6 +43,7 @@ import {
   restoreOwed,
 } from './request-sla.mjs';
 import { reply, requestTextSchema } from './request-thread.mjs';
+import { titleOf } from './request-title.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 
@@ -78,22 +80,6 @@ export const postSchema = z.strictObject({
 });
 
 /**
- * A title from the first line of a request's text.
- *
- * @param {string} text - The request's text
- * @returns {string} The title, shortened with an ellipsis when long
- */
-const titleFrom = text => {
-  const line = text.split('\n', 1)[0]?.trim() ?? '';
-
-  if (line.length > REQUEST_TITLE_MAX) {
-    return `${line.slice(0, REQUEST_TITLE_MAX - 3)}...`;
-  }
-
-  return line || 'request';
-};
-
-/**
  * Refuses a post from a caller that already has too many open requests.
  *
  * @param {ServiceDeps} deps - The store
@@ -123,14 +109,22 @@ const insertRequest = async (
   data,
   { id, title, now, parentRequestId, waitingOn }
 ) => {
+  const [text, textSealed] = sealWhen(
+    deps,
+    data.chatKind === 'dm',
+    data.text,
+    aadOf.request(id, data.personId)
+  );
+
   await deps.store.run(
-    `INSERT INTO requests (id, title, text, source, channel_id, chat_kind, chat_id, person_id, from_label,
+    `INSERT INTO requests (id, title, text, text_sealed, source, channel_id, chat_kind, chat_id, person_id, from_label,
          session_id, account_ref, status, priority, created_at, updated_at, parent_request_id, kind, job_id, requester_id, waiting_on)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       title,
-      data.text,
+      text,
+      textSealed,
       data.source,
       data.channelId ?? null,
       data.chatKind ?? null,
@@ -200,10 +194,18 @@ const waitingOnFor = async (
 const post = async (deps, input) => {
   const { tx, clock } = deps;
   const data = parseInput(postSchema, input, 'request');
+  // An approval repeats the text to every owner.
+  if (data.chatKind === 'dm' && data.kind === 'approval') {
+    throw invalid('A private chat cannot post an approval');
+  }
   const id = newId(ID_PREFIX.request);
   const now = clock.now();
-  const title = data.title ?? titleFrom(data.text);
-  const waitingOn = await waitingOnFor(deps, data);
+  const title = titleOf(data);
+  const queue = await waitingOnFor(deps, data);
+  // No owner reads a private chat, so none could answer it: the orchestrator
+  // asks them in its own words, and may not answer it itself.
+  const needsOwner = data.chatKind === 'dm' && queue === 'human';
+  const waitingOn = needsOwner ? 'agent' : queue;
   if (data.kind === 'blocker') {
     data.priority = Math.max(1, data.priority);
   }
@@ -223,6 +225,12 @@ const post = async (deps, input) => {
       parentRequestId,
       waitingOn,
     });
+    if (needsOwner) {
+      await deps.store.run(
+        'UPDATE requests SET escalation_reason = ? WHERE id = ?',
+        [PRIVATE_DECISION, id]
+      );
+    }
     await tx.append(
       'request.posted',
       { kind: 'request', id },
@@ -272,14 +280,31 @@ const postedByAdmin = async ({ store }, row) => {
  * @returns {Promise<'agent' | 'human'>} The queue it joins
  */
 const reopenQueue = async (deps, row) => {
+  // A private chat waits for no person (see `post`), and one that waited for
+  // an owner stays theirs to decide.
+  if (row.chat_kind === 'dm' && row.kind !== 'approval') {
+    if (row.escalation_reason) {
+      await deps.store.run(
+        'UPDATE requests SET escalation_reason = ? WHERE id = ?',
+        [PRIVATE_DECISION, row.id]
+      );
+    }
+    return 'agent';
+  }
   if (row.escalation_reason) {
     return 'human';
   }
   const fromOwner = await postedByAdmin(deps, row);
+  const text = openColumn(
+    deps.secrets,
+    row.text,
+    row.text_sealed,
+    aadOf.request(row.id, row.person_id)
+  );
 
   return waitingOnFor(deps, {
     kind: row.kind,
-    text: row.text,
+    text: text ?? '',
     title: row.title,
     source: row.source,
     personId: row.person_id,
@@ -335,7 +360,7 @@ const setStatus = async (deps, id, actor, status) => {
     const { changes } = await store.run(
       `UPDATE requests SET status = ?, waiting_on = ?, wake_at = NULL, stale_at = NULL, close_reason = NULL, revision = revision + ?, updated_at = ?, closed_at = ?, closed_by = ?
        WHERE id = ? AND status = ? AND kind <> 'approval' AND COALESCE(close_reason,'') NOT IN ('obsolete','info')
-       ${actor.agentOnly ? "AND waiting_on <> 'human'" : ''}`,
+       ${actor.agentOnly ? "AND waiting_on <> 'human' AND (status <> 'open' OR COALESCE(escalation_reason,'') <> ?)" : ''}`,
       [
         status,
         waitingOn,
@@ -345,6 +370,7 @@ const setStatus = async (deps, id, actor, status) => {
         closing ? actor.by : null,
         id,
         closing ? 'open' : 'closed',
+        ...(actor.agentOnly ? [PRIVATE_DECISION] : []),
       ]
     );
 

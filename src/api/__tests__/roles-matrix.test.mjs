@@ -8,7 +8,7 @@ import { call as callTool, connect, toolNames } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 import { ADMIN_ROUTES } from './fixtures/roles/admin.mjs';
 import { REST_ROUTES } from './fixtures/roles/rest.mjs';
 import { TOOL_ROUTES } from './fixtures/roles/tools.mjs';
@@ -157,7 +157,7 @@ const addPersona = async ({ name, group, everywhere }) => {
     });
 
     return {
-      cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+      ...webHeaders(d.services, sessionId),
       origin: ORIGIN,
     };
   });
@@ -204,20 +204,34 @@ const makeThings = async project => {
   return { job: job.id, approval: approval.ref, request: request.id };
 };
 
+/**
+ * Made only for the calls to a task: a project holds only so many open ones.
+ *
+ * @param {Place} project - The project
+ * @returns {Promise<string>} A task somebody else wrote
+ */
+const makeTask = async project => {
+  const { id } = await d.services.tasks.add(
+    { project, title: 'Planned' },
+    { by: 'cli', personId: null, steer: true }
+  );
+
+  return id;
+};
+
 /** @type {Map<string, Things>} */
 const shared = new Map();
 
 /**
- * What a call is about: something new for one that may change it.
+ * What a call is about: nothing another call may have changed.
  *
  * @param {Place} place - The project
- * @param {string} key - The route
  * @returns {Promise<Things>} Its ids
  */
-const things = async (place, key) => {
+const things = async place => {
   const known = shared.get(place);
 
-  if (known && key.startsWith('GET ')) {
+  if (known) {
     return known;
   }
 
@@ -225,6 +239,21 @@ const things = async (place, key) => {
   shared.set(place, made);
 
   return made;
+};
+
+/**
+ * @param {string} url - The route pattern
+ * @param {Place} place - The project
+ * @returns {Promise<Things>} What a call to the route is about
+ */
+const thingsFor = async (url, place) => {
+  const ids = await things(place);
+
+  if (url.startsWith('/api/v1/tasks/planned/') && !ids.task) {
+    ids.task = await makeTask(place);
+  }
+
+  return ids;
 };
 
 /**
@@ -237,9 +266,12 @@ const things = async (place, key) => {
  */
 const pathOf = (url, place, ids) => {
   const [, , , area] = url.split('/');
-  const own = { jobs: ids.job, requests: ids.request, projects: place }[
-    area ?? ''
-  ];
+  const own = {
+    jobs: ids.job,
+    requests: ids.request,
+    projects: place,
+    tasks: ids.task,
+  }[area ?? ''];
 
   return url
     .replace(':ref', ids.approval)
@@ -260,7 +292,7 @@ const call = async (key, persona, place) => {
   const [method = '', url = ''] = key.split(' ');
   const route = ROUTES[key];
   const writes = method !== 'GET' && method !== 'DELETE';
-  const ids = await things(place, key);
+  const ids = await thingsFor(url, place);
   const headers = await (sessions.get(persona.name) ?? assert.fail())();
   host += 1;
   const response = await d.daemon.server.app.inject({
@@ -278,8 +310,14 @@ const call = async (key, persona, place) => {
       payload: (typeof route === 'object' && route.body?.(place, ids)) || {},
     }),
   });
+  const { statusCode } = response;
 
-  return response.statusCode;
+  // What was refused is as it was.
+  if (method !== 'GET' && ![401, 403, 404].includes(statusCode)) {
+    shared.clear();
+  }
+
+  return statusCode;
 };
 
 /** @returns {string[]} Every route as `METHOD /pattern`, HEAD left out */

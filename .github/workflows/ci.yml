@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, 'vespiary/**', 'vespiary-*']
+    # The branch of each coming version, such as 0.3.0, is checked like main.
+    branches: [main, '[0-9]+.[0-9]+.[0-9]+', 'vespiary/**', 'vespiary-*']
   pull_request:
   workflow_dispatch:
   # The release workflow runs these same checks on the tag before it publishes anything.
@@ -126,7 +127,7 @@ jobs:
         run: node --run docs:build
 
   test:
-    name: Node ${{ matrix.node }} shard ${{ matrix.shard }}
+    name: Node 26 shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -134,8 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['24', '26']
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     env:
       VESPIARY_TEST_PG_URL: postgres://postgres:vespiary@127.0.0.1:5432/vespiary
     steps:
@@ -166,7 +166,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '26'
           cache: npm
       # The image comes from the Compose file, which Dependabot bumps; it never touches a job's `services:`. pg_isready
       # goes over TCP because the image's first-start server listens on the unix socket only. The database is thrown
@@ -181,20 +181,17 @@ jobs:
           timeout 120 sh -c 'until [ "$(docker inspect --format "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 1; done'
       - name: Install
         run: npm ci --ignore-scripts
-      # Both versions run the same code, so one of them collects the coverage.
       - name: Test
         env:
           VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
           SHARD: ${{ matrix.shard }}
-          NODE_V8_COVERAGE: ${{ matrix.node == '24' && format('{0}/coverage/tmp', github.workspace) || '' }}
+          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/tmp
         run: node --run test:ci:shard
       - name: Pack raw coverage
-        if: matrix.node == '24'
         run: |
           node scripts/trim-coverage.mjs coverage/tmp
           tar -czf coverage.tgz -C coverage/tmp .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.node == '24'
         with:
           name: raw-${{ matrix.shard }}
           path: coverage.tgz
@@ -202,8 +199,9 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # The rules of main ask for this name and for the next one.
   coverage:
-    name: Node 24
+    name: Node 26
     needs: test
     if: always()
     runs-on: ubuntu-latest
@@ -234,7 +232,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
           cache: npm
       - name: Install
         run: npm ci --ignore-scripts
@@ -245,7 +243,7 @@ jobs:
       - name: Check merged coverage
         run: |
           mkdir -p coverage/tmp
-          for shard in 1 2 3 4 5 6; do
+          for shard in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
             tar -xzf "reports/raw-$shard/coverage.tgz" -C coverage/tmp \
               --transform="s|^./coverage-|$shard-coverage-|" --wildcards './coverage-*.json'
           done
@@ -254,13 +252,13 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-node-24
+          name: coverage-node-26
           path: coverage/lcov.info
           retention-days: 5
 
-  # Branch protection names this check.
-  latest-node:
-    name: Node 26
+  # Nothing runs on Node 24 any more. This goes once the rules of main no longer ask for it.
+  node-24:
+    name: Node 24
     needs: test
     if: always()
     runs-on: ubuntu-latest
@@ -290,7 +288,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -313,21 +311,28 @@ jobs:
             security.ubuntu.com:80
             security.ubuntu.com:443
       # Before the checkout, so that nothing of this repository or of npm runs while the job can be root. The image
-      # has a newer Git from a PPA, so this goes back to the one of Ubuntu. Only Ubuntu's archive is asked: the image's
-      # regional mirror and other sources are not allowed out, and apt retries them for as long as the job lasts. The
-      # image also keeps unprivileged users from making namespaces, which the sandbox needs.
+      # has a newer Git from a PPA, so this goes back to the one of Ubuntu. Only Ubuntu's archive and its copy at Azure
+      # are asked, in turn and a minute at most for each request: one of them may not answer for minutes. The image's
+      # other sources are not allowed out. It also keeps unprivileged users from making namespaces, which the sandbox
+      # needs.
       - name: Install the oldest supported Git, then give up sudo
         timeout-minutes: 8
         run: |
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo rm -f /etc/apt/sources.list.d/*
-          printf 'deb http://archive.ubuntu.com/ubuntu %s main universe\n' noble noble-updates noble-security |
-            sudo tee /etc/apt/sources.list
-          sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update -qq
-          version="$(apt-cache madison git | awk '$3 ~ /^1:2\.43\./ { print $3; exit }')"
-          test -n "$version"
+          packages() {
+            printf "deb http://$1/ubuntu %s main universe\n" noble noble-updates noble-security |
+              sudo tee /etc/apt/sources.list
+            sudo timeout 60 apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=1 update -qq || return 1
+            version="$(apt-cache madison git | awk '$3 ~ /^1:2\.43\./ { print $3; exit }')"
+            test -n "$version" || return 1
+            sudo timeout 60 apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=1 install -y -qq \
+              --no-install-recommends --allow-downgrades --download-only "git=$version" "git-man=$version" bubblewrap
+          }
+          packages archive.ubuntu.com || packages azure.archive.ubuntu.com ||
+            packages archive.ubuntu.com || packages azure.archive.ubuntu.com
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends --allow-downgrades \
-            "git=$version" "git-man=$version" bubblewrap
+            --no-download "git=$version" "git-man=$version" bubblewrap
           sudo rm /etc/sudoers.d/runner
           if sudo -n true 2>/dev/null; then echo 'sudo still works' >&2; exit 1; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -350,7 +355,8 @@ jobs:
           VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
           SHARD: ${{ matrix.shard }}
         run: |
-          node --test --test-shard="$SHARD/3" --experimental-test-module-mocks --test-timeout=180000 \
+          node scripts/shard.mjs "$SHARD/7" --experimental-test-module-mocks --test-timeout=180000 \
+            --import ./src/__tests__/fixtures/machine.mjs \
             "src/git/**/*.test.mjs" "src/executor/**/*.test.mjs" "src/janitor/**/*.test.mjs" \
             "src/sources/**/*.test.mjs" "src/services/__tests__/review-*.test.mjs"
 
@@ -445,6 +451,7 @@ jobs:
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/member-values.yaml
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/ingress-values.yaml
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/satellite-values.yaml
+          helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/postgresql-values.yaml
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/review-values.yaml
       - name: Render the chart
         run: |
@@ -452,6 +459,8 @@ jobs:
             helm template vespiary deploy/helm/vespiary -f "$values" > /dev/null
           done
           helm template vespiary deploy/helm/vespiary -f deploy/helm/vespiary/review-values.yaml > /dev/null
+          # "helm upgrade --reuse-values" renders without the keys a chart has gained since.
+          helm template vespiary deploy/helm/vespiary --set postgresql=null > /dev/null
       - name: Check the Terraform formatting
         run: terraform fmt -check -recursive deploy
       - name: Test the Terraform templates

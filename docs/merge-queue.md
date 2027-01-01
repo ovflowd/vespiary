@@ -76,6 +76,202 @@ vespiary merge-queue settings '{"jobChecks":null}'
 vespiary merge-queue settings --project demo '{"jobChecks":null}'
 ```
 
+### Say when each check is needed
+
+In the dashboard, open **Projects** and a project's **Checks**. **Check
+everything** runs every check of the queue before work lands, which is also what
+a project does that nobody has chosen anything for. **Leave out what a change
+does not need** lets every check go when it matters, and each one can then run
+**Before every landing**, **When a change needs it** or **After landing**. The
+same from the command line:
+
+```sh
+vespiary projects checks demo --leave-out
+vespiary projects checks demo --set 'npm run lint=always'
+vespiary projects checks demo --everything
+```
+
+Vespiary does not know which files a check covers, unless the list names them in
+`when`. **When a change needs it** relies on the reviewer's judgement, and
+**After landing** leaves the check out of the landing without anybody judging the
+change. [Leave out what a change does not need](#leave-out-what-a-change-does-not-need)
+says when such a check runs all the same.
+
+Work that can land without a person, by a standing approval, the orchestrator or
+an approval of an earlier candidate, runs every check until you allow one to be
+left out then. That is off for every check, and neither a level nor a time turns
+it on for the first time. Under a check that does not run before every landing,
+tick **Also leave out when work lands without you** (`skipAlone` in the list).
+The dashboard asks for your passkey and shows the check with its whole command,
+and the project. Only the dashboard can turn it on: the command on the server and
+API tokens are refused. Both can turn it off, the command like this:
+
+```sh
+vespiary projects checks demo --without-you 'npm test=no'
+```
+
+With `=yes` the command says where on the dashboard to do it. A check that ran
+before every landing loses the leave when you choose another time for it.
+**Check everything** keeps it for later, so going back from there asks for the
+passkey again. It is for a step with this name and this command: another name or
+command asks again. A check whose command leaves `checks` loses it, also when the
+defaults of all projects drop the command. Only an owner can change what a
+project checks.
+
+The choice writes the `checkSteps` setting of the project. A project can describe the checks in `checks` in its `checkSteps` setting, one
+step for each. With it the queue can
+[leave checks out](#leave-out-what-a-change-does-not-need) of a change.
+
+```json
+{
+  "everything": ["test/fixtures/**"],
+  "steps": [
+    {
+      "name": "unit",
+      "command": ["npm", "test"],
+      "run": "when-it-matters",
+      "when": ["src/**", "test/**"],
+      "subset": ["node", "--test", "{files}"],
+      "tests": ["test/**/*.test.js"]
+    }
+  ]
+}
+```
+
+| Field              | Meaning                                                                                     | Default       |
+| ------------------ | ------------------------------------------------------------------------------------------- | ------------- |
+| `name`, `command`  | A name, and one of the commands in `checks`                                                 | required      |
+| `run`              | `always`, `when-it-matters` or `after-landing`                                              | `always`      |
+| `when`             | A change to one of these files calls for the step                                           | none          |
+| `subset`, `tests`  | The command for some test files, with `{files}`, and which files are tests. Both or neither | none          |
+| `selects`, `whole` | The command picks the tests itself, and the command that runs all of them                   | `false`, none |
+| `ci`               | The GitHub step that does the same                                                          | none          |
+| `shorten`          | A part of the step can be enough                                                            | `false`       |
+| `skipAlone`        | May be left out also when no person looks                                                   | `false`       |
+
+`checkAll: true` beside `steps` runs every check and keeps what the steps say for
+later. `everything` names files where a change calls for all steps. Patterns start at
+the root of the repository: `*` stands for a part of one name, at most twice in
+it, and `**` for any number of folders. In `everything` and `when`, a pattern
+that ends in a plain name also covers a folder of that name: `src` is met by
+`src/a.js`. In `tests`, patterns match files only.
+
+A check without a step always runs, and a step whose check was removed or edited
+is ignored. Every check also runs when the list cannot be read, for example after a newer release wrote it, and an alert says so. The list
+is part of the project's settings and never read from a branch. Only an owner
+can change it, and a change starts the checks and the approval of waiting work
+over. Set it as `checkSteps` in the project's `providerOverrides`; `null`
+removes it.
+
+### Leave out what a change does not need
+
+Once a step is `when-it-matters` or `after-landing`, the queue plans for each
+candidate which checks it can do without, runs the others, and shows what it did,
+such as **Left out 1 of 3 checks · 97 %**. What it left out runs after the
+landing on the leader, or on another node that can lead if the leader cannot take
+the project's jobs, for instance because it lacks a label of the project. With
+no such node, nothing is left out. A project without a list, and one whose steps
+are all `always`, behaves as before.
+
+The reviewer of an autopilot review with `converge` convergence says which
+checks the change cannot make fail, and how sure it is. `after-landing` steps
+need no word of the reviewer. A step is never counted as left out when:
+
+- the change touches a manifest, a lock file, pipeline files, settings or setup
+  files of tests, linters or builds, a file a command names, or `everything`, or
+  the queue could not read it;
+- the change can land without a person looking at it, by a standing approval,
+  the orchestrator or an approval of an earlier candidate, and the step has no
+  `skipAlone`;
+- the change touches its `when`, or a pattern of its `when` matches no file;
+- it has a `ci` name and the queue waits for required GitHub checks;
+- it failed earlier in this work, or was wrongly left out for this part of the
+  code in the last 30 days, 90 after a second time;
+- it failed on the target branch and has not passed there since. Any node's
+  failure counts, also a GitHub one of its `ci` name. For a step with `selects`
+  and `whole` only a pass of `whole` ends this, and the queue then runs `whole`;
+- the change removes one of its test files, or edits one and the reviewer wants
+  to skip it;
+- it has results for fewer than 10 landed commits, ended without a result since
+  it last passed, or has no later result since it was left out, for three days or
+  since the run after that landing ended without one;
+- it usually takes less than a minute, or picks its own tests without a `whole`
+  command.
+
+The queue runs no part of a check: a step for which the reviewer names some test
+files runs whole. Results that a
+satellite reported do not count for leaving a step out, nor do those of a node
+that was removed since. The risks of what is left out add up to at most 10 %,
+and at least one check runs.
+
+The number is the reviewer's estimate. Once 10 earlier plans have a result, it is
+never higher than the share that held. There is no number while a left-out step
+has no estimate, such as an `after-landing` step the reviewer said nothing about.
+
+A left-out check holds when it passed on the commit it ran on: the landed one, or
+the last one of its batch. For a step with `selects` and `whole` only a pass of
+`whole` counts, here and as a result of the step. A step with a `ci` name holds
+only once GitHub passed it there. If a later commit passes it and no result of its own came within three
+days, it counts neither way. A left-out check that the queue did not run before a
+landing runs afterwards, as above. It was wrong when it failed the change, or
+failed there although it passed before the landing. A failure of a later commit
+counts against a landing only if the check has no result of its own, none is still
+to come, and nothing passed in between. A failure found after the queue did not
+run the check raises an alert, and so does a run after the landing that ends
+without a result, and a check that has not run three days after it was queued or,
+without a run, after the landing. Until that run reports, the next change can
+still leave the check out. Its results count from the time of the landing, so a
+late pass says nothing about what landed since.
+
+The queue decides once for each candidate, and the check, the approval and the
+push read the same choice. Right before the push it reads the history again: if a
+check that it left out now has to run, or it stopped following plans, the
+candidate starts over. The target runs the same checks as the candidate. These
+always run every check:
+
+- a batch of more than one job;
+- work of a queue that stopped following plans: two left-out checks in the last 20
+  landings were wrong. An alert says so, and it holds until the list of steps
+  changes;
+- work for which no plan could be made. Without a reviewer's plan, such as after
+  an agent repaired the work, only `after-landing` steps are left out. The same
+  holds for a landing with earlier work that its reviewer did not read, such as a
+  follow-up reviewed on its own that lands together with the job it continues.
+
+The request to approve a landing names what was left out. A grant or the
+orchestrator never approves a candidate where a step without `skipAlone` was left
+out, a check that picks its own tests did not run whole, or a satellite ran the
+checks of a shortened list: a person does, and an approval of an earlier
+candidate does not carry over to it.
+
+A step with `selects` runs its `whole` command wherever no person looks. Without
+`whole`, a person approves every landing of the project.
+
+Required GitHub checks are waited for as before: a step with a `ci` name does not
+move to GitHub, and the queue runs its command whenever it keeps the step.
+
+The queue keeps 200 plans of a project that landed or proved wrong, and 100 that
+have not landed yet.
+
+### Leave checks out of a job's own run
+
+Where the queue checks the work again, the author of a job can leave checks out of
+the run after its turn. It ends its last message with a block that names them:
+
+````text
+```vespiary-plan
+e2e: skip 97 No page reads the changed model.
+```
+````
+
+Vespiary offers only steps that are not `always`, have `skipAlone` and pass the
+rules above from the history of checks, and tells the author their names. A step
+runs all the same when the change touches its `when` or its tests, `everything`,
+a manifest, settings of a check or a file a command names, or when it ran before
+in the same run. Without the block, or with one line that cannot be read, every
+check runs. The job records what it left out, its reviewer is told, and the queue
+decides again for itself.
+
 ### Sign candidates
 
 Signatures are required by default. The queue then signs its candidates with the key of the
@@ -134,8 +330,8 @@ review id and exact approved commit. Its read-only reviewer must use the
 [reviewer contract](review-convergence.md#reviewer-contract) or the
 [strict verdict format](review-prompt.md), depending on the review mode. A new review or a changed branch invalidates
 the old decision. The latest successful read-only review must approve that commit, or somebody
-with `manage` in the project must [accept its findings](review-autopilot.md) with a passkey
-confirmed after the request. Automatic triage alone cannot
+with `manage` in the project must [accept its findings](review-autopilot.md) with a
+[passkey confirmation](security.md#sensitive-actions). Automatic triage alone cannot
 approve a changes-requested review for the queue. The queue checks the original decision and
 that person’s current rights again before landing. Integration, checks, signatures and landing
 authorization still apply. The original verdict still counts when checking a standing approval.
@@ -152,6 +348,10 @@ for landing requires automatic enrollment on that branch. The branch is the job'
 `--base-ref`, or the project default recorded when the job was queued. A missing base stays
 unknown even if the project later gets a default. A fix, follow-up, sub-job or new run of
 succeeded work inherits the original branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+It is also unknown when you name another base than the branch of the source, so that work waits for
+a person. A sub-job or a new run queued under the branch's name keeps it after you remove its
+source from the history. A fix, a follow-up and a run on the same commit wait for a person then.
+The name a node reports for its checkout counts only when it is a spelling of the job's own base.
 If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
 `origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
 Older runs with that shorthand need checkout evidence to identify their branch. For work
@@ -173,9 +373,10 @@ unknown or the queue does not serve it, the work stays reviewed. The job and rev
 There is no landing alert and no need to port the work.
 When selecting review follow-ups for one job, choose work from one known branch.
 Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
+Both apply to Git projects and to path projects that have a default branch.
 
 `mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
-The **Queue reviewed work** button (a bolt) at the head of the queue sets it, and so do `vespiary merge-queue automatic`
+The **Queue reviewed work** button (a list) at the head of the queue sets it, and so do `vespiary merge-queue automatic`
 and `vespiary merge-queue manual`. If the project has more than one queue, for several target
 branches or because an earlier queue still keeps its entries, the switch counts for the queue of
 that branch only and wins over the setting there. If a project does not set it, work
@@ -247,7 +448,27 @@ fix again, open it from the row and choose **Run again**. With `queueFixOnFailur
 start fix jobs for other failures too. A stopped conflict parks when `parkStoppedConflicts` is on
 or `conflicts` is off, even with `queueFixOnFailure` on. A review that refuses a
 result which no repair wrote is not such a case, and the entry stays for a person. It stops after
-`maxRepairAttempts` fixes (default 4, at least 1) of the same work. You can still queue another.
+`maxRepairAttempts` fixes (default 4, at least 1) of the same work. When a local check or a
+required one failed the work, it stops after two, or one if `maxRepairAttempts` is lower. The
+alert for the failed entry names the fix jobs that tried. You can still queue another.
+
+A failed required check of GitHub gets such a fix only if the code is the cause. The queue first asks
+GitHub about the failed job of the candidate. Only runs of this repository that a push started count.
+
+| Cause                                    | What the queue does                                                                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub did not start the job over a bill | Tells you                                                                                                                                                                                  |
+| The runner was lost                      | Runs the checks once more, then tells you                                                                                                                                                  |
+| GitHub does not say                      | A read-only job with a cheap model reads the log and answers `code`, `flaky`, `machine` or `account`. Only `code` starts a fix, `flaky` runs the checks once more, anything else tells you |
+
+Running the checks once more means the queue builds the candidate again. Where the candidate is the
+reviewed commit itself, GitHub does not run again, so the queue tells you. The job that looks gets no
+access to GitHub or Vespiary, and the fix job never sees the log. The queue starts at most three such
+jobs a day in a project, apart from the three of [CI repairs](ci-observe.md), and they count towards
+the 16 jobs a day there, whether or not that switch is on. A required check that is no GitHub Actions
+run of a push, such as an app or a commit status, gets no automatic fix. The queue also tells you when
+it cannot find out within six hours, or when a node of another Vespiary release held the search back
+that long. **Queue fix** and **Retry** stay yours at any time.
 
 A fix starts on the current target and is told where the approved change is and what stopped it.
 It runs with the review settings' fix model if one is set, else with the model of the original job,
@@ -329,6 +550,11 @@ workflows can still be queued when a change lands.
 The queue combines required status checks from classic branch protection and all active rulesets
 that apply to the base branch. If a rule specifies a GitHub App, that app must report the check.
 If either source cannot be read, the queue cannot confirm that CI passed.
+
+A protected check passes as it does on GitHub: a run that ends as `success`, `neutral` or
+`skipped` counts, so a job that a workflow skips passes too. A check you name under
+**Required GitHub checks** passes with `success` only. This holds for standing and automatic
+approvals and for [the orchestrator's](#allow-the-orchestrator-to-approve).
 
 If classic checks are disabled and no ruleset names a check, add a required status check
 to a ruleset or classic protection for that branch. To allow a person to land without required CI,
@@ -461,8 +687,9 @@ A second failure stops the entry. A check hidden inside a general test command
 follows the usual repair policy.
 
 Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
-checks. The default is 0, which parks the entry. Only new failures that the check jobs
-report start a repair. If `allowBaselineFailures` is false and the target fails one of the
+checks. With 0, the queue parks the entry. A new installation starts with 2; an installation that
+already held anything when it was upgraded keeps its setting, which is 0 unless you changed it. Only
+new failures that the check jobs report start a repair. If `allowBaselineFailures` is false and the target fails one of the
 checks too, the entry parks, because no repair of it could pass. Entries that needed a
 conflict repair use `maxRepairAttempts` instead.
 
@@ -484,6 +711,8 @@ that nothing approved is missing and no test was weakened. `requireLightweightRe
 not waive this review. An approved repair replaces the original entry and goes through the
 queue like any reviewed work. If the target did not move, the reviewed commit itself lands.
 Set `autoLandAfterRepair` to false to require a decision for each repair.
+A [repair of red CI](ci-observe.md#let-vespiary-repair-it) is not one of these: it is
+[work that Vespiary started by itself](#work-that-vespiary-started-by-itself).
 
 The repair keeps the author, requester and age of the original approval, so a standing grant
 or `staleDays` covers it only if it covers the original too. Work that continues a repair
@@ -570,6 +799,16 @@ The comparison shares some limits with Git's own merge:
 - An equal line that both sides add at the same place lands once. If both wrap the same lines in
   a new block, one closing brace can be missing. Configured checks find that.
 
+### Stacked on work that was never pushed
+
+Work can start on the branch of another job. If that branch was never pushed, its review compares
+with the commit Vespiary [recorded for the job below](security.md#agent-user) instead. That review
+does not cover the work below. The landing request says `This work stands on work that has not
+landed` and names the job. Until the queue has landed that job, or the job has an approving review of
+its own that a [standing approval](#standing-approvals) would accept for it, no standing or automatic
+approval lands the upper work, so a person has to approve it. A review that a job or an API token
+asked for does not count. The same holds for what the lower work stands on.
+
 ### Work without a known range
 
 The queue lands only commits a review covered. The range starts at the commit the
@@ -630,7 +869,7 @@ providers allowed to see the project's code. For example, set these fields in th
 ```json
 {
   "checks": [["npm", "test"]],
-  "repairModels": ["ollama:local-coder", "codex:gpt-5.4-mini"],
+  "repairModels": ["codex:gpt-5.4-mini", "claude:claude-sonnet-5-6"],
   "maxRepairAttempts": 2,
   "requireLightweightReview": true,
   "autoLandAfterRepair": false
@@ -652,7 +891,7 @@ The executor resolves conflicts only in regular files of up to 2 MB, and refuses
 with a second name (hard links). It puts a new file with the same mode in place of the old one.
 
 An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the default
-order starts with a configured local Ollama worker, then inexpensive Codex and Claude
+order starts with inexpensive Codex and Claude
 models with available accounts, then the first preferred model of each, then the original
 worker. Up to `maxRepairAttempts` answers are judged, four by default, each by the next model
 of the list. The last attempt goes to the last model, so list the strongest one last. Once
@@ -661,7 +900,12 @@ no attempt, and neither does an answer that let a rebase get to its next conflic
 If the whole result is refused, the next attempt starts again from the first conflict.
 If no model could run at all, the queue tries again shortly. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent
-models for agent repairs. Each writer and reviewer must report a single model in
+models for agent repairs. Writers and reviewers come from the models that a node with job slots
+can run, judged as the queue judges a job: installed, signed in, and matching the project's labels.
+Those a node can run now come before those that wait for one that is offline, draining or at a
+usage limit. If no node can run a model for the next step, the entry stops and says so, and no
+queue fix starts. Sign a node in, or add a model that one can run, and retry it. The job that looks
+for the cause of red CI is picked the same way. Each writer and reviewer must report a single model in
 usage that matches the selection. The Haiku helper of Claude Code is set aside only
 where the selection names a Sonnet, Opus or Fable model, and the reviewer must still
 differ from it. A model that Vespiary fills in for cost records does not count. While lightweight review is on,
@@ -675,6 +919,15 @@ Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
 runtime digest they cannot prove independence. If the queue cannot verify the
 models, select supported models that report usage and retry integration.
 Set an explicit order to control cost and disclosure.
+
+No local model is used for repairs unless you choose one. Set `mergeQueue.localRepairModel` to
+`ollama:<model>` or `mlx:<model>`, for all projects or for one, and it gets the first attempt,
+before the list above. Empty or unset means off; in a project, `""` turns off the one from the
+global settings. In the dashboard it is **Local model for simple conflicts**. While
+`requireLightweightReview` is on, which is the default, a local model is skipped like any model
+that usage cannot confirm, so the other repair models write. With it off, the local model's answer
+is tested by the project's checks only. Older cluster members refuse a setting they do not know, so
+update every member before you set it.
 
 When the target moves after a person or grant allowed a repaired candidate to land,
 the queue can reuse the writer's exact answers on the same entry. The reviewed head,
@@ -738,9 +991,32 @@ Inspect the two SHAs, review, integration log and check results. Select **Approv
 and verify with an owner passkey, unless you confirmed with it in this browser in the last ten
 minutes. The decision covers the reviewed change: the reviewed commit and its review, under the
 queue's settings, for as long as something [checks it again](#while-work-waits) on a moved target.
-The CLI, agent tools, chat and bearer tokens cannot grant approval themselves;
+Agent tools, chat and the CLI on the server cannot approve a landing;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
+
+### Approve with your API token
+
+Your own [API token](security.md#tokens) approves a landing as you, over the API or with
+`vespiary approvals choose <ref> 'Land tested commit' --url <dashboard> --token <token>`. It needs no
+passkey, so whoever holds it approves as you. It works where all of these hold:
+
+- You may approve landings in the project, and the token's list has **Decide approvals** together
+  with **Answer jobs** or the right to operate or manage, or **Everything an owner can do**. A token of an MCP client that signed in, of a
+  job or of the orchestrator, and one with a role, never approves.
+- You did not queue or ask for the work, or for anything it continues, repairs or follows up, in
+  person, through any token of yours or through the orchestrator. Running a job again yourself
+  counts as asking. The settings below don't change this. Work asked for in chat is yours only if the
+  orchestrator noted the request it came from.
+- Vespiary can tell who asked. No token approves work with a removed job, or work queued or run
+  again with the CLI on the server, which names nobody.
+- You did not turn the work down.
+
+The answer is bound to the commit it names, as yours in person is: over `POST /merge-queue`, send
+`expected` (the base) and `candidate`. It counts once, as your one approval. Your notifications tell
+you about each one, and the audit log keeps the token. Revoking the token takes back its approvals of
+work that has not landed; a token that expires keeps them. Standing approvals, withdrawing a
+rejection, settling an unknown landing and looser rules still need your passkey.
 
 Two settings decide how many approvals a landing takes and whose count, under
 **Settings → Git → Landing approvals** for all projects and on a project for its own:
@@ -752,18 +1028,32 @@ Two settings decide how many approvals a landing takes and whose count, under
   the failed work it fixes, also through their token or the orchestrator. Someone who only selects
   **Queue fix** does not become its author.
 
+A third setting, [**Allow orchestrator to approve**](#allow-the-orchestrator-to-approve), lets
+reviewed work land without a person. It is off by default.
+
 An installation that is upgraded starts with one approval and with approvals of people who had a
 part switched off. A new installation starts with it on. A project's own values are kept in
 `providerOverrides.rules`.
 
-Only owners change these settings. Making one stricter for all projects needs nothing more. Making
-one looser needs a passkey confirmation on the dashboard: the CLI, tokens, agents and `vespiary`
-seeding refuse it, and the prompt says how many waiting jobs a lower number lets land. A project's
-own value stays when the value for all projects gets stricter later, so setting one needs the same
-confirmation, except 5 approvals and **No**. So does removing one that equals the value for all
-projects, and [leaving a rule behind](security.md#job-pushes-and-experimental-land) by way of a
-project or its repository. A number above the number of people who can approve is refused, and so is
-raising it while a cluster member runs an older release.
+Only owners loosen the values for all projects. A project's own values are changed by an owner, or
+by whoever may `manage` that project (its admins), stricter or looser. A permission for one project
+reaches no other project and not the values for all.
+
+Making a setting stricter for all projects needs nothing more. Making one looser needs a passkey
+confirmation on the dashboard: the CLI, tokens, agents and `vespiary` seeding refuse it, and the
+prompt says how many waiting jobs a lower number lets land. A project's own value stays when the
+value for all projects gets stricter later, so setting one needs the same confirmation, except 5
+approvals and **No**. So does removing one that equals the value for all projects.
+
+Managing a project does not let anyone
+[leave its rule behind](security.md#job-pushes-and-experimental-land): moving it to another
+repository or adding one beside it takes an owner, and deleting it an owner or the project's own
+**Owner** group.
+
+A number of approvals that cannot be reached is refused. It counts the people with a passkey who may
+approve landings: owners, and whoever has `land` in the project, such as its admins and developers.
+The number for all projects has to be reachable in each Git project that follows it. Raising the
+number is also refused while a cluster member runs an older release.
 
 0.1 releases ignore both settings and land on one approval of another person. So do the
 original 0.3.0 release candidates through 0.3.0-rc.12, published before version numbering restarted. Set
@@ -890,18 +1180,21 @@ For either grant, use the saved branch controls in the project or **Approvals �
 The confirmation shows the local commands and whether the current branch tip meets the GitHub
 check requirement. Before each automatic landing, Vespiary checks the commit it would push.
 Confirm with an owner's passkey. One confirmation covers every
-[sensitive action](security.md#sensitive-actions) in that browser session for ten minutes, so a
-grant given in that time asks for no other. The prompt for an automatic grant says that it lasts
+[sensitive action](security.md#sensitive-actions) in that browser session for the confirmation
+window (ten minutes by default), so a grant given in that time asks for no other. The prompt for an automatic grant says that it lasts
 until somebody revokes it, and names the waiting work if the grant includes it. Saving settings
 alone grants nothing.
-When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
-changes need individual approval. The prompt returns when a window expires.
+When the grant is **Off**, its box says why, as far as that was recorded: what changed in the
+settings, who revoked it, or when it expired. An owner turns it on again with the button there.
+Until an owner confirms, changes need individual approval.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
 Each branch header shows the queue state, landing grant and rules, followed by any known
-obstacle and the actions available to you. **Renew until** shows the estimated end of a new
-standing approval window. **Queue reviewed work** is the bolt button beside pause and settings,
-pressed while it is on. A note about particular entries links to their tab. When the queue page
-shows one branch with a grant, **Approve all waiting landings** also appears in that header.
+obstacle and the actions available to you. While the grant is off, the header says why and,
+for an owner, has the button that turns it on. **Renew until** shows the estimated end of a
+new standing approval window. **Queue reviewed work** is the list button beside pause and
+settings, pressed while it is on. A note about particular entries links to their tab. When the
+queue page shows one branch with a grant, **Approve all waiting landings** also appears in
+that header.
 Use **Revoke** in the header or `vespiary merge-queue revoke demo --base main` to stop future
 landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
@@ -930,11 +1223,16 @@ a new window for future reviews when the grant is saved, and the queue shows the
 Use **Include waiting work** when offered to renew the window and
 carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
 individual decision can still be necessary for a repair.
+Neither grant ever covers the work of a [task added from an issue](tasks.md#tasks-from-issues), or
+what comes from it, since anybody may have written the issue: a person approves it, and the row says
+why.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 
-The daemon or a signed-in person must have queued each review. If a review requested
-changes on the same commit or in the same series, approve the tested candidate individually.
+Vespiary must have queued each review itself. One that somebody queued by hand, or moved to
+another model or node, does not count: the work it approves needs a person, because whoever queues
+a review writes its instructions. Running one of Vespiary's own reviews again keeps them, so it
+counts. If a review requested changes on the same commit or in the same series, approve the tested candidate individually.
 This includes legacy reports and deleted jobs. The queue checks again before pushing.
 With no local checks, a grant raises a warning in Alerts.
 
@@ -986,6 +1284,113 @@ asks you to approve it, and the row says why. When the last check found no requi
 the header shows that saved result. The entry [steps aside](#while-work-waits) and stays
 your decision, even if the branch protection changes in the meantime.
 
+### Allow the orchestrator to approve
+
+With **Allow orchestrator to approve** on, reviewed work lands without a person once GitHub's
+required checks pass. It is off by default. Turn it on for all projects under **Settings → Git →
+Landing approvals**, or for one project on its **Landing approvals** card, with **Yes**, **No** or
+the value for all projects. Turning it on takes a passkey on the dashboard: an owner's for all
+projects, and for one project an owner's or that of whoever manages it. Going back from a project's
+**No** to the value for all projects takes the passkey too, also while that value is off. Tokens, the
+CLI, agents and `vespiary config import` cannot turn it on. A token of whoever manages the project
+may turn it off.
+
+No grant is stored and no request is answered: the queue works it out each time it counts approvals,
+and once more right before the push. It only fills in where nobody has a say. One approval must be
+enough, nobody has approved or turned down the work, and no standing or automatic approval covers it.
+It leaves an entry to a person, whose request says why, when:
+
+- the change touches one of the [files listed below](#work-that-vespiary-started-by-itself), whoever
+  queued it, or Vespiary could not read which files it changes,
+- anything that needs you despite a standing approval applies: a check that also fails on the target,
+  a repair to decide on, a repair of red CI or the history of its reviews,
+- somebody who asked for it or wrote it, or did so for work it comes from, may not approve landings in
+  the project, or Vespiary cannot tell who asked, such as for a removed job, a cleared token, a
+  removed passkey or a token that belongs to nobody other than the orchestrator's,
+- it is the work of a [task added from an issue](tasks.md#tasks-from-issues), or comes from such work,
+  since anybody may have written the issue,
+- an owner left the commit unticked in a standing or automatic approval, also once that approval is
+  gone.
+
+Work that needed a fix round lands too, though a standing approval leaves it to you. The blockers of
+earlier rounds are settled when the [review loop](review-convergence.md) approved exactly this commit
+with its last review, that review has no blocker, Vespiary itself queued the review of every round,
+and the fix report answered every blocker. A disputed blocker is settled only where another model,
+provider or account dismissed it, and a blocker of the landing commit itself only that way. The entry
+still waits for a person when somebody accepted the findings, a triage let a blocker ship, another
+review asked for changes on the commit or its branch, or a review was removed. It also waits where
+you queued one of the loop's reviews yourself, since whoever asks for a review writes its prompt.
+This covers the entry's own loop only: work below it or carried with it needs a history without
+blockers, and so does work that a standing or automatic approval covers.
+
+It needs a required status check on GitHub, as a [standing approval](#standing-approvals) does, also
+when the queue has no `checks` of its own. A required check that is skipped or neutral
+[passes](#queue-and-review). On another host, on a branch that requires no check or
+after a failed check, it does not approve. A failure that the target shows too asks a person on
+purpose. **Revoke** of a standing or automatic approval also turns the project's switch off. The
+queue and the audit log show such a landing as **Approved by the orchestrator**, with its review,
+commit and checks.
+
+`vespiary config export` lists a project whose switch is off with `orchestratorApproves: false`, and
+an import turns it off again.
+
+Know what it rests on before you turn it on:
+
+- The review is what stands in for you. The work's own code runs while it is reviewed, and another
+  job on the same machine can influence that review.
+- Where the push credential may change workflows, a job's own workflow can report a check under the
+  name of a required one.
+- Over chat, Vespiary knows who asked only when the orchestrator passed on the `request_id` of a
+  message that is still open. Without it, nobody counts as having asked.
+
+A cluster member from before this setting ignores it. While it leads, such work waits for a person.
+
+### Work that Vespiary started by itself
+
+Nobody asked for a [clean-up of follow-ups](review-convergence.md#who-acts-on-them) that Vespiary
+starts by itself, or that the orchestrator queues, also when a request of a person led to it, nor
+for a [repair of red CI](ci-observe.md#let-vespiary-repair-it). If such work changes
+one of these files, no standing or automatic approval lands it, so a person has to approve it. The
+[orchestrator](#allow-the-orchestrator-to-approve) approves no work that changes one. They count in
+every folder, also when the work moves or deletes them.
+
+| What                                | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Instructions and settings of agents | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.mcp.json`, `opencode.json`, folders such as `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.gemini/` and `.windsurf/`, and Copilot's files under `.github/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Pipelines                           | `.github/workflows/`, `.github/actions/`, `.github/scripts/`, `action.yml`, `.gitlab-ci.yml`, `.gitlab/ci/`, `.circleci/`, `.buildkite/`, `.woodpecker`, `.forgejo/workflows/`, `.gitea/workflows/`, `Jenkinsfile`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.travis.yml`, `.drone.yml`, `appveyor.yml`, and files that a workflow or action names, except Markdown, also what they run by a shorter name (`node scripts/check`, `python -m tools.check`, `bash gate`, a folder that is run or used, except a folder of tests) and shell scripts they pick with a wildcard such as `ci/*.sh`                                                                                                                                                                                                                                                                                                                                                        |
+| Hooks                               | `.husky/`, `.githooks/`, and the settings of Lefthook, pre-commit and lint-staged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Ownership and branch rules          | `CODEOWNERS`, `OWNERS`, `.github/settings.yml`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| What the checks run                 | What a `package.json` says to run or install (`scripts`, hook settings, `packageManager`, `workspaces`, dependencies, `overrides`, `resolutions`, `pnpm`, `jest`, `mocha`, `c8`, `nyc`, `ava`, `tap`, `eslintConfig`, `prettier`) and files those tool settings name, lockfiles, other build and dependency files such as `Cargo.toml`, `go.mod`, `requirements.txt`, `pom.xml` or `build.gradle`, `build.rs`, the Gradle and Maven wrapper properties, any submodule and `.gitmodules`, `.gitattributes`, `Makefile` and `*.mk`, `justfile`, `Taskfile.yml`, `Rakefile`, `tox.ini`, `noxfile.py`, `.npmrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `.yarn/plugins/`, `.yarn/releases/`, `conftest.py`, `pyproject.toml`, `deno.json`, `composer.json`, `mise.toml`, `.vespiary/`, `known-failures.json`, and files that the project's checks, `regenerate` commands, setup command, a `package.json` script, a `Makefile`, a `justfile` or another such recipe name |
+| Settings of tests, lint and builds  | `*.config.js`, `*.config.mjs`, `*.config.ts`, `*.config.json` and the like, `tsconfig.json`, rc and ignore files of ESLint, Prettier, Oxlint, Babel and Mocha, `karma.conf.js`, `.pylintrc`, `phpstan.neon`, `codecov.yml`, `.storybook/`, `.nvmrc` and other runtime pins, `Dockerfile`, compose files, `.devcontainer/` and `.vscode/tasks.json`, and code files that any of these name, such as a lint plugin or a test setup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+The entry and its landing request say "Needs you" and name the first such file. Vespiary reads the
+files while it builds the candidate, and asks too where it cannot read them, as for such work that it
+built before an update brought this rule.
+
+Work for a [task added from an issue](tasks.md#tasks-from-issues) is held further, as anybody may
+have written that issue: no standing or automatic approval lands it, whatever it changes, and nor
+does the orchestrator. Its entry and landing request say that the work is for an issue, and name the
+first protected file or removed test where there is one.
+
+This also holds for what continues such work, such as a check repair, a conflict fix, a new review
+round or another job on its branch, and for work that lands together with it. In a batch, Vespiary
+knows only after building, so the entry leaves the batch and the rest is built again. Its other
+changes land as any work does. Work that a person queued, or other work the orchestrator queued, is
+not affected.
+
+Such work could also turn a check green by taking the test away, such as a clean-up or a repair of
+red CI. So it needs a decision too where it deletes or moves a test file, leaves fewer tests in one,
+or skips one, for example with `.skip(`, `.only(`, `t.Skip(`, `#[ignore]`, `@Disabled` or
+`pytest.mark.skip`. Vespiary counts what it can read in the files. A test that was made to assert
+less is for the review to see. The request names a file of the table before a test file.
+
+A [repair of flaky or slow tests](review-convergence.md#flaky-and-slow-tests) needs a person for
+every landing, whatever it changes.
+
+Vespiary goes by file names. A file that a script imports or calls counts only in one of these
+folders or where a command, a `package.json`, a workflow, an action, a recipe or the settings of a
+tool name it, and a weakened test in an ordinary file passes like any other change.
+
 ### Change the settings
 
 Each remote and target branch has one queue. It keeps its entries, its history and whether it is
@@ -997,12 +1402,13 @@ With `approvalMode` set to `standing` or `automatic`, more settings are such rul
 grant may land:
 
 - The repair settings `autoLandAfterRepair`, `requireLightweightReview`, `gateRepairAttempts`,
-  `repairModels` and `regenerate`.
+  `repairModels`, `localRepairModel` and `regenerate`.
 - While `autoLandAfterRepair` is on, also `conflicts`, `maxRepairAttempts` and, for a project
   without `repairModels` of its own, the instance's `swarm.mergeQueue.repair.models`.
 - The review settings that make work reviewed, from the project or the instance: `enabled`,
   `convergence`, `autoShipWhenTriaged`, the project's `reviewer` and its `template`, `triage` and
-  `checks` texts. While `autoShipWhenTriaged` is on, also `maxRounds` and `softLimit`.
+  `checks` texts. While `autoShipWhenTriaged` is on, also `maxRounds`, `softLimit` and a project's
+  own `maxTotalRounds` where that is lower than `maxRounds`.
 - For a project whose `reviewer` names no provider, the provider that reviews instead: the
   instance's `swarm.review.provider`, or `swarm.provider` where that is not set.
 
@@ -1027,8 +1433,8 @@ the grant in place:
   available) with `swarm.fallbackEfforts`, and the accounts that are enabled, from which a second
   reviewer is picked for a triage or a disputed finding.
 - For a repair where neither the project nor the instance names repair models, what picks them
-  instead: whether `ollama`, `codex` and `claude` are enabled, the `model` of `ollama`, the
-  preferred models of the other two and their enabled accounts.
+  instead: whether `codex` and `claude` are enabled, their preferred models and their enabled
+  accounts.
 
 Revoke the grant before you change one of those, if the change matters for what you trust to land.
 

@@ -40,15 +40,20 @@ const reconcilerDeps = options => ({
 });
 
 /**
- * Releases or cancels jobs whose runner approval was decided.
+ * Releases or cancels jobs whose runner approval was decided, on the leader.
+ * The others only repair waits, in case the leader is older and keeps none.
  *
  * @param {ModuleContext} ctx - The module context
  * @returns {Promise<void>}
  */
 const settleHeld = async ctx => {
-  if (ctx.isLeader()) {
-    await ctx.services.runners.settleHeldJobs();
+  if (!ctx.isLeader()) {
+    await ctx.services.runners.repairHeldJobs();
+
+    return;
   }
+
+  await ctx.services.runners.settleHeldJobs();
 };
 
 /**

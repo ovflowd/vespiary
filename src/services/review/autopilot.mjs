@@ -9,7 +9,7 @@ import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { childRoot } from './children.mjs';
-import { dismiss } from './completion.mjs';
+import { observeBranch } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
 import { dismissWaiting } from './dismissal.mjs';
 import { latestPinnedReview, queueReview, reattach } from './dispatch.mjs';
@@ -48,7 +48,7 @@ import { sha } from './verdict.mjs';
 /** @import {ServiceDeps,KvService,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & TargetDeps & {kv:KvService,accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,pendingTargetReview?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,pendingTargetReview?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,askReason?:string,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series,targetConflicted?:boolean,refused?:Job}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string,ownerAcceptanceConfirmed?:boolean}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
@@ -342,8 +342,8 @@ async function cancelChild(deps, root, data) {
  * waitingCount>, recoverPushes: (node: string|((id:string)=>boolean), push: (id: string) =>
  * Promise<Job>) => ReturnType<typeof recoverPushes>, endFinished: (inspect:
  * Inspect) => ReturnType<typeof endFinishedLoops>, manualCutoff: (id: string)
- * => ReturnType<typeof manualCutoff>, observe: (project: string, branch:
- * string, head: string | null) => Promise<void>, stop: (id: string) =>
+ * => ReturnType<typeof manualCutoff>, observe: ReturnType<typeof
+ * observeBranch>, stop: (id: string) =>
  * ReturnType<typeof control>, control: (id: string, action: 'pause' | 'resume'
  * | 'cancel' | 'dismiss') => ReturnType<typeof control>,
  * finishEnrollment: (request: Enrollment, reason?: string) => Promise<void> }} The review autopilot
@@ -404,15 +404,7 @@ export const createReviewService = deps => ({
    * or null.
    */
   manualCutoff: id => manualCutoff(deps, id),
-  /** @param {string} project - Project id
-   * @param {string} branch - Observed ref
-   * @param {string|null} head - Current head
-   * @returns {Promise<void>} Settles once outdated loops are dismissed.
-   */
-  observe: (project, branch, head) =>
-    deps.tx.run(() =>
-      dismiss({ ...deps, cancelJob: deps.queue.cancel }, project, branch, head)
-    ),
+  observe: observeBranch(deps),
   /**
    * @param {string} id - Series member
    * @returns {ReturnType<typeof control>} The stopped series.

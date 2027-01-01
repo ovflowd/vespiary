@@ -10,6 +10,7 @@ import { BODY_LIMIT } from '#api/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
+import { CommitUnknown, StoreAway } from '#store/errors.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -41,6 +42,26 @@ describe('API server', () => {
       method: 'POST',
     });
     assert.equal(response.status, 404);
+  });
+
+  it('tells programs to repeat only what was not saved while the database is away', async t => {
+    const away = new StoreAway(new Error('connect ECONNREFUSED 10.0.0.1'));
+    for (const [error, retryAfter] of /** @type {const} */ ([
+      [away, '2'],
+      [new CommitUnknown(away), null],
+    ])) {
+      const failing = t.mock.method(d.services.followups, 'list', async () => {
+        throw error;
+      });
+      const response = await d.adminFetch('/api/v1/followups');
+      failing.mock.restore();
+      const body = await response.json();
+
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get('retry-after'), retryAfter);
+      assert.equal(body.error.message, error.message);
+      assert.doesNotMatch(JSON.stringify(body), /ECONNREFUSED/);
+    }
   });
 
   it('pages matching audit entries and bounds them by UTC day', async () => {
@@ -260,22 +281,20 @@ describe('API server', () => {
     assert.equal(local.home, d.home);
     // Without an agent user, the daemon looks at no home.
     assert.equal(local.foreignEntries, null);
-    const created = await d.adminFetch('/api/v1/tokens', {
-      method: 'POST',
-      body: { label: 'remote admin', role: 'admin' },
+    const { token } = await d.services.tokens.create({
+      label: 'remote admin',
+      role: 'admin',
     });
-    const { token } = await expectJson(created, 201);
     const remote = await d.httpFetch('/api/v1/environment', { token });
     const denied = await expectJson(remote, 403);
     assert.equal(denied.error.code, 'E_FORBIDDEN');
   });
 
   it('enforces roles: observers read, only admins mutate', async () => {
-    const created = await d.adminFetch('/api/v1/tokens', {
-      method: 'POST',
-      body: { label: 'viewer', role: 'observer' },
+    const { token } = await d.services.tokens.create({
+      label: 'viewer',
+      role: 'observer',
     });
-    const { token } = await expectJson(created, 201);
     const read = await d.httpFetch('/api/v1/queue', { token });
     const catalog = await d.httpFetch('/api/v1/mcp-servers', { token });
     await expectJson(catalog, 403);
@@ -898,7 +917,7 @@ describe('API server', () => {
 
     const token = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',
-      body: { label: 'once', role: 'observer', ttlSec: 3600 },
+      body: { label: 'once', role: 'node', ttlSec: 3600 },
     });
     const tokenBody = await expectJson(token, 201);
     assert.equal(token.headers.get('cache-control'), 'no-store');

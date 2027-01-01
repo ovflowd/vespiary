@@ -3,6 +3,7 @@
 @import './alerts.css';
 @import './approvals.css';
 @import './job-actions.css';
+@import './backups.css';
 @import './file-drop-zone.css';
 @import './merge-queue.css';
 @import './memory.css';
@@ -39,6 +40,7 @@
 @import './approvals/board.css';
 @import './approvals/changes.css';
 @import './projects/import-and-filters.css';
+@import './projects/rules.css';
 @import './integrations/cards.css';
 @import './components/values-and-logs.css';
 @import './chat/panel.css';
@@ -56,5 +58,6 @@
 @import './components/bulk-actions.css';
 @import './components/pagination.css';
 @import './components/dialog-sizes.css';
+@import './components/task-board.css';
 @import './jobs/findings.css';
 @import './nodes/traffic.css';

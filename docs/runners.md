@@ -223,7 +223,8 @@ Telegram and the rest) can approve or deny it, although its message does not hol
 that with `vespiary queue show` or on the dashboard first. Approved, the job is queued; denied,
 withdrawn or expired (`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces
 this; the orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or
-rerun a held job, before or after a denial: only its approval or an admin releases it. A rerun of
+rerun a held job, before or after a denial: only its approval or an admin releases it. The job shows
+[what it waits for](architecture.md#waiting-for-somebodys-answer). A rerun of
 any other job is held like a job the orchestrator queues. Jobs a person's MCP client queues or
 reruns are held the same way, whatever its role, since it is a model reading the same requests
 ([mcp.md](mcp.md#roles)), and no MCP client can release a held job. Jobs people queue themselves, on
@@ -529,7 +530,8 @@ runner list, read at most every 30 seconds with ETags.
 Job details come from job hooks that run as the slot user and drop a small file for the daemon.
 That content is the job's, so the daemon keeps only a valid repository, workflow name and run id,
 drops a repository outside the scope, and builds the link itself
-(`https://github.com/<owner>/<repo>/actions/runs/<id>`). The last 50 jobs of each pool are kept.
+(`https://github.com/<owner>/<repo>/actions/runs/<id>`). The last 50 jobs of each pool are kept,
+and the **Logs** tab of the pool's page on the dashboard lists them.
 
 Alerts, each raised once and cleared once: cannot register (`runner.github.register`), a runner
 offline on GitHub while idle for two minutes (`offline`), the runner version within 14 days of its
@@ -591,6 +593,9 @@ vespiary runners start github-<satellite name>
   its heartbeat is a minute late, the leader shows the pool `down` (or `stopping`, `draining`)
   with the reason. Stop and remove a pool while its satellite is online, so its registrations are
   deleted; otherwise `runners rm` refuses until you delete them on GitHub.
+  A pool of any kind that was started can be removed once its node has looked at it again, or once
+  the node was removed. A look that fails does not count: fix what the node's log gives for
+  `runner reconcile failed`.
 - **Capacity.** A satellite with `agents` shares its job limit with these runners: the primary
   starts runners only into room the satellite's jobs leave, and leases it fewer jobs while they
   run.

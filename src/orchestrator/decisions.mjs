@@ -1,5 +1,7 @@
 import { hash } from 'node:crypto';
 
+import { READ_ROLES } from '#api/constants.mjs';
+import { DAY_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 import {
@@ -99,6 +101,8 @@ export const finalPaneReply = (text, adapter) => {
 
 /**
  * @param {string} context - Question, with relevant context
+ * @param {boolean} [intoChat] - The question came from a private chat, and the
+ * note answers it there
  * @returns {{ context: string;
  * options: { label: string;
  * consequence: string;
@@ -106,13 +110,14 @@ export const finalPaneReply = (text, adapter) => {
  * default: string;
  * }} The clarification choice with deferral as the default.
  */
-export const clarify = context => ({
+export const clarify = (context, intoChat) => ({
   context,
   options: [
     {
       label: NOTE_CHOICE,
-      consequence:
-        'Sends the note you write to the orchestrator. Vespiary does nothing else.',
+      consequence: intoChat
+        ? 'Sends the note you write into the private chat, as the answer to it. Vespiary does nothing else.'
+        : 'Sends the note you write to the orchestrator. Vespiary does nothing else.',
     },
     {
       label: 'Defer',
@@ -122,47 +127,145 @@ export const clarify = context => ({
   default: 'Defer',
 });
 
-/** File a passive approval for an owner question accidentally left in a reply.
+const HIDDEN_QUESTION =
+  'The orchestrator ended its turn with a question. It may repeat a private chat that not everyone here may read, so it is not copied here: on the server, `vespiary orchestrator attach` shows it.';
+
+/** A token with a role reads requests and nobody's private chat, also one that
+ * lists the person who made it. A person's own token has no role.
+ * @param {OrchestratorRuntime['services']} services - The tokens
+ * @param {number} now - Current time
+ * @returns {Promise<boolean>} Whether such a token may still be used */
+const readByNobody = async (services, now) => {
+  const tokens = await services.tokens.list();
+  return tokens.some(
+    ({ role, expiresAt }) =>
+      role !== 'orchestrator' &&
+      READ_ROLES.some(read => read === role) &&
+      (expiresAt === null || expiresAt > now)
+  );
+};
+
+/**
+ * Everyone on the team reads the question, and the reply may repeat a private
+ * chat.
+ *
+ * @param {OrchestratorRuntime['services']} services - The requests
+ * @param {{id:string}[]} people - Who reads it
+ * @param {number} now - Current time
+ * @returns {Promise<boolean>} Whether one of them may not read every private chat
+ */
+const hidesFromOne = async (services, people, now) => {
+  /** @type {(string | null)[]} */
+  const readers = people.map(({ id }) => id);
+  const open = await readByNobody(services, now);
+  if (open || !readers.length) {
+    readers.push(null);
+  }
+  const [all, ...readable] = await Promise.all(
+    [undefined, ...readers].map(dmReader =>
+      services.requests.count({ dmReader })
+    )
+  );
+  return readable.some(count => count !== all);
+};
+
+/** Whether an earlier question of the orchestrator still waits, so that each
+ * turn does not add another. A request never expires, so only a day's old one
+ * counts.
+ * @param {OrchestratorRuntime['services']} services - Approvals and requests
+ * @param {string} by - The orchestrator
+ * @param {number} now - Current time
+ * @returns {Promise<boolean>} Whether one is open */
+const alreadyAsked = async (services, by, now) => {
+  const pending = await services.approvals.pending();
+  if (
+    pending.some(
+      a => isDecision(a) && !isChecksProposal(a) && a.requestedBy === by
+    )
+  ) {
+    return true;
+  }
+  const open = await services.requests.list({
+    status: 'open',
+    waitingOn: 'human',
+    limit: 200,
+  });
+  return open.some(
+    request => request.fromLabel === by && now - request.createdAt < DAY_MS
+  );
+};
+
+/** Post the question as a request that waits for a person. Its reply comes
+ * back to the orchestrator.
+ * @param {OrchestratorRuntime['services']} services - Requests
+ * @param {{title:string,text:string}} question - What it asks
+ * @param {string} by - The orchestrator */
+const askPerson = async ({ requests }, { title, text }, by) => {
+  const posted = await requests.post({
+    title,
+    text,
+    source: 'mcp',
+    fromLabel: by,
+    requesterId: by,
+    // Routed to the orchestrator first, so that handing it off records why.
+    fromOwner: true,
+  });
+  await requests.handOff(posted.id, 'The orchestrator asks.', { by });
+};
+
+/** Ask for an owner question accidentally left in a reply.
  * @param {OrchestratorRuntime} runtime - The speaking orchestrator
  * @param {{text:string,turn:string}} reply - Completed assistant reply and turn identity
  */
 export const detectDecision = async (runtime, { text, turn }) => {
   const people = await runtime.services.people.list();
   // An agent may write only the first word of a full name.
-  const names = people
-    .filter(({ roles }) => roles.includes('owner'))
-    .flatMap(({ name, aliases }) => [name, name.split(' ', 1)[0], ...aliases]);
+  const owners = people.filter(({ roles }) => roles.includes('owner'));
+  const names = owners.flatMap(({ name, aliases }) => [
+    name,
+    name.split(' ', 1)[0],
+    ...aliases,
+  ]);
   const question = ownerQuestion(text, names);
   if (!question) {
     return;
   }
   const by = runtime.identity.actor;
   const key = `detected:${runtime.id}:${hash('sha256', JSON.stringify([turn, text.trim()]))}`;
-  if (runtime.lastDetectedDecision === key) {
-    return;
-  }
   try {
-    const pending = await runtime.services.approvals.pending();
-    const waits = pending.some(
-      a => isDecision(a) && !isChecksProposal(a) && a.requestedBy === by
-    );
+    // Kept across restarts: the screen can still show an answered question.
+    let last = runtime.lastDetectedDecision;
+    if (!last) {
+      last = await runtime.kvGet('detectedQuestion');
+    }
+    if (last === key) {
+      return;
+    }
+    const now = runtime.clock.now();
+    const waits = await alreadyAsked(runtime.services, by, now);
     if (!waits) {
       await runtime.kvSet('unfiledDecision', true);
-      await runtime.services.approvals.createDecision(
+      const hidden = await hidesFromOne(runtime.services, people, now);
+      const asked = hidden
+        ? 'The orchestrator has a question for an owner'
+        : question;
+      await askPerson(
+        runtime.services,
         {
-          ...clarify(scrubText(text, 12_000)),
           title: truncate(
-            scrubText(question.replaceAll(/\s+/gu, ' '), Infinity),
+            scrubText(asked.replaceAll(/\s+/gu, ' '), Infinity),
             200
           ),
+          text: hidden ? HIDDEN_QUESTION : scrubText(text, 12_000),
         },
-        { by, key, detected: true }
+        by
       );
     }
     await runtime.kvSet('unfiledDecision', false);
+    await runtime.kvSet('detectedQuestion', key);
     runtime.lastDetectedDecision = key;
   } catch (error) {
-    runtime.log.warn({ err: error }, 'Could not file an orchestrator decision');
+    runtime.log.warn({ err: error }, 'Could not file an orchestrator question');
   }
 };
 

@@ -197,9 +197,7 @@ export async function activateGrant(lane, includeWaiting, reload) {
         }
       : undefined,
     body: html`<${GrantDetails} ...${{ target, duration, includeWaiting }} />`,
-    confirmLabel: includeWaiting
-      ? 'Save landing grant'
-      : 'Confirm with passkey',
+    confirmLabel: includeWaiting ? 'Save landing grant' : 'Start approval',
     danger: automatic || target.requiredChecks?.length === 0,
   });
   if (!ok) {

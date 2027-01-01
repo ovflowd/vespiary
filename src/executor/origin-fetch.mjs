@@ -11,7 +11,7 @@ import { REFSPECS, seedRefs, takeAnswer } from './tracking-refs.mjs';
 
 /** @import {VespiaryError} from '#core/errors.mjs' */
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
-/** @typedef {{dir: string, options: GitOptions, fetch: (args: string[], options?: {input?: string, timeoutMs?: number}) => Promise<string>, lfs: (commits: string[]) => Promise<string>}} OwnRepository */
+/** @typedef {{dir: string, options: GitOptions, fetch: (args: string[], options?: {input?: string, timeoutMs?: number}) => Promise<string>, lfs: (commits: string[]) => Promise<string>, list: (refs: string[]) => Promise<string>}} OwnRepository */
 
 /**
  * The settings of the shared clone a fetch still needs: which files stay out of
@@ -51,6 +51,24 @@ const originConfig = async (context, repoDir) => {
       .filter(Boolean)
       .map(entry => entry.replace('\n', '=')),
   ].flatMap(pair => ['-c', pair]);
+};
+
+/**
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The shared clone
+ * @param {string[]} config - git's `-c` options
+ * @param {GitOptions} at - The daemon's own repository, with the login
+ * @returns {OwnRepository['list']} What the host has now of some refs, by their
+ * full names
+ */
+const listing = (context, repoDir, config, at) => refs => {
+  // By its address, which the Git jail reads after the `--`.
+  const source = String(context.sources.get(repoDir));
+
+  return context.run(
+    [...HARDENED_GIT, ...config, 'ls-remote', '--', source, ...refs],
+    { ...at, timeoutMs: GIT_TIMEOUTS.fetch }
+  );
 };
 
 /**
@@ -121,9 +139,11 @@ const withOwnRepository = async (context, repoDir, auth, work) => {
         return out;
       },
 
+      list: listing(context, repoDir, config, at),
+
       /**
-       * The one Git command that gets the login. Maintenance would take the
-       * objects that only the clone's worktrees use for garbage.
+       * Gets objects. Maintenance would take the objects that only the
+       * clone's worktrees use for garbage.
        *
        * @param {string[]} args - Its arguments
        * @param {{ input?: string, timeoutMs?: number }} [options] - Its stdin,
@@ -249,14 +269,16 @@ const verifyHistory = async (context, options, gitDir) => {
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
  * @param {Record<string, string>} auth - The job's git credential
- * @param {boolean} [convert] - Download all branch history without a filter
+ * @param {{ convert?: boolean, refetch?: boolean }} [again] - Download all
+ * branch history, without a filter to convert a partial clone, or with its
+ * filter to repair a damaged one
  * @returns {Promise<void>}
  */
 export const fetchBranches = async (
   context,
   repoDir,
   auth,
-  convert = false
+  { convert = false, refetch = false } = {}
 ) => {
   const gitDir = join(repoDir, '.git');
   const shallow = await readShallow(gitDir);
@@ -269,16 +291,21 @@ export const fetchBranches = async (
   }
   await withOwnRepository(context, repoDir, auth, async own => {
     const { dir, fetch } = own;
-    const had = await seedRefs(context, repoDir, convert ? undefined : dir);
-    if (convert || shallow === null) {
+    // Git downloads nothing again that it takes the clone to have.
+    const again = convert || refetch;
+    const had = await seedRefs(context, repoDir, again ? undefined : dir);
+    if (again || shallow === null) {
       await symlink(join(gitDir, 'shallow'), join(dir, 'shallow'));
-      if (convert) {
-        await fetch(['--refetch', '--no-filter', ...BRANCHES], {
+      if (again) {
+        const unfiltered = convert ? ['--no-filter'] : [];
+        await fetch(['--refetch', ...unfiltered, ...BRANCHES], {
           timeoutMs: GIT_TIMEOUTS.clone,
         });
-        await verifyHistory(context, own.options, gitDir);
       } else {
         await fetch(BRANCHES);
+      }
+      if (convert) {
+        await verifyHistory(context, own.options, gitDir);
       }
     } else {
       try {
@@ -329,3 +356,31 @@ export const fetchObjects = (context, repoDir, auth, ids) =>
       input: ids,
     })
   );
+
+/**
+ * Asks the host where a tag is. The tags of the shared clone are the jobs' too,
+ * and a fetch does not put back one that a job moved.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The shared clone
+ * @param {Record<string, string>} auth - The job's git credential
+ * @param {string} ref - The tag, as `refs/tags/…`
+ * @returns {Promise<string | undefined>} The commit it stands for, undefined if
+ * the host has no such tag
+ */
+export const hostTag = async (context, repoDir, auth, ref) => {
+  // What an annotated tag names, which is listed under this.
+  const peeled = `${ref}^{}`;
+  let said = '';
+  await withOwnRepository(context, repoDir, auth, async ({ list }) => {
+    said = await list([ref, peeled]);
+  });
+  const found = new Map(
+    said.split('\n').map(line => {
+      const [id, name] = line.split('\t');
+      return [name, id];
+    })
+  );
+
+  return found.get(peeled) ?? found.get(ref);
+};

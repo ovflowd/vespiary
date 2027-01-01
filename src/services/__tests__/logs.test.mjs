@@ -7,7 +7,12 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { categoryOf, levelName, levelOf, LOG_LEVELS } from '../log-levels.mjs';
 import { parseCursor } from '../logs/cursor.mjs';
-import { safeLogData, scrubText } from '../logs/redaction.mjs';
+import {
+  publicEventData,
+  remembered,
+  safeLogData,
+  scrubText,
+} from '../logs/redaction.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -30,6 +35,27 @@ it('strips through the last authority @, including malformed URLs', () => {
     // Main also masks ambiguous userinfo with an unescaped ? or #.
     'https:// https://'
   );
+});
+
+it('masks a text a page read before without masking it again', () => {
+  /** @type {string[]} */
+  const masked = [];
+  const shown = remembered((text, max) => {
+    masked.push(`${max} ${text}`);
+    return text.slice(0, max);
+  });
+  const long = 'x'.repeat(3000);
+  assert.deepEqual(
+    [shown('abcd', 2), shown('abcd', 2), shown('abcd', 3), shown(long, 9)],
+    ['ab', 'ab', 'abc', 'x'.repeat(9)]
+  );
+  shown(long, 9);
+  // A text too large to keep is masked each time.
+  assert.deepEqual(masked, ['2 abcd', '3 abcd', `9 ${long}`, `9 ${long}`]);
+  const data = { note: 'see https://user:dummy@host.invalid/repo' };
+  const clean = { note: 'see https://host.invalid/repo' };
+  assert.deepEqual(publicEventData(data), clean);
+  assert.deepEqual(publicEventData(data), clean);
 });
 
 describe('log levels', () => {

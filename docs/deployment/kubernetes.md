@@ -1,7 +1,7 @@
 # Kubernetes
 
 The Helm chart in [`deploy/helm/vespiary`](../../deploy/helm/vespiary) runs Vespiary as a
-StatefulSet: one pod with SQLite (the default), several members sharing PostgreSQL, or satellites
+StatefulSet: one pod with PostgreSQL or SQLite, several members sharing PostgreSQL, or satellites
 of a primary elsewhere. It needs Kubernetes 1.29 or later and Helm 3.12 or later. Its
 [README](../../deploy/helm/vespiary/README.md) lists every value.
 
@@ -12,13 +12,30 @@ installing the chart.
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
-helm install vespiary ./vespiary/deploy/helm/vespiary --namespace vespiary --create-namespace --wait
+helm install vespiary ./vespiary/deploy/helm/vespiary --namespace vespiary --create-namespace --wait \
+  --set postgresql.enabled=true
 kubectl -n vespiary exec vespiary-0 -- vespiary setup-code
 kubectl -n vespiary port-forward svc/vespiary 7700:7700
 ```
 
 Open `http://localhost:7700` and register a passkey. The CLI works inside the pod:
 `kubectl -n vespiary exec -it vespiary-0 -- vespiary status`.
+
+`postgresql.enabled=true` runs PostgreSQL beside the daemon in its pod, with a volume of its own. A
+random password is made on the first start and stays with the data, and the daemon's role owns one
+database and nothing else. Leave it out to keep SQLite on the pod's volume. The chart leaves it off
+by itself, so that upgrading an existing release never moves it to an empty database: set it when you
+install, not later. Installed again over the volume of a release that used SQLite, the daemon does not
+start on the empty database: leave the value out to keep that data.
+
+To [back up](bare-metal.md#backups) either database, run
+`kubectl -n vespiary exec vespiary-0 -- vespiary backup /var/lib/vespiary/backup.vbak`, copy the file
+out with `kubectl cp` and delete it in the pod. Keep copies of the backup key
+(`vespiary backup-key show`) and of the master key apart from it. Without a persistent volume the
+backup key goes with the pod: save it after your first backup.
+
+Jobs run as the daemon's user in the pod, as there is no [agent user](../security.md#agent-user).
+They can read `backup.key` and every backup kept in the volume, as they can `master.key`.
 
 The image has no agent CLIs. Install them into the volume with `vespiary install agents`, or build
 your own image with them and your projects' toolchains ([docker.md](docker.md#agent-clis)).
@@ -153,7 +170,9 @@ Add `--force` to apply the seed over what already exists.
 ## Several members
 
 Members share a PostgreSQL. [CloudNativePG](https://cloudnative-pg.io) is a good fit: its app
-Secret has the connection URL under `uri`.
+Secret has the connection URL under `uri`. That URL does not ask for encryption. If you trust the
+cluster's network, say so in `extraEnv` with `PGSSLMODE: disable`. Otherwise make a Secret whose URL
+checks the [certificate](../configuration.md#bootstrap-config).
 
 ```yaml
 replicaCount: 2
@@ -162,6 +181,9 @@ cluster:
 store:
   existingSecret: vespiary-pg-app # CloudNativePG's <cluster>-app Secret
   existingSecretKey: uri
+extraEnv:
+  - name: PGSSLMODE
+    value: disable
 masterKey:
   existingSecret: vespiary-master-key # one key for every member
 ```

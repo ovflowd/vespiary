@@ -98,7 +98,8 @@ export const readTarget = async (options, installs, env) => {
   if (options.driver === 'sqlite' && !pathExistsSync(options.url)) {
     return null;
   }
-  const store = openStore(options);
+  // A daemon on the same database may keep what `deferReviews` changes.
+  const store = openStore({ ...options, cache: false, announce: true });
   try {
     const schema = await store.get(
       store.driver === 'sqlite'

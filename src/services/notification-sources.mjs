@@ -11,12 +11,14 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { LAST_RESTORE } from './constants.mjs';
+import { remembered } from './logs/redaction.mjs';
 import { pendingReviews } from './terms.mjs';
 
 /** @import { Account } from './models.d.ts' */
 /** @import { NodeInfo, Person, Services } from './types.d.ts' */
 /** @typedef {{person?:Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,change?:string[],digest?:string,account?:Pick<Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,state?:string,failure?:{series:string,count:number},initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha?:string,url?:string,steps?:string[]},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,change?:string[],digest?:string,account?:Pick<Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,state?:string,failure?:{series:string,count:number},initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 
 /** Emoji that open a title, also inside bold or italic text. */
@@ -30,6 +32,9 @@ const OPENING_EMOJI =
  */
 const plainTitle = title =>
   title.trim().replace(OPENING_EMOJI, '$1').replaceAll(/\s+/g, ' ') || title;
+
+/** Every inbox reads the same titles and details again. */
+const shown = remembered(scrubText);
 
 /**
  * Make a stable identity independent of presentation and polling time.
@@ -50,8 +55,8 @@ export const item = (
     .digest('hex')
     .slice(0, 32),
   kind,
-  title: truncate(scrubText(plainTitle(title), Infinity), 120),
-  detail: scrubText(detail, kind === 'activity' ? 12000 : 200),
+  title: truncate(shown(plainTitle(title), Infinity), 120),
+  detail: shown(detail, kind === 'activity' ? 12000 : 200),
   at,
   path,
   severity,
@@ -303,6 +308,33 @@ const usageNotices = async (s, now, rows) => {
   }
 };
 /**
+ * Tells owners for a week how a restore from the dashboard ended.
+ * @param {Services} s - Live sources
+ * @param {number} now - Clock
+ * @param {Item[]} rows - Destination
+ * @returns {Promise<void>}
+ */
+const restoreNotice = async (s, now, rows) => {
+  const restore = await s.kv.get(LAST_RESTORE.namespace, LAST_RESTORE.key);
+
+  if (!restore || restore.at <= now - 7 * 24 * hour) {
+    return;
+  }
+
+  rows.push(
+    item('store', `restore-${restore.at}`, [
+      restore.ok ? 'Database restored from a backup' : 'Restore failed',
+      restore.ok
+        ? 'Everyone signs in again. Jobs and merge queues wait for you.'
+        : `The database is as it was: ${restore.error}`,
+      restore.at,
+      '/logs',
+      restore.ok ? 'warning' : 'critical',
+    ])
+  );
+};
+
+/**
  * Store file diagnostics are for administrators.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
@@ -312,6 +344,7 @@ const usageNotices = async (s, now, rows) => {
  */
 export const storeNotices = async (s, scope, now, rows) => {
   if (scope.admin) {
+    await restoreNotice(s, now, rows);
     const failed = s.backup.failedAt;
     if (failed !== null) {
       rows.push(

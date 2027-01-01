@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { webHeaders } from '#api/auth/__tests__/session-case.mjs';
 import {
   loadBootstrapConfig,
   writeBootstrapConfig,
@@ -13,8 +13,10 @@ import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { dropJail } from '#executor/git-jail/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { SQLITE_FILE_MODE } from '#store/constants.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
+import { migratedDatabase } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 mockHookHost();
@@ -88,6 +90,14 @@ export const startTestDaemon = async (options = {}) => {
     ...(options.seed && { seed: options.seed }),
     ...(options.files && { files: options.files }),
   };
+  // Else every start runs all migrations, which took most of its time.
+  if (config.store.driver === 'sqlite') {
+    const database = await migratedDatabase();
+    await writeFile(config.store.url, database, {
+      mode: SQLITE_FILE_MODE,
+      flag: 'wx',
+    });
+  }
 
   const daemon = await startDaemon({
     env,
@@ -160,7 +170,7 @@ export const approve = async (d, ref) => {
   await d.services.approvals.decide(ref, {
     approve: true,
     by: 'owner',
-    via: 'test',
+    via: 'socket',
     roles: ['owner'],
   });
 };
@@ -175,10 +185,10 @@ const SESSION_MS = 3600000;
  *
  * @param {TestDaemon} d - The running daemon
  * @param {string} sessionId - The raw session id
- * @returns {{ cookie: string, origin: string }} The headers
+ * @returns {Record<'cookie' | 'x-vespiary-key' | 'origin', string>} The headers
  */
 const sessionHeaders = (d, sessionId) => ({
-  cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+  ...webHeaders(d.services, sessionId),
   origin: new URL(d.url).origin,
 });
 
@@ -187,7 +197,7 @@ const sessionHeaders = (d, sessionId) => ({
  *
  * @param {TestDaemon} d - The running daemon
  * @param {string} personId - The person's id
- * @returns {Promise<{ sessionId: string, headers: { cookie: string, origin: string } }>}
+ * @returns {Promise<{ sessionId: string, headers: ReturnType<typeof sessionHeaders> }>}
  * The raw session id, and the headers their browser sends
  */
 export const signIn = async (d, personId) => {

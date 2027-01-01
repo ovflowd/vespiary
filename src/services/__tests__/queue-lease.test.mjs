@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { it } from 'node:test';
+import { it, mock } from 'node:test';
 
 import { createProject } from '#test/services.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
@@ -327,6 +327,163 @@ queueSuite(
           .map(event => event.type),
         ['job.queued', 'job.leased', 'job.started', 'job.succeeded']
       );
+    });
+
+    it('extends several leases with one write, each with an answer of its own', async () => {
+      const { queue } = t.services;
+      const leases = [];
+      for (const title of ['one', 'two', 'done', 'cancelled', 'taken']) {
+        await enqueue(title);
+        const job = await queue.lease({ nodeId: 'n1' });
+        assert.ok(job);
+        leases.push({ id: job.id, token: job.leaseToken });
+      }
+      const [one, two, done, cancelled, taken] = leases.map(
+        ({ id, token }) => ({
+          id,
+          token: String(token),
+        })
+      );
+      assert.ok(one && two && done && cancelled && taken);
+      await queue.complete(done.id, done.token, {});
+      await queue.cancel(cancelled.id, by);
+      t.clock.advance(30_000);
+      const run = mock.method(t.store, 'run');
+      const all = mock.method(t.store, 'all');
+
+      const answers = await Promise.allSettled(
+        queue.heartbeats([
+          done,
+          one,
+          // What this node still holds of an attempt that a newer one replaced.
+          { id: one.id, token: 'an-older-lease' },
+          cancelled,
+          two,
+          { id: taken.id, token: two.token },
+        ])
+      );
+
+      const writes = [...run.mock.calls, ...all.mock.calls]
+        .map(call => String(call.arguments[0]))
+        .filter(sql => !sql.startsWith('SELECT'));
+      assert.equal(writes.length, 1);
+      const leaseExpiresAt = t.clock.now() + 60_000;
+      const extended = { leaseExpiresAt, leaseTtlMs: 60_000 };
+      assert.deepEqual(
+        answers.map(answer =>
+          answer.status === 'fulfilled' ? answer.value : answer.reason.code
+        ),
+        [
+          'E_CONFLICT',
+          extended,
+          'E_CONFLICT',
+          'E_CONFLICT',
+          extended,
+          'E_CONFLICT',
+        ]
+      );
+      const expiries = [];
+      for (const { id } of [one, two, taken]) {
+        const job = await t.services.jobs.get(id);
+        expiries.push(job.leaseExpiresAt);
+      }
+      assert.deepEqual(expiries, [
+        leaseExpiresAt,
+        leaseExpiresAt,
+        leaseExpiresAt - 30_000,
+      ]);
+    });
+
+    it('does not hold up the other leases for a job that is being changed', async test => {
+      if (t.store.driver !== 'postgres') {
+        test.skip('SQLite runs one transaction at a time');
+        return;
+      }
+      const { queue } = t.services;
+      const leases = [];
+      for (const title of ['busy', 'free', 'lost']) {
+        await enqueue(title);
+        const job = await queue.lease({ nodeId: 'n1' });
+        assert.ok(job);
+        leases.push({ id: job.id, token: String(job.leaseToken) });
+      }
+      const [busy, , lost] = leases;
+      assert.ok(busy && lost);
+      await queue.cancel(lost.id, by);
+      /** @type {PromiseWithResolvers<void>} */
+      const locked = Promise.withResolvers();
+      /** @type {PromiseWithResolvers<void>} */
+      const release = Promise.withResolvers();
+      const change = t.store.tx(async () => {
+        await t.store.get('SELECT id FROM jobs WHERE id = ? FOR UPDATE', [
+          busy.id,
+        ]);
+        locked.resolve();
+        await release.promise;
+      });
+      await locked.promise;
+      let answered = false;
+      const [held, free, gone] = queue.heartbeats(leases);
+
+      try {
+        const note = async () => {
+          await held;
+          answered = true;
+        };
+        void note();
+        await assert.rejects(gone ?? Promise.resolve(), { code: 'E_CONFLICT' });
+        await free;
+        assert.equal(answered, false);
+      } finally {
+        release.resolve();
+        await change;
+      }
+      await held;
+    });
+
+    it('extends leases with one write while somebody comments on their jobs', async test => {
+      if (t.store.driver !== 'postgres') {
+        test.skip('SQLite runs one transaction at a time');
+        return;
+      }
+      const { queue } = t.services;
+      /** @type {{ id: string, token: string }[]} */
+      const leases = [];
+      for (const title of ['one', 'two']) {
+        await enqueue(title);
+        const job = await queue.lease({ nodeId: 'n1' });
+        assert.ok(job);
+        leases.push({ id: job.id, token: String(job.leaseToken) });
+      }
+      /** @type {PromiseWithResolvers<void>} */
+      const commented = Promise.withResolvers();
+      /** @type {PromiseWithResolvers<void>} */
+      const release = Promise.withResolvers();
+      const comments = t.store.tx(async () => {
+        for (const { id } of leases) {
+          await t.store.run(
+            'INSERT INTO job_comments (id, job_id, author, text, created_at) VALUES (?, ?, ?, ?, ?)',
+            [`c_${id}`, id, 'cli', 'Hm', 1]
+          );
+        }
+        commented.resolve();
+        await release.promise;
+      });
+      await commented.promise;
+      const run = mock.method(t.store, 'run');
+      const all = mock.method(t.store, 'all');
+
+      try {
+        await Promise.all(queue.heartbeats(leases));
+      } finally {
+        release.resolve();
+        await comments;
+      }
+
+      const writes = [...run.mock.calls, ...all.mock.calls]
+        .map(call => String(call.arguments[0]))
+        .filter(sql => sql.startsWith('UPDATE'));
+      assert.equal(writes.length, 1);
     });
 
     it("keeps a succeeded job's result in the store for nodes that did not run it", async () => {

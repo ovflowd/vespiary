@@ -62,7 +62,7 @@ function Automatic({ lane, run }) {
       aria-busy=${busy ? 'true' : undefined}
       onClick=${toggle}
     >
-      <${Icon} name="bolt" /></button
+      <${Icon} name="queue" /></button
   ><//>`;
 }
 

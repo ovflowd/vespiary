@@ -12,11 +12,14 @@ import { requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope/visibility.mjs';
 import { DEFAULT_USAGE_DAYS } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
+import { createPageCache } from '../page-cache.mjs';
 import { validate } from '../validation.mjs';
 
-/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { Clock } from '#core/types.d.ts' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { PageCache, RouteContext, RouteSpec } from '../types.d.ts' */
+
+/** @typedef {RouteContext & { pages: PageCache }} UsageContext */
 
 /**
  * A `since`/`until` query value: ms, an ISO date or a duration back from now.
@@ -68,29 +71,53 @@ export const usageQuery = clock =>
 
 /**
  * Usage grouped by provider, account, model or day, with totals; of the
- * caller's projects' jobs only, when it is limited to some.
+ * caller's projects' jobs only, when it is limited to some. A slow one is
+ * answered from memory for a while; `asOf` says from when its numbers are.
+ * The projects are read from the database on every request.
  *
- * @param {RouteContext} ctx - The route context
+ * @param {UsageContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<Record<string, unknown>>} The rows and totals
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<string>} The rows and totals, as JSON
  */
-const getUsage = async (ctx, request) => {
+const getUsage = async (ctx, request, reply) => {
   const query = validate(usageQuery(ctx.clock), request.query, 'query');
-  const since = query.since ?? ctx.clock.now() - DEFAULT_USAGE_DAYS * DAY_MS;
   const projectIds = await readScope(ctx.services, authOf(request));
-  const rows = await ctx.services.usage.summary({
-    by: query.by,
-    since,
-    until: query.until,
+  const sent = /** @type {{ since?: string, until?: string }} */ (
+    request.query
+  );
+  const json = await ctx.pages.cached(
+    'usage',
     projectIds,
-  });
-  const totals = await ctx.services.usage.totals({
-    since,
-    until: query.until,
-    projectIds,
-  });
+    // As sent: `7d` stays `7d`, whenever it is asked.
+    { by: query.by, since: sent.since, until: sent.until },
+    async () => {
+      const since =
+        query.since ?? ctx.clock.now() - DEFAULT_USAGE_DAYS * DAY_MS;
+      const rows = await ctx.services.usage.summary({
+        by: query.by,
+        since,
+        until: query.until,
+        projectIds,
+      });
+      const totals = await ctx.services.usage.totals({
+        since,
+        until: query.until,
+        projectIds,
+      });
 
-  return { by: query.by, since, until: query.until ?? null, rows, totals };
+      return {
+        by: query.by,
+        since,
+        until: query.until ?? null,
+        rows,
+        totals,
+      };
+    }
+  );
+  reply.type('application/json; charset=utf-8');
+
+  return json;
 };
 
 /**
@@ -138,7 +165,7 @@ const getLimits = async ctx => {
   return { now, limits };
 };
 
-/** @type {RouteSpec[]} */
+/** @type {RouteSpec<UsageContext>[]} */
 const ROUTES = [
   {
     method: 'GET',
@@ -162,5 +189,15 @@ const ROUTES = [
  * @returns {Promise<void>}
  */
 export const registerUsageRoutes = async (app, ctx) => {
-  mountRoutes(app, ctx, ROUTES);
+  const pages = createPageCache({
+    clock: ctx.clock,
+    /**
+     * Logs a page that could not be computed again; the next request tries.
+     *
+     * @param {unknown} error - What failed
+     * @returns {void}
+     */
+    onError: error => ctx.log.warn({ err: error }, 'usage not refreshed'),
+  });
+  mountRoutes(app, { ...ctx, pages }, ROUTES);
 };

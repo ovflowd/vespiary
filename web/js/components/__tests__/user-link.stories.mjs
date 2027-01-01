@@ -371,16 +371,20 @@ export const NarrowActors = {
 export const OwnProfile = {
   parameters: { rights: { admin: false, actions: [], projects: [] } },
   beforeEach: () => {
-    const get = spyOn(api, 'get').mockResolvedValue({
-      person: {
-        ...person,
-        id: 'person_story',
-        name: 'Claudio',
-        aliases: ['C'],
-      },
-      passkeys: [{ id: 'pk_1', label: 'Work laptop' }],
-      sessions: [],
-    });
+    const get = spyOn(api, 'get').mockImplementation(async url =>
+      url === '/messaging/channels'
+        ? { channels: [] }
+        : {
+            person: {
+              ...person,
+              id: 'person_story',
+              name: 'Claudio',
+              aliases: ['C'],
+            },
+            passkeys: [{ id: 'pk_1', label: 'Work laptop' }],
+            sessions: [],
+          }
+    );
     return () => get.mockRestore();
   },
   render: () => html`<${ProfilePage} />`,
@@ -395,10 +399,11 @@ export const OwnProfile = {
     await expect(
       canvas.queryByRole('button', { name: /Edit person/ })
     ).toBeNull();
-    await expect(api.get).toHaveBeenCalledTimes(1);
-    await expect(api.get).toHaveBeenCalledWith(
-      '/auth/profile',
-      expect.anything()
-    );
+    // Their own profile and the chat channels, never the directory.
+    await expect(
+      mocked(api.get)
+        .mock.calls.map(([url]) => url)
+        .toSorted()
+    ).toEqual(['/auth/profile', '/messaging/channels']);
   },
 };

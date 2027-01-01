@@ -29,7 +29,7 @@ export const forwardTarget = z.strictObject({
  * @param {string} id - The connection, which stays the same with every token
  * @returns {string} The AAD
  */
-const aad = id => `${FORWARDS}:${id}`;
+export const forwardAad = id => `${FORWARDS}:${id}`;
 
 /**
  * Writes the SSH connection that belongs to a token.
@@ -55,7 +55,7 @@ export const storeForward = (deps, code, forward) =>
   write(deps, code, {
     ...forward,
     id: code,
-    privateKey: deps.secrets.sealToString(forward.privateKey, aad(code)),
+    privateKey: deps.secrets.sealToString(forward.privateKey, forwardAad(code)),
   });
 
 /**
@@ -173,7 +173,7 @@ const privateKey = async (deps, tokenId) => {
   }
 
   return deps.secrets
-    .openString(forward.privateKey, aad(forward.id))
+    .openString(forward.privateKey, forwardAad(forward.id))
     .toString('utf8');
 };
 
