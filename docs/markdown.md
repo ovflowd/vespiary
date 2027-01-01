@@ -14,10 +14,10 @@ Use a blank line for a new paragraph. Chat and comment-style surfaces also turn
 a single newline into a line break. In documents, end a line with two spaces or
 a backslash for an explicit break.
 
-Start a blockquote with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, or
-`[!CAUTION]` to create a callout. Put `<details>` and
-`<summary>Label</summary>` on their own lines, then close the section with
-`</details>` on its own line. Write inline equations with single dollar signs, or use a `math` fence for a block. Both display as plain code.
+Start a blockquote with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, or `[!CAUTION]` to create
+a callout. Put `<details>` and `<summary>Label</summary>` on their own lines, then close the section
+with `</details>` on its own line. Write inline equations with single dollar signs, or use a `math`
+fence for a block. Both display as plain code.
 
 ## Code and diagrams
 
@@ -33,30 +33,26 @@ dashboard shows the source and a reason.
 
 ## Security and preview limits
 
-The renderer converts an allow-listed Markdown tree to dashboard elements and
-treats raw HTML as text. It accepts HTTP, HTTPS, mailto, and dashboard route
-links. Hover over a link to see its destination. Web links open in a separate
-tab with no opener or referrer. Markdown images with HTTP or HTTPS addresses
-become links labeled with their alt text. The browser opens the image only
-when you follow the link.
+The renderer turns an allow-listed Markdown tree into dashboard elements and treats raw HTML as
+text. It accepts HTTP, HTTPS, mailto and dashboard route links. Hover over a link to see where it
+goes. Web links open in a new tab with no opener or referrer. Images with HTTP or HTTPS addresses
+become links labeled with their alt text, so the browser loads one only when you follow it.
 
 Mermaid runs in a sandboxed frame with its own CSP. Diagram directives that
 override configuration are disabled. The dashboard receives SVG drawing
 elements and a size from the frame and displays the result as an image.
 
-Markdown previews use a 24,000-character initial budget and a 100,000-character
-ceiling. Use **Show more** to expand a long document. The shared limits also
-apply to server-side diff previews. Large parses run in a same-origin worker.
+A preview starts with 24,000 characters and shows up to 100,000 with **Show more**. The limits also
+apply to diff previews on the server. Large documents parse in a same-origin worker.
 
-Highlighting runs in a worker too. A code block stays plain text when it has
-more than 12,000 characters, nests more than 24 levels deep, or takes longer
-than four seconds. Lists and quotes that nest too deep to show appear as text,
-with their markers.
+Highlighting runs in a worker too. A code block stays plain text when it has more than 12,000
+characters, nests more than 24 levels deep or takes longer than four seconds. Lists and quotes
+nested too deep show as text with their markers.
 
-A preview leaves out parts of the source, for example link definitions, link
-titles, footnotes that nothing refers to or that are defined again later, words
-after the language of a code block, and table cells beyond the header's columns.
-Read the source before you rely on a text from somebody you do not trust.
+A preview leaves out parts of the source, such as link definitions, link titles, footnotes that
+nothing refers to or that are defined again later, words after a code block's language and table
+cells beyond the header's columns. Read the source before you rely on a text from somebody you do
+not trust.
 
 ## Add a reference type
 

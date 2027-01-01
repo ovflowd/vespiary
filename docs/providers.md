@@ -330,7 +330,8 @@ vespiary orchestrators set main --fallbacks none         # never move
 
 In the dashboard, use **Move to another provider during an outage** on the orchestrator's page.
 
-**Jobs** move only when you list targets, since a job's model matters more:
+**Jobs** move only when you list targets, since a job's model matters more. A review whose provider
+Vespiary picked can also [move without one](cli.md#job-models-and-fallback-order).
 
 ```sh
 vespiary swarm fallbacks set grok codex:gpt-5.5

@@ -1,15 +1,16 @@
 # Design: GitHub Actions runners
 
-Status: experimental, including [satellite pools](../runners.md#on-satellites).
-Tested only against a fake GitHub API and a fake runner;
+Status: built in `src/runners/github` as of 0.3.0, and experimental, including
+[satellite pools](../runners.md#on-satellites). Tested only against a fake GitHub API and a fake
+runner;
 see [What was built](#what-was-built) for where the build differs. It builds on the
 [remote runners](remote-runners.md) work in `src/runners`: a second runner kind in its registry,
 reusing its per-slot users, reset, port protection and unit rendering.
 
 ## What was built
 
-The code is `src/runners/github/`; the user docs are
-[runners.md](../runners.md#github-actions-runners). The main implementation choices follow.
+The user docs are [runners.md](../runners.md#github-actions-runners). The main implementation
+choices follow.
 
 - **Kind, not adapter members.** `RunnerKind` gained `mcp` and `checkSecret`, and its Claude
   members (`orchestratorArgs`, `slotArgs`) became optional. The reconciler sends `github` pools to
@@ -126,7 +127,7 @@ are absent. Plan network isolation on the host.
 **[V]**. Under rootless Docker, container root maps to the slot uid, which is not in group `docker`,
 so even a present rootful socket should refuse it **[U]**; container jobs, `services:` and Docker
 actions likely fail either way. Both host layouts need live testing. A read-only registry mirror could
-reduce downloads after pruning. A VM per job would give stronger isolation.
+reduce downloads after pruning. A VM per job would give stronger isolation. It is not built.
 
 ### Cleanup after each job
 

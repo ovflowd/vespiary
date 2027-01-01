@@ -1,7 +1,8 @@
 # Design: project sources and the Integrations page
 
-Vespiary implements Git imports and file snapshots in `src/integrations` and `src/sources`.
-See the [CLI](../cli.md#integrations) and [dashboard](../dashboard.md#integrations) for setup.
+Status: built as of 0.3.0: Git imports, file snapshots, write-back and the Integrations page, in
+`src/integrations` and `src/sources`. [Deferred items](#rejected-or-deferred) are not. See the
+[CLI](../cli.md#integrations) and [dashboard](../dashboard.md#integrations) for setup.
 
 ## Why
 
@@ -22,8 +23,8 @@ remove [provider accounts](../providers.md), [Git accounts](git-profiles.md), fi
   root folder on it.
 - **File projects use Git worktrees.** A file project is pulled into a local git repository,
   one commit per snapshot, so diffs, review, retry and rollback reuse the git path unchanged.
-- **Writing back to a file remote always needs an approval**, with the diff in it, whoever queued
-  the job and whatever the gate allows. The setting can't be turned off.
+- **Writing back to a file remote always needs an approval**, which lists the changes, whoever
+  queued the job and whatever the gate allows. The setting can't be turned off.
 - **System tools, no new npm dependencies.** OpenSSH (`sftp`, `scp`, `ssh`), tar and Samba's `smbclient`.
   The pure-JS SMB clients are SMB2-only with
   NTLM, no encryption and no releases since 2022 or so. `ssh2` has an install script.

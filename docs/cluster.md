@@ -179,7 +179,7 @@ page don't ask it for agent logins, and the dashboard shows it as "no jobs", not
 jobs finish. Unlike draining, which is for maintenance, this is what the node is for. A capability
 the node's platform can't serve is refused. Each change is audited and emits `node.capabilities`,
 and a satellite picks it up on its next heartbeat. The
-[unified nodes design](design/unified-nodes.md) has what comes next.
+[unified nodes design](design/unified-nodes.md) explains the choices.
 
 ## Members
 
@@ -270,8 +270,9 @@ or a script opens nothing.
   `init` with it but has not joined yet.
 - `--ttl`, or **Token expires** on the dashboard, is how long the node works, counted from its join.
   If you add the machine with an API token (`--url`), it ends when that token does at the latest.
-- A machine with Vespiary 0.3 or older does not swap the code. It joins with the code itself, which
-  then stays that node's token: delete it from the shell history there.
+- A machine with Vespiary 0.1, or a [release candidate from before it](updates.md#move-to-010), does
+  not swap the code. It joins with the code itself, which then stays that node's token: delete it
+  from the shell history there.
 
 A token you make yourself works as before: `vespiary tokens create --role node --label gpu-box`, then
 `init --join ... --token -`, and paste the token at the prompt. It is not swapped, does not stop after
@@ -290,12 +291,10 @@ Before you reinstall a satellite under its old name, run `vespiary nodes rm <old
 joins as `<name>-2`, and the old name still means the node that is gone. If that happened, remove the
 old node and restart the satellite.
 
-You can do this from the lead node's dashboard too: **Integrations**, then **Agents**, has a row for
-each satellite, which opens to its agent CLIs with a **Sign in** for each. The satellite's login is separate from the
-primary's, for the same account
-([providers.md](providers.md#signing-in-on-a-satellite)). Disabling or removing the account on the
-primary reaches the satellite too. A satellite can also have accounts the primary doesn't know: run
-`vespiary accounts add codex --cli-login --login` on it.
+The lead node's dashboard signs a satellite in too, under **Integrations**, then **Agents**
+([signing in on a satellite](providers.md#signing-in-on-a-satellite)). Disabling or removing the
+account on the primary reaches the satellite. A satellite can also have accounts the primary doesn't
+know: run `vespiary accounts add codex --cli-login --login` on it.
 
 Running agents is optional. `--capabilities` picks what the node does when it joins, any of
 `agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
@@ -721,25 +720,17 @@ shows none of this yet: use the CLI or the API there.
 
 #### Tunnel settings
 
-The timings are settings, under `cluster.tunnel` ([configuration.md](configuration.md#cluster)).
-The primary and its members share theirs through the store, and a satellite reads its own, so a
-satellite's backoff is set on the satellite. A change applies at the next ping, call or connection:
+The timings are the [`cluster.tunnel` settings](configuration.md#cluster). The primary and its
+members share theirs through the store, and a satellite reads its own, so set a satellite's backoff
+on the satellite. A change applies at the next ping, call or connection. Over the primary's
+[SSH connection](#a-primary-that-its-nodes-cannot-open), a satellite waits 15 seconds at most between
+reconnects.
 
-| Setting          | Read by   | What it does                                                                              |
-| ---------------- | --------- | ----------------------------------------------------------------------------------------- |
-| `pingSec`        | primary   | How often it pings each tunnel; one that misses a pong is dropped                         |
-| `callTimeoutSec` | primary   | How long a call to a satellite waits, unless the call sets its own                        |
-| `graceSec`       | primary   | How long a call waits for a dropped tunnel to come back                                   |
-| `silenceSec`     | satellite | How long without a ping before it reconnects                                              |
-| `retryMinSec`    | satellite | The first wait before reconnecting, doubled after each failure                            |
-| `retryMaxSec`    | satellite | The longest wait between reconnects, 15 seconds at most over the primary's SSH connection |
-
-The ping interval goes up to 20 seconds. A satellite never waits less than
-three of the ping intervals the primary told it when the tunnel opened, so a lower `silenceSec`
-only counts with faster pings. A shorter interval applies at the next ping; a longer one reaches
-each satellite when its tunnel next reconnects, since the primary keeps pinging an open tunnel at
-least as often as it told it to. The limits on what a peer may send stay fixed: the largest frame
-each way, the calls in flight and the time a new tunnel has to say hello.
+A satellite never waits less than three of the ping intervals the primary told it when the tunnel
+opened, so a lower `silenceSec` only counts with faster pings. A longer ping interval reaches each
+satellite when its tunnel next reconnects, since the primary keeps pinging an open tunnel at least as
+often as it told it to. The limits on what a peer may send stay fixed: the largest frame each way,
+the calls in flight and the time a new tunnel has to say hello.
 
 A reverse proxy in front of the primary must pass WebSocket upgrades on `/api/v1/cluster/tunnel`
 and keep idle connections open for more than 30 seconds. With Caddy and Traefik that works as is;

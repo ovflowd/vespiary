@@ -21,8 +21,9 @@ CPU load can also hold starts.
 
 With one node, **Room for** on the Overview shows how many more jobs fit, and its tooltip the
 independent budgets of memory, CPU and the job limit. While something holds starts, **Next job**
-says what it waits for instead. **Memory by job** compares each job's use to its estimate. Memory
-divides remaining pool bytes by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
+says what it waits for instead. **Memory by job** compares each job's use to its estimate. For
+memory, the remaining pool is divided by the candidate job's estimate, or the default when no
+candidate was evaluated. With 6.9 GiB used in a
 35 GiB pool and no reservations, nine 3 GiB estimates fit. With 25 GiB available and a 4.7 GiB
 host reserve, at most six fit on the host. Five running jobs leave three starts under
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots

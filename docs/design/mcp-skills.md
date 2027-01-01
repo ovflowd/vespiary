@@ -1,8 +1,9 @@
 # Job MCP servers and skills
 
-Owners curate a catalog of [servers](../mcp-servers.md), skill hubs and [pinned skills](../skills.md). Jobs inherit
-installation defaults with project overrides and job-specific server choices.
-The marketplace presents declarations and usage alongside installation controls.
+Status: built as of 0.3.0, in `src/services/catalog` and `src/mcp/job-bridge.mjs`. Owners curate a
+catalog of [servers](../mcp-servers.md), skill hubs and [pinned skills](../skills.md). Jobs inherit
+installation defaults with project overrides and job-specific server choices. The marketplace
+presents declarations and usage alongside installation controls.
 
 ## Data and trust
 

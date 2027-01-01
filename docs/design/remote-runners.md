@@ -1,6 +1,6 @@
 # Design: remote runners
 
-Status: built in `src/runners`. This page covers phase 1, the Claude kind; the
+Status: built in `src/runners` as of 0.3.0. This page covers phase 1, the Claude kind; the
 [GitHub Actions runners](github-actions-runners.md) design builds on the same kind registry, and
 the experimental Codex kind is described in
 [runners.md](../runners.md#codex-remote-control-experimental). The user-facing page is
@@ -120,17 +120,18 @@ clipped, shown to admins only and never put in alerts.
   `role === 'agent'` scoping check became `isScopedRole`.
 - **Messages.** Addressed `<pool>/<slot>` or to all, kept a week. A session reads only messages
   sent after its token was minted, so a slot's next session never sees the last one's mail.
-- **Approval.** `enqueueFor` (MCP `queue_enqueue` and `POST /queue`): for an `orchestrator` caller,
-  if any request filed under `runner:` is open or changed within `runners.approval.windowMin`, the
-  job is queued and parked in one transaction, and a `runner.job` system approval is filed (no
-  caller can create that kind). The leader settles held jobs on every tick and on every approval
-  event: approved is queued, denied, withdrawn or expired is cancelled. Chat approvals work through
-  the existing flow. Humans' own enqueues are never held. Rejected: holding the requests themselves
-  (it hides information the orchestrator should weigh) and tracking which requests the orchestrator
-  read (the pane and resume paths would need it too). The window is simpler but only a heuristic: an
-  orchestrator that remembers or rereads a runner's words after it is not held, so it defaults to a
-  day and the docs say so. Only the approval (`settleHeldJobs`) or an admin may resume or retry a
-  held job.
+- **Approval.** `enqueueWatched` covers every job queued over MCP, whoever the client, and
+  `enqueueFor` covers `POST /queue` from the orchestrator. If any request filed under `runner:` is
+  open or changed within `runners.approval.windowMin`, the job is queued and parked in one
+  transaction, and a `runner.job` system approval is filed (no caller can create that kind). The
+  leader settles held jobs on every tick and on every approval event: approved is queued, denied,
+  withdrawn or expired is cancelled. Chat approvals work through the existing flow. What people
+  queue on the dashboard, with the CLI or over REST is never held. Rejected: holding the requests
+  themselves (it hides information the orchestrator should weigh) and tracking which requests the
+  orchestrator read (the pane and resume paths would need it too). The window is simpler but only a
+  heuristic: an orchestrator that remembers or rereads a runner's words after it is not held, so it
+  defaults to a day and the docs say so. Only the approval (`settleHeldJobs`) or an admin may resume
+  or retry a held job.
 
 ## Health and alerts
 

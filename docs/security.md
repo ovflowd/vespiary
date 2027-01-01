@@ -53,28 +53,29 @@ The daemon checks the stored job relationships and uses the same checks for auto
 This grants no access to those jobs' prompts, logs or other metadata. REST access stays unchanged.
 
 **The command that adds a machine works once.** What **Add node** or `vespiary nodes add` puts in it
-is a `node` token that only serves as a code: `init --join` swaps it for the node's own token, and it
-ends when that node first joins, or after 24 hours. The command hands it over in an environment
+is a `node` token that only serves as a code: `init --join` swaps it for the node's own token, and
+it ends when that node first joins, or after 24 hours. The command hands it over in an environment
 variable, not as an argument other users could see in `ps`. It does land in the shell history, where
 it is worthless after the join. Until then, whoever has the command can add a machine of their own
-with it, once, so keep it private. If your machine is then refused, somebody else used it: look for a
-node you do not know and remove it. Making a code and swapping it are audited as `token.create`, the
-swap with the address it came from, and its end as `token.revoke`, never with the code or the token,
-and neither is in the logs. The node's own token is only in its `node-token` file, and works until
-you revoke it or remove the node (`vespiary nodes rm`). A machine with Vespiary 0.3 or older does not
-swap the code but keeps it as its token: clear it from the shell history there.
+with it, once, so keep it private. If your machine is then refused, somebody else used it: look for
+a node you do not know and remove it. Making a code and swapping it are audited as `token.create`,
+the swap with the address it came from, and its end as `token.revoke`, never with the code or the
+token, and neither is in the logs. The node's own token is only in its `node-token` file, and works
+until you revoke it or remove the node (`vespiary nodes rm`). A machine with Vespiary 0.1, or a
+[release candidate from before it](updates.md#move-to-010), does not swap the code but keeps it as
+its token: clear it from the shell history there.
 
 The script of `vespiary nodes add --script` holds such a code too, and a new machine runs it as root.
 A cloud keeps it as the machine's user data, where the cloud's console, Terraform's state and jobs on
 the machine can read it, so the same goes for it: private until the machine joined, worthless after.
 The script prints the code nowhere and gives it to `init` on standard input. It stops before that when
-the release it installed is 0.3 or older, which would keep the code.
+the release it installed is too old to swap the code, and would keep it.
 
 A [Coder workspace](deployment/coder.md#join-a-vespiary-you-already-run) gets its code through the Coder
 agent, not on a command line or in the machine's user data. Coder keeps it in the build's Terraform
 state, where your Coder admins can read it. Until the workspace has joined, they could add a machine of
-their own with it; after that it is worthless. Here too, the startup script stops before it joins when
-the release is 0.3 or older.
+their own with it; after that it is worthless. Here too, the startup script stops before it joins with
+a release that is too old to swap it.
 
 **`vespiary nodes add --ssh` uses your SSH keys, never the daemon's.** It runs `ssh` in your terminal,
 as you. The daemon and the dashboard cannot start it, and get none of your keys. If the machine cannot
@@ -933,22 +934,22 @@ group can read the reference. It grants no permission to answer. The approval ex
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own or by a group) in a chat group or in a
-direct message. Identity, rights and project are checked in a direct message as in a
-group. Turn `messaging.approvals.inDm` off to accept answers only in the group, or choose
-[which kinds](messaging.md#what-a-private-chat-may-approve) a direct message may approve. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
-their passkey, or with a token of their own where [the list](#sensitive-actions) says so. A request
-that Vespiary files itself and has no rule for is only for owners: they approve it with their
-passkey or with the CLI on the server, not with a token or in chat. Dashboard chat cards link to the Approvals page, which requires the same `approve`
-permission for the project. CLI admins may decide through the same service, and so may
-[a token](#tokens) of somebody with that permission, when its list has it.
-the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
-for the project. CLI admins may decide through the same service.
-No MCP tool approves. An `admin` MCP client may deny an approval (`approval_deny`), and an
-`admin` client may withdraw one (`approval_cancel`), which only ever refuses what waits on it. An
-`operator` client withdraws only an approval it asked for, as its token may not withdraw one over
-the REST API. A confirmation form in an MCP client is the client's word, not Vespiary's check: a
-model holding the token could tick it itself, so it never stands in for a person approving. The
-orchestrator, agents and runners never decide an approval.
+direct message. Identity, rights and project are checked in both. Turn `messaging.approvals.inDm`
+off to accept answers only in the group, or choose
+[which kinds](messaging.md#what-a-private-chat-may-approve) a direct message may approve.
+[Some](#sensitive-actions) are only for owners, who approve them on the dashboard with their passkey,
+or with a token of their own where [the list](#sensitive-actions) says so. A request that Vespiary
+files itself and has no rule for is only for owners: they approve it with their passkey or with the
+CLI on the server, not with a token or in chat. Dashboard chat cards link to the Approvals page,
+which requires the same `approve` permission for the project. CLI admins may decide through the same
+service, and so may [a token](#tokens) of somebody with that permission, when its list has it.
+
+No MCP tool approves. An `admin` MCP client may deny an approval (`approval_deny`) or withdraw one
+(`approval_cancel`), which only ever refuses what waits on it. An `operator` client withdraws only an
+approval it asked for, as its token may not withdraw one over the REST API. A confirmation form in an
+MCP client is the client's word, not Vespiary's check: a model holding the token could tick it
+itself, so it never stands in for a person approving. The orchestrator, agents and runners never
+decide an approval.
 
 **Recorded owner decision (Claudio, 2026-12-19).** Owners may approve requests made by their
 own agent tokens. Each token acts under its own ID. Bearer tokens (including admin, OAuth, job
@@ -1113,22 +1114,22 @@ wrote. Vespiary never sends that address in chat, not even in a private message 
 the dashboard to see the change, and do not rely on an address in a chat message. What the
 orchestrator says about a landing is quoted or labelled as its words and shown without
 links; the dashboard formats only its `code` and bold. Chat apps do not get it.
-A review, message or check report alone cannot authorize an update. A standing grant trusts
-the integration executor and requires a review queued by the daemon or a signed-in person.
-Reviews queued by the orchestrator, an `operator` MCP client or a person's own
-[token](#tokens) or MCP client require an individual landing
-decision. So does a prior request for changes on the same commit or in the same series, even
-after the review is deleted. So does all work for a [task added from an
-issue](tasks.md#tasks-from-issues) and what comes from it, whatever it changes. A new job that only
-copies the issue's text, with no link to the task or its jobs, is not tracked. And so does work
-that Vespiary started by itself, when it changes
-[agent instructions, pipelines, hooks, ownership or what the checks
-run](merge-queue.md#work-that-vespiary-started-by-itself). The grant ends by itself when a setting changes that
-decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
-that reviews ([change the settings](merge-queue.md#change-the-settings)). It does not end for a
-change of the model, the effort, the fallbacks or the accounts a review runs with, wherever they
-are set, or of a provider's own settings, such as its command or whether it is enabled: revoke it
-before changing those. Restrict who can change checks, signing and repository configuration.
+A review, message or check report alone cannot authorize an update. A standing grant trusts the
+integration executor and counts only reviews that Vespiary queued itself
+([standing approvals](merge-queue.md#standing-approvals)), also when a signed-in person ran one
+again. A review that somebody queued by hand or moved to another model or node, also through the
+orchestrator, an MCP client or a person's [token](#tokens), needs an individual landing decision. So does a prior request for changes
+on the same commit or in the same series, even after the review is deleted. So does all work for a
+[task added from an issue](tasks.md#tasks-from-issues) and what comes from it, whatever it changes.
+A new job that only copies the issue's text, with no link to the task or its jobs, is not tracked.
+And so does work that Vespiary started by itself, when it changes
+[agent instructions, pipelines, hooks, ownership or what the checks run](merge-queue.md#work-that-vespiary-started-by-itself).
+The grant ends by itself when a setting changes that decides what it lands: those of the queue, of
+its repairs and of the reviews, with the provider that reviews
+([change the settings](merge-queue.md#change-the-settings)). It does not end for a change of the
+model, the effort, the fallbacks or the accounts a review runs with, wherever they are set, or of a
+provider's own settings, such as its command or whether it is enabled: revoke it before changing
+those. Restrict who can change checks, signing and repository configuration.
 
 Automatic landing extends that trust indefinitely. A malicious job can try to influence a
 reviewer or arrange for a workflow it controls to report success. The daemon accepts a grant

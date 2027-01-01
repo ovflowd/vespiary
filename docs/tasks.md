@@ -10,14 +10,13 @@ vespiary tasks planned
 vespiary tasks start <id>
 ```
 
-A task has a project, a title, and optionally a text, an issue of the project and a person who does
-it. Open tasks have an order per project, which you can change. A task that is opened again goes to
-the end of that order. Nothing starts by itself.
+A task has a project and a title, and optionally a text, an issue of the project and a person who
+does it. Vespiary does not start a task that a person does. Open tasks have an order per project,
+which you can change. A task opened again goes to its end. Nothing starts by itself.
 
 ## States
 
-The state of a task comes from its jobs. You never set it, except to mark a task done or leave it
-out.
+A task's jobs set its state. You only mark a task done or leave it out.
 
 | State     | When                                              |
 | --------- | ------------------------------------------------- |
@@ -33,14 +32,14 @@ out.
 A task follows the newest of its jobs that changes files. A read-only job counts only while it runs,
 or when the task has no other. While any job of the task runs or waits to run, the task says so.
 
-A job that only succeeded does not make a task done: its work has to land. The merge queue landing it
-counts, and so does a pull request of the job once the Git host says it merged that commit. If the work
-got there another way, or the job had nothing to change, choose **Mark as done**.
+A job that only succeeded does not make a task done: its work has to land, through the merge queue
+or a pull request that the Git host says was merged at that commit. If the work got there another
+way, or there was nothing to change, choose **Mark as done**.
 
 ## Jobs of a task
 
-Work that is under way already can belong to a task. Choose **Link a job** in a task's menu and pick a
-job of its project that is in no task, or choose **Add to task** on the job's page.
+Work under way can belong to a task too. Choose **Link a job** in a task's menu and pick a job of
+its project that is in no task, or choose **Add to task** on the job's page.
 
 ```sh
 vespiary tasks candidates <task>
@@ -49,23 +48,23 @@ vespiary tasks unlink <task> <job>
 vespiary tasks show <task>
 ```
 
-- A job belongs to one task at most. Reviews, fix rounds and sub-jobs come with the job they work for,
-  so you link that job, not them. Reruns of a linked job come along too, also later ones.
-- The task's state follows a linked job like the job Start queued. A linked job whose work has landed
-  makes the task done, even if the job is old.
+- A job belongs to one task at most. Reviews, fix rounds, sub-jobs and reruns come with the job they
+  work for, so link that one.
+- A linked job counts like the one Start queued. Once its work landed, the task is done, even if the
+  job is old.
 - Linking changes nothing about what the job may do or who asked for it, and the task's title and
   text do not reach it. A job linked to a [task added from an issue](#tasks-from-issues) then waits
-  for a person before it lands, also after **Unlink**. Linked to any other task, its approval stays as
-  it was.
+  for a person before it lands, also after **Unlink**. Linked to any other task, its approval stays
+  as it was.
 - **Unlink** takes a linked job out again, with what came with it. The job Start queued stays.
-- Opening a done or left-out task again unlinks its jobs, so that it starts over. With linked jobs,
-  that takes the permission to steer, also for your own task.
+- Opening a done or left-out task again unlinks its jobs. With linked jobs, that takes the
+  permission to steer, also for your own task.
 
 ## Tasks from issues
 
-**From issues** lists the open issues of a project's own repository, which you can search by words or
-number. **Add** makes one a task, once per issue. Nothing is written to the Git host. The project needs
-a [Git account](git.md) that can read its issues.
+**From issues** lists the open issues of the project's own repository, searchable by words or
+number. **Add** makes one a task, once per issue. Nothing is written to the Git host. The project
+needs a [Git account](git.md) that can read its issues.
 
 ```sh
 vespiary tasks issues --project web --search sitemap
@@ -92,21 +91,21 @@ The table and the board mark it **From issue**, and `vespiary tasks planned` nam
 
 A task added from an issue keeps that issue. Leave the task out if you do not want it.
 
-An issue you only attach to a task you wrote does not change the above: the job gets your words, and
-the issue's title as untrusted data.
+An issue you only attach to a task you wrote changes none of this: the job gets your words, and the
+issue's title as untrusted data.
 
 ## Table and board
 
 Tasks show as a table or as a board with the columns **To do**, **In progress**, **Needs you** and
-**Done**. The dashboard remembers which you chose, for you and in that browser. **Done** stays folded
-until you choose **Show** in its heading, and left-out tasks are folded away under the board. The table
-lists the open tasks, and **Show** narrows it to one column, or to **Done** or **Left out**, which are
-otherwise folded away under the list. A column of the board shows 20 tasks and more on demand, up to 100. A task whose work just landed
-stays under **In progress**, marked **Done**, until it moves to the **Done** column, within a minute.
-On a narrow screen, swipe sideways to reach the other columns.
+**Done**. The dashboard remembers your choice in that browser. **Done** stays folded until you
+choose **Show** in its heading, and left-out tasks are folded away under the board. The table lists
+the open tasks. **Show** narrows it to one column, or to **Done** or **Left out**, which are
+otherwise folded under the list. A board column shows 20 tasks and up to 100 on demand. A task whose
+work just landed stays under **In progress**, marked **Done**, and moves to **Done** within a
+minute. On a narrow screen, swipe sideways.
 
-**Sort** orders by project order, last change or title. In project order, a task's menu moves it: to
-the top, up or down in the table, and to the top on the board. You cannot drag cards.
+**Sort** orders by project order, last change or title. In project order, a task's menu moves it to
+the top, and in the table also up or down. You cannot drag cards.
 
 ```sh
 vespiary tasks planned --state needs-you --sort updated
@@ -114,18 +113,17 @@ vespiary tasks planned --state needs-you --sort updated
 
 ## Starting a task
 
-Whoever starts a task vouches for its text. Somebody else may have written it, or changed it since you
-last looked, so **Start** shows you the title and the text first and queues only what you were shown.
-If the task changed meanwhile, nothing starts and you see what it says now. Characters that nobody
-would see are written out, as `\u202e`.
+Whoever starts a task vouches for its text, which somebody else may have written or changed. So
+**Start** shows the title and text first and queues only what you saw. If the task changed
+meanwhile, nothing starts and you see the new text. Characters that nobody would see are written
+out, as `\u202e`.
 
-A task added from an issue also shows that issue's title and text, as a job would get them, marked as
+For a task added from an issue, **Start** also shows the issue's title and text, marked as
 untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
 they can change after you start it. Where the Git host does not give them, Start says so.
 
-On the command line, `vespiary tasks start <id>` prints the title and text and asks you. A script, or
-any run without a terminal or with `--json`, names the revision it read instead, which
-`vespiary tasks show <id> --json` gives:
+`vespiary tasks start <id>` prints the title and text and asks you. A script, or any run without a
+terminal or with `--json`, names the revision it read, from `vespiary tasks show <id> --json`:
 
 ```sh
 vespiary tasks start <id> --revision <revision>
@@ -136,17 +134,15 @@ belong to the task. Follow-ups do not. A task can be started again once everythi
 failed, was cancelled or was deleted. To start over in any other case, leave the task out and open it
 again.
 
-Start is refused where nothing would land the work. A project needs one of these:
+Start is refused where nothing would land the work. The project needs a Git repository that Vespiary
+may push branches to, and one of these:
 
 - the [merge queue](merge-queue.md) on the default branch, with [reviews](review-autopilot.md) whose
   approved work joins it, or
 - [pull requests](git.md) as the way work is delivered.
 
-Either way the project needs a Git repository that Vespiary may push branches to. A folder project
-cannot start a task.
-
-Landing works as for any other job. With [approval for each landing](merge-queue.md), the task shows
-**Needs you** until somebody approves.
+A folder project cannot start a task. Landing works as for any other job. With [approval for each
+landing](merge-queue.md), the task shows **Needs you** until somebody approves.
 
 ## Who may do what
 

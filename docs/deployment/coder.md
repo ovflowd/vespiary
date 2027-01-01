@@ -61,22 +61,20 @@ Credentials are ephemeral parameters, so Coder does not carry them to the next b
   references. They never land on a command line, in a file or, on Azure, in the VM's custom data.
 - Vespiary keeps them encrypted in its store. The daemon and its agents never get them in their
   environment.
-- Coder still keeps each build's Terraform state, values included. Pass credentials as parameters
-  only if your Coder admins may see them. Otherwise use `vespiary accounts add` or the dashboard.
+- **Coder keeps each build's Terraform state, values included.** Pass credentials as parameters only
+  if your Coder admins may see them. Otherwise use `vespiary accounts add` or the dashboard.
 - A credential for a provider that already has a `default` account is skipped. Replace it with
   `vespiary accounts update`.
-
-Register the first passkey in the browser. Under **Integrations**, use **Agents** to sign in
-to provider accounts and **Chat** to scan the WhatsApp QR code.
 
 ## Use a workspace
 
 Create a workspace from the template, open its terminal and run `vespiary setup-code` for the
-one-time code that registers the first passkey.
+one-time code that registers the first passkey. Then, under **Integrations**, sign in to provider
+accounts under **Agents** and scan the WhatsApp QR code under **Chat**.
 
 The workspace's **Vespiary** button opens the dashboard on its own subdomain, so it needs a wildcard
-access URL on your Coder deployment. The dashboard only accepts passkeys from origins it knows: give
-the button's URL as the dashboard URL parameter when you create the workspace, or add it later:
+access URL on your Coder deployment. The dashboard accepts passkeys only from origins it knows: give
+the button's URL as the dashboard URL parameter, or add it later:
 
 ```sh
 vespiary config add dashboard.origins https://dashboard--main--<workspace>--<you>.<wildcard-domain>
@@ -95,8 +93,8 @@ each Git host ([git.md](../git.md)). In the terminal, use a key of your own in `
 `gh auth login` for https.
 
 Coder's [user secrets](https://coder.com/docs/user-guides/user-secrets) still go into every workspace
-of yours. In the Docker template jobs can read them: disable them, or use another Coder user for this
-workspace.
+of yours. **In the Docker template jobs can read them:** disable them, or use another Coder user for
+this workspace.
 
 ## Join a Vespiary you already run
 
@@ -110,7 +108,7 @@ vespiary nodes add --join-url https://vespiary.example.com
 
 Create the workspace with that address as **Address of your primary**, and the value of
 `VESPIARY_JOIN_CODE` in the command as **Join code**. On its first start it joins as a node with the
-workspace's name. Use the primary's dashboard for it: it needs no setup code and no passkey.
+workspace's name. You manage it on the primary's dashboard: it needs no setup code or passkey.
 
 **Joining has not been tried on a real Coder yet.** What is tried is the scripts the templates make,
 against a test primary.
@@ -120,20 +118,18 @@ against a test primary.
   workspace's terminal; the node notices them within ten minutes. Give the account's credential as a
   parameter, or run `vespiary accounts add` in that terminal.
 - **The code** joins one workspace, once, [within 24 hours](../cluster.md#satellites). Coder keeps it
-  in that build's Terraform state, where it opens nothing after the join. The workspace needs a
-  Vespiary newer than 0.3: an older one would keep the code as the node's token, so the startup script
-  stops before it joins. On Docker, `latest` can be such an old one ([Upgrades](#upgrades)).
-- **Later starts** need no code. The volume or the data disk keeps the node's own token, so the
-  workspace is the same node again.
-- **What the other parameters do.** The orchestrator, the owner, the dashboard URL, the projects and
-  the chat channels are the primary's, and the ones you give here are not used. The primary also picks
-  each job's provider and model. Of the swarm settings, only the jobs at once apply to the node; its
-  swarm provider just tells `vespiary doctor` there which agent CLI to expect.
+  in that build's Terraform state, where it opens nothing after the join. The workspace needs
+  Vespiary 0.2.0 or later: an older one would keep the code as the node's token, so the startup
+  script stops before it joins. On Docker, `latest` can be such an old one ([Upgrades](#upgrades)).
+- **Later starts** need no code. The volume or data disk keeps the node's own token.
+- **Other parameters.** The orchestrator, owner, dashboard URL, projects and chat channels are the
+  primary's, and the ones you give here are not used. The primary also picks each job's provider and
+  model. Of the swarm settings, only the jobs at once apply; the swarm provider just tells
+  `vespiary doctor` there which agent CLI to expect.
 - **Git.** The workspace gets the Git login of each project it works on, like any
-  [cloud machine](cloud.md#before-you-start). On Docker, jobs have no user of their own, so they
-  can read the node's token. With it, a job can take any other job your primary lets this node run,
-  of any project, and its Git login ([security.md](../security.md#agent-user)). On Azure, jobs cannot
-  read the token.
+  [cloud machine](cloud.md#before-you-start). **On Docker, jobs can read the node's token.** With it,
+  a job can take any other job your primary lets this node run, of any project, and its Git login
+  ([security.md](../security.md#agent-user)). On Azure, jobs cannot read it.
 
 If a workspace cannot join, its Vespiary does not start. The log of the startup script on the
 workspace's page says why (**Vespiary** on Docker, **Vespiary node** on Azure). Print a new command
@@ -145,12 +141,10 @@ CODER_EPHEMERAL_PARAMETER=join_code=<code> coder restart <workspace>
 
 Don't use its `--ephemeral-parameter` option: other users of your computer could read the code with `ps`.
 
-If the address was wrong, a new code does not help, because Coder cannot change the address of a
-workspace. Join from its terminal, as below, or create the workspace again.
-
-Both parameters count only while the workspace has no Vespiary yet. One that runs its own keeps it, and
-the same log says that a code was not used. To join with another address, or again after you removed
-the node, run this in the workspace's terminal, paste a new code, and restart the workspace:
+Coder cannot change a workspace's primary address, and both parameters count only while the
+workspace has no Vespiary yet: the log says when a code was not used. To join with another address,
+or again after you removed the node, run this in the workspace's terminal, paste a new code, and
+restart the workspace (or create the workspace again):
 
 ```sh
 vespiary init --join https://vespiary.example.com --code -
@@ -159,18 +153,19 @@ vespiary init --join https://vespiary.example.com --code -
 ## Docker template
 
 - The container runs the Vespiary image as user 10001, with no capabilities and
-  `no-new-privileges`. It uses the [same seccomp and AppArmor profiles as Compose](docker.md#review-isolation).
-  The Coder agent is the main process.
-- The Coder agent, the daemon and the jobs are one user in one container and are not kept apart, nor
-  are the credentials given in the current build. Use this template only with repositories and
+  `no-new-privileges`, and the
+  [same seccomp and AppArmor profiles as Compose](docker.md#review-isolation). The Coder agent is the
+  main process.
+- **The Coder agent, the daemon and the jobs are one user in one container and are not kept apart,**
+  nor are the credentials given in the current build. Use this template only with repositories and
   people you trust with that. The [Azure VM template](#azure-vm-template) keeps them apart.
 - [Your Git keys in Coder](#git-keys-in-coder) stay out of the workspace.
 - On every start, a startup script runs `vespiary init`, then keeps `vespiary daemon` running in a
   restart loop without the credentials in its environment. It logs to
   `/var/lib/vespiary/logs/daemon.log`.
-- Everything lives in the volume at `/var/lib/vespiary`, including the agent CLIs you install with
-  `vespiary install agents claude,codex`. The volume is named after the workspace's id: renaming a
-  workspace keeps its data, and a new workspace with an old name starts empty.
+- Everything lives in the volume at `/var/lib/vespiary`, agent CLIs included. The volume is named
+  after the workspace's id: renaming a workspace keeps its data, and a new workspace with an old name
+  starts empty.
 
 ## Azure VM template
 
@@ -200,16 +195,14 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
 `vespiary` and `vespiary-agent` have no `sudo`, because an agent that can become root defeats the
 gate and the approvals.
 
-The **GPU** parameter, with an NC-series VM size (it needs GPU quota in the region), also installs
-Docker and runs `vespiary install gpu` as root on every boot: the NVIDIA driver through
-`ubuntu-drivers`, the container toolkit and its Docker runtime. Building the driver makes every
-start several minutes slower. It gives jobs no Docker: the `docker` group would let every job
-become root on the VM and undo what the agent user protects
+The **GPU** parameter, with an NC-series VM size and GPU quota in the region, also installs Docker
+and runs `vespiary install gpu` as root on every boot: the NVIDIA driver, the container toolkit and
+its Docker runtime. Building the driver makes every start several minutes slower. **It gives jobs no
+Docker:** the `docker` group would make every job root on the VM
 ([security.md](../security.md#gpu-access)). Give `vespiary-agent` its own rootless Docker
-([bare-metal.md](bare-metal.md#docker-for-jobs)), then add `gpu` to `cluster.labels` in
+([bare-metal.md](bare-metal.md#docker-for-jobs)), add `gpu` to `cluster.labels` in
 `/home/vespiary/config.yaml` and restart `vespiary.service`, so jobs queued with `--gpu` run there
-([bare-metal.md](bare-metal.md#gpu-containers)). The template doesn't add the label itself: GPU
-jobs would land on a node where they can't use the GPU yet.
+([GPU containers](bare-metal.md#gpu-containers)).
 
 Credentials skip cloud-init. Once the daemon answers, a startup script in the Coder agent runs
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`. On the first boot of a
@@ -236,17 +229,15 @@ Stopping the workspace deletes the VM. Running jobs end and go back to the queue
 finish, drain first with `vespiary nodes drain <id>`, and stop Vespiary yourself
 ([Stopping a workspace](#stopping-a-workspace)).
 
-The store is `/home/vespiary/vespiary.db` on the managed disk. Never open it with `sqlite3` or copy
-it while the daemon runs, not even for an upgrade: back it up with
-`vespiary backup /home/vespiary/vespiary-$(date +%F).vbak` (the `vespiary` function runs it as
-`vespiary`, so the copy is that user's, mode 0600) and restore it as in
-[bare-metal.md](bare-metal.md#backups). `vespiary doctor` warns when the daemon holds no lock on
-the database, and fails when a file of it was deleted under it: then restart `vespiary.service`
-before you stop the workspace, since only a clean stop saves what the daemon wrote there.
+The store is `/home/vespiary/vespiary.db` on the managed disk. **Never open it with `sqlite3` or
+copy it while the daemon runs,** not even for an upgrade: back it up with
+`vespiary backup /home/vespiary/vespiary-$(date +%F).vbak` and restore it as in
+[bare-metal.md](bare-metal.md#backups). `vespiary doctor` warns when the daemon holds no lock on the
+database, and fails when a file of it was deleted under it: then restart `vespiary.service` before
+you stop the workspace, since only a clean stop saves what the daemon wrote there.
 
-The journal shows `utempter: pututline: Permission denied` when the orchestrator's tmux session
-starts. It is harmless ([bare-metal.md](bare-metal.md#the-service)): the session is only missing
-from `who`.
+The journal shows `utempter: pututline: Permission denied` when the orchestrator's session starts. It
+is [harmless](bare-metal.md#the-service).
 
 With **Remote runner slots** above 0 (and the `runner_version` variable for the Claude Code
 version), cloud-init installs `polkitd` and `uidmap`, the `claude` binary under
@@ -257,27 +248,16 @@ runner session: drain the pool first. The template does not install rootless Doc
 
 ### Stopping a workspace
 
-To the VM, a stop is a power cut. Terraform first detaches the data disk from the VM while it still
-runs, since the attachment depends on the VM, then deletes the VM. Nothing in the VM gets to stop
-Vespiary before the disk goes:
+**To the VM, a stop is a power cut.** Terraform detaches the data disk from the running VM, then
+deletes the VM, and nothing stops Vespiary first. The `azurerm` provider no longer powers a VM off
+before deleting it (since 4.26, and 5.0 removed `graceful_shutdown`), and Coder does not document
+running stop scripts before Terraform
+([coder/coder#6175](https://github.com/coder/coder/issues/6175)).
 
-- The `azurerm` provider deletes a VM without shutting it down. Since 4.26 it no longer powers the
-  VM off first, and 5.0 removed `features.virtual_machine.graceful_shutdown`, which only ever
-  applied to that power-off. Whatever Azure's own delete does in the VM comes after the detach.
-- Coder doesn't document running the agent's stop scripts (`coder_script` with `run_on_stop`)
-  before Terraform. They run when the agent's process is told to stop, which here could only be
-  the VM shutting down, if Azure's delete shuts it down at all, and that comes after the detach. A
-  proposal to stop agents before Terraform runs was closed as not planned
-  ([coder/coder#6175](https://github.com/coder/coder/issues/6175)). The template has none.
-
-What survives anyway is every change Vespiary reported done. Its SQLite store syncs each commit to
-the disk (WAL with `synchronous = FULL`), and it syncs `config.yaml` and `master.key` as it writes
-them. What else the VM wrote out should be on the disk too: the data disk has no host cache, and
-Azure warns of unflushed writes only for a forced detach, which the provider doesn't use. What can
-be lost is what the VM still held in memory, written without a sync in about the last 30 seconds:
-job output and logs, agent CLI state, the orchestrator's transcript, files a job was writing.
-Running jobs go back to the queue anyway. Coder's autostop, or any other stop nobody prepared the
-workspace for, loses the same: those last seconds of writes, and the running jobs.
+What Vespiary reported done survives: it syncs each SQLite commit, `config.yaml` and `master.key` to
+the disk. **What the VM still held in memory can be lost,** about the last 30 seconds of writes
+without a sync: job output and logs, agent CLI state, the orchestrator's transcript and files a job
+was writing. Running jobs go back to the queue. Autostop and any other unprepared stop lose the same.
 
 For a planned stop, or a `coder update`, which stops the workspace first:
 
@@ -298,30 +278,25 @@ For a planned stop, or a `coder update`, which stops the workspace first:
    `vespiary nodes undrain <id>`, and start the orchestrators again with
    `vespiary orchestrator start` (`vespiary orchestrators start <id>`).
 
-The template attaches the data disk with no host cache (`caching = "None"`). Azure refuses a host
-cache on disks over 4095 GB, which the data disk size allows, and supports `ReadWrite` caching only
-for programs that write their cached data out themselves, warning that others can lose data if the
-VM crashes. Each write, and each read the VM's own page cache misses, goes to the disk at its IOPS
-and throughput limits
-([Azure managed disk types](https://learn.microsoft.com/azure/virtual-machines/disks-types)). The
-cache would help little: it starts empty on every start, since the VM is new each time, and the
-page cache already keeps what the VM reads again.
+The data disk has no host cache (`caching = "None"`): Azure refuses one on disks over 4095 GB, which
+the data disk size allows, and `ReadWrite` caching can lose data if the VM crashes
+([Azure managed disk types](https://learn.microsoft.com/azure/virtual-machines/disks-types)).
 
 ## Upgrades
 
-If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
-On Azure, a template that installs Node.js 24 [needs an update first](../updates.md#move-to-nodejs-26).
+For 0.3.0, read [Upgrade to 0.3.0](../updates.md#upgrade-to-030) first. On Azure, a template that
+installs Node.js 24 [needs an update first](../updates.md#move-to-nodejs-26).
 
-A workspace installs Vespiary when it starts. On Azure, that is the release `vespiary_version`
-names, and `latest` installs the newest one, so a node that restarts for any reason can upgrade
-before its primary. The Docker template runs `image` as the Docker host has it, pulling it only when
-the host has none, so `latest` there stays the release the host pulled first. In a
-[cluster](../cluster.md), pin an exact version. Upgrade the primary or shared-store members
-before the satellites. See [Several nodes](bare-metal.md#several-nodes).
+A workspace installs Vespiary when it starts. On Azure, `vespiary_version` names the release, and
+with `latest` a node that restarts can upgrade before its primary. The Docker template pulls `image`
+only when the Docker host has none, so `latest` there stays the release the host pulled first. In a
+[cluster](../cluster.md), pin an exact version, and upgrade the primary or shared-store members before
+the satellites ([Several nodes](bare-metal.md#several-nodes)).
 
 1. On the primary, drain every node, the primary included, with `vespiary nodes drain <id>`, and
    wait until they run nothing: an update stops the workspace, which ends the jobs on it, and the
-   satellites stop theirs while the primary is away long enough for their [leases](../architecture.md#the-queue) to run out.
+   satellites stop theirs while the primary is away long enough for their
+   [leases](../architecture.md#the-queue) to run out.
 2. For a shared PostgreSQL store, pause automatic workspace starts and stop every Vespiary
    member across all templates and hosts.
    On Azure, stop its orchestrators and daemon using [Stopping a workspace](#stopping-a-workspace)

@@ -1,9 +1,10 @@
 # macOS file satellite
 
-Use a normal login account and Node.js 26.13 or newer on PATH. Homebrew is fine. In **Nodes →
-Add node** on the primary, copy the Mac command. It installs the checked GitHub release under
-`~/.local`, enrolls the Mac and starts a LaunchAgent. Add `~/.local/bin` to PATH. The satellite
-opens an outbound HTTPS tunnel. You need no incoming firewall rule or root account.
+Share folders of a Mac with your Vespiary. Use a normal login account and Node.js 26.13 or newer on
+PATH; Homebrew is fine. In **Nodes → Add node** on the primary, copy the Mac command. It installs the
+checked GitHub release under `~/.local`, enrolls the Mac and starts a LaunchAgent. Add `~/.local/bin`
+to PATH. The satellite opens an outbound HTTPS tunnel, so you need no firewall rule or root
+account.
 
 ## Install and start
 
@@ -63,9 +64,17 @@ and try listing the share from the primary.
 
 ## Update and uninstall
 
-Update manually. Stop with `launchctl bootout "gui/$(id -u)/org.vespiary.satellite"`, repeat the
-installer with `--no-init` and rerun `vespiary install service --launchd`. Repeat service installation
-after changing the Node executable.
+Update by hand. Keep `--prefix`, or a Homebrew Node.js gets a second copy that the service does not
+run.
+
+```sh
+launchctl bootout "gui/$(id -u)/org.vespiary.satellite"
+curl -fsSLo install.sh https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh
+sh install.sh --prefix "$HOME/.local" --no-init
+vespiary install service --launchd
+```
+
+Run `vespiary install service --launchd` again after changing the Node.js executable too.
 
 To uninstall, stop as above, remove the plist and run
 `npm uninstall --global --prefix "$HOME/.local" vespiary`. On the primary, remove the node
@@ -74,6 +83,5 @@ Review them before deleting any data.
 
 ## Verification
 
-The native CI job covers generated definitions, folder checks, shares and a two-daemon tunnel
-transfer. This change was developed on Linux. Native CI results, login persistence and privacy
-prompts on real Macs have not been verified here.
+CI tests the generated definitions, folder checks and shares on macOS. Login persistence and privacy
+prompts have not been verified on a real Mac.
