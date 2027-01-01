@@ -460,6 +460,9 @@ describe(
               exact: false,
             })
             .waitFor({ timeout: 5000 });
+          // The dialog's ticking clock starts after paint, on the faked timers:
+          // a jump before that is never seen by it.
+          await page.clock.runFor(200);
           await page.clock.fastForward(hour / 2);
           await dialog
             .getByText(`it ends around ${times[1]}.`, {
