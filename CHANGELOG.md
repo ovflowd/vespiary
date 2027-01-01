@@ -4,6 +4,608 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+## 0.3.0 (2027-01-01)
+
+### Upgrading
+
+- Install Node.js 26.13 or later first. 0.2.2 runs on it.
+- Back up the database, the master key and the configuration.
+- A PostgreSQL password of `change-me` stops 0.3.0. Change it first.
+- With a shared PostgreSQL, stop all members before starting the first one on 0.3.0. Update all members.
+- Run `vespiary install service` again, and `vespiary install runners` on runner nodes.
+- Everybody signs in again.
+- Chat accounts that were not proved with a link code are removed. Link them again.
+- Tokens with a role and no person stop working. Convert or replace them.
+- Your own tokens with the right permissions can now approve landings.
+- Save the backup key: `vespiary backup-key show`.
+- Going back to 0.2.2: see docs/updates.md.
+
+### Changes
+
+- Jobs run as the agent user with the data directory in the daemon user's home, such as
+  `~/.local/share/vespiary`. The agent unit now lets them write their job folders, worktrees and
+  clones there, and reviews run where the folders above can only be passed through, not listed.
+  `vespiary install service --systemd-system` stops, with the command to run, where the agent user
+  cannot pass through a folder on the way to the data directory, Node.js or Vespiary. On a node with
+  such a layout, run it again after updating.
+- **The upgrade removes chat accounts.** Every account that nothing shows to be its person's own is
+  deleted: ids typed on the dashboard, with the CLI or in the config file, accounts linked with another
+  owner's code, and links older than the audit log keeps (365 days unless changed). **Chat notices and
+  approvals from them stop until they are linked again.** To relink, press **Link code** under Profile
+  and send `/link <code>` from the account, in a private message to the bot; for somebody with no
+  passkey an owner makes the code under People. An account stays when the audit log shows a link code
+  sent from it, made by its person on the dashboard or on the server. Link codes made before the
+  upgrade end, and requests still open from a removed account are closed. People read which accounts
+  went in their dashboard notifications and on any account they keep, and owners see who is affected.
+
+  Chat accounts are linked only by their own person. Before, an owner could type any WhatsApp number
+  or chat id onto anybody, another owner included, and be taken for them in chat, and a typo gave a
+  stranger that person's rights. Now the dashboard, the HTTP API, MCP, chat commands and every token
+  refuse a typed id, and no token removes an account. Whoever can sign in makes their own code, and an
+  owner makes one only for somebody with no passkey. A person's first passkey ends their open codes
+  and removes every account that somebody else linked to them. The CLI on the server
+  (`vespiary people link`, `--identity`) and a seed still write ids, only for people with no passkey:
+  such an account is unproven and **cannot approve from chat**. The CLI on the server still makes a
+  link code for anybody, a passkey holder included, and that account is proven. Agents, the
+  orchestrator asked in chat included, are denied `vespiary people link`, `link-code` and
+  `--identity` by the confirmation gate, quoted or not. The gate matches command text and is no
+  sandbox. People are told when a chat account is connected to them.
+
+  Also for existing installations: with a token, as a CLI on another machine uses,
+  `vespiary people link`, `unlink`, `people add --identity` and a `config import` that adds or removes
+  ids are refused. A seeded person with a passkey keeps the accounts they have, and the import names
+  them under `chatAccountsLeftOut`. The setup wizard no longer asks for your chat account,
+  `POST /auth/register/options` refuses `identities`, and `POST /auth/setup/check` no longer answers
+  with `platforms`.
+
+- A job whose sandbox keeps Git metadata read-only, as Codex's does, can finish a merge conflict in a
+  project whose checks need a merged index, such as lint-staged. Its prompt now says which commands
+  and hooks such a sandbox rules out. Update every node that runs jobs.
+- An owner can turn an old role token they made, or one whose maker is not recorded, into their own, so that its program works again with the value it already has: **Convert** under **System → API tokens**, confirmed with a passkey, or `vespiary tokens convert <id>` on the server. A token that a person made only becomes theirs, as they have its value. Nothing is converted by itself. An `observer` token stays read-only, an `operator` token gets at most `ask`, `request`, `queue`, `steer` and `operate`, and an `admin` token at most everything an owner can do. The token then acts as that person, reads their private chats and counts as their approval where its list allows, so convert only one whose whereabouts you know. It ends after 90 days unless you choose otherwise, never later than before. Join codes and file drops it left waiting end, and no token approves work it queued before.
+- A machine that restarted without shutting down no longer leaves a project failing every job with
+  `object file … is empty`. Vespiary's Git now flushes what it writes to the disk, and a node repairs
+  a damaged clone by itself, without deleting anything or using up job attempts. `vespiary doctor`
+  names broken files. A node that cannot repair a clone leaves that project's jobs for 30 minutes and
+  says so in an alert.
+- A node no longer fills its disk. Under disk pressure the janitor removes dependency and build
+  folders, such as `node_modules`, `target` and `.venv`, from idle worktrees that it has to keep, for
+  example those of failed jobs with uncommitted changes. Only folders that Git ignores whole and
+  tracks nothing in go, so source and other files stay, and the next attempt installs again. A node
+  with less than `janitor.minFreeGb` (5 GiB) free, or than what is left at `diskCriticalPct` if that
+  is less, starts no jobs, raises one alert and goes on by itself once there is room. A job that ends
+  on a full disk is reported as that, not as a crash, and does not use up an attempt.
+- Backups are now encrypted with a key of their own, also the copies that a move or a restore keeps.
+  Save that key: `vespiary backup` shows it the first time, and `vespiary backup-key show` shows it
+  again. Without it a backup is lost when the machine is. A backup that was changed or cut short is
+  refused. A backup made by 0.2.x is a plain file, and `vespiary restore` takes it only with `--plain`.
+  The API can list, make, download and upload backups, show and change the key, and restore a backup:
+  Vespiary then stops and applies it as it starts again. A restore no longer turns on anything that
+  runs, reaches or approves: projects keep their setup commands and settings as they are now, and what
+  only the backup has comes back switched off.
+- Hooks have a network setting. The commands before a push and the repository's pre-push hook have no
+  network by default. **Network for hooks** in the Git policy (`gitPolicy.hookNetwork`) lets them
+  reach only the hosts you list (`allowlist`, `gitPolicy.hookHosts`) or everything (`all`). An upgrade
+  changes nothing: the default is `none`, and a command with `network: true` keeps all traffic.
+
+  A satellite applies its own setting as well, so allow the network there too. Update satellites: an
+  older one gives hooks no network unless the command says `network: true`.
+
+- Work of a task added from an issue now waits for a person before it lands, whatever it changes: no
+  standing or automatic approval covers it. That also goes for retries, fix rounds, repairs, sub-jobs
+  and follow-ups of such work, and for a job you link to such a task. The waiting entry says why.
+- A node on which jobs cannot start now says so. `vespiary doctor` has the running daemon try what a
+  job needs, as the agent user: read a launch file, write the job folder, run the review sandbox and
+  find the agent CLIs. It also reports hook paths that Claude jobs would refuse. A job whose process
+  ends at once carries the line that ended it. After three jobs in a row could not start, the node
+  stops leasing, raises an alert, and leases again once its check passes. Jobs that the node's setup
+  stopped keep their attempts.
+- Looking for the next job no longer gets slower with each finished one. With SQLite and 20 waiting
+  jobs, the daemon stopped for about 50 ms every time in a project with 30,000 finished jobs.
+- Vespiary can now take its database from SQLite to PostgreSQL and back, and back up and restore both.
+  `vespiary store move` copies everything into an empty database and switches to it, after a `--check`
+  run that changes nothing; `vespiary store undo` goes back before the new one is used. `vespiary
+  backup` now works with PostgreSQL too and writes one file, without extra programs. `vespiary
+  restore <file>` puts a backup back, and does not bring back access that was taken away since: all
+  sign-ins and tokens end, so sign in again, make new tokens and join other nodes again. Approvals
+  that were open or not yet used expire, unfinished jobs and merge queues wait until you resume them,
+  and runner pools are stopped until you start them. Settings in use that run programs, decide who
+  signs in or protect something stay as they are; on an empty database the backup's are listed and you
+  are asked. Restore only a backup that you made. `vespiary doctor` shows the database and how old the last backup is. All three run on the server while
+  Vespiary is stopped, except `backup`. See [the guide](docs/deployment/bare-metal.md#backups).
+- Vespiary now needs Node.js 26.13 or later. Docker, Compose and Helm bring it along. On every other
+  machine, install Node.js 26 first, restart Vespiary, and then update it: the version you have runs on
+  Node.js 26 too, and the **Update** button for Node.js does not go from 24 to 26. Drain the node before
+  you do this by hand. [Move to Node.js 26](docs/updates.md#move-to-nodejs-26) has each step, also for
+  nvm, the update helper and the signer. For Coder on Azure, push the new template before a workspace
+  starts again, because the old one installs Node.js 24.
+
+  On an older Node.js, a cluster update leaves that satellite as it is, and a machine that updates
+  itself puts the previous version back. If the service starts an older Node.js after an update by hand,
+  Vespiary does not start, says why in its log and leaves its data as it is. Commands typed where a
+  project uses an older Node.js need the full path of a newer one in front.
+
+  An update of Vespiary that stops before it replaced anything no longer leaves the node drained.
+
+- Each node's card has a gear: set jobs at once, the memory for jobs, what stays for the host, memory
+  and cores per job, and how busy the processor may be before the node takes no new job. This also
+  works for satellites, without SSH or a restart. Clear a field to use the node's `config.yaml` again.
+  What the installed service bounds still needs root, and the dialog says so. Update the satellites to
+  use it. `vespiary nodes limits <node>` does the same on the command line.
+- Old role tokens no longer work (breaking). These are the tokens with a role and no person: all made before 0.2, and those made with `vespiary tokens create --role admin`, `operator` or `observer` since. A program that sends one gets a 401 that says to convert it or make a new one, and join codes and file drops still waiting from one end with it. One made with an older version later, for example after a rollback, stops working when an updated one starts. Before or after you update, convert each one or make a token for its program with `vespiary tokens create --for <name> --allow <permissions>`, or let an MCP client sign in; `vespiary doctor` and **System → API tokens** name the ones to replace. A `/metrics` scraper can use a token made with `--allow none`. `--role` now makes `node` tokens only. Tokens of machines, jobs, the orchestrator, runners and MCP clients that signed in work as before. With a shared PostgreSQL database, stop all members before you start an upgraded one.
+- One passkey confirmation now covers every sensitive action in that browser session, also for requests that arrive after it: accepting a review's open findings and approving your own system upgrade no longer ask again for each new request. How long it counts is the new setting `dashboard.confirmationMinutes`, ten minutes by default and at most 60, which only an owner may change and no API token can, those of jobs and agents included. Changing it takes a passkey used in the last ten minutes, however long the window is, and the audit log keeps the old and the new value. Owners set it under Settings → Dashboard, in a new Sign-in card that also holds how long an unused session lasts. Shortening it applies at once; lengthening it counts from the next confirmation. A longer window means that whoever uses that browser can act for longer without a passkey.
+- A token can no longer replace the credential of a shared Git account or a signing key through the secrets API. Only an owner changes where a private chat may approve, and how long dashboard chat is kept.
+- Owners can no longer read other people's private chats. What somebody writes to Vespiary in a direct chat or their dashboard chat, and gets back, is read by them and the orchestrator only: no longer by owners, full-access tokens or the CLI on the server, who still see that it waits. A question there that only a person may decide is asked to an owner as an approval in the orchestrator's words. The orchestrator's console and `vespiary orchestrator pane` are refused while a private chat of somebody else is open, or was written in since the conversation they show began. Shared folders no longer reach the Claude Code and Codex session folders. The database and its backups hold their text encrypted ([security.md](docs/security.md#private-chats) lists what stays plain, and the limits).
+- A restore keeps your Git accounts, their tokens and your file servers as they are now, so an edited backup cannot
+  send one of them somewhere else. Accounts only the backup has come back without their password or
+  token: enter it again. A project that only the backup has uses none of your Git accounts or file
+  servers by what the backup says: add such a file project again. The CI of such a project is not
+  watched until you turn that on. It pushes and removes no branches, also when you accept what it
+  runs. A restore no longer switches agents, providers or approvals in chat back on, keeps your
+  projects' branches and labels, your review round limits and what you left out of merge queues, and
+  pauses review loops. Every open request then waits for you, also after Vespiary starts again. It
+  refuses an upload or a restore when the disk is too full, and shows afterwards what came back
+  switched off. Jobs of an agent user on an Azure VM set up from the Coder template can no longer see
+  the backup key or the backups; apply the template again to get this.
+
+  Onto an empty installation, a restore can now keep the backup's credentials, on the server, on the
+  Backups page and from the API: it first lists each with every address it can be sent to, and the
+  answer is no unless you say yes (`vespiary restore --keep-credentials`). It also names the people of
+  the backup who come back with it. What it keeps stays off until you turn it on.
+
+- A satellite's own work is now also known as its own through a sub-job, a repeat, a check repair or
+  a start at its branch or commit, so it is not the one to review it while another node can. A review
+  no longer waits 5 minutes for a node that cannot take it.
+- A satellite now acts only on what the primary gave it. A job keeps its own branch names, finished
+  work goes to the branch it was queued for, only writing jobs get a push grant, a job's agent token
+  ends with its lease, and a Mac gets local-model jobs only. A satellite leaves a review of its own
+  work to another node where there is one; if it reviews it itself, a person decides the landing, so
+  with a single satellite a standing or automatic approval asks you. A review starts at a commit the
+  target or an earlier approval has. Update the satellites too: an older one still starts a review
+  where the work said it started.
+- A landing whose conflict repair a satellite integrated, wrote or reviewed now asks a person. Before,
+  a satellite could get a file or its own repair landed under a standing or automatic approval.
+- The Security page is now System, at `#/system`; old `#/security` links still open it. Owners get a
+  Backups tab there: see the kept backups, make one, download it, upload one, show or change the
+  backup key and restore. Restoring asks for your passkey, restarts Vespiary and signs everyone out.
+  On an empty installation, restoring a backup you just uploaded can keep its passwords and tokens:
+  the page lists each with every address it can be sent to, and keeps none unless you say so.
+- Tasks can hold jobs you already have: link them from the task or from the job's page, and the task
+  follows their state. Add open issues of a project's repository as tasks, where the agent reads the
+  issue as untrusted data, and only a person approves the landing. Such tasks are marked "From
+  issue", and characters that nobody would see are written out. See your tasks as a table or a board,
+  remembered per person, filter and sort them, with done and left-out ones folded away. On the command
+  line, `vespiary tasks` gained `show`, `candidates`, `link`, `unlink`, `issues` and `add-issue`.
+- The Tasks page opens on a new **Planned** tab with the tasks you wrote down: add and edit them, move
+  them, mark them done or leave them out, also on a phone.
+- **Start** shows the title and text of a task, and for a task from an issue the issue's, and queues
+  its job as you saw it; a script passes `vespiary tasks start <id> --revision <n>`. The task then
+  shows how far its work is, up to **Done** once it landed, and says why when it needs you. Start is
+  refused, with the reason, where nothing would land the work. The orchestrator approves a landing of
+  such a job only when whoever started the task, and everybody who wrote it, may approve landings.
+- You can write down what you want done. A task has a project, a title, a text, an issue and a person,
+  and the open ones have an order. Add, change, order and close them over the API and with
+  `vespiary tasks add`, `set`, `move` and `planned`.
+- No API token changes people or how somebody signs in any more (breaking). This holds for every token, also one with **Everything an owner can do**, and for the CLI with `--token`: adding, changing and removing people, roles, groups, memberships, chat identities, link codes, invites and passkeys, the setup code and wizard, another person's Git account, and the settings `instance.publicUrl`, `dashboard.origins`, `dashboard.rpId`, `dashboard.sessionTtlHours` and the server or other unreviewed options of a chat bot. Those requests answer 403. Do them on the dashboard or with the CLI on the server; a linked owner also has the chat commands. So a script that ran `vespiary people`, `groups` or `auth` changes over `--url`, or imported new people with `config import`, has to run on the server. Reading them works as before, and a token can still revoke a token and end sessions.
+- A job no longer commits conflict markers that its agent's own cherry-pick, revert, stash or merge
+  left behind, or a commit out of an unfinished rebase. It fails with the reason and can run again in
+  the same worktree.
+- Admins of a project can now change all of its landing approval settings, stricter or looser, as owners can: **Approvals needed**, whether approvals of people who had a part count, and **Allow orchestrator to approve**. Whatever asks an owner for a passkey confirmation asks an admin for theirs. The settings of all projects, and deleting or moving a project, stay with owners. Tokens, the CLI and agents cannot loosen anything. The number of approvals needed may now be as high as the number of people who can approve in the project, admins and developers included, not only owners.
+- See and sign in the agents of your other machines from the lead node’s dashboard: **Integrations**, then **Agents**, now lists each satellite under **Agent CLIs on other nodes**, those that need a sign-in first. Open one for its agent programs, their versions and whether they are signed in, then choose **Sign in** and follow the link; you no longer need a terminal on that machine. The login stays on that machine, and its jobs then use the account. Update the satellites to see their programs. Members of a PostgreSQL cluster are still signed in from their own dashboard.
+- Keep dashboard badge labels aligned across job headers, tables and cards, including badges with icons and links.
+- The lists of approvals and of notifications open faster when many approvals wait, most of all with PostgreSQL. They now read what they need once for the whole list instead of several times for each approval. Two things still take longer the more there are: requests of the review loop, since Vespiary looks at the work and its branch on the Git host for each, and landings in many merge queues, which take one more query for each queue. Who sees an approval and who may answer it has not changed.
+- A pending approval now says what a yes risks where Vespiary knows: **Security risk** or **Can break
+  things**, with one sentence why, on the dashboard and in the chat notice. The words come from fixed
+  rules, and an approval without them is not known to be safe.
+- Work that Vespiary starts by itself, such as a clean-up of follow-ups that you did not ask for, now needs your approval when it changes agent instructions, pipelines, hooks, ownership files, dependencies or what the checks run. The waiting entry names the file. A standing or automatic approval still lands its other changes.
+- Review loops go on by themselves until they are stuck or reach `swarm.review.maxTotalRounds`, and then
+  ask a person once. A round a person grants no longer turns this off, and neither the triage limit nor
+  a triage recommendation asks mid-series. `autoExtend` (**Give more rounds without asking**) is now
+  also a project setting; it is on by default, so existing installs ask less. Set it to off for the
+  previous behaviour. The orchestrator hands a question to a person as a request instead of an
+  approval, and notes of a review show as follow-ups as soon as the loop asks.
+- Jobs and the orchestrator now file the bugs they notice as follow-ups, with the new `followups_add` MCP tool. A bug reported by somebody who may not request jobs waits for you, and the daily clean-up leaves what a job filed to the orchestrator unless jobs may spawn work without approval. The orchestrator names each of those it takes, fix jobs quote reports and review findings line by line, and whoever's job filed a bug counts as a contributor of its fix.
+- A job that is stopped while Vespiary still prepares its folder is now recorded as cancelled. It could be recorded as a failed setup, so a job stopped by a restart was not queued again by itself.
+- Cancel queued GitHub Actions push runs when Vespiary replaces or deletes a generated job
+  or candidate branch. Select CI write on managed GitHub connections to enable cancellation.
+  Update the primary first, then workers so satellites can report replaced commits.
+- With **Queue a fix on failure** on, the merge queue now finds out why a required GitHub check is red
+  before it starts a fix. Only broken code starts one. A bill or a broken machine is told to you, and a
+  lost runner or an outage gets the checks run once more. Where GitHub does not say why, a small
+  read-only job reads the log. The queue starts at most three such jobs a day in a project, and they
+  count towards the 16 jobs a day of CI repairs.
+
+  A required check that is not a GitHub Actions run of a push, such as an app or a commit status, no
+  longer gets an automatic fix: the entry tells you, and you choose **Queue fix** or **Retry**.
+
+- In chat, job titles, errors, results and node names now appear as quoted text on one line, and the
+  daily brief quotes the board, so Vespiary's own words are easy to tell apart.
+- Check queued-run cancellation permissions on the target GitHub App installation. Recognize explicit
+  permission refusals with a final period and honor the shared account cooldown when GitHub throttles
+  installation credential requests.
+- Two jobs that ended at the same moment with results of the same checks could block each other on
+  PostgreSQL, which then ended one of the two writes. The history now writes its rows in one order.
+- For a project with a list of check steps, the merge queue shows which checks
+  each change can do without and how sure that is, from the reviewer's estimate
+  and the history of checks. It records which of these plans held, and keeps a
+  check that was wrongly left out.
+- A project can list its merge queue checks in `providerOverrides.checkSteps` with when each one is needed. Changing the list starts the checks and the approval of waiting work over, and only an owner can change it. A list that cannot be read is reported, and all checks run.
+- What was checked before a wait is checked again after it. Settings that change while a file transfer or
+  an issue comment waits for an approval count, and so do roles that change while somebody signs a
+  shared account in with a code or answers many requests at once.
+- On PostgreSQL, the page **Checks** of a project could fail for a while after many check results had
+  been written or deleted, for example when a project was new beside an older one: the database took
+  longer than its time limit. The notes beside a failed check, the results of a landed check and the
+  cleanup of old results could be lost the same way. They now take about as long as at any other time.
+- A project's **Checks** now show what runs before work lands and what can be left
+  out, with a choice between checking everything and leaving out what a change does
+  not need, and when each check runs. `vespiary projects checks <name>` takes
+  `--everything`, `--leave-out` and `--set <check=when>`. Projects behave as before
+  until an owner chooses otherwise.
+- Contributors' test runs on GitHub are split into more parts, all of about the same length.
+- A clean-up of follow-ups now needs your approval when it deletes or moves a test file, leaves fewer
+  tests in one, or skips one, so no standing or automatic approval lands it. This also holds, together
+  with the rule for protected files, for every clean-up the orchestrator queues, also one you asked it
+  for. A bug that the orchestrator files from a message now keeps who sent it: they count as a
+  contributor of the fix, and the orchestrator does not approve it if they may not approve landings.
+- Show each merge queue's state, landing grant, rules and blockers together. Standing approval
+  renewals show the estimated new expiry, and saving waiting work confirms how many additional
+  reviews the grant covers while showing any remaining landing blockers.
+- Let Codex write jobs start on a node with an agent user. Codex's own sandbox failed there with "Can't mkdir parents ... Permission denied". These jobs now run Codex with `danger-full-access` inside Vespiary's own bubblewrap, which shows them only their own job folder, worktree and clone of Vespiary's home. With `providers.codex.networkAccess` off they fail with an error that says so.
+- Keep queued GitHub Actions runs when their push could have come from a tag. Accept workflow
+  paths qualified with the displaced branch and retry cancellation on later branch moves after
+  ambiguous GitHub App token errors.
+- The dashboard's session now needs a key that the page keeps for its own address, beside its cookie,
+  so another port of the same host name cannot use it. **Everybody signs in once more on each browser
+  and installed app after the update; reload tabs left open.** A script or CLI call that acts as a
+  passkey session gives `--session` as `<cookie>~<key>`, and sends the `x-vespiary-key` header. Update
+  every member of a cluster together: one still on the old version does not hand out the key.
+- Under the default chat preset, you now hear of a job that gave up and of landed work. A job that
+  failed for good, or is parked after its last attempt or because it cannot run as set up, reaches
+  the owners at once. Work the merge queue landed joins the daily digest. Without a saved rule, both
+  go out privately, never to a group. A job that waits for an approval is no longer reported as parked after its last
+  attempt, and a parked job now says why it is parked.
+
+  What changes for existing installations: saved rules stay valid and still win. Without a rule for
+  `failed` or `info`, the default preset now sends these two. To stop them, set
+  `messaging.notifications.defaults.failed` or `messaging.notifications.defaults.info` to `never`.
+
+- Removing a person now deletes the files they sent in the dashboard chat within about a minute, on
+  every node that has some, also if Vespiary stops in between or the files are on a node that no longer
+  leads. Files they had waiting for a node that is away go too, and so do copies of their chat files
+  that the orchestrator queued for a node. An alert says when a node cannot delete a file. After
+  restoring an older backup, chat files that are newer than the backup stay for as long as the chat
+  keeps files (90 days unless you changed `messaging.web.retentionDays`), counted from when Vespiary
+  first finds them unknown, instead of being deleted after an hour. Update every node that shares the
+  database before you remove somebody: files of a person whom an older version removes wait that long
+  too, and so do files still left from people removed before the update.
+- The text of private chats is encrypted with the master key in the database and so in its backups: what somebody writes and the answers on their requests, the names of their conversations and uploaded files, and the last private message sent to them on a chat platform. Chats written before the upgrade are encrypted about 10 minutes after the new version starts, and SQLite then rewrites the database file once. The uploaded files themselves stay in plain text, as do the answers to commands and what Vespiary or the orchestrator sends somebody in the dashboard chat outside a request. Delete backups made before then: they hold those chats in plain text. Upgrade every cluster member together: an older version shows encrypted text as a notice, and can send that notice in place of an answer. A node whose master key is not the one for private chats raises an alert and does not encrypt ([configuration.md](docs/configuration.md#the-master-key)).
+- The confirmation gate, which runs before each command, file read and file edit of a Claude Code
+  agent, and the programs that sign its commits start several times faster and use much less memory.
+  They decide, print and sign exactly as before, and there is nothing to configure.
+- The process that runs a job starts without the whole CLI: 155 ms of CPU for each job instead of
+  416, where jobs start directly or through systemd. With a separate agent user this was so already.
+- The page **Checks** of a project and the notes beside a failed check open faster once Vespiary has seen many runs. The update adds an index to the stored results. That takes under a second for a million of them.
+- With many jobs, the review numbers, the tasks and older pages of the jobs list open much faster, and
+  the usage page takes about half as long on SQLite. The first start after the update prepares the
+  database for this: about a second for 24,000 jobs, longer on a slow disk.
+- Faster handling of request headers.
+- Alerts, recent events and the log open faster, most of all on PostgreSQL and for people who see only some projects, because Vespiary no longer looks up each entry on its own. The status and the account pages no longer slow down with each orchestrator and account you add. A node renews the leases of all its running jobs with one write to the disk instead of one per job.
+- Let administrators enable CI write on an existing managed GitHub App without replacing its key.
+  Check the target repository's grants before cancelling queued runs, and handle both built-in
+  GitHub token references in eligible workflows.
+- A test is **Known flaky** again as soon as it passed and failed on a second commit, if its check has results of at least five. After the change that stopped counting skipped tests as passed, the test itself needed five results, so the label came late or not at all. A failure that says which exit code ended a job also names one that is too large to store, as on Windows.
+- Vespiary now cleans up follow-ups by itself, at most once a day per project whose review loops are on. This also starts on an existing install that never saved any agent setting. An install that did keeps clean-up off until you turn on "Clean up follow-ups automatically" (`swarm.review.autoCleanUp`). It uses your provider's usage; turn the setting off to start clean-ups yourself.
+- More checks hold when requests arrive at the same moment. A setting that was just saved can no longer
+  be replaced in memory by its old value until the next save, and a change of the gate rules while the
+  daemon starts is not missed, also when another server saves it. Every Git token minted for a job is
+  revoked when the job ends, also when two were minted at once. Guesses of the setup code that are sent
+  together count before they are checked. With PostgreSQL, two servers can start for the first time
+  with the same seed, two new default Git accounts or profiles leave one default, and two servers no
+  longer use the refresh token of one Git sign-in twice.
+- A job no longer fails to end on PostgreSQL when its results hold half of a character, for example a test name that was cut inside an emoji. The half is stored as the sign for an unreadable character. This holds for everything Vespiary keeps as JSON.
+- The session cookie of a dashboard reached over HTTPS is `Secure` also when `listen.trustProxy` does
+  not name the proxy, and `vespiary doctor` says to set it.
+- Name the GitHub runner job hooks `job-started.sh` and `job-completed.sh`. The runner refuses a hook path without a script extension and fails every job with it. `vespiary runners doctor` flags a unit with the old names; run `sudo vespiary install runners --kind github` again, with the options of the first install (`--max-slots`, `--docker`, `--memory`, `--cpu`), as it does not remember them, on each runner node, then restart the idle slots.
+- A job now shows what it waits for: each approval it still needs and how that approval stands, on the job's page, in `vespiary queue show`, and as `waits` in the API and MCP. A job with more than one approval to wait for is queued only after every one of them got a yes, and a no to any of them cancels it. Jobs that wait for a runner approval when you upgrade keep waiting.
+- Jobs, their checks and the checks of the merge queue now give way to the other programs on the machine and to the daemon. While others want the CPU, jobs get about a tenth of it. On an idle machine they run as fast as before. This needs no setting. With the separate agent user, run `vespiary install service --systemd-system` as root once with the original options: it adds `vespiary.slice`, which also covers remote runners on that machine, and keeps one of your own. Until then, jobs share the CPU as before. A `sched_ext` scheduler such as `scx_lavd` ignores these priorities. [Job capacity](docs/capacity.md#jobs-give-way) says how to keep CPUs free there.
+- Jobs are now told up to ten of their project's known flaky tests: tests that passed and failed on
+  the same code on two commits or more, the last time within 30 days. The agent learns that such a
+  failure may not be its own. Nothing is skipped or accepted because of it, and it needs no memory
+  note.
+- The author of a job can leave checks out of the job's own run, by a block at the
+  end of its last message: only steps that the project's list lets go without a
+  person, and only where the merge queue checks the work again.
+- Continue checking queued GitHub Actions runs when an individual run lacks usable evidence, and warn once per account revision when a GitHub App installation explicitly refuses the permissions required for cancellation.
+- Cleanup no longer deletes the folders of jobs that the database does not know, as after switching to
+  a new database or restoring an older backup. It removes a job's folder only once that job was deleted
+  from the history, which the database now records. If the database knows none of the jobs with a folder
+  on a node, or without any job folder none of the files from the dashboard chat, Vespiary raises an
+  alert at start and cleans up no files on that node until you run `vespiary janitor run --apply` there
+  or choose **Clean up now**. Folders of jobs deleted before this update that are still there stay.
+  Update every node that shares the database.
+- Keep unsaved project settings intact when pressing Enter in the branch cleanup preview's filter.
+- Sub-jobs and **Run again** copies queued from now on can still join the merge queue after you remove
+  the job they were made from. Fixes, follow-ups and runs on the same commit still wait for a person
+  then. The checkout name a node reports only counts if it matches the job's
+  own base. In path projects with a default branch, a job for review follow-ups now needs a known
+  branch, as in Git projects, and no longer takes the default branch instead.
+- A long list of **Known problems** is short and readable. It has one row for each file, with how many problems it has, and each problem is one line with its short name, how often it was reported and when last. The full name shows on hover and on the problem's page. You can search the list, show only what was seen in the past day or week, and order it by newest, most reported or file name. It shows 15 files at first, and it now lists every open problem, where it stopped at 50.
+- An answer that arrives late no longer changes something newer. A job that ran into a usage limit or a
+  refused sign-in with an account's old key does not hold back the new one, and the test of a replaced
+  Git token does not leave its result and expiry date on its successor. A listing of the branches
+  that began before a push does not end the review of that push, also when a satellite pushed. A runner pool that is being started can be
+  removed only once its node has stopped it or was removed itself, and one removed meanwhile gets no new token. An update that
+  ends while a node is being checked keeps its outcome, so a satellite does not install it twice.
+- **Checks** in a project now learns which tests are flaky from second runs that happen anyway, and remembers it for 90 days, so that the **Known flaky** badge of a test stays when the runs behind it are gone. Without a test reader only Node's own test runner and Playwright with its `list` reporter can learn this, not Vitest, which names no test that passed. Beside the badge is when the test last failed by chance. Vespiary runs nothing for this, and it changes no result. No token without a person gets it. It finds such tests from the first landing after the update, not in earlier runs. A commit that a Retry built again with the same content counts too, once the node that runs the check is updated.
+- An owner can let single checks be left out also of work that lands without a
+  person: **Also leave out when work lands without you** under a project's
+  **Checks**, or `vespiary projects checks <name> --without-you <check=no>` to
+  take it back. It is off for every check, and turning it on takes a passkey on
+  the dashboard, also where the list is written as `checkSteps`. The leave is for
+  a step's name and command, and ends when the queue stops running that command.
+- A link code shown in a group as it was given, with or without `/link`, no longer works, and removing or moving a
+  passkey ends every open code. A change whose caller lost access while it was on its way is refused.
+- The merge queue no longer picks an enabled Ollama model for conflict repair by itself. To use a
+  local model, set **Local model for simple conflicts** (`mergeQueue.localRepairModel`) to
+  `ollama:<model>` or `mlx:<model>`; it then gets the first attempt. It is off after the update. A
+  local model writes only while **Review each repair** is off. If a list of repair models should keep
+  a local model, name it there. Update every cluster member before you set it.
+- Jobs on `ollama`, `mlx` and Perplexity now get the approved tools and skills of their project, as
+  other jobs do. Calls follow each tool's policy. Perplexity Sonar models cannot call tools and get
+  none. The job that looks for the cause of a red CI step gets none either. Where a satellite runs a
+  job, the job's page now says which tools and skills it went without.
+- Memory actions are now small icon buttons with tooltips, the same on a card, in its history and in
+  the editor, which also shows the card's details line and warnings. Asking to accept, discard or merge a
+  suggestion shows it as its card does, and **Suggested by** no longer breaks in the middle of a word.
+- A satellite's dashboard has a new Primary page, also shown by `vespiary nodes primary`: the projects
+  and jobs that concern this node, as the primary last sent them, so you can still look while the
+  primary is away. It is read only and says how old it is. It holds names, states and the titles of
+  jobs the node holds or ran, never prompts, results or settings. Queued jobs show without a title, and
+  only on a node with an agent user. The node deletes it after 24 hours without the primary, or once the
+  primary refuses it. Nothing has to be set up. Update the primary first.
+- A satellite can now record CPU, memory and disk samples of itself and of the jobs it holds only.
+  Before, its token could add samples to the charts of other nodes.
+- Satellites and members of a shared database now save CPU, memory and disk samples and the usage of
+  running jobs together every 10 seconds, instead of one request and one commit for each. This spares
+  disk and network. Charts and usage totals of their jobs can be up to 10 seconds behind. A job's final
+  usage is not held back.
+- With PostgreSQL, two changes at the same moment no longer end in a server error for one of them:
+  stopping a paused review loop while its fix completes, asking for a review while another one is
+  resumed, choosing follow-ups or leaving a red CI step while one of their jobs is resumed, moving two
+  jobs in the queue, also while a node takes one of them, finishing the setup while a new setup code is
+  made, asking for another review of approved work while a job for follow-ups is queued, making a Git
+  account the default while a person with several accounts is removed, starting a job while its
+  notes are deleted, and reporting a bug while the follow-ups are gone through. Entries of the audit log are written at the end of a change, so one long change
+  does not hold up all others. A follow-up that is
+  reported again while a job is made for it is not taken with its old text.
+- Two branches restored at the same moment in a project no longer make one of them fail while its recovery store is being created.
+- New switch **Allow orchestrator to approve**, off by default, for all projects or one. Reviewed work then lands without a person once GitHub's required checks pass. An owner, or for one project its admin, turns it on with a passkey. It approves nothing where two or more approvals are needed, where the branch requires no checks, for changes to workflows, test and build settings or other protected files, or for work asked for by somebody who may not approve. Revoking a standing approval turns it off. Protected files now also include test, lint and build settings, the code they load and files that a workflow or recipe names, so more work that Vespiary started by itself waits for you.
+- With **Allow orchestrator to approve** on, work that needed a fix round lands without a person too, once its review loop approved exactly that commit and Vespiary itself queued every review and the fix answered every blocker. Accepted findings, a triage that let a blocker ship, another request for changes, a removed review or a review that you queued yourself still ask you. Standing and automatic approvals keep asking about such work.
+- Pausing the review autopilot now also holds a clean-up of follow-ups that Vespiary queued by itself.
+  Before, one that was already in the queue still started. A clean-up that a person asked for runs.
+- New installations that can lead use PostgreSQL, set up for you, with a role that owns one database and nothing more. The `.env.example` of Compose selects it, the Helm chart takes `postgresql.enabled=true` at installation, and on Debian and Ubuntu `vespiary init` suggests it: `vespiary install postgres` lists each step that needs root and asks before running them (also on Arch, where `init` suggests SQLite). Satellites, macOS, Windows and unattended `init` without `--store` use SQLite.
+
+  Existing installations keep their database until you move it with `vespiary store move`, so keep your `.env`: the daemon does not start on an empty PostgreSQL beside an installation in SQLite, such as after copying the new `.env.example` over yours. When you upgrade:
+
+  - The daemon no longer starts with the database password `change-me`. Give the role a password of its own (`\password` in `psql`) and put it in `store.url` (with Compose: `POSTGRES_PASSWORD` and `VESPIARY_STORE_URL`) before upgrading.
+  - Jobs, runners and reviews no longer see `/run/postgresql`. A project whose checks use the machine's own PostgreSQL over that socket has to connect over TCP. Run `vespiary install service` (and `vespiary install runners`) again for the new units.
+  - With Compose, the database container now starts through a script of the checkout: update the whole `deploy/` folder, not `compose.yaml` alone. A new database, also an empty one under an old `.env`, gets the weak role.
+
+- Keep queued GitHub Actions runs when a project may share a GitHub Enterprise
+  repository over SSH and the HTTPS installation uses a custom port.
+- Owners can no longer get at a file that somebody sent in a private chat. The audit log does not name such a file, and `node_put` from a person's MCP client sends a chat file only when it is that person's own dashboard upload. The orchestrator still sends any.
+- You can choose which kinds of approval may be approved in private chat: commands, changes to
+  protected files, agents' own requests, tool calls, or landing work and everything else. Set it under
+  Settings → Messaging → Approvals, or with `vespiary messaging approvals --in-dm-kinds`. Every kind is
+  allowed until you leave one out, and a no always counts. The group and the Approvals page answer as
+  before. An older version cannot read the setting once something is left out: set it to `all` before
+  going back.
+- A project can set for itself how many review rounds Vespiary adds at a time (`autoExtendRounds`)
+  and the most rounds it goes to without asking (`maxTotalRounds`), so a project's higher round limit
+  now counts. While a triage approves by itself, setting a project's ceiling below its round limit
+  ends a standing grant, as a lower round limit does. Once a project sets either, releases without this
+  refuse that project's settings, also an older cluster member while it leads. Update every member
+  first, and remove the values before going back to an older release.
+- Each project has a **Rules** page that says in plain sentences what Vespiary does there by itself and
+  when it asks a person: landing, reviews, checks after landing, pushes, and what waits in its merge
+  queue. It only reads the settings.
+- Keep queued GitHub Actions runs when required checks may use external credentials or another
+  project on the same repository still needs the commit over SSH. Require a recent browser
+  passkey to allow CI write on an existing managed GitHub App. Disabling CI write remains immediate.
+- Keep queued GitHub workflows that can publish required contexts and respect
+  merge queue lanes and check requirements across projects sharing a repository.
+  Allow managed GitHub connections to opt out of cancellation and restore the
+  previous CI selection when disabling an in-place App opt-in.
+- Keep queued GitHub Actions runs when a project uses a trailing-dot HTTPS
+  spelling of the repository and Vespiary cannot verify that both projects use
+  the same installation.
+- Keep queued GitHub Actions runs when a project may share the repository over
+  SSH using a hostname with a trailing DNS dot.
+- The merge queue is faster when many jobs wait. After the target branch moved, it asks the Git host
+  once for the commits of all waiting jobs instead of once per job, and no longer downloads the whole
+  history again for each of them. Looking at ten waiting jobs takes about half as many Git processes,
+  and a landing about a sixth fewer. What may land, and what the queue says about it, stays the same.
+- The merge queue now leaves out the checks that the plan of a change does
+  without, and runs them after it landed. That happens only for steps that a
+  project's list sets to `when-it-matters` or `after-landing`; where a standing
+  approval or the orchestrator can land without a person, only for those with
+  `skipAlone`. A step that picks its own tests then runs its `whole` command. Two
+  wrong choices in 20 landings make the queue run every check again until the list
+  changes. In a cluster, upgrade every node that can lead before you set such a
+  step.
+- When Git is stopped while the merge queue compares finished work with the target branch, for example
+  because it takes too long, the queue now looks again. Before, it could withdraw work that was on the
+  target already as "Source branch deleted". After three tries it goes on without an answer.
+- When Git runs into its time limit while the merge queue fetches the commits of several waiting jobs
+  at once, the queue now fetches those commits one by one, instead of running into the limit again
+  after each move of the target branch. Fetching a single commit to compare it no longer downloads the
+  whole history again. The queue also counts at most one unanswered comparison per minute, so a fault
+  that lasts a minute no longer uses up all three tries.
+- Contributors can check a change sooner while working: `npm run test:quick` and
+  `npm run gate -- --quick` leave out the slow tests that are not near it, and say so. The usual
+  commands run what they ran before.
+- Vespiary now answers faster while many jobs run. A lead saves the samples and the live usage of its
+  own jobs together every 10 seconds, as other nodes already do, so saving something no longer waits
+  behind a write to the disk for each job, which on a slow disk took several seconds. Their charts and
+  usage totals can therefore be up to 10 seconds behind. Load charts, notifications and the status
+  page also open faster, as does the tasks page of a long history on PostgreSQL, and a project's list
+  of checks no longer fails once its history names more than 32,766 jobs on SQLite.
+- Chat is quieter and easier to read. Notes the orchestrator writes on its own arrive at once only
+  when you have to act, up to 3 an hour for each person. Information, progress and what is over the
+  limit join the daily digest, and the orchestrator is told so. Approvals, decisions, requests
+  and Vespiary's own alerts never count towards the limit. A message about one matter has
+  about 400 characters; a longer one is cut, keeps its `To do:` line and ends with a link. Approvals,
+  answers and the list of waiting requests stay whole. Alerts name the job and project, links to
+  Alerts are no longer cut, WhatsApp shows no stray `**`, and a held job is no longer called failed.
+
+  What changes for existing installations: saved settings and rules stay valid and still win. Without a
+  rule for `messages`, information the orchestrator addresses to you now waits for the daily digest
+  instead of arriving at once. Its general information and its alerts to the owners, which the
+  default preset left out, now arrive too: in the digest and at once. `notify_humans` refuses more than
+  400 characters from an orchestrator. A daily overview is shorter, with a link to the dashboard.
+  To get every addressed note at once again, without a limit, set two rules to `immediate`:
+  `vespiary config set messaging.notifications.defaults.messages immediate`, and the same for
+  `messaging.notifications.defaults.questions`.
+
+- The dashboard keeps what it has just read from the database in memory, so pages that are open or opened again load with less work, most of all with PostgreSQL. A change shows at once, as before. Sign-ins, rights, tokens, secrets, accounts, approvals, settings and chats are always read from the database. With PostgreSQL the cache is on only while nothing else is connected to the database, so a second server or an open database tool turns it off. `store.cache: false` in `config.yaml`, or `VESPIARY_STORE_CACHE=false`, turns it off.
+- Refresh the estimated standing approval expiry while the confirmation dialog stays open.
+- Vespiary now remembers how each check of a project went and how long it took, for its own checks and for the jobs of GitHub Actions. Only code on a branch the project works on counts: checks of the merge queue once their commit landed, and runs of GitHub that the repository itself started there. A job that has not landed adds its failures only. A check that ended without a clear result, for example for lack of memory or time, is noted as unclear and is no run. Of single tests, those that failed, passed on a second try or took over 30 seconds are kept, 20 per run at most. A check counts as the merge queue judged it. Test times are read from Node and JUnit reports, so update the nodes to get them. Older nodes keep working in any order; checks they do not measure are unclear. Results are kept for 90 days and for the last 24 commits of a step on each branch. A project that gets another repository starts without results. For each new run of a watched branch Vespiary asks GitHub once for its jobs, and once more for each commit that is not the newest of the default branch.
+- A Git account, a Git profile or a file remote can no longer be removed in the same moment as a
+  project, a profile or a runner pool starts to use it, which left a name that led nowhere and broke
+  the Git pages. A worker that is being cancelled together with its sub-jobs cannot add another one,
+  and signing in with a passkey that was just removed is refused properly instead of failing with an
+  internal error.
+- On a new installation the merge queue now repairs work that fails the project checks: two tries, each reviewed, before it asks you. This uses your provider's usage. An existing installation keeps its setting; set "Repair attempts for failed checks" (`mergeQueue.gateRepairAttempts`) to turn it on or off.
+- The daily clean-up of follow-ups now also repairs flaky and slow tests of a project's default branch, as far as **Checks** names them. It takes at most five in a job of its own, and at most four such jobs start by themselves in 30 days. Pausing reviews or turning the clean-up off stops them, a test that two repairs did not help moves to **Needs you**, and an agent cannot run such a job again. A person approves every landing of such a job, also with a standing or automatic approval. The request lists the tests and says that Vespiary did not check that they ran. The job reads the names of the tests. Results from satellites do not count. Where work that Vespiary started by itself, such a repair or a clean-up, changes a protected file and also takes tests away, the approval request now names the protected file.
+- Vespiary can repair GitHub CI by itself after a landing. An owner turns on **Repair CI without being asked** per project with a passkey; it is off after the update. A small read-only job finds out why a step is red. Broken code gets one repair job for all failed steps, which is reviewed as usual. A repair that changes only code lands like other work, so a standing or automatic approval, also one you gave before this update, or the orchestrator can land it. A person approves a repair that changes a pipeline, a check script, dependencies, a test or build setting or anything else that can affect CI, and one that deletes or skips tests. A machine or account problem gives one message and no code change. There are at most two repair jobs and eight jobs in all per repair, three searches for a cause and 16 jobs a day per project, and three repairs a week for one step. If nothing can go on for six hours, or a step stays red for a day, you are told. Pausing all reviews or the merge queue stops these jobs too. Create fix job now also reads logs over 256 KB and shows the first error of the failed step beside its end. **Leave it** on a red step, or `vespiary projects ci NAME --leave ID`, ends repairs and messages until the step passes, also for a job that was renamed or removed. Repairs wait while a node that can lead runs another release: an older one does not hold queued jobs during a pause, and would land a finished repair without looking at which files it changes.
+- Adding projects and joining machines now follow the same rules when two requests arrive at the same moment as when they arrive one after the other: a manager ends up with one project per repository, and a node belongs to one machine.
+- Only a review Vespiary queued itself now counts for a standing approval, an automatic approval or
+  the orchestrator. Work approved by a review that somebody queued by hand, or moved to another model
+  or node, asks a person, because whoever queues a review writes its instructions. Running one of
+  Vespiary's own reviews again still counts.
+- Work stacked on a job branch that was never pushed can be reviewed again in a project with a Git
+  host. The review compares with the commit Vespiary recorded for the job that owns the branch, where
+  the host does not have the branch. The reviewer and the approval cards say that the work stands on
+  work that has not landed, and name the job. No standing or automatic approval lands it until that job
+  has landed or has an approving review of its own that a standing approval would accept. Update the
+  primary first, then the satellites that run reviews.
+- A triage or another independent review now goes only to a provider that a node with job slots has
+  installed and signed in. With a review provider set, it stays on that provider while it has an
+  independent model a node can run, so an orchestrator's account no longer pulls reviews to another
+  one. A queued review whose provider no node can run now moves to such a reviewer by itself, and the
+  audit log records each move. A node that is offline, draining or at a usage limit is waited for
+  only in such a review's first 5 minutes in the queue, and a review that waits shows why. Failover
+  no longer replaces a provider that a person named for a job while it cannot run. Conflict repairs, their reviews and the search for the cause of red CI choose
+  their model the same way, and a job that no node with job slots could run now shows why it is held.
+- A review in a project with a Git host looks its target up with the host alone, never in the shared
+  clone, where a job could make a branch or tag of that name and so hide changes from the review. If
+  the host no longer has the target, the review now stops with "the target branch is gone" instead of
+  comparing with the default branch or with where the work started. The same goes for a target that was
+  written as a shortened commit ID or as an expression such as `main~2`. Push the target again and
+  retry the review, or queue the work again with a target that the host has. Update the satellites that
+  run reviews too.
+- Reviews and the **Changes** tab now read a copy that the daemon makes, where every Git object ID is
+  computed from its content again. A changed object stops the review and is named, and so does a
+  history that was cut short where that would hide a change. The diff also shows what the change tried
+  to hide: ignored submodules, files behind `.gitattributes`, `.gitignore` or `.ignore` rules, and, in
+  the **Changes** tab, the text of files that Git takes for binary. A review now copies the history of
+  its commit, which takes a few seconds and about as much disk as a clone. It holds no tags, since a
+  job can make them, so `git describe` finds none there. With an agent user, Git LFS files in a
+  review's checkout are now pointer files.
+- Keep the runner cache's `current` file readable by GitHub slots after a runner download. The daemon's `UMask=0077` left it owner-only, so every new runner version took all slots of the node out of service until someone changed the mode by hand. To repair a node that is in that state, run `sudo vespiary install runners --kind github` again on it with the options of the first install (`--max-slots`, `--docker`, `--memory`, `--cpu`), as it does not remember them.
+- A runner pool's page now has the tabs Overview, Logs and Settings. The job history moved to Logs,
+  shown a page at a time, where you can search it, filter it by result and slot, and sort it. The
+  Runners list no longer shows the history; a pool's name there opens its page, which now also opens
+  for people with `operate` for every project (Settings stay an owner's). The runner checks of the
+  node moved to the top of the Runners list.
+- Searching jobs and, on PostgreSQL, the log stays fast with thousands of jobs. It finds the same
+  entries as before. The first start after the update builds the index and answers nothing until
+  then: about 20 seconds with 50,000 jobs, longer on a slow disk. In a cluster on PostgreSQL, stop
+  every member before you start the first one on this version, as for every upgrade. A member that
+  still runs cannot write jobs or events meanwhile, and the leader loses its lease. The database
+  grows, on SQLite by about twice the size of all prompts. The words of deleted jobs leave the index
+  within about a day. PostgreSQL needs its extension `pg_trgm`, which Vespiary adds itself if its role
+  may. Otherwise searches work as before and `vespiary doctor` says what to do.
+- See how the checks of a project do: choose **Checks** under its name in Projects, or run `vespiary projects checks <name>`. Each check of the merge queue and each job of GitHub Actions has a row, such as "Passed 22 of the last 24, usually 4 min. Stopped 3 changes.", and opens to its last runs, the changes it stopped and the tests that failed or were slow. **Known flaky**, **Slow** and **Breaks often** mark the ones that need a look. If a check or test that failed is known flaky or breaks often, the job and the merge queue say so beside the failure. A label is information: it changes no result and leaves out no check. All runs of one commit on one branch count as one result, and there is no label below five. A check that ends after its project got another repository is no longer kept. Update the primary first; nodes need no update for this.
+- A removal now holds when other requests arrive at the same moment. A sign-in of an app that was ended or revoked stays ended, a passkey that was just removed or moved no longer confirms a session, and removing a passkey or a person no longer fails with a server error while somebody signs in.
+- A test that a run skipped, or never got to, no longer counts as passed in it. It could be called **Known flaky** or **Breaks often** although nobody had seen it pass. Now only a run whose report says that the test passed counts, from the first landing after this update on, so a label can come a few commits later. A job of a satellite also ends when its exit code is larger than PostgreSQL can store, as some on Windows are.
+- Write a GitHub slot's cleanup record readable by the daemon through the state directory's group. Under the unit's `UMask=0077` it was root's alone, so reading it failed and the primary showed the node's CI calls as failed. Run `sudo vespiary install runners --kind github` again on each runner node, with the options of the first install (`--max-slots`, `--docker`, `--memory`, `--cpu`), as it does not remember them, to get the new cleanup script and to make the records already written readable.
+- Several things that happen at once no longer get in each other's way. Two jobs that start with the same
+  notes do not end in a server error with PostgreSQL, and a note that is deleted meanwhile does not
+  fail the start. One clean-up of follow-ups runs per project, two restored branches both stay, and two
+  servers can be set up at once with one configuration. The orchestrator cannot be moved to a provider
+  that is being switched off, a project that is being removed gets no more reviews, and a forced removal
+  of an account does not undo a change of the orchestrators made at that moment. A file dropped on a
+  node lands once when the connection breaks, and the folder's size limit holds for drops that arrive
+  together. The janitor asks again whether a job has started before it deletes the folder.
+- Add `store.synchronous` to the bootstrap config, so a SQLite node can run with `NORMAL` instead of `FULL`. On a slow disk the fsync after every commit blocked the daemon long enough for a satellite to miss its tunnel pings and drop. `FULL` stays the default; set `store.synchronous: NORMAL` in `config.yaml` and restart the daemon to use it.
+- With SQLite, the dashboard stays fast while Vespiary saves or searches, also on a slow disk. The
+  database now has threads of its own: one saves, three answer pages, and a slow search no longer
+  holds up everything else. Slow searches and totals use two of the three at most, so one stays free
+  of them for small pages. A backup no longer stops the daemon either. A change that takes longer than
+  60 seconds is undone and can be tried again, and one long wait for the disk no longer makes a node
+  with SQLite give up the lead. SQLite now also overwrites most of what deleting or replacing text
+  frees in its file; this does not erase a deleted prompt for sure. If the database stops answering
+  for 5 minutes, Vespiary stops and its service starts it again. The daemon uses about 100 MB more
+  memory for this. Nothing has to be changed for the update, and PostgreSQL works as before.
+- A job can wait until other work has landed and then starts from the new state: `vespiary queue add --after-landed <job>`, `startAfter: "landed"` with `dependsOn` in the API, and `start_after` in the MCP tools, so the orchestrator and running agents can ask for it too. If that work will not land, the waiting job is parked with the reason.
+- Vespiary stops after two tries at the same failed work and says so once. A follow-up that two
+  fix jobs left in place moves to **Needs you**, and clean-ups leave it alone. The orchestrator
+  can run or redo failed work twice. The merge queue starts at most two fix jobs for work that a
+  check failed, also where **Most repair attempts** is higher, and its alert names them. After an upgrade, follow-ups that
+  already had two tries move to **Needs you** without an alert.
+- Jobs started by a job's agent can now move to a fallback at a usage limit instead of waiting, as
+  other jobs do. The agent can also send such a job to the swarm provider or to a provider listed in
+  `swarm.fallbacks`; `ollama` and `mlx` take only read-only work this way. A job pinned to an account
+  keeps its jobs on that provider.
+- With PostgreSQL, a database that restarts, hangs or disappears behind a broken network no longer
+  ends or blocks a running Vespiary. A lost connection fails only what was running on it, every wait
+  has a time limit, and the daemon leads again by itself once the database is back. A job that ends
+  meanwhile keeps its result. When the answer to a change got lost, Vespiary says that it may be
+  saved, and looks it up later. It also stops in time while the database is silent. At start it waits
+  up to 60 seconds for the database and says so, and the system service starts after a PostgreSQL on
+  the same machine. To get that order for an existing system service, run
+  `vespiary install service --systemd-system` once as root with the original options. Values of rows
+  that PostgreSQL quotes in its errors no longer reach the log.
+
+  **If your PostgreSQL runs on another machine, look at `store.url`.** Without `sslmode` the connection
+  is not encrypted, so others on the way can read the password. `vespiary init` now refuses that for a
+  new installation. An existing one keeps working, with a warning in the daemon's log at each start and
+  in `vespiary doctor`. A later version will not start without a decision: add `sslmode=verify-full` to
+  the URL, with `sslrootcert=/path/ca.pem` for an authority of your own, or `sslmode=disable` if you
+  trust the network. The Compose files now say `sslmode=disable`, since their database is on the same
+  machine. Add it to the URL in your own `.env`. A `store.url` that contains `://` but does not begin
+  with `postgres://` or `postgresql://` is now refused, and so is one with a login but no `://`, such
+  as `user:password@host/db` or `host=... password=...`. They used to create a SQLite file under that
+  name.
+
+- What you switch off now stays off when another change is made at the same moment: MCP access and public repositories of a runner pool, a capability or the drain state of a node, and what you close in the file sharing of a node. A change of a project's Git policy or merge queue settings no longer puts back older values of its other settings: if the project changed meanwhile, it asks you to try again. Withdrawing a rejection takes back only the answers that were there, so one given in that moment still counts.
+- **Checks** in a project now names the tests that failed or took over 30 seconds also for a check without a test reader, if it runs Node's own test runner with the default `spec` reporter. A test that usually takes that long gets the label **Slow**. There is nothing to set, and no result changes: the exit code and the output of a check decide as before. Vespiary says nothing about a run whose output does not add up, for example if the check prints something after its tests. Tokens without a person do not get the names. Update the nodes to get them, in any order. An older node sends none, and an older primary is sent none. While a cluster still has members of an older version, those can show the names to agents too, and call such a test **Breaks often**.
+- **Checks** in a project now also names the failed and slow tests of a check that runs Vitest (4 and later) or Playwright, without a test reader, as it does for Node's own test runner. There is nothing to set, and no result changes. Vespiary says nothing about a run whose output does not add up, or that prints something after its tests, such as a table of the coverage. The tests that Playwright counts as flaky are not named.
+- Contributors wait a third less for the tests, which no longer wait for the disk and set up their
+  databases once for each file.
+- Your access token can now accept the open findings of a stuck review, as your passkey does, when it may approve and manage the project and names the request. Revoking the token takes that yes back. Whatever carries out an approval now also checks that the yes was given in a way that counts.
+- Your own access token now counts for some approvals that needed your passkey. An owner's token with "Everything an owner can do" may approve a new MCP server or an unsigned skill. An agent's question about changing Vespiary itself still needs a passkey or the CLI on the server. A token of somebody who may approve for the whole server may approve a system upgrade. Tokens of jobs, nodes and the orchestrator get no new right. No token can approve what it asked for itself, and an MCP server or skill that a token installs now counts as asked for by it. A new kind of request that Vespiary files is only for owners with a passkey until it gets a rule of its own. Approvals now record how they were answered.
+- Your own API token can now approve a landing as you, if you may approve landings in the project and its list has **Decide approvals** and **Answer jobs**, or **Everything an owner can do**. It never approves work that you queued, ran again or asked for, in person, through any token of yours or through the orchestrator, nor work you turned down or work whose asker nobody can tell, such as work queued with the CLI on the server. Tokens you already have with those permissions gain this with the upgrade, so revoke the ones you would not trust with it. You are told about each approval, revoking the token takes it back, and tokens of MCP clients, jobs and the orchestrator still approve nothing.
+- When automatic landing or a standing approval is off, the merge queue now has a button to turn it on again, with the same passkey confirmation as before, and says why it ended: what changed in the settings, who revoked it, or when it expired. Before, the button was hidden in the ⋯ menu. **Queue reviewed work** now shows a list icon instead of a lightning bolt, which read as automatic landing being on.
+- A test keeps the label **Slow** when later runs of its check were green but nothing could read their tests. Until now, each of these runs counted as one in which the test was fast.
+- On a large database the Usage page comes up faster when you return to it: Vespiary keeps a report
+  that took long to add up in memory. Its numbers can be up to 30 seconds old, or 5 minutes old on
+  your first look back, and the page then says "As of" with their time. You only ever get the numbers
+  of the projects you can read at that moment. Small installs see no difference. Nothing to set up.
+- Require verified job lineage before recording a displaced branch for CI
+  cancellation. Protect required checks on retained merge queue targets and
+  recognize the indexed spelling of the built-in GitHub Actions token. Managed
+  GitHub App connections can turn off CI write without replacing their key.
+- Queue cancellation of displaced CI runs when a satellite publishes a verified
+  review fix to the previous fix's branch. Require owner confirmation to disable
+  CI write for a Git integration through the command gate.
+- A slow Git host no longer makes the rest of Vespiary wait while you add a Git account, queue a job
+  with linked issues or file a landing decision. Removing a project now holds up beside jobs that are
+  queued, resumed or retried at that moment, and a job left without a project is cancelled and no
+  longer holds up a satellite.
+- Watch GitHub CI on every branch the merge queue lands on, not only the default branch, and keep one record per red step (branch, workflow and job). A failed run is found although newer commits are running, and only a pass of the same step closes its record. Steps that fail in the same run for the same cause share one notice, with the cause as far as GitHub says it: a payment or spending limit, a lost self-hosted runner, or not known yet. All steps of a project that one unpaid bill stops share a notice. Runs of forks, pull requests and comments open and close nothing. Default branches that are red during the update are reported once more. Nodes can be updated in any order: while an older node leads, records stay as they are.
+
 ## 0.2.2 (2026-12-31)
 
 Two fixes on top of 0.2.1: your own reply on your own request reaches the orchestrator, and pre-push hooks run on hosts that refuse a fresh `/proc`.

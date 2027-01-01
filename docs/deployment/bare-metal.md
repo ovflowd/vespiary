@@ -28,7 +28,7 @@ add `--predicate-type https://spdx.dev/Document/v2.3` to the `gh` command.
 export NODE_DISABLE_COMPILE_CACHE=1
 apt-get install -y git tmux bubblewrap       # Git 2.43 or later; Bubblewrap for its sandbox, reviews and Codex
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
-version=0.2.2
+version=0.3.0
 verify_provenance=no
 tarball="vespiary-$version.tgz"
 release="https://github.com/ovflowd/vespiary/releases/download/v$version"

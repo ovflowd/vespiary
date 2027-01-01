@@ -1,5 +1,0 @@
----
-"vespiary": minor
----
-
-Vespiary now remembers how each check of a project went and how long it took, for its own checks and for the jobs of GitHub Actions. No check runs more or less often because of it. Only code on a branch the project works on counts: checks of the merge queue once their commit landed, and runs of GitHub that the repository itself started there. A job that has not landed adds its failures only. A check that ended without a clear result, for example for lack of memory or time, is noted as unclear and is no run. Of single tests, those that failed, passed on a second try or took over 30 seconds are kept, 20 per run at most. A check counts as the merge queue judged it. Test times are read from Node and JUnit reports, so update the nodes to get them. Older nodes keep working in any order; checks they do not measure are unclear. Results are kept for 90 days and for the last 24 commits of a step on each branch. A project that gets another repository starts without results. For each new run of a watched branch Vespiary asks GitHub once for its jobs, and once more for each commit that is not the newest of the default branch.

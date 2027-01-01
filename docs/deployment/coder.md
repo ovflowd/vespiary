@@ -32,10 +32,10 @@ identity, a service principal in `ARM_*` variables, or the Azure CLI. Other vari
 
 | Template   | Variable           | Default                           | Notes                                                                                                      |
 | ---------- | ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.2.2` to use a specific release                        |
+| `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.3.0` to use a specific release                        |
 | `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                       |
 | `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                             |
-| `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.2.2`), installed from its GitHub release tarball, or `main`, packed from a clone |
+| `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.3.0`), installed from its GitHub release tarball, or `main`, packed from a clone |
 | `vm-azure` | `node_version`     | `26.15.1`                         | An exact version, 26.13.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
 
 ## Parameters
@@ -332,7 +332,7 @@ before the satellites. See [Several nodes](bare-metal.md#several-nodes).
 
    ```sh
    coder templates push vespiary-azure --variable azure_subscription_id=<subscription-id> \
-     --variable vespiary_version=0.2.2
+     --variable vespiary_version=0.3.0
    ```
 
    If your workspaces take the active template version whenever they start (automatic updates),
