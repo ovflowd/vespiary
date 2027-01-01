@@ -63,6 +63,7 @@ export const DrainButton = ({ slot, run }) =>
 export const SlotTable = props => {
   const { pool, kind, run } = props;
   return html`<${RowCards}
+    card
     caption=${`${capitalized(kind.unit)}s of ${pool.name}`}
     columns=${[
       props.active ? SELECT_COLUMN : null,

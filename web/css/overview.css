@@ -35,6 +35,7 @@
   text-decoration: underline;
 }
 .overview-panels > .card,
+.overview-reviews > .card,
 .activity-card {
   display: flex;
   flex-direction: column;
@@ -49,6 +50,9 @@
 .overview-reviews {
   grid-area: reviews;
 }
+.overview-reviews > .card {
+  flex: 1;
+}
 .overview-panels > .capacity {
   grid-area: capacity;
 }
@@ -62,7 +66,8 @@
 .overview-panels .activity-body .activity-space {
   max-height: calc((var(--activity-min-rows) + 1) * var(--activity-row));
 }
-.overview-panels > .card > header {
+.overview-panels > .card > header,
+.overview-reviews > .card > header {
   flex-wrap: wrap;
 }
 @container page (min-width: 900px) {
@@ -182,7 +187,7 @@
 .alert-preview .alert-item > :is(.button, button) {
   grid-column: 3;
 }
-.overview-reviews > p {
+.overview-reviews > .card > p {
   margin: 0 0 0.25rem;
 }
 .overview-orchestrator .usage-windows,

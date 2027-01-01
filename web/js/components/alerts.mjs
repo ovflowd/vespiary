@@ -383,7 +383,7 @@ export const Alerts = ({
     label="Alerts"
     title=${full ? undefined : html`<${Title} groups=${groups} />`}
   >
-    ${bar}${
+    ${
       visible.length > 0 &&
       html`<${Rows}
         ...${{ visible, full, history, active, check, names, wake }}
@@ -407,7 +407,7 @@ export const Alerts = ({
             search(value);
           }}
         />
-        ${list}
+        ${bar} ${list}
       </div>`
     : list;
 };

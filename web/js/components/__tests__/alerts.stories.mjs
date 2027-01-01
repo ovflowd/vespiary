@@ -151,8 +151,20 @@ export const EmptyFilters = {
 export const SelectMode = {
   args: { dismiss: fn(async () => {}) },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    const select = canvas.getByRole('button', { name: 'Select' });
     const table = canvas.getByRole('table', { name: 'Alerts' });
+    const card = table.closest('.card');
+    await expect(card).not.toBeNull();
+    await expect(card?.contains(select)).toBe(false);
+    await expect(select.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      Number(card?.getBoundingClientRect().top)
+    );
+    await userEvent.click(select);
+    const bar = canvas.getByRole('group', { name: 'Bulk actions' });
+    await expect(card?.contains(bar)).toBe(false);
+    await expect(bar.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      Number(card?.getBoundingClientRect().top)
+    );
     const checkboxes = within(table).getAllByRole('checkbox');
     const left = checkboxes[0].getBoundingClientRect().left;
     for (const checkbox of checkboxes) {
