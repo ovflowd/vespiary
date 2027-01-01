@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { describe, it } from 'node:test';
 
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { createPaths } from '#core/paths.mjs';
 import {
   createExecutorHarness,
@@ -31,6 +32,12 @@ describe('a node on which jobs cannot start', () => {
 
   it('stops leasing without using up attempts, and goes on once its check passes', async t => {
     const h = await createExecutorHarness({ isolated: true });
+    // The probe would also find any other enabled CLI on the host's PATH.
+    const others = PROVIDER_IDS.filter(id => id !== 'claude');
+    await h.services.settings.update(
+      'providers',
+      Object.fromEntries(others.map(id => [id, { enabled: false }]))
+    );
     await h.services.settings.update('swarm', {
       memory: { pressureAvg10: 100 },
     });

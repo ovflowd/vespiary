@@ -1,5 +1,8 @@
 /** Linking jobs to tasks, and adding tasks from open issues. */
 
+import { z } from 'zod';
+
+import { taskIssue } from '#git/task-issue.mjs';
 import { issueSearch, taskImport } from '#services/tasks/import.mjs';
 import { jobCandidates, taskJob } from '#services/tasks/links.mjs';
 
@@ -145,6 +148,42 @@ const addIssue = async (ctx, request, reply) => {
   return shown(ctx, id);
 };
 
+export const issueConfirmation = z.strictObject({
+  confirm: z.literal(true),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+/**
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - Preview or explicit confirmation
+ * @returns {Promise<unknown>} The draft or the task with its issue
+ */
+const makeIssue = async (ctx, request) => {
+  const auth = authOf(request);
+  assertWrites(auth);
+  const { id } = validate(idParams, request.params, 'params');
+  const project = await projectOfTask(ctx, auth, id);
+  assertMayIn(auth, 'steer', project);
+  const confirmation =
+    request.method === 'POST'
+      ? validate(issueConfirmation, request.body, 'body').digest
+      : undefined;
+  const result = await taskIssue(ctx, project, {
+    id,
+    writer: writerOf(auth, project),
+    confirmation,
+  });
+  if ('preview' in result) {
+    return result;
+  }
+  await audit(ctx.services, request, {
+    action: 'task.issue',
+    target: id,
+    data: { issue: result.url },
+  });
+  return shown(ctx, id);
+};
+
 /**
  * Mounts links between tasks, jobs and issues.
  *
@@ -157,6 +196,18 @@ export const registerTaskLinkRoutes = async (app, ctx) => {
   const steers = requireAction('steer');
 
   mountRoutes(app, ctx, [
+    {
+      method: 'GET',
+      url: '/tasks/planned/:id/issue',
+      preHandler: steers,
+      handler: makeIssue,
+    },
+    {
+      method: 'POST',
+      url: '/tasks/planned/:id/issue',
+      preHandler: steers,
+      handler: makeIssue,
+    },
     {
       method: 'GET',
       url: '/tasks/planned/issues',

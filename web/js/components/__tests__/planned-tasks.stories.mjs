@@ -142,6 +142,7 @@ const VIEW_KEY = 'vespiary.tasks.view.person_story';
 /** What the daemon has, and what it was told. */
 const daemon = {
   tasks: TASKS,
+  writes: false,
   sent: /** @type {{ method: string, path: string, body: any }[]} */ ([]),
   /** The answer to a Start, or nothing for a success. */
   refusal: '',
@@ -189,6 +190,17 @@ const refusedStart = () => {
  * @returns {Response} The answer about tasks
  */
 const answer = (url, method) => {
+  if (method === 'GET' && url.pathname.endsWith('/issue')) {
+    return Response.json({
+      preview: {
+        title: TASKS[1].title,
+        body: 'Before checkout.\n\n<!-- vespiary-task:tk_example -->',
+        repository: 'https://github.com/acme/web',
+        visibility: 'public',
+        digest: 'a'.repeat(64),
+      },
+    });
+  }
   if (method === 'GET' && url.pathname.endsWith('/jobs')) {
     return Response.json({ jobs: CANDIDATES, page: 1, more: false });
   }
@@ -250,7 +262,14 @@ const open =
     );
     Object.assign(
       daemon,
-      { tasks: TASKS, sent: [], refusal: '', rewrite: null, written: null },
+      {
+        tasks: TASKS,
+        writes: false,
+        sent: [],
+        refusal: '',
+        rewrite: null,
+        written: null,
+      },
       state
     );
     navigate(`/tasks${query}`, { replace: true });
@@ -259,7 +278,12 @@ const open =
       const method = init?.method ?? 'GET';
 
       if (url.pathname.endsWith('/projects')) {
-        return Response.json({ projects: PROJECTS });
+        return Response.json({
+          projects: PROJECTS.map(project => ({
+            ...project,
+            providerOverrides: { issues: { writes: daemon.writes } },
+          })),
+        });
       }
 
       if (url.pathname.endsWith('/people')) {
@@ -791,5 +815,28 @@ export const FromIssues = {
     await expect(daemon.sent.map(item => item.body)).toEqual([
       { project: 'web', issue: ISSUES[1].url },
     ]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const MakeIssue = {
+  beforeEach: open('', { writes: true }),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: /^Actions for Show the total/,
+    });
+    await userEvent.click(button);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Make an issue' })
+    );
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Make an issue?',
+    });
+    await expect(dialog).toHaveTextContent('public');
+    await expect(dialog).toHaveTextContent(TASKS[1].title);
+    await expect(dialog).toHaveTextContent(
+      'Before checkout. <!-- vespiary-task:tk_example -->'
+    );
+    await expect(daemon.sent).toEqual([]);
   },
 };

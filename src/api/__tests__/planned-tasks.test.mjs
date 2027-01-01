@@ -336,3 +336,26 @@ describe('tasks somebody writes down', () => {
     assert.deepEqual(actions.toSorted(), ['task.add', 'task.update']);
   });
 });
+
+it('restricts issue previews and publication to people steering a project with writes enabled', async () => {
+  const task = await written('Do not publish');
+  const path = `/${task.id}/issue`;
+  const confirmed = { confirm: true, digest: '0'.repeat(64) };
+  const disabled = await call('steerer', 'GET', path);
+  assert.equal(disabled.status, 403);
+  const refused = await call('steerer', 'POST', path, confirmed);
+  assert.equal(refused.status, 403);
+  await d.services.projects.update(alpha.id, {
+    providerOverrides: { ...alpha.providerOverrides, issues: { writes: true } },
+  });
+  for (const who of ['orchestrator', 'admin', 'operator', 'requester']) {
+    const preview = await call(who, 'GET', path);
+    const post = await call(who, 'POST', path, confirmed);
+    assert.equal(preview.status, 403, who);
+    assert.equal(post.status, 403, who);
+  }
+  const allowed = await call('noQueue', 'GET', path);
+  assert.equal(allowed.status, 409);
+  const message = await allowed.text();
+  assert.match(message, /Connect a GitHub or GitLab account/);
+});

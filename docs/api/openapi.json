@@ -5855,6 +5855,107 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/tasks/planned/{id}/issue": {
+      "get": {
+        "operationId": "previewTaskIssue",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Preview an issue from a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nReturns preview with the exact title and body, repository, visibility and digest. Show these to the person before confirming. Requires an unlinked task and issue writes enabled.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "makeTaskIssue",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Make an issue from a task",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nSend confirm=true and the preview digest after personal confirmation. Links the issue and returns the task. A changed draft or uncertain delivery returns 409. Retry to look for an existing issue.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "digest"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/tasks/planned/{id}/start": {
       "get": {
         "operationId": "previewTaskStart",

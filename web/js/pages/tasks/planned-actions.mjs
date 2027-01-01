@@ -1,4 +1,5 @@
 import { ActionMenu } from '../../components/action-menu.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -23,6 +24,32 @@ const change = async (request, reload) => {
   await reload();
 };
 
+/**
+ * @param {string} id - The unlinked task
+ */
+const makeIssue = async id => {
+  const { preview } = await api.get(`/tasks/planned/${id}/issue`);
+  const agreed = await confirmAction({
+    title: 'Make an issue?',
+    body: html`
+      <p class="task-text">${preview.repository}</p>
+      <p>
+        ${preview.visibility === 'public' ? html`This repository is <strong>public</strong>. Anyone can read this issue.` : `This repository is ${preview.visibility}.`}
+      </p>
+      <p class="task-start-title">${preview.title}</p>
+      <p class="task-text">${preview.body}</p>
+    `,
+    confirmLabel: 'Publish issue',
+  });
+  if (agreed) {
+    await api.post(`/tasks/planned/${id}/issue`, {
+      confirm: true,
+      digest: preview.digest,
+    });
+    toast('Issue linked.', 'ok');
+  }
+};
+
 /** @typedef {[boolean, string, string, () => unknown]} Entry */
 
 /**
@@ -39,17 +66,18 @@ const entryButton = ([shown, icon, words, onClick]) =>
   />`;
 
 /**
- * @param {{ task: any, rights: ReturnType<typeof taskRights>, ordered: boolean | 'top', set: (stage: string) => unknown, move: (to: string) => unknown }}
+ * @param {{ task: any, rights: ReturnType<typeof taskRights>, ordered: boolean | 'top', publish: () => unknown, set: (stage: string) => unknown, move: (to: string) => unknown }}
  * props - The task, what the viewer may do with it, whether the list is in
  * project order (`top` where a step up or down would not show), and how to do it
  * @returns {Entry[]} The entries of its menu that apply, without editing
  */
-const entries = ({ task, rights, ordered, set, move }) => {
+const entries = ({ task, rights, ordered, publish, set, move }) => {
   const open = task.stage === 'open';
   const order = open && ordered && rights.steer;
   const step = order && ordered !== 'top';
 
   return /** @type {Entry[]} */ ([
+    [rights.publish, 'plus', 'Make an issue', publish],
     [open && rights.finish, 'check', 'Mark as done', () => set('done')],
     [order && !task.first, 'top', 'Move to top', () => move('top')],
     [step && !task.first, 'up', 'Move up', () => move('up')],
@@ -148,6 +176,8 @@ export const TaskActions = ({
         toast('Started.', 'ok');
       }
     }, reload);
+  /** @returns {Promise<void>} Once the publication dialog closes */
+  const publish = () => change(() => makeIssue(task.id), reload);
   return html`${
       task.startable &&
       rights.start &&
@@ -163,7 +193,7 @@ export const TaskActions = ({
     <${TaskMenu}
       task=${task}
       rights=${rights}
-      entries=${entries({ task, rights, ordered, set, move })}
+      entries=${entries({ task, rights, ordered, set, move, publish })}
       onEdit=${onEdit}
       onJobs=${onJobs}
     />`;

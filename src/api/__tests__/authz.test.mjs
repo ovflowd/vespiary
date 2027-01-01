@@ -380,6 +380,13 @@ const NOT_SENSITIVE = {
   ...reasons('closes alerts people have seen, and the audit log keeps it', [
     'POST /api/v1/alerts/dismiss',
   ]),
+  ...reasons(
+    'previews or publishes an issue with project steering rights and issue writes enabled',
+    [
+      'GET /api/v1/tasks/planned/:id/issue',
+      'POST /api/v1/tasks/planned/:id/issue',
+    ]
+  ),
   ...reasons('handles jobs and requests: it lands nothing', [
     'POST /api/v1/capacity/reset',
     'POST /api/v1/followups/job',

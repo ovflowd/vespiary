@@ -168,3 +168,97 @@ describe('recovers follow-up exports without duplicating issues', () => {
     }
   }
 });
+
+const { startTestDaemon, expectJson } = await import('#test/daemon.mjs');
+
+for (const hostType of /** @type {const} */ (['github', 'gitlab'])) {
+  it(`publishes only the confirmed ${hostType} draft and recovers a lost reply once`, async t => {
+    await using db = await startTestDaemon();
+    const host = `${hostType}.com`;
+    const project = await db.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `https://${host}/org/demo.git`,
+      providerOverrides: { issues: { writes: true } },
+    });
+    await db.services.git.createAccount({
+      label: 'host',
+      host,
+      hostType,
+      method: 'token',
+      secret: 'fake-credential',
+      isDefault: true,
+    });
+    const writer = { by: 'cli', personId: null, steer: true };
+    const { id } = await db.services.tasks.add(
+      {
+        project: project.id,
+        title: 'A sitemap',
+        body: 'Include pages\nfake-credential',
+      },
+      writer
+    );
+    let visible = false;
+    let isPublic = true;
+    const posts = /** @type {any[]} */ ([]);
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+        if (init.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          throw new Error('lost response');
+        }
+        const issue = { ...posts[0], number: 42, iid: 42, state: 'open' };
+        if (url.includes('/issues?')) {
+          return Response.json(visible ? [issue] : []);
+        }
+        if (url.endsWith('/issues/42')) {
+          return Response.json(issue);
+        }
+        return Response.json(
+          hostType === 'github'
+            ? { private: !isPublic }
+            : { visibility: isPublic ? 'public' : 'private' }
+        );
+      }
+    );
+    const path = `/api/v1/tasks/planned/${id}/issue`;
+    const response = await db.adminFetch(path);
+    const { preview } = await expectJson(response, 200);
+    const { title, body, visibility } = preview;
+    assert.equal(visibility, 'public');
+    assert.equal(title, 'A sitemap');
+    assert.match(body, /Include pages/);
+    assert.doesNotMatch(body, /fake-credential/);
+    const publish = () =>
+      db.adminFetch(path, {
+        method: 'POST',
+        body: { confirm: true, digest: preview.digest },
+      });
+    const unconfirmed = await db.adminFetch(path, {
+      method: 'POST',
+      body: { digest: preview.digest },
+    });
+    assert.equal(unconfirmed.status, 400);
+    isPublic = false;
+    const stale = await publish();
+    assert.equal(stale.status, 409);
+    assert.equal(posts.length, 0);
+    isPublic = true;
+    const lost = await publish();
+    assert.equal(lost.status, 503);
+    const pending = await publish();
+    assert.equal(pending.status, 409);
+    visible = true;
+    const recovered = await publish();
+    const { task } = await expectJson(recovered, 200);
+    assert.equal(task.issue.key, '42');
+    assert.equal(task.fromIssue, false);
+    const repeated = await publish();
+    assert.equal(repeated.status, 409);
+    assert.deepEqual(posts, [
+      hostType === 'github' ? { title, body } : { title, description: body },
+    ]);
+  });
+}

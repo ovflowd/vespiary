@@ -220,6 +220,7 @@ export const REACHABLE_ROUTES = Object.freeze([
   'POST /api/v1/tasks/planned',
   'PATCH /api/v1/tasks/planned/:id',
   'POST /api/v1/tasks/planned/:id/move',
+  'POST /api/v1/tasks/planned/:id/issue',
   'POST /api/v1/tasks/planned/:id/start',
   'POST /api/v1/tasks/planned/issues',
   'POST /api/v1/tasks/planned/:id/jobs',

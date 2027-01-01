@@ -1,5 +1,8 @@
+import { invalid } from '#core/errors.mjs';
+
 import { enc, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { tell } from '../output.mjs';
 import { printTasks } from './planned-tasks.mjs';
 
 /** @import { Command } from 'commander' */
@@ -159,6 +162,38 @@ const addIssue = async (ctx, issue) => {
 };
 
 /**
+ * @param {CommandContext} ctx - Interactive terminal
+ * @param {string} id - Task to publish
+ */
+const makeIssue = async (ctx, id) => {
+  if (!ctx.interactive || ctx.opts.json) {
+    throw invalid(
+      'Making an issue needs a terminal and no --json so you can review and confirm it.'
+    );
+  }
+  const client = await ctx.client();
+  const path = `${PATH}/${enc(id)}/issue`;
+  const { preview } = await client.get(path);
+  tell(ctx, `Repository (${preview.visibility}): ${preview.repository}`);
+  if (preview.visibility === 'public') {
+    tell(ctx, 'Anyone can read this issue.');
+  }
+  tell(ctx, `Title: ${preview.title}`);
+  tell(ctx, 'Text:');
+  for (const line of preview.body.split('\n')) {
+    tell(ctx, `  ${line}`);
+  }
+  await ctx.confirm(
+    `Publish this issue to the ${preview.visibility} repository?`
+  );
+  const { task } = await client.post(path, {
+    confirm: true,
+    digest: preview.digest,
+  });
+  tell(ctx, `Linked issue: ${task.issue.url}`);
+};
+
+/**
  * Adds the commands for the jobs of a task, and for tasks from issues.
  *
  * @param {Io} io - The process streams and environment
@@ -201,6 +236,12 @@ export const registerTaskLinkCommands = (io, tasks) => {
     .option('--page <n>', 'the page', intArg({ min: 1, max: 50 }))
     .description('list the open issues of a project');
   bind(io, clientOptions(issues), listIssues);
+
+  const make = tasks
+    .command('make-issue')
+    .argument('<id>', 'the task')
+    .description('preview, publish and link an issue from a task');
+  bind(io, clientOptions(make), makeIssue);
 
   const add = tasks
     .command('add-issue')

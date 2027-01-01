@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { createServer as httpServer } from 'node:http';
 import { createConnection, createServer } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -743,6 +744,56 @@ async function approvalRuleRoutes() {
   assert.equal(denied.skipped[0].id, approval.ref);
 }
 
+/** A daemon with a preview to confirm, since the folder project has no host. */
+async function publishTaskRoute() {
+  const digest = 'a'.repeat(64);
+  const preview = {
+    title: 'Sitemap',
+    body: 'Include pages',
+    repository: 'https://github.com/acme/web',
+    visibility: 'public',
+    digest,
+  };
+  /** @type {unknown[]} */
+  const confirmations = [];
+  await using server = httpServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    if (request.method === 'POST') {
+      confirmations.push(JSON.parse(body));
+    }
+    response.setHeader('content-type', 'application/json');
+    response.end(
+      JSON.stringify({
+        preview,
+        task: { issue: { url: `${preview.repository}/issues/1` } },
+      })
+    );
+  });
+  const socket = join(dir, 'draft.sock');
+  server.listen(socket);
+  await once(server, 'listening');
+  const path = join(dir, 'issue.sock');
+  await using proxy = await recordingProxy(path, socket);
+  for (const stdin of ['n', 'y']) {
+    const result = await run(['tasks', 'make-issue', 'tk_example'], {
+      interactive: true,
+      stdin,
+      env: { VESPIARY_SOCKET: path },
+    });
+    assert.match(result.stdout, /public/);
+    assert.match(result.stdout, /Sitemap/);
+    assert.match(result.stdout, /Include pages/);
+    assert.equal(result.code === 0, stdin === 'y', result.stderr);
+    assert.deepEqual(
+      confirmations,
+      stdin === 'y' ? [{ confirm: true, digest }] : []
+    );
+  }
+}
+
 /**
  * Writes a task down and does with it what the Tasks page does. A folder
  * project lands nothing, so its Start is refused.
@@ -750,6 +801,7 @@ async function approvalRuleRoutes() {
 async function plannedTaskRoutes() {
   const added = await json(['tasks', 'add', 'Parity', '--project', 'demo']);
   const { id } = added.task;
+  await publishTaskRoute();
   await run(['tasks', 'planned'], { check: true });
   await run(['tasks', 'set', id, '--title', 'Parity again'], { check: true });
   await run(['tasks', 'move', id, 'top'], { check: true });

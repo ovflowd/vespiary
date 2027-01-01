@@ -61,6 +61,18 @@ vespiary tasks show <task>
 - Opening a done or left-out task again unlinks its jobs, so that it starts over. With linked jobs,
   that takes the permission to steer, also for your own task.
 
+## Make an issue
+
+On an unlinked task, choose **Make an issue** or run `vespiary tasks make-issue <id>` in a
+terminal. You need permission to steer work in the project, a connected GitHub or GitLab account
+and [issue writes](issues.md#issue-writes) enabled. Review the repository and its visibility, the title and
+the full text before confirming. **Anyone can read an issue in a public repository.**
+
+Vespiary masks credentials and adds a hidden comment to identify the issue. It links the new
+issue to this task alone. If the reply is lost, repeat the action. Vespiary looks for that
+comment and leaves the task unlinked if it cannot tell whether the issue exists. You can also
+link the issue by its address using **Edit**.
+
 ## Tasks from issues
 
 **From issues** lists the open issues of a project's own repository, which you can search by words or
@@ -157,6 +169,7 @@ Landing works as for any other job. With [approval for each landing](merge-queue
 | Change or leave out your own unstarted task | Post requests              |
 | Mark a task assigned to you as done         | Post requests              |
 | List open issues and add one as a task      | Post requests              |
+| Make an issue                               | Steer                      |
 | Change, order, assign, close or reopen any  | Steer                      |
 | Start, link a job or unlink one             | Steer and change the queue |
 

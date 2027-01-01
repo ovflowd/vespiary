@@ -55,6 +55,11 @@ const install = async (
   home = '/srv/vespiary'
 ) => {
   const bin = await fakeBin(root, {
+    // The host's vespiary-agent may belong to the group that owns the fixture.
+    id: `case "$3" in
+vespiary-agent) echo 990 ;;
+*) echo 980 ${process.getgroups?.().join(' ') ?? ''} ;;
+esac`,
     getent: `case "$1 $2" in
 "passwd vespiary-agent") echo "$2:x:990:990::/nonexistent:/bin/false" ;;
 passwd*) echo "$2:x:${uid}:980::/srv/vespiary:/bin/sh" ;;
@@ -66,9 +71,12 @@ daemon-reload) ls "${units}" > "${root}/reloaded" ;;
 "is-active user@990.service") test -e "${root}/active" ;;
 esac`,
     crontab: 'echo "no crontab for vespiary-agent" >&2; exit 1',
-    // The install tries the folders whose mode keeps the agent user out, such
-    // as a private home above this checkout.
-    setpriv: `case "$*" in *" test -x "*) exit ${enters} ;; esac\n${setpriv}`,
+    // Only the fixture's folders are closed in this simulated installation.
+    setpriv: `case "$*" in
+*" test -x $FIXTURE_ROOT/"*) exit ${enters} ;;
+*" test -x "*) exit 0 ;;
+esac
+${setpriv}`,
     ...commands,
   });
   const { hints } = await installService({
@@ -76,7 +84,7 @@ esac`,
     user: 'vespiary',
     home,
     listen,
-    env: { PATH: `${bin}:/usr/bin:/bin` },
+    env: { PATH: `${bin}:/usr/bin:/bin`, FIXTURE_ROOT: root },
     resolvConf: join(etc, 'resolv.conf'),
   });
 

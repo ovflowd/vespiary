@@ -71,6 +71,7 @@ export const AUDIT_ACTIONS = new Map([
   ['task.update', 'Changed a task'],
   ['task.move', 'Moved a task'],
   ['task.start', 'Started a task'],
+  ['task.issue', 'Made an issue from a task'],
   ['task.link', 'Linked a job to a task'],
   ['task.unlink', 'Unlinked a job from a task'],
   ['ci.fix', 'Queued a CI fix'],
