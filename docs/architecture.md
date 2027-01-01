@@ -396,8 +396,12 @@ represent the conflicting versions. Cancelling stops the job until someone expli
 
 A finished job commits nothing while Git lists a file as unmerged, as after a conflicted
 cherry-pick, revert or stash, or while a rebase is unfinished. It fails with the reason and can
-run again in the same worktree. A pending merge is handled as above, and is committed once its
-conflicts are resolved.
+run again in the same worktree, where its agent can finish or abort the rebase. Nothing is staged
+for a target check while a rebase is unfinished. If the target has moved, so that neither `HEAD`
+nor the job's branch has it, Vespiary stops before comparing or merging it, even if all conflicts
+are staged. Copy any files you need and start a new job. Uncommitted work stays in the original
+checkout. [Never run Git yourself there](security.md#your-own-commands-where-jobs-write). A pending
+merge is handled as above, and is committed once its conflicts are resolved.
 
 A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
 online. Existing node pins and the rule after two connection losses take precedence. An attempt

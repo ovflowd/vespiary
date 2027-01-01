@@ -26,6 +26,12 @@ after(async () => {
 });
 const etc = join(root, 'etc');
 const units = join(etc, 'systemd', 'system');
+// The mocked accounts must own none of the fixture's folders.
+const owner = await stat(root);
+const [agentId, daemonGid] = [990, 980, 970, 960].filter(
+  id => id !== owner.uid && id !== owner.gid
+);
+const slice = `user-${agentId}.slice.d`;
 mock.module('../constants.mjs', {
   namedExports: { ...constants, ETC_DIR: etc, SYSTEM_UNIT_DIR: units },
 });
@@ -55,20 +61,28 @@ const install = async (
   home = '/srv/vespiary'
 ) => {
   const bin = await fakeBin(root, {
+    id: `case "$*" in
+"-G -- vespiary-agent") echo ${agentId} ;;
+"-G -- vespiary") echo ${daemonGid} ${process.getgroups?.().join(' ')} ;;
+*) exit 1 ;;
+esac`,
     getent: `case "$1 $2" in
-"passwd vespiary-agent") echo "$2:x:990:990::/nonexistent:/bin/false" ;;
-passwd*) echo "$2:x:${uid}:980::/srv/vespiary:/bin/sh" ;;
-*) echo "$2:x:980:" ;;
+"passwd vespiary-agent") echo "$2:x:${agentId}:${agentId}::/nonexistent:/bin/false" ;;
+passwd*) echo "$2:x:${uid}:${daemonGid}::/srv/vespiary:/bin/sh" ;;
+*) echo "$2:x:${daemonGid}:" ;;
 esac`,
     systemctl: `case "$*" in
 show*) echo loaded ;;
 daemon-reload) ls "${units}" > "${root}/reloaded" ;;
-"is-active user@990.service") test -e "${root}/active" ;;
+"is-active user@${agentId}.service") test -e "${root}/active" ;;
 esac`,
     crontab: 'echo "no crontab for vespiary-agent" >&2; exit 1',
-    // The install tries the folders whose mode keeps the agent user out, such
-    // as a private home above this checkout.
-    setpriv: `case "$*" in *" test -x "*) exit ${enters} ;; esac\n${setpriv}`,
+    // Only the fixture's private folder denies access, regardless of the host.
+    setpriv: `case "$*" in
+*" test -x "*/people) exit ${enters} ;;
+*" test -x "*) exit 0 ;;
+esac
+${setpriv}`,
     ...commands,
   });
   const { hints } = await installService({
@@ -99,18 +113,18 @@ describe('what the agent user starts outside its unit', () => {
 
   it("has the metadata addresses and the daemon's port closed on its slice before systemd reads the units", async () => {
     await install();
-    const text = await read('systemd/system/user-990.slice.d/vespiary.conf');
+    const text = await read(`systemd/system/${slice}/vespiary.conf`);
     assert.equal(text, `[Slice]\n${UNIT_METADATA_DENY}\nSocketBindDeny=7700\n`);
     const reloaded = await readFile(join(root, 'reloaded'), 'utf8');
-    assert.match(reloaded, /^user-990\.slice\.d$/m);
+    assert.ok(reloaded.split('\n').includes(slice));
   });
 
   it('is named when it already runs, since the line holds only from its next start', async () => {
-    const again = /systemctl restart user@990\.service/;
+    const again = new RegExp(`systemctl restart user@${agentId}\\.service`);
     const quiet = await install();
     assert.doesNotMatch(quiet.join('\n'), again);
 
-    await rm(join(units, 'user-990.slice.d'), { recursive: true });
+    await rm(join(units, slice), { recursive: true });
     await writeFile(join(root, 'active'), '');
     const running = await install();
     assert.match(running.join('\n'), again);
@@ -124,7 +138,7 @@ describe('what the agent user starts outside its unit', () => {
 
     // An older release's list was shorter.
     await writeFile(
-      join(units, 'user-990.slice.d', 'vespiary.conf'),
+      join(units, slice, 'vespiary.conf'),
       '[Slice]\nIPAddressDeny=169.254.0.0/16\n'
     );
     const changed = await install();
@@ -237,7 +251,7 @@ describe('what the agent user starts outside its unit', () => {
         // Docker for jobs runs on the slice, outside the unit of a job.
         for (const name of [
           'vespiary-agent@.service',
-          'user-990.slice.d/vespiary.conf',
+          `${slice}/vespiary.conf`,
         ]) {
           const text = await read(join('systemd/system', name));
           const rules = text.match(/^SocketBind.*$/gm);
