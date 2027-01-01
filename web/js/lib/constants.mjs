@@ -474,3 +474,6 @@ export const LOGIN_POLL_MS = 1000;
 
 /** Providers whose OAuth token accounts can mint a token through a sign-in. */
 export const TOKEN_SIGN_IN_PROVIDERS = ['claude'];
+
+/** The references a page looks up at once; as many as HTTP/1.1 would send. */
+export const REFERENCE_LOOKUPS = 6;

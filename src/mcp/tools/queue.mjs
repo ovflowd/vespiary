@@ -19,7 +19,7 @@ import { prioritySchema } from '#services/input-schemas.mjs';
 import { enqueueSchema } from '#services/queue/enqueue.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
-import { IDEMPOTENT_WRITE } from '../constants.mjs';
+import { IDEMPOTENT_WRITE, QUEUE_TOOL_PAGE } from '../constants.mjs';
 import { audit } from './audit.mjs';
 import {
   confirmIfPerson,
@@ -34,6 +34,7 @@ import {
   jobLine,
   jobSummary,
   projectNames,
+  queueText,
   unpushedLine,
 } from './job-view.mjs';
 import { authorizeEnqueue } from './queue-authorization.mjs';
@@ -65,24 +66,6 @@ const jobAction = async (call, verb, id) => {
   const job = await call.services.jobs.get(id);
 
   return `${verb} job ${job.id} (${job.state}), titled "${clip(job.title, 120)}"`;
-};
-
-/**
- * What `queue_list` says when no job is listed: that the queue is empty only
- * when nothing narrowed it.
- *
- * @param {{ state?: string[], project?: string, search?: string }} args - The
- * filters asked for
- * @returns {string} The text
- */
-const emptyQueueText = args => {
-  if (args.search) {
-    return `No jobs match the search "${args.search}".`;
-  }
-
-  return args.state || args.project
-    ? 'No jobs match these filters.'
-    : 'The queue is empty.';
 };
 
 const queueListInput = z.strictObject({
@@ -142,7 +125,8 @@ export const queueTools = [
     title: 'Queue',
     description:
       'The job queue in scheduling order (priority, then rank). Defaults to queued, leased, running and parked jobs; ' +
-      'pass state to see others (succeeded, failed, cancelled), and search to narrow by text. Pass next as after to continue.',
+      `pass state to see others (succeeded, failed, cancelled), and search to narrow by text. Lists ${QUEUE_TOOL_PAGE} jobs ` +
+      'unless limit says otherwise: pass next as after to continue.',
     access: 'read',
     input: queueListInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -162,7 +146,7 @@ export const queueTools = [
       const { jobs: listed, ...counts } = await call.services.queue.page({
         projectIds,
         after: args.after,
-        limit: args.limit,
+        limit: args.limit ?? QUEUE_TOOL_PAGE,
         state: args.state,
         project: args.project,
         q: args.search,
@@ -171,7 +155,7 @@ export const queueTools = [
       const names = await projectNames(call.services);
       const lines = jobs.map(job => jobLine(job, names));
 
-      return result(lines.join('\n') || emptyQueueText(args), {
+      return result(queueText(lines, counts, args), {
         ...counts,
         jobs: jobs.map(jobSummary),
       });

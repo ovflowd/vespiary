@@ -15,6 +15,11 @@ import { liveSnapshot, renderSnapshot } from './tools/snapshot.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
 /**
+ * @typedef {(handler: (uri: URL) => Promise<ReturnType<typeof resourceText>>) =>
+ * (uri: URL) => Promise<ReturnType<typeof resourceText>>} Counted
+ */
+
+/**
  * The roles people's own clients hold. They get the status and node
  * resources and the prompts; Vespiary's agents keep theirs as they were.
  */
@@ -43,9 +48,10 @@ const resourceText = (uri, mimeType, text) => ({
  * @param {McpServer} server - The MCP server
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
+ * @param {Counted} counted - Counts the calls of a read that takes much
  * @returns {void}
  */
-const registerPeopleResources = (server, ctx, auth) => {
+const registerPeopleResources = (server, ctx, auth, counted) => {
   server.registerResource(
     'status',
     RESOURCES.status,
@@ -56,7 +62,7 @@ const registerPeopleResources = (server, ctx, auth) => {
         'approvals, open requests, usage today and node health (what get_live_status returns)',
       mimeType: 'text/markdown',
     },
-    async uri => {
+    counted(async uri => {
       const call = {
         ctx,
         services: ctx.services,
@@ -74,7 +80,7 @@ const registerPeopleResources = (server, ctx, auth) => {
         'text/markdown',
         renderSnapshot(snapshot, names)
       );
-    }
+    })
   );
 
   server.registerResource(
@@ -103,9 +109,10 @@ const registerPeopleResources = (server, ctx, auth) => {
  * @param {McpServer} server - The MCP server
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
+ * @param {Counted} counted - Counts the calls of a read that takes much
  * @returns {void}
  */
-export const registerResources = (server, ctx, auth) => {
+export const registerResources = (server, ctx, auth, counted) => {
   if (auth.role === 'runner') {
     return;
   }
@@ -144,7 +151,7 @@ export const registerResources = (server, ctx, auth) => {
         'Queued, leased, running and parked jobs in scheduling order (JSON, without prompts)',
       mimeType: 'application/json',
     },
-    async uri => {
+    counted(async uri => {
       const projectIds = await readScope(ctx.services, auth);
       const listed = await ctx.services.queue.list({ projectIds });
       const jobs = await withVisibleParents(ctx.services, auth, listed);
@@ -154,10 +161,10 @@ export const registerResources = (server, ctx, auth) => {
         'application/json',
         JSON.stringify({ jobs: jobs.map(jobSummary) })
       );
-    }
+    })
   );
 
   if (PEOPLE_ROLES.includes(auth.role)) {
-    registerPeopleResources(server, ctx, auth);
+    registerPeopleResources(server, ctx, auth, counted);
   }
 };

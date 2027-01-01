@@ -21,6 +21,7 @@ import {
   SAFE_METHODS,
 } from './constants.mjs';
 import { toErrorResponse } from './errors.mjs';
+import { registerInProgress } from './in-progress.mjs';
 
 /**
  * @import {
@@ -157,7 +158,8 @@ const registerCallerCheck = (app, services) => {
 
 /**
  * Registers the hooks every request goes through: who is calling, the
- * same-origin check for dashboard sessions, the check that a change's caller
+ * same-origin check for dashboard sessions, the cap on what a caller has under
+ * way, the check that a change's caller
  * still has that access once the body is read, and the access log.
  *
  * @param {FastifyInstance} app - The Fastify instance
@@ -221,6 +223,8 @@ export const registerRequestHooks = (app, services) => {
     }
   });
 
+  // Before the caller check, which reads the database.
+  registerInProgress(app);
   registerCallerCheck(app, services);
 
   app.addHook('onResponse', async (request, reply) => {

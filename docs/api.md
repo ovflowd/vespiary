@@ -158,8 +158,11 @@ status of the code: `E_INVALID` 400, `E_UNAUTHENTICATED` 401, `E_FORBIDDEN` and 
 which says in `Retry-After` when to ask again. A body or query that fails its schema is an
 `E_INVALID` with the issues in `details`.
 
-**Limits.** TCP clients may make 600 requests a minute per address. The socket has no limit. A JSON
-body may be up to 1 MiB.
+**Limits.** TCP clients may make 600 requests a minute per address. A person, or a token of no
+person, may also have 32 requests under way at once, over REST and MCP together, where an answer not
+read yet and work still going on count, and 32 event streams open besides them. One more of either
+gets `E_RATE_LIMITED` with `Retry-After`. Nodes are left out, chat uploads have a cap of their own on
+waiting files, and the socket has none of these limits. A JSON body may be up to 1 MiB.
 
 **Events.** `GET /api/v1/events` is a server-sent event stream: it replays the stored events after
 `since` (or the `Last-Event-ID` a reconnecting client sends), then streams new ones. Events carry

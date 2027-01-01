@@ -68,6 +68,19 @@ export const PUBLIC_BODY_LIMIT = 64 * 1024;
 
 export const RATE_LIMIT = { max: 600, timeWindow: '1 minute' };
 
+/**
+ * The requests of one person or token that may be under way at once: answers
+ * not sent yet, and work that still goes on. An answer can take megabytes, and
+ * the rate limit counts requests, not their size.
+ */
+export const MAX_IN_PROGRESS = 32;
+
+/**
+ * The event streams one person or token may hold open over TCP. A stream nobody
+ * reads keeps what was written to it: a whole tail of a log takes megabytes.
+ */
+export const MAX_OPEN_STREAMS = 32;
+
 export const SSE_KEEPALIVE_MS = 15_000;
 
 /** Where a dashboard page opens the one socket its live streams share. */

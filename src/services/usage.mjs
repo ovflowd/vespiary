@@ -10,7 +10,13 @@ import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
 
-import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
+import {
+  ACTIVE_STATES,
+  USAGE_AT_MAX,
+  USAGE_COST_MAX_USD,
+  USAGE_GROUPS,
+  USAGE_TOKENS_MAX,
+} from './constants.mjs';
 import { defaultRuns, noteDefaultRun } from './default-models.mjs';
 import { fixUsage } from './fix-usage.mjs';
 import { jobInProjects } from './job-search.mjs';
@@ -29,7 +35,14 @@ import { acceptUsage } from './usage-lease.mjs';
  * } from './types.d.ts'
  */
 
-const tokens = z.number().int().min(0).default(0);
+// Cut, not refused: a refusal would keep a node sending the same report, or
+// drop the others of its batch.
+const tokens = z
+  .number()
+  .int()
+  .min(0)
+  .default(0)
+  .transform(count => Math.min(count, USAGE_TOKENS_MAX));
 
 const usageFields = {
   fix: fixUsage.optional(),
@@ -39,7 +52,12 @@ const usageFields = {
   cacheReadTokens: tokens,
   cacheWriteTokens: tokens,
   reasoningTokens: tokens,
-  costUsd: z.number().min(0).nullable().optional(),
+  costUsd: z
+    .number()
+    .min(0)
+    .transform(cost => Math.min(cost, USAGE_COST_MAX_USD))
+    .nullable()
+    .optional(),
 };
 
 export const usageSchema = z.strictObject({
@@ -121,17 +139,33 @@ const PRICED_USAGE = `WITH prices(model_id, prompt, completion, cache_read, cach
   LEFT JOIN used ON u.model = used.model_id
 )`;
 
-// Stored output includes reasoning across all adapters and historical rows.
-// Expose disjoint categories so callers can add them without double counting.
-const SUMS = `SUM(input_tokens) AS input_tokens,
-  SUM(CASE WHEN output_tokens > reasoning_tokens THEN output_tokens - reasoning_tokens ELSE 0 END) AS output_tokens,
-  SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens,
-  SUM(reasoning_tokens) AS reasoning_tokens, COUNT(*) AS records,
-  SUM(cost_usd) FILTER (WHERE included = 0) AS cost_usd,
+/**
+ * The sums of the priced rows. A sum of counts may pass what an integer holds:
+ * SQLite's SUM fails there, where TOTAL goes on in fractions, and postgres
+ * widens its own SUM. A cost is cut again here, for rows stored before reports
+ * were bounded.
+ *
+ * @param {ServiceDeps['store']} store - Whose SQL it is
+ * @returns {{ sum: string, sums: string }} The aggregate, and the columns
+ */
+const sumsOf = ({ driver }) => {
+  const sum = driver === 'sqlite' ? 'TOTAL' : 'SUM';
+  const cost = `CASE WHEN cost_usd > ${USAGE_COST_MAX_USD} THEN ${USAGE_COST_MAX_USD} ELSE cost_usd END`;
+
+  // Stored output includes reasoning across all adapters and historical rows.
+  // Expose disjoint categories so callers can add them without double counting.
+  const sums = `${sum}(input_tokens) AS input_tokens,
+  ${sum}(CASE WHEN output_tokens > reasoning_tokens THEN output_tokens - reasoning_tokens ELSE 0 END) AS output_tokens,
+  ${sum}(cache_read_tokens) AS cache_read_tokens, ${sum}(cache_write_tokens) AS cache_write_tokens,
+  ${sum}(reasoning_tokens) AS reasoning_tokens, COUNT(*) AS records,
+  SUM(${cost}) FILTER (WHERE included = 0) AS cost_usd,
   COUNT(cost_usd) FILTER (WHERE included = 0) AS reported_records,
   SUM(included) AS subscription_records,
   CASE WHEN COUNT(price) FILTER (WHERE included = 1) = SUM(included)
     THEN SUM(estimate) FILTER (WHERE included = 1) END AS estimated_cost_usd`;
+
+  return { sum, sums };
+};
 
 /**
  * Maps a row of sums.
@@ -175,15 +209,27 @@ const groupKey = (by, value) => {
 };
 
 /**
+ * The first moment too far ahead to be recent. Reports are no longer dated in
+ * the future, but rows stored before may be. It stands still for a day, so that
+ * the same question stays the same query.
+ *
+ * @param {ServiceDeps['clock']} clock - The time now
+ * @returns {number} The moment
+ */
+const farAhead = clock => (Math.floor(clock.now() / DAY_MS) + 2) * DAY_MS;
+
+/**
  * The WHERE clause of a usage query.
  *
  * @param {UsageQuery} query - The time window, job and projects
+ * @param {ServiceDeps['clock']} clock - The time now
  * @returns {{ where: string, params: SqlValue[] }}
  * The clause and its parameters
  */
-const usageWhere = query =>
+const usageWhere = (query, clock) =>
   whereClause([
     ['at >= ?', query.since ?? 0],
+    query.since !== undefined && ['at < ?', farAhead(clock)],
     query.until !== undefined && ['at < ?', query.until],
     query.jobId && ['job_id = ?', query.jobId],
     jobInProjects('job_id', query.projectIds),
@@ -252,6 +298,11 @@ const record = async (deps, input) => {
  */
 const recordFromSatellite = (deps, input, nodeId) => {
   const data = { ...input, nodeId };
+  // A node's clock may be ahead. No date is added where there is none: the
+  // receipt of a final report is made from what was sent.
+  if (data.at !== undefined) {
+    data.at = Math.max(0, Math.min(data.at, deps.clock.now()));
+  }
   if (!input.jobId || input.snapshot) {
     return record(deps, data);
   }
@@ -349,18 +400,19 @@ const insert = async ({ store, clock, nodeId }, data) => {
  * provider), the time window and job
  * @returns {Promise<UsageTotals[]>} The totals, by group
  */
-const summary = async ({ store }, query = {}) => {
+const summary = async ({ store, clock }, query = {}) => {
   const by = query.by ?? 'provider';
 
   if (!USAGE_GROUPS.includes(by)) {
     throw invalid(`usage can be grouped by ${USAGE_GROUPS.join(', ')}`);
   }
 
-  const { where, params } = usageWhere(query);
+  const { where, params } = usageWhere(query, clock);
+  const { sum, sums } = sumsOf(store);
   if (by === 'fix') {
     const rows = await store.all(
       `${PRICED_USAGE}, scoped AS (SELECT * FROM priced ${where})
-       SELECT p.name,fix_target,COUNT(fix_passed) AS attempts,SUM(fix_passed) AS passed,SUM(fix_ms) AS duration_ms,${SUMS}
+       SELECT p.name,fix_target,COUNT(fix_passed) AS attempts,SUM(fix_passed) AS passed,${sum}(fix_ms) AS duration_ms,${sums}
        FROM scoped JOIN jobs j ON j.id=scoped.job_id JOIN projects p ON p.id=j.project_id
        WHERE fix_target IS NOT NULL GROUP BY p.name,fix_target ORDER BY p.name,fix_target`,
       params
@@ -376,11 +428,17 @@ const summary = async ({ store }, query = {}) => {
   // is built here, not in SQL.
   const key = by === 'day' ? `(at / ${DAY_MS})` : GROUP_COLUMNS[by];
   const rows = await store.all(
-    `${PRICED_USAGE} SELECT ${key} AS k, ${SUMS} FROM priced ${where} GROUP BY ${key} ORDER BY ${key}`,
+    `${PRICED_USAGE} SELECT ${key} AS k, ${sums} FROM priced ${where} GROUP BY ${key} ORDER BY ${key}`,
     params
   );
 
-  return rows.map(row => toTotals(row, groupKey(by, row.k)));
+  // A row stored before dates were bounded may name no day at all.
+  const dated =
+    by === 'day'
+      ? rows.filter(row => Number(row.k) * DAY_MS <= USAGE_AT_MAX)
+      : rows;
+
+  return dated.map(row => toTotals(row, groupKey(by, row.k)));
 };
 
 /**
@@ -390,10 +448,11 @@ const summary = async ({ store }, query = {}) => {
  * @param {UsageQuery} [query] - The time window and job
  * @returns {Promise<UsageTotals>} The totals
  */
-const totals = async ({ store }, query = {}) => {
-  const { where, params } = usageWhere(query);
+const totals = async ({ store, clock }, query = {}) => {
+  const { where, params } = usageWhere(query, clock);
+  const { sums } = sumsOf(store);
   const row = await store.get(
-    `${PRICED_USAGE} SELECT ${SUMS} FROM priced ${where}`,
+    `${PRICED_USAGE} SELECT ${sums} FROM priced ${where}`,
     params
   );
 
@@ -408,7 +467,7 @@ const totals = async ({ store }, query = {}) => {
  * @returns {Promise<{ nodeId: string, provider: string, model: string, at: number }[]>}
  * The latest use of each model per node
  */
-const lastUsed = async ({ store }, providers) => {
+const lastUsed = async ({ store, clock }, providers) => {
   if (providers.length === 0) {
     return [];
   }
@@ -416,8 +475,9 @@ const lastUsed = async ({ store }, providers) => {
   const rows = await store.all(
     `SELECT node_id, provider, model, MAX(at) AS at FROM usage
      WHERE provider IN (${providers.map(() => '?').join(', ')}) AND model IS NOT NULL
+       AND at < ?
      GROUP BY node_id, provider, model`,
-    providers
+    [...providers, farAhead(clock)]
   );
 
   return rows.map(row => ({

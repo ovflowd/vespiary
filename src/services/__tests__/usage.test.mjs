@@ -166,6 +166,7 @@ for (const driver of DRIVERS) {
 
     it('records and summarizes by provider, model and UTC day', async () => {
       const day0 = Date.UTC(2026, 5, 1, 23, 0);
+      t.clock.set(Date.UTC(2026, 5, 3));
       await t.services.usage.record({
         provider: 'codex',
         model: 'm1',
@@ -237,6 +238,59 @@ for (const driver of DRIVERS) {
           code: 'E_INVALID',
         }
       );
+    });
+
+    it('still sums rows that are larger than any report may be', async () => {
+      const project = await createProject(t.services);
+      const job = await t.services.queue.enqueue(
+        { project: project.id, title: 'fix', prompt: 'edit' },
+        { by: 'test' }
+      );
+      const base = {
+        provider: 'codex',
+        model: 'm1',
+        role: /** @type {const} */ ('swarm'),
+      };
+      for (let index = 0; index < 100; index++) {
+        await t.services.usage.record({
+          ...base,
+          jobId: job.id,
+          key: `old${index}`,
+          fix: { target: 'claude:other', ms: 1 },
+          at: 2,
+        });
+      }
+      // As stored before reports were bounded.
+      const huge = Number.MAX_SAFE_INTEGER;
+      await t.store.run(
+        `UPDATE usage SET input_tokens = ?, output_tokens = ?,
+           cache_read_tokens = ?, cache_write_tokens = ?, reasoning_tokens = ?,
+           cost_usd = ?, fix_ms = ?
+         WHERE at = 2`,
+        [huge, huge, huge, huge, huge, 1e308, huge]
+      );
+      await t.services.usage.record({ ...base, key: 'undated' });
+      await t.store.run("UPDATE usage SET at = ? WHERE id LIKE '%undated'", [
+        huge,
+      ]);
+
+      const totals = await t.services.usage.totals();
+      assert.equal(totals.records, 101);
+      assert.ok(totals.inputTokens > 9e17);
+      assert.equal(totals.costUsd, 100 * 1e6);
+      const byDay = await t.services.usage.summary({ by: 'day' });
+      assert.deepEqual(
+        byDay.map(row => row.key),
+        ['1970-01-01']
+      );
+      const fixes = await t.services.usage.summary({ by: 'fix' });
+      assert.equal(fixes[0]?.records, 100);
+      const used = await t.services.usage.lastUsed(['codex']);
+      assert.equal(used[0]?.at, 2);
+      const recent = await t.services.usage.totals({ since: 1 });
+      assert.equal(recent.records, 100);
+      const byProvider = await t.services.usage.summary({ since: 1 });
+      assert.equal(byProvider[0]?.records, 100);
     });
 
     it('replaces interim model rows while preserving other attempts', async () => {

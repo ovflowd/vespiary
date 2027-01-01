@@ -195,6 +195,13 @@ export const AUTH_KINDS = /** @type {const} */ ([
   'cli_login',
 ]);
 
+/** No run comes near these: a record that says more is broken or made up. */
+export const USAGE_TOKENS_MAX = 1e12;
+export const USAGE_COST_MAX_USD = 1e6;
+
+/** The last moment a `Date` holds. */
+export const USAGE_AT_MAX = 8.64e15;
+
 export const USAGE_GROUPS = /** @type {const} */ ([
   'provider',
   'account',

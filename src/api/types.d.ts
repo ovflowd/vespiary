@@ -22,11 +22,21 @@ declare module 'fastify' {
      * the address, or `cookie`, nothing more.
      */
     sessionProof?: 'view' | 'cookie';
+    /**
+     * For the cap on requests in progress: how many a body holds, and whether
+     * the route counts its work itself (`src/api/in-progress.mjs`).
+     */
+    inProgress?: { weigh?: (body: unknown) => number; ownWork?: boolean };
   }
 
   interface FastifyRequest {
     auth: Auth | null;
     isSocket: boolean;
+    /**
+     * Counts a request whose answer stays open as a stream of its caller, which
+     * throws `E_RATE_LIMITED` when the caller has its most.
+     */
+    countAsStream?: () => void;
   }
 
   interface FastifyInstance {
@@ -34,7 +44,21 @@ declare module 'fastify' {
     upgrades: Map<string, UpgradeHandler>;
     /** Lets one other machine in, over a unix socket of its own. */
     openEntrance(path: string, name: string): Promise<Entrance>;
+    /** What each caller has under way. */
+    inProgress: InProgress;
   }
+}
+
+/** The counts of requests in progress, per caller. */
+export interface InProgress {
+  /** Whether a caller has room for more. */
+  fits(key: string, add: number): boolean;
+  /** Counts answers to come, until the function returned is called. */
+  answer(key: string, add: number): () => void;
+  /** Counts work under way, until the function returned is called. */
+  work(key: string, add?: number): () => void;
+  /** Counts an event stream, or nothing when the caller has its most. */
+  stream(key: string): (() => void) | undefined;
 }
 
 /** Where one other machine gets in. */

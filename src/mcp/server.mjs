@@ -201,17 +201,45 @@ const elicitFor = (server, extra) => {
 };
 
 /**
+ * Counts a handler's calls while they run.
+ *
+ * @template {any[]} Args
+ * @template Result
+ * @param {() => () => void} work - Starts a count, and returns what ends it
+ * @param {(...args: Args) => Promise<Result>} handler - The handler
+ * @returns {(...args: Args) => Promise<Result>} The handler, counted
+ */
+const countedBy =
+  (work, handler) =>
+  async (...args) => {
+    const done = work();
+
+    try {
+      const result = await handler(...args);
+
+      return result;
+    } finally {
+      done();
+    }
+  };
+
+/**
  * A fresh MCP server holding only the tools, resources and prompts the
  * caller's role may use: filtering at registration keeps forbidden tools out
  * of `tools/list` and makes calling them fail as unknown.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
- * @param {McpClient | null} [client] - The client, when known before
- * `initialize` (its user agent)
+ * @param {{ client?: McpClient | null, work?: () => () => void }} [options]
+ * - The client, when known before `initialize` (its user agent), and how its
+ * running calls are counted
  * @returns {McpServer} The server
  */
-export const buildMcpServer = (ctx, auth, client = null) => {
+export const buildMcpServer = (
+  ctx,
+  auth,
+  { client = null, work = () => () => {} } = {}
+) => {
   const role = /** @type {Exclude<Role, 'node'>} */ (auth.role);
   const server = new McpServer(
     { name: 'vespiary', title: 'Vespiary', version: VERSION },
@@ -234,7 +262,7 @@ export const buildMcpServer = (ctx, auth, client = null) => {
         inputSchema: view.input,
         annotations: tool.annotations,
       },
-      (/** @type {any} */ args, extra) =>
+      countedBy(work, (/** @type {any} */ args, /** @type {any} */ extra) =>
         runTool(
           tool,
           {
@@ -253,10 +281,11 @@ export const buildMcpServer = (ctx, auth, client = null) => {
           },
           args
         )
+      )
     );
   }
 
-  registerResources(server, ctx, auth);
+  registerResources(server, ctx, auth, handler => countedBy(work, handler));
   registerPrompts(server, role);
 
   return server;
