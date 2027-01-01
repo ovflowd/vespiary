@@ -125,7 +125,7 @@ function agentReviews(list) {
  * @returns {Markup} The installed-view shortcuts and CLI commands
  */
 function InstalledActions() {
-  return html`<div class="row end control-row" data-size="medium">
+  return html`<div class="row end control-row top-actions" data-size="medium">
     <${CliCommands}
       commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
     />

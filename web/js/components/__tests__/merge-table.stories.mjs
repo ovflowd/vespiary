@@ -208,8 +208,8 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
     new Set(buttons.map(button => button.getBoundingClientRect().left)).size
   ).toBe(1);
   const approve = canvas.getByRole('button', { name: /^Approve Land/ });
-  await expect(approve).toHaveTextContent('Approve Land');
-  await expect(approve).toHaveClass('primary');
+  await expect(approve).toHaveTextContent('');
+  await expect(approve).toHaveClass('icon', 'primary');
   const name = 'See the change on GitHub';
   await expect(
     canvas.getByRole('link', { name: 'View on GitHub' })

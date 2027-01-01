@@ -4,6 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { CliCommands } from '../cli-commands.mjs';
 import { SelectField } from '../fields/select-field.mjs';
 import { FilterChips } from '../filter-chips.mjs';
+import { Icon } from '../icons.mjs';
 import { FilterBar } from '../list-controls.mjs';
 import { Badge } from '../ui/badge.mjs';
 import { PageHeader } from '../ui/page-header.mjs';
@@ -135,6 +136,23 @@ export const OneHeight = {
       await expect(refresh.top).toBeLessThan(text.bottom);
       await expect(refresh.bottom).toBeGreaterThan(title.top);
       await expect(refresh.left).toBeGreaterThan(text.left);
+    }
+  },
+};
+
+/** An icon button does not make the top of a page taller, also for a finger.
+ * @type {StoryObj<typeof PageHeader>} */
+export const WithIconButton = {
+  render: () =>
+    html`<${PageHeader} title="Requests">
+      <button type="button" class="primary">Message the orchestrator</button>
+      <button type="button" class="icon" aria-label="More">
+        <${Icon} name="more" />
+      </button>
+    <//>`,
+  play: async ({ canvas }) => {
+    for (const button of canvas.getAllByRole('button')) {
+      await expect(button.getBoundingClientRect().height).toBeCloseTo(38.4, 1);
     }
   },
 };

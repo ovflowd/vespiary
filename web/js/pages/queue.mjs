@@ -434,7 +434,7 @@ export const QueuePage = () => {
             projects=${projectList}
             selection=${selection}
           >
-            <div class="row end control-row" data-size="medium">
+            <div class="row end control-row top-actions" data-size="medium">
               ${query.view === 'active' && html`<${ClearQueueAction} ...${actions} />`}
               <${ActionButton}
                 class="primary"

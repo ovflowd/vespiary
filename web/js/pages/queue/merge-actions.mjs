@@ -85,7 +85,7 @@ const commander =
   ) => {
     const primary = action === 'approve';
     return html`<${RowAction}
-      labelled=${labelled || primary || (action === 'fix' && isReviewRefusal(e.reason))}
+      labelled=${labelled || (action === 'fix' && isReviewRefusal(e.reason))}
       primary=${primary}
       opensDialog=${primary}
       label=${labelled ? label : `${label} ${mergeEntryName(e)}`}
