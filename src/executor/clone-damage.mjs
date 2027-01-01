@@ -264,3 +264,66 @@ export const scanClone = (gitDir, found, deep = false) =>
       await looseRefs(root, 'refs', { prefix: 'refs', found });
     }
   });
+
+/**
+ * @param {string} path - A pack or its index
+ * @param {number} from - Where to read, counted back from the end
+ * @param {number} bytes - How much
+ * @returns {Promise<Buffer | null>} It, shorter than asked for a file that is
+ * cut off, or null without such a file
+ */
+const tail = async (path, from, bytes) => {
+  let opened;
+  try {
+    opened = await openNoFollow(path, 'file');
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'EACCES') {
+      return null;
+    }
+    throw error;
+  }
+  if (!opened) {
+    return null;
+  }
+  await using handle = opened.handle;
+  if (opened.size < from) {
+    return Buffer.alloc(0);
+  }
+  const read = Buffer.alloc(bytes);
+  await handle.read(read, 0, bytes, opened.size - from);
+
+  return read;
+};
+
+/**
+ * @param {string} dir - The pack folder, which is open
+ * @param {Dirent[]} files - What is in it
+ * @returns {Promise<void>} Once every pack is compared
+ * @throws {Error} What Git would say of one that does not match
+ */
+const matching = async (dir, files) => {
+  for (const { name } of files) {
+    const [, stem, sum, kind] = PACKED.exec(name) ?? [];
+    if (kind !== 'idx') {
+      continue;
+    }
+    const bytes = sum.length / 2;
+    // A pack ends in its checksum, which its index repeats before its own.
+    const noted = await tail(join(dir, name), bytes * 2, bytes);
+    const held = await tail(join(dir, `${stem}.pack`), bytes, bytes);
+    if (noted && held && !held.equals(noted)) {
+      throw new Error(`packfile ${stem}.pack does not match index`);
+    }
+  }
+};
+
+/**
+ * A pack that was cut off can stay unread until something needs an object in
+ * it, in an agent's sandbox too: older versions of Git finish a fetch without.
+ * This costs two short reads for each pack.
+ *
+ * @param {string} gitDir - The Git folder of a clone
+ * @returns {Promise<void>} Once every pack matches its index
+ */
+export const assertPacksMatch = gitDir =>
+  inFolder(gitDir, 'objects', objects => inFolder(objects, 'pack', matching));

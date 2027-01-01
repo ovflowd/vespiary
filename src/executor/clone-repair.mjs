@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { openNoFollow } from '#core/file-entry.mjs';
 import { visibleText } from '#web/lib/visible-text.mjs';
 
-import { isDamage, scanClone } from './clone-damage.mjs';
+import { assertPacksMatch, isDamage, scanClone } from './clone-damage.mjs';
 import { HARDENED_GIT, OFFLINE_GIT, OWN_GIT } from './constants.mjs';
 import { DamagedCloneError } from './errors.mjs';
 import { fetchBranches } from './origin-fetch.mjs';
@@ -29,6 +29,8 @@ const LOGGED = /^[0-9a-f]+ ([0-9a-f]{40}|[0-9a-f]{64}) /;
 /** What keeps a damaged file from being moved. */
 const BLOCKED = new Set(['EACCES', 'EPERM']);
 const NAMED_MAX = 5;
+/** Far more than one line of a ref's log. */
+const LOG_TAIL_BYTES = 64 * 1024;
 
 /** @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
@@ -69,7 +71,10 @@ const lastLogged = async (gitDir, ref) => {
     return;
   }
   await using handle = opened.handle;
-  const text = await handle.readFile('latin1');
+  // Jobs can write the log, so only its end is read.
+  const tail = Buffer.alloc(Math.min(opened.size, LOG_TAIL_BYTES));
+  await handle.read(tail, 0, tail.length, opened.size - tail.length);
+  const text = tail.toString('latin1');
 
   return LOGGED.exec(text.trimEnd().split('\n').at(-1) ?? '')?.[1];
 };
@@ -190,8 +195,10 @@ const givenUp = async (context, { project }, error) => {
  */
 export const withSoundClone = async (context, clone, work) => {
   const { project, auth } = clone;
+  const gitDir = join(context.paths.repo(project.name), '.git');
   let repair;
   try {
+    await assertPacksMatch(gitDir);
     const result = await work();
     await context.cloneState({ project, state: 'sound' });
     return result;
@@ -207,6 +214,8 @@ export const withSoundClone = async (context, clone, work) => {
   try {
     const repoDir = context.paths.repo(project.name);
     repair = await repairClone(context, repoDir, auth);
+    // A pack that still does not match would start a repair at every use.
+    await assertPacksMatch(gitDir);
     const result = await work();
     return result;
   } catch (error) {

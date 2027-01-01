@@ -19,10 +19,12 @@ const OPEN_SETTINGS = [
   'instance.issueBase',
   'messaging.progress',
   'messaging.notifications',
-  'messaging.approvals',
+  // Not where an approval may be given: an owner keeps kinds out of chats.
+  'messaging.approvals.timeoutSec',
+  'messaging.approvals.reactions',
   'messaging.attachments',
   'messaging.rateLimit',
-  'messaging.web',
+  'messaging.web.enabled',
   'orchestrator.provider',
   'orchestrator.fallbacks',
   'orchestrator.effort',
@@ -76,8 +78,9 @@ const OPEN_SETTINGS = [
  * something, lets more of it run, or answers for a person.
  */
 const SWITCHES = new Set([
-  'messaging.approvals',
-  'messaging.web',
+  'messaging.approvals.timeoutSec',
+  'messaging.approvals.reactions',
+  'messaging.web.enabled',
   'orchestrator.enabled',
   'orchestrator.instances',
   'providers.*.enabled',

@@ -133,10 +133,11 @@ const noteRestore = async (db, options, fromBackup) => {
  *
  * @param {Store} db - The restored database
  * @param {CurrentState | null} known - What is in use
- * @param {boolean} inPerson - Whether it was asked for on the dashboard
+ * @param {boolean} ownersStay - Whether the owners in use stay whatever the
+ * backup holds
  * @returns {Promise<Pick<RestoreResult, 'access' | 'rights'>>} What ended
  */
-const takeAccess = async (db, known, inPerson) => {
+const takeAccess = async (db, known, ownersStay) => {
   const access = await endAccess(db);
 
   if (!known) {
@@ -144,7 +145,7 @@ const takeAccess = async (db, known, inPerson) => {
   }
 
   // A backup of somebody else must not lock them out, or let its own in.
-  if (inPerson) {
+  if (ownersStay) {
     await keepOwners(db, known.owners);
   }
 
@@ -215,7 +216,8 @@ const settle = async (node, db, { known, damaged, fresh, options }) => {
   let ended = { access: null, rights: null };
 
   if (!options.keepAccess) {
-    ended = await takeAccess(db, known, Boolean(options.dashboard));
+    // In use, the owners stay also where the backup has none of its people.
+    ended = await takeAccess(db, known, Boolean(options.dashboard) || !empty);
   }
 
   const running = await keepRunning(db, known, {

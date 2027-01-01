@@ -7,6 +7,9 @@ import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 
+/** The records whose secret signs in or signs as somebody. */
+const GIT_OWNERS = new Set(['git_accounts', 'git_profiles']);
+
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -70,11 +73,28 @@ const stores = (_ctx, request) => {
 const rotates = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const secret = await ctx.services.secrets.get(id);
+  const users = await ctx.services.secrets.usersOf(id);
+  // A Git account's token or a signing key speaks in somebody's name.
+  const speaks = users.some(({ table }) => GIT_OWNERS.has(table));
 
   return {
-    line: 'commands',
+    line: speaks ? 'waysIn' : 'commands',
     sentence: `Replace the secret ${quoted(secret.label || id)}`,
   };
+};
+
+/**
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} Removing a Git account's token or
+ * a signing key, which only its person or an owner may; nothing for another
+ */
+const removes = async (ctx, request) => {
+  const action = await rotates(ctx, request);
+
+  return action.line === 'waysIn'
+    ? { ...action, sentence: action.sentence.replace('Replace', 'Delete') }
+    : null;
 };
 
 /**
@@ -153,13 +173,14 @@ const ROUTES = [
     method: 'PUT',
     url: '/secrets/:id',
     preHandler: admin,
-    sensitive: { lines: ['commands'], action: rotates },
+    sensitive: { lines: ['commands', 'waysIn'], action: rotates },
     handler: rotateSecret,
   },
   {
     method: 'DELETE',
     url: '/secrets/:id',
     preHandler: admin,
+    sensitive: { lines: ['waysIn'], action: removes },
     handler: deleteSecret,
   },
 ];

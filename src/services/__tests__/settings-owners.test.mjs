@@ -81,6 +81,8 @@ describe('settings for owners', () => {
       .map(path => path.join('.'));
     assert.deepEqual(found.toSorted(), [
       'instance.publicUrl',
+      'messaging.approvals.inDm',
+      'messaging.approvals.inDmKinds',
       // Compared by channel when it is a list, below.
       'messaging.channels',
       'messaging.voice.openai.apiKey',
@@ -89,6 +91,7 @@ describe('settings for owners', () => {
       'messaging.voice.transcriber',
       'messaging.voice.whisperCpp.binary',
       'messaging.voice.whisperCpp.model',
+      'messaging.web.retentionDays',
       'orchestrator.promptAppend',
       'swarm.defaultMode',
       'swarm.mergeQueue.repair.models',
@@ -279,8 +282,6 @@ const OPEN = [
   'landing.countOwnApprovals',
   'landing.minApprovals',
   'landing.orchestratorApproves',
-  'messaging.approvals.inDm',
-  'messaging.approvals.inDmKinds',
   'messaging.approvals.reactions',
   'messaging.approvals.timeoutSec',
   'messaging.attachments.maxBytes',
@@ -289,7 +290,6 @@ const OPEN = [
   'messaging.progress.level',
   'messaging.rateLimit.perHour',
   'messaging.web.enabled',
-  'messaging.web.retentionDays',
   'orchestrator.account',
   'orchestrator.accountFailover',
   'orchestrator.console.defaultSize.columns',

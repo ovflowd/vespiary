@@ -541,6 +541,7 @@ const seed = async () => {
     profile: profile.id,
     signing: signing.id,
     secret: secret.id,
+    gitSecret: String(account.secretRef).replace(/^secret:/, ''),
     pool: pool.id,
     server: server.ref,
     gate: gate.ref,
@@ -1008,6 +1009,12 @@ const cases = () => [
     body: { value: 'y' },
     sentence: 'Replace the secret “npm”',
     token: true,
+  },
+  {
+    // Only a Git account's or profile's secret asks: it speaks for somebody.
+    route: 'DELETE /api/v1/secrets/:id',
+    path: `/secrets/${ids.gitSecret}`,
+    sentence: /^Delete the secret “/,
   },
   {
     route: 'POST /api/v1/projects',

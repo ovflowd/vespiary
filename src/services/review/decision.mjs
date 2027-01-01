@@ -85,7 +85,7 @@ export async function verifyFix(ctx) {
   if (
     gap &&
     (!selfExtends(ctx.policy) ||
-      /^\s*(?:[-*]\s+)?B\d+\b\W*disputed/im.test(text))
+      /^[^\S\r\n]*(?:[-*][^\S\r\n]+)?B\d+\b[^\w\r\n]*disputed/im.test(text))
   ) {
     return escalate(ctx, gap);
   }

@@ -648,7 +648,10 @@ it. So a restore ends access and holds work, and says what it did:
   [start](../runners.md) those you still want.
 - **An update of the cluster that was under way is cancelled.**
 - **People and passkeys removed since stay removed,** and people keep the rights they have now, with
-  the passkeys as they are now. Passkeys registered since still sign in.
+  the passkeys as they are now. Passkeys registered since still sign in. That holds also where the
+  backup has nobody who is there now: the owners in use stay, and the backup's people get no rights.
+  Only an installation with no job, no stored credential and nobody but the owner it was set up with
+  takes the backup's people as they were.
 - **Review loops are paused,** every open request waits for you, whoever it waited for, and no
   reply of then is sent to a chat. The orchestrator takes none of them back. No owner can read a
   private chat among them, so its sender has to write again. No clean-up of follow-ups queues itself

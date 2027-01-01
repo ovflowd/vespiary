@@ -342,7 +342,6 @@ const NOT_SENSITIVE = {
     'GET /api/v1/orchestrators/:id/messages',
   ]),
   ...reasons('takes something away, which must be quick', [
-    'DELETE /api/v1/secrets/:id',
     'DELETE /api/v1/accounts/:id',
     'DELETE /api/v1/accounts/:id/login',
     'DELETE /api/v1/login-sessions/:id',

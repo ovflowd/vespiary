@@ -592,7 +592,8 @@ const opens = async deps => {
  * @param {ServiceDeps} deps - The store, master key and clock
  * @returns {BoundOperations<{ create: typeof create, toRef: typeof toRef,
  * assertUnowned: typeof assertUnowned, list: typeof list, get: typeof get,
- * assertNotPersonal: typeof assertNotPersonal, update: typeof update, remove:
+ * assertNotPersonal: typeof assertNotPersonal, usersOf: typeof usersOf,
+ * update: typeof update, remove:
  * typeof remove, replace: typeof replace, release: typeof release, reveal:
  * typeof reveal, revealAll: typeof revealAll, resolve: typeof resolve, opens: typeof opens,
  * scrubWithKnownSecrets: typeof scrubWithKnownSecrets, masker: typeof masker
@@ -607,6 +608,7 @@ export const createSecretsService = deps =>
     list,
     get,
     assertNotPersonal,
+    usersOf,
     update,
     remove,
     replace,

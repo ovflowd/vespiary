@@ -196,6 +196,35 @@ for (const isolated of [false, true]) {
         assert.ok(moved.includes(`objects/pack/${pack}`));
       });
 
+      it('finds a cut off pack before anything needs it', async t => {
+        const h = await cloned(t, isolated);
+        const names = await readdir(join(h.gitDir, 'objects', 'pack'));
+        const pack = String(names.find(name => name.endsWith('.pack')));
+        await cut(join(h.gitDir, 'objects', 'pack', pack), 40);
+
+        await h.prepare('j3');
+
+        assert.deepEqual(
+          h.reports.map(report => report.state),
+          ['repaired']
+        );
+        git(h.gitDir, ['fsck', '--connectivity-only']);
+      });
+
+      it('reads only the end of a long log to bring a branch back', async t => {
+        const h = await cloned(t, isolated);
+        const log = join(h.gitDir, 'logs', 'refs', 'heads', h.branch);
+        const text = await readFile(log, 'utf8');
+        await writeFile(log, `${'a\n'.repeat(100_000)}${text}`);
+        await cut(join(h.gitDir, 'refs', 'heads', h.branch));
+        await cut(loose(h.gitDir, h.tip));
+        await h.advance('three');
+
+        await h.prepare('j3');
+
+        assert.equal(git(h.gitDir, ['rev-parse', h.branch]), h.mine);
+      });
+
       it('brings an empty branch back from its log', async t => {
         const h = await cloned(t, isolated);
         await cut(join(h.gitDir, 'refs', 'heads', h.branch));
