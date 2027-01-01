@@ -666,8 +666,9 @@ all of this is true:
   | `.venv`, `venv`                                                                        | `pyvenv.cfg` in it                                                        |
   | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`                   | Nothing else                                                              |
 
-- Nothing in it is a `.git`, and nothing is mounted in it. `dist`, `build`, `target`, `coverage`
-  and `.cache` also hold no `.env*`, `*.db` or `*.sqlite` file.
+- Neither the folder nor anything inside it is a bare Git repository. The folder also contains no
+  `.git` entry or mount. `dist`, `build`, `target`, `coverage` and `.cache` also hold no `.env*`,
+  `*.db` or `*.sqlite` file.
 
 Every other file stays, ignored or not, and links are never followed. The setup command of the job
 runs again on its next attempt. Worktrees stay whole while their job runs or is queued and, on a

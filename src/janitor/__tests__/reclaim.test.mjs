@@ -419,6 +419,35 @@ describe('janitor under disk pressure', () => {
     assert.match(notes, /\.env/);
   });
 
+  it('keeps build folders that hold a bare Git repository', async () => {
+    const { dir } = await job('failed', {
+      'notes.txt': 'dirty',
+      'build/app.js': 'x',
+      'packages/a/package.json': '{}',
+      'packages/b/package.json': '{}',
+      'packages/b/build/app.js': 'x',
+    });
+    const nested = join(dir, 'build', 'cache', 'repo.git');
+    const atBuildRoot = join(dir, 'packages', 'a', 'build');
+    await git(['init', '-q', '--bare', nested]);
+    await git(['init', '-q', '--bare', atBuildRoot]);
+    await age(dir, now - 2 * DAY);
+
+    const report = await run({ usedPct: 99 });
+
+    const nestedHead = await exists(join(nested, 'HEAD'));
+    assert.equal(nestedHead, true, 'the nested bare repository stays');
+    const rootHead = await exists(join(atBuildRoot, 'HEAD'));
+    assert.equal(rootHead, true, 'the bare repository at the build root stays');
+    const ordinaryBuild = await exists(join(dir, 'packages/b/build'));
+    assert.equal(ordinaryBuild, false);
+    assert.match(
+      report.actions.find(action => action.path === join(dir, 'build'))?.note ??
+        '',
+      /holds a Git repository/
+    );
+  });
+
   it('says nothing of an empty folder, which has nothing to free', async () => {
     const { dir } = await job('failed', { 'notes.txt': 'dirty' });
     await mkdir(join(dir, '__pycache__'));

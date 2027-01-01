@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { after, beforeEach, describe, it, mock } from 'node:test';
 
 import { UNIT_METADATA_DENY } from '#core/constants.mjs';
+import { shellQuote } from '#core/shell.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import * as constants from '../constants.mjs';
@@ -50,7 +51,7 @@ const CLOSED =
  * @returns {Promise<string[]>} The hints
  */
 const install = async (
-  { setpriv = OPEN, enters = '0', ...commands } = {},
+  { setpriv = OPEN, blockedPath = '', ...commands } = {},
   listen = { host: '127.0.0.1', port: 7700 },
   home = '/srv/vespiary'
 ) => {
@@ -66,9 +67,11 @@ daemon-reload) ls "${units}" > "${root}/reloaded" ;;
 "is-active user@990.service") test -e "${root}/active" ;;
 esac`,
     crontab: 'echo "no crontab for vespiary-agent" >&2; exit 1',
-    // The install tries the folders whose mode keeps the agent user out, such
-    // as a private home above this checkout.
-    setpriv: `case "$*" in *" test -x "*) exit ${enters} ;; esac\n${setpriv}`,
+    setpriv: `if [ "$5" = test ] && [ "$6" = -x ]; then
+  test "$7" != ${shellQuote(blockedPath)}
+  exit $?
+fi
+${setpriv}`,
     ...commands,
   });
   const { hints } = await installService({
@@ -198,11 +201,11 @@ describe('what the agent user starts outside its unit', () => {
     const home = join(closed, '.local', 'share', 'vespiary');
     await mkdir(home, { recursive: true });
     // Its group writes it: the daemon's group is to pass through only.
-    await chmod(closed, 0o770);
+    await chmod(closed, 0o760);
     const listen = { host: '127.0.0.1', port: 7700 };
 
     await assert.rejects(
-      install({ enters: '1' }, listen, home),
+      install({ blockedPath: closed }, listen, home),
       error =>
         error instanceof Error &&
         error.message.includes('vespiary-agent cannot pass through') &&

@@ -207,10 +207,15 @@ const inspect = async (top, { mixed }) => {
   const folders = [top];
   for (let at = folders.pop(); at !== undefined; at = folders.pop()) {
     const names = await readdir(at);
+    if (
+      names.includes('.git') ||
+      (names.includes('HEAD') &&
+        names.includes('objects') &&
+        names.includes('refs'))
+    ) {
+      return { reason: 'it holds a Git repository' };
+    }
     for (const name of names) {
-      if (name === '.git') {
-        return { reason: 'it holds a Git repository' };
-      }
       if (mixed && ONLY_COPY.test(name)) {
         return { reason: `it holds ${name}, which may be the only copy` };
       }
