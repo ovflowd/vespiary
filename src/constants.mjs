@@ -14,6 +14,7 @@ export const DEFAULT_INTERVALS = {
   landingWaitsMs: 30_000,
   settleTasksMs: 5_000,
   settleAllTasksMs: 60_000,
+  tokenUseMs: 10_000,
 };
 
 /**

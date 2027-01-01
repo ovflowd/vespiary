@@ -22,6 +22,7 @@ import {
 } from './constants.mjs';
 import { toErrorResponse } from './errors.mjs';
 import { registerInProgress } from './in-progress.mjs';
+import { registerTokenVisits } from './token-visits.mjs';
 
 /**
  * @import {
@@ -225,6 +226,7 @@ export const registerRequestHooks = (app, services) => {
 
   // Before the caller check, which reads the database.
   registerInProgress(app);
+  registerTokenVisits(app, services);
   registerCallerCheck(app, services);
 
   app.addHook('onResponse', async (request, reply) => {

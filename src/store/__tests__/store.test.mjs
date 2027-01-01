@@ -99,6 +99,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '113_identity_proofs',
   '114_linked_job_statistics',
   '115_task_states',
+  '116_token_guard',
   '119_task_boards',
 ]);
 
@@ -732,6 +733,7 @@ for (const driver of DRIVERS) {
         '113_identity_proofs',
         '114_linked_job_statistics',
         '115_task_states',
+        '116_token_guard',
         '119_task_boards',
       ]);
       const repeated = await migrate(store);

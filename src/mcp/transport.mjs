@@ -24,7 +24,7 @@ import {
   SESSION_ROLES,
   STDIO_ROLES,
 } from './constants.mjs';
-import { buildMcpServer, clientOf } from './server.mjs';
+import { buildMcpServer, clientOf, isWithheld } from './server.mjs';
 import { callerData } from './tools/audit.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -391,6 +391,29 @@ const openSession = async (deps, { auth, request, reply }) => {
 };
 
 /**
+ * Tells the token guard of a call of a tool the caller may not use, which the
+ * server only answers as not found.
+ *
+ * @param {TransportDeps} deps - The services
+ * @param {Auth} auth - The caller
+ * @param {unknown} body - The JSON-RPC message, or a batch of them
+ * @returns {void}
+ */
+const markWithheld = ({ ctx }, auth, body) => {
+  const withheld = [body]
+    .flat()
+    .some(
+      (/** @type {any} */ message) =>
+        message?.method === 'tools/call' &&
+        isWithheld(message.params?.name, auth)
+    );
+
+  if (withheld) {
+    ctx.services.tokenGuard.mark('refused');
+  }
+};
+
+/**
  * Routes a POST: to the session it names, to a new session, or to a
  * stateless server.
  *
@@ -403,6 +426,7 @@ const post = async (deps, request, reply) => {
   const auth = mcpCaller(request);
   const id = request.headers[SESSION_HEADER];
 
+  markWithheld(deps, auth, request.body);
   if (refusedBatch(request)) {
     await reply.status(400).send({
       jsonrpc: '2.0',

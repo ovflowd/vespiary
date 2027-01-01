@@ -179,6 +179,68 @@ export const InProfile = {
   },
 };
 
+/**
+ * One address a token was used from.
+ *
+ * @param {string} address - The address
+ * @param {string} client - What the caller calls itself
+ * @param {Record<string, unknown>} [fields] - What else is special about it
+ * @returns {Record<string, unknown>} The source
+ */
+const source = (address, client, fields) => ({
+  address,
+  client,
+  firstSeen: now - 10 * DAY,
+  lastSeen: now - 2 * HOUR,
+  count: 12,
+  ...fields,
+});
+
+const USED = [
+  token('home-assistant', {
+    person: frank,
+    permissions: ['approve'],
+    used: {
+      sources: [source('192.0.2.10', 'HomeAssistant/2026.12')],
+      activity: { wouldHold: 0 },
+    },
+  }),
+  token('laptop', {
+    person: frank,
+    permissions: ['owner'],
+    used: {
+      sources: [
+        source('2001:db8:85a3:8d3:1319:8a2e:370:7348', 'node'),
+        source('10.0.0.1', 'curl/8.12', { relayed: true }),
+        source('203.0.113.9', '<img src=x onerror=alert(1)>'),
+      ],
+      activity: { wouldHold: 3 },
+    },
+  }),
+  token('grafana', { person: frank, permissions: [], lastUsedAt: null }),
+];
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const UsedFrom = {
+  render: () => html`<main class="main"><${TokensPanel} /></main>`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: USED }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('192.0.2.10'));
+    await expect(root).toHaveTextContent('3 would be held');
+    // A thief's own request may carry the headers: nothing says it is a proxy.
+    await expect(root).toHaveTextContent(
+      'A request carried forwarding headers from an address that is not trusted: 10.0.0.1.'
+    );
+    await expect(root).toHaveTextContent(
+      'only if it is your own reverse proxy'
+    );
+    await userEvent.click(within(root).getByText('2 more'));
+    // A client writes its own name: it is shown as text.
+    await expect(root).toHaveTextContent('<img src=x onerror=alert(1)>');
+    await expect(root.querySelector('img[src="x"]')).toBeNull();
+  },
+};
+
 /** @type {StoryObj<typeof TokensPanel>} */
 export const None = {
   render: () => html`<${TokensPanel} personId=${frank.id} />`,

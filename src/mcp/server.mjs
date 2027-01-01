@@ -103,6 +103,17 @@ export const toolView = (tool, auth) =>
     : { description: tool.description, input: tool.input };
 
 /**
+ * Whether there is a tool of a name that a caller's server leaves out, so a
+ * call of it is answered as one of no tool at all.
+ *
+ * @param {unknown} name - The name called
+ * @param {Auth} auth - The caller
+ * @returns {boolean} True for a tool the caller may not use
+ */
+export const isWithheld = (name, auth) =>
+  TOOLS.some(tool => tool.name === name && !mayUse(tool, auth));
+
+/**
  * Runs a tool and turns its outcome into an MCP result: VespiaryErrors are
  * shown to the model, anything else is logged and hidden.
  *
@@ -118,6 +129,10 @@ const runTool = async (tool, call, args) => {
       throw forbidden(`role ${call.auth.role} cannot use ${tool.name}`);
     }
 
+    if (!tool.annotations?.readOnlyHint) {
+      call.services.tokenGuard.mark('change');
+    }
+
     const output = await tool.run(args, call);
 
     return {
@@ -126,6 +141,11 @@ const runTool = async (tool, call, args) => {
     };
   } catch (error) {
     if (isVespiaryError(error)) {
+      // As over the API, where the answer's status says it.
+      if (error.status === 401 || error.status === 403) {
+        call.services.tokenGuard.mark('refused');
+      }
+
       return {
         isError: true,
         content: [{ type: 'text', text: `${error.code}: ${error.message}` }],

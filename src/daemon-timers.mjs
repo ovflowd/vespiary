@@ -149,6 +149,7 @@ export const startTimers = (ctx, core) => {
     await services.webSessions.pruneExpired();
     await services.tokens.revokeOrphans();
     await services.tokens.prune();
+    await services.tokenGuard.prune();
     await services.kv.prune(
       usageLeases,
       ctx.clock.now() - USAGE_RECEIPT_TTL_MS
@@ -161,6 +162,10 @@ export const startTimers = (ctx, core) => {
     await services.requests.closeObsolete();
     await services.requests.checkStale();
   });
+  // What tokens did is kept in memory until then: no request writes it.
+  periodic('token-use', intervals.tokenUseMs, () =>
+    services.tokenGuard.flush()
+  );
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
 
   // Not only on the leader: a node that led before still has the files it got.

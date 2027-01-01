@@ -125,7 +125,15 @@ const storeUnreadable = async (section, fields) => {
 };
 
 /** Tables the daemon itself writes to while nothing is asked of it. */
-const VOLATILE = new Set(['nodes', 'samples', 'web_sessions', 'leases']);
+const VOLATILE = new Set([
+  'nodes',
+  'samples',
+  'web_sessions',
+  'leases',
+  // What the token guard saw, refused requests included, saved on a timer.
+  'token_activity',
+  'token_sources',
+]);
 
 /**
  * Everything the database holds, to prove that a refusal changed nothing.
@@ -142,7 +150,9 @@ const snapshot = () =>
 
     for (const { name } of tables) {
       if (!VOLATILE.has(name)) {
-        rows[name] = await store.all(`SELECT * FROM "${name}"`);
+        const all = await store.all(`SELECT * FROM "${name}"`);
+        // The guard reports a refused request too.
+        rows[name] = all.filter(row => row.action !== 'token.guard');
       }
     }
 

@@ -287,6 +287,7 @@ export const AUDIT_ACTIONS = new Map([
   ['store.restore.failed', 'Could not restore a backup'],
   ['token.convert', 'Converted an old token'],
   ['token.create', 'Created a token'],
+  ['token.guard', 'Noted what the token guard would hold'],
   ['token.revoke', 'Revoked a token'],
   ['updates.apply', 'Requested an update'],
   ['updates.applied', 'Applied an update'],

@@ -469,7 +469,8 @@ describe('read cache, the order of things', () => {
       registration_invites replies requests review_followup_aliases
       review_followups runner_messages runner_pools runner_slots
       schema_migrations secrets settings setup_state source_writes
-      standing_approvals tasks tunnel_sessions web_chat_conversations
+      standing_approvals tasks token_activity token_sources tunnel_sessions
+      web_chat_conversations
       web_chat_messages web_chat_reads web_chat_uploads web_sessions
       webauthn_credentials`.split(/\s+/);
 

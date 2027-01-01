@@ -77,7 +77,7 @@ export const listQuery = z.object({ all: queryFlag });
 
 /**
  * Lists API tokens, never their plaintext: all for owners, their own for
- * anybody else.
+ * anybody else. Each with where it was used from, once it was seen.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -90,8 +90,11 @@ const listTokens = async (ctx, request) => {
     includeRevoked: query.all,
     ...(auth.role !== 'admin' && { personId: String(auth.personId) }),
   });
+  const used = await ctx.services.tokenGuard.usedFrom();
 
-  return { tokens };
+  return {
+    tokens: tokens.map(token => ({ ...token, used: used.get(token.id) })),
+  };
 };
 
 /**

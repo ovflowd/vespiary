@@ -400,6 +400,19 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       expires_at: 4_000_000_000_000,
     },
   ],
+  token_sources: [
+    {
+      token_id: 't_seeded',
+      address: '203.0.113.7',
+      client: 'curl é 😀',
+      first_seen: 1,
+      last_seen: 2,
+      requests: 3_000_000_000,
+    },
+  ],
+  token_activity: [
+    { token_id: 't_seeded', hour: 3_600_000, kind: 'read', requests: 3 },
+  ],
   tunnel_sessions: [
     {
       id: 'ts_1',

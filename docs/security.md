@@ -226,6 +226,41 @@ for jobs, the orchestrator, runners, account checks and MCP clients that signed 
 Tokens of MCP clients that signed in through OAuth follow the person by
 [rules of their own](#the-dashboard).
 
+### Where a token is used from
+
+Vespiary notes the source address and the client's name of every request made with a token, and
+counts what the token did each hour: reads, changes, [sensitive actions](#sensitive-actions) and
+refused requests. **System → API tokens** and **Profile → API tokens** show it, as `used` does in
+[`GET /api/v1/tokens`](api.md). It keeps the 20 most recently seen addresses of a token and 30 days
+of counts, saved every few seconds, so a daemon that is killed loses the last ones.
+
+The **token guard** runs its rules on each sensitive action a token takes. **So far it only reports:
+it holds and refuses nothing.** It notes what it would hold:
+
+- an action from an address that has not carried the token for a day;
+- reading backups or changing commands with a token made less than an hour ago;
+- any sensitive action for ten minutes after a token made 20 sensitive or refused requests in a
+  minute;
+- turning the [confirmation gate](#the-confirmation-gate) off.
+
+The audit log gets an entry (`token.guard`) for each rule, action and address once an hour, at most
+20 per token an hour, and the token's row shows how many requests were noted. A client that signs in
+counts apart for each person who approves it.
+
+For a token with full access the guard goes by the route, so a harmless request to a route for
+commands, updates or backups, such as removing a catalog source, is noted too.
+
+**This is not a boundary.** Whoever holds a token can still do all it allows, the records say only
+what was seen, and a token with full access runs programs on the server. Treat an unknown address as
+a reason to revoke the token. No unknown address proves nothing.
+
+The address is the one the connection comes from. Forwarding headers count only across the proxies
+`VESPIARY_TRUST_PROXY` names, so name the proxy's address: with `true`, whoever reaches the daemon
+directly can name any address. Behind a proxy that is not trusted every caller shows the proxy's
+address. The token list names every untrusted address a request with `X-Forwarded-For` came from.
+Anybody can send that header, so such an address need not be a proxy: trust it only if it is your own
+reverse proxy. An SSH tunnel shows the address of the machine itself, which the list cannot tell.
+
 ### Converting an old token
 
 An owner can turn an old token with the role `observer`, `operator` or `admin` into their own, one by

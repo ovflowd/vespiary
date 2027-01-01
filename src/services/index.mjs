@@ -49,6 +49,7 @@ import { createSourceWritesService } from './source-writes.mjs';
 import { createTasksService } from './tasks/index.mjs';
 import { createTermsService, verifyDecisionTerms } from './terms.mjs';
 import { createTokenConversionService } from './token-conversion.mjs';
+import { createTokenGuardService } from './token-guard.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
 import { createTunnelSessions } from './tunnel-sessions.mjs';
@@ -144,9 +145,7 @@ export const createServices = options => {
     nodes: createNodesService(deps),
     nodeCopies: createNodeCopiesService(deps),
     tunnelSessions: createTunnelSessions(deps),
-    tokens: createTokensService(deps),
-    tokenConversion: createTokenConversionService(deps),
-    joinCodes: createJoinCodesService(deps),
+    ...createTokenServices(deps),
     forwards: createForwardsService(deps),
     terms: createTermsService(deps, { kv, audit }),
     eventsLog: createEventsLogService(deps),
@@ -268,6 +267,17 @@ const createConversations = (deps, services, { paths, inbox }) => {
  * @returns {Services['tasks']} The service */
 const createTasks = (deps, { projects, settings, issues, people, queue }) =>
   createTasksService({ ...deps, projects, settings, issues, people, queue });
+
+/** Tokens, what watches their use, and the codes that become one.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @returns {Pick<Services,'tokens'|'tokenConversion'|'tokenGuard'|'joinCodes'>}
+ * The services */
+const createTokenServices = deps => ({
+  tokens: createTokensService(deps),
+  tokenConversion: createTokenConversionService(deps),
+  tokenGuard: createTokenGuardService(deps),
+  joinCodes: createJoinCodesService(deps),
+});
 
 /** What Vespiary measured, for charts and for what it learns.
  * @param {ServiceDeps} deps - Shared service dependencies

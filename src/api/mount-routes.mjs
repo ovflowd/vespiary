@@ -11,6 +11,7 @@ import { authOf } from './auth/caller.mjs';
  *   RouteHandlerMethod,
  * } from 'fastify'
  */
+/** @import { SensitiveLine } from '#access/sensitive.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RouteSpec } from './types.d.ts' */
 
@@ -28,6 +29,29 @@ const bindContext = (handler, ctx) =>
   function contextHandler(request, reply) {
     return handler(ctx, request, reply);
   };
+
+/**
+ * Tells the token guard that a full-power token, which nothing asks, takes a
+ * sensitive action. By the route's lines alone: working out the action would
+ * check the request's body before its handler does.
+ *
+ * @template C
+ * @param {C} ctx - Holds the services
+ * @param {FastifyRequest['auth']} auth - The caller, if any
+ * @param {readonly SensitiveLine[]} lines - The lines the route names
+ * @returns {Promise<void>}
+ */
+const watch = async (ctx, auth, lines) => {
+  if (auth?.via !== 'token') {
+    return;
+  }
+
+  const context = /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx));
+
+  for (const line of lines) {
+    await context.services.tokenGuard.sensitive(auth, { line });
+  }
+};
 
 /**
  * The check of a route on the list of sensitive actions. It runs at the start
@@ -48,6 +72,7 @@ const confirmation =
   async request => {
     // A route anybody may call, such as registering a passkey, has no caller.
     if (request.auth && !isAsked(request.auth, lines)) {
+      await watch(ctx, request.auth, lines);
       return;
     }
 

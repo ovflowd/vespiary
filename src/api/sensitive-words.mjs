@@ -183,6 +183,15 @@ const isChannelOption = path =>
   path[0] === 'messaging' && path[1] === 'channels';
 
 /**
+ * @param {SettingsChange} change - A section as it is and as it would be
+ * @returns {boolean} Whether it turns the confirmation gate off
+ */
+const turnsGateOff = ({ section, before, after }) =>
+  section === 'security' &&
+  /** @type {any} */ (before)?.gate?.enabled === true &&
+  /** @type {any} */ (after)?.gate?.enabled === false;
+
+/**
  * What a change of settings does that is on the list of sensitive actions.
  *
  * @param {SettingsChange[]} changes - The sections it writes
@@ -201,6 +210,7 @@ export const settingsAction = changes => {
           first,
           ...rest.map(text => text.replace(/^./, start => start.toLowerCase())),
         ]),
+        ...(changes.some(turnsGateOff) && { weakensGuard: true }),
       };
 };
 

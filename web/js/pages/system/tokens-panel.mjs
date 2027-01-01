@@ -45,8 +45,10 @@ import {
 } from './allows-field.mjs';
 import { ConvertDialog } from './convert-dialog.mjs';
 import { scopeId, useNames } from './names.mjs';
+import { HiddenOrigins, UsedFrom } from './token-origins.mjs';
 
 /** @import { Resource, Markup } from '../../types.d.ts' */
+/** @import { TokenUse } from './token-origins.mjs' */
 /**
  * @typedef {{
  * id: string;
@@ -58,7 +60,8 @@ import { scopeId, useNames } from './names.mjs';
  * expiresAt: number | null;
  * revoked: boolean;
  * job?: {id: string; title: string; state: string};
- * createdBy?: string | null
+ * createdBy?: string | null;
+ * used?: TokenUse
  * }} ApiToken
  */
 
@@ -189,6 +192,7 @@ export const TokenRow = ({ token, names, own, onRevoke, onConvert }) => {
     </td>
     <td class="muted small" data-label="Last used">
       <${Time} at=${token.lastUsedAt} />
+      <${UsedFrom} used=${token.used} />
     </td>
     <td class="muted small" data-label="Ends">
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
@@ -444,6 +448,7 @@ export const TokensPanel = ({ personId } = {}) => {
       onCreate=${() => setOpen(true)}
     />
     <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
+    <${HiddenOrigins} list=${list} />
     <${Loaded}
       empty=${!tokens.loading && list.length === 0}
       fallback=${html`<${Card}><${Empty} title=${personId ? 'You have no tokens' : 'No API tokens yet'}>A token lets a program act as you, with only what you allow it.<//><//>`}

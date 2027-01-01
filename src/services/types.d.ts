@@ -54,6 +54,7 @@ import type {
 import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTasksService } from './tasks/index.mjs';
 import type { createTokenConversionService } from './token-conversion.mjs';
+import type { TokenGuardService } from './token-models.d.ts';
 import type { createTokensService } from './tokens.mjs';
 import type { createTunnelSessions } from './tunnel-sessions.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
@@ -306,6 +307,7 @@ export interface Services extends ReviewServices, MachineServices {
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;
   tokenConversion: TokenConversionService;
+  tokenGuard: TokenGuardService;
   audit: AuditService;
   eventsLog: EventsLogService;
   logs: LogsService;

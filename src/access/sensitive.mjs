@@ -28,6 +28,8 @@ import { matchesRoles } from './index.mjs';
  * @property {boolean} [person] - A person's token may take it too
  * @property {string} [page] - Its address on the dashboard, if not its line's
  * @property {string} [where] - What the menu calls that page
+ * @property {boolean} [weakensGuard] - Whether it turns the confirmation gate
+ * off, which the token guard would refuse every token
  */
 /** @typedef {{ page?: string, where?: string, token: boolean, within?: number }} Line */
 
@@ -459,8 +461,9 @@ export const refuseElsewhere = async (services, action) => {
  * Call it before anything has happened: the dashboard shows the sentence,
  * asks for the passkey and sends the same request again.
  *
- * @param {{ services: Pick<Services, 'settings'>, clock: Clock }} ctx - The
- * settings and the clock
+ * @param {{ services: Pick<Services, 'settings'> &
+ * Partial<Pick<Services, 'tokenGuard'>>, clock: Clock }} ctx - The settings,
+ * the token guard, which hears of what a token goes on to do, and the clock
  * @param {Auth} auth - The caller
  * @param {SensitiveAction | null} action - The action, or null for one that
  * is not sensitive
@@ -496,6 +499,7 @@ export const assertConfirmed = async (
     const full = auth.role === 'admin' && SENSITIVE[action.line].token;
 
     if (full || (action.person && auth.personRoles !== undefined)) {
+      await services.tokenGuard?.sensitive(auth, action);
       return;
     }
   }

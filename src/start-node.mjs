@@ -377,6 +377,24 @@ const prepareRequests = async ({ requests }) => {
 };
 
 /**
+ * Builds the API and registers its teardown.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {NonNullable<DaemonOptions['modules']>} modules - Whose routes it has
+ * @param {Shutdown} shutdown - The teardown
+ * @returns {ReturnType<typeof createApiServer>} The server, not yet listening
+ */
+const createServer = async (ctx, modules, shutdown) => {
+  const server = await createApiServer({ ctx, modules });
+
+  // Runs after the server closed, so its last requests are saved too.
+  shutdown.defer(() => ctx.services.tokenGuard.flush());
+  shutdown.defer(() => server.close());
+
+  return server;
+};
+
+/**
  * Boots the store-backed part of a node: migrations, services, seed, node
  * registration, API (TCP + unix socket), pidfile, timers, leader election
  * and modules.
@@ -420,9 +438,7 @@ const bootNode = async (node, boot) => {
   await checkBeforeListening(ctx, node.keyCreated);
   const modules = options.modules ?? createDefaultModules();
   const registry = createModuleRegistry({ modules, ctx });
-  const server = await createApiServer({ ctx, modules });
-
-  shutdown.defer(() => server.close());
+  const server = await createServer(ctx, modules, shutdown);
 
   if (listenFds.length > 1) {
     log.warn(

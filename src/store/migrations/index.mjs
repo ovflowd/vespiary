@@ -108,6 +108,7 @@ import * as convertedTokens from './112_converted_tokens.mjs';
 import * as identityProofs from './113_identity_proofs.mjs';
 import * as linkedJobStatistics from './114_linked_job_statistics.mjs';
 import * as taskStates from './115_task_states.mjs';
+import * as tokenGuard from './116_token_guard.mjs';
 import * as taskBoards from './119_task_boards.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
@@ -224,5 +225,6 @@ export const MIGRATIONS = [
   identityProofs,
   linkedJobStatistics,
   taskStates,
+  tokenGuard,
   taskBoards,
 ];
