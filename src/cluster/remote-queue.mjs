@@ -365,6 +365,7 @@ const leasedJob = (result, baseUrl, request) => {
   return {
     ...result.job,
     firstFixModel: result.firstFixModel,
+    ...(result.acp === true && { acp: true }),
     ...(ownChecks && { ownChecks }),
     project: withOwnRules(result, request.rules),
     agent: reachableAccess(baseUrl, result.agent),

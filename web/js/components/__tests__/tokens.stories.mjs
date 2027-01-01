@@ -1,10 +1,15 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { boxesShownFor } from '#access/catalogue.mjs';
+import { GROUPS } from '#access/groups.mjs';
+
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
 import { TokensPanel } from '../../pages/system/tokens-panel.mjs';
+import { ConfirmHost } from '../dialog.mjs';
+import { switchesFor } from './access-fixtures.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -70,11 +75,17 @@ const ALL = [
 /**
  * Signs somebody in for a story, and answers with some tokens.
  *
- * @param {{ actions: string[], admin?: boolean, tokens?: unknown[] }} options -
- * What they may do, and the tokens they are shown
+ * @param {{ actions: string[], admin?: boolean, role?: string, tokens?: unknown[] }}
+ * options - What they may do, the role whose switches they hold, and the tokens
+ * they are shown
  * @returns {() => void} Puts everything back
  */
-const signedIn = ({ actions, admin = false, tokens = [] }) => {
+const signedIn = ({
+  actions,
+  admin = false,
+  role = admin ? 'owner' : 'developer',
+  tokens = [],
+}) => {
   const before = authState.value;
   authState.value = /** @type {any} */ ({
     ...before,
@@ -89,7 +100,11 @@ const signedIn = ({ actions, admin = false, tokens = [] }) => {
       },
     },
   });
-  const get = spyOn(api, 'get').mockResolvedValue({ tokens, people: [] });
+  const switches = switchesFor(role);
+  const get = spyOn(api, 'get').mockImplementation(async path =>
+    path === '/tokens/access' ? switches : { tokens, people: [] }
+  );
+  const patch = spyOn(api, 'patch').mockResolvedValue({});
   const post = spyOn(api, 'post').mockResolvedValue({
     id: 't_new',
     token: 'vsp_t_01ma4x5v3pxxekvtdmf97q_K3dXl0pYc7QmVbNz5sTfRg2hJw8uEo1a',
@@ -98,6 +113,7 @@ const signedIn = ({ actions, admin = false, tokens = [] }) => {
   return () => {
     get.mockRestore();
     post.mockRestore();
+    patch.mockRestore();
     authState.value = before;
   };
 };
@@ -241,6 +257,87 @@ export const UsedFrom = {
   },
 };
 
+/**
+ * One thing the guard refused.
+ *
+ * @param {string} address - The address
+ * @param {string} client - What the caller calls itself
+ * @param {string} tried - What was tried
+ * @returns {Record<string, unknown>} The hold
+ */
+const held = (address, client, tried) => ({
+  address,
+  client,
+  line: 'commands',
+  rules: ['new-address'],
+  tried,
+  at: now - HOUR,
+});
+
+const HELD = [
+  token('deploys', {
+    person: frank,
+    permissions: ['owner'],
+    used: {
+      sources: [source('203.0.113.9', 'curl/8.12')],
+      held: [
+        held(
+          '203.0.113.9',
+          '<img src=x onerror=alert(1)>',
+          'Change the command that starts Claude'
+        ),
+      ],
+      activity: { wouldHold: 0 },
+    },
+  }),
+  // A signed-in client, which a profile does not list among one's tokens.
+  token('oauth:App (cli_1)', {
+    person: frank,
+    scope: 'oauth:cli_1',
+    role: 'observer',
+    used: {
+      sources: [],
+      held: [held('198.51.100.7', '', 'Update the system packages')],
+      activity: { wouldHold: 0 },
+    },
+  }),
+];
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const Held = {
+  render: () =>
+    html`<main class="main">
+      <${TokensPanel} personId=${frank.id} /><${ConfirmHost} />
+    </main>`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: HELD }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() =>
+      expect(root).toHaveTextContent('Held by the token guard')
+    );
+    await expect(root).toHaveTextContent('Update the system packages');
+    await userEvent.click(
+      within(root).getByRole('button', {
+        name: 'Allow deploys from 203.0.113.9',
+      })
+    );
+    const dialog = await within(root).findByRole('alertdialog');
+    // A client writes its own name: it is shown as text.
+    await expect(dialog).toHaveTextContent('<img src=x onerror=alert(1)>');
+    await expect(dialog).toHaveTextContent(
+      'Change the command that starts Claude'
+    );
+    await expect(dialog.querySelector('img[src="x"]')).toBeNull();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Allow' })
+    );
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/tokens/t_deploys/allow', {
+        address: '203.0.113.9',
+      })
+    );
+  },
+};
+
 /** @type {StoryObj<typeof TokensPanel>} */
 export const None = {
   render: () => html`<${TokensPanel} personId=${frank.id} />`,
@@ -267,38 +364,88 @@ const openDialog = async root => {
   return within(dialog);
 };
 
+/**
+ * @param {ReturnType<typeof within>} dialog - The dialog
+ * @param {string} name - A switch, such as `Jobs: Read`
+ * @returns {Promise<HTMLElement>} It, once the switches are loaded
+ */
+const toggle = (dialog, name) => dialog.findByRole('switch', { name });
+
+const DEFAULTS = switchesFor('developer').defaults;
+
 /** @type {StoryObj<typeof TokensPanel>} */
 export const CreateAsMember = {
   render: () => html`<${TokensPanel} personId=${frank.id} />`,
-  beforeEach: () => signedIn({ actions: ['ask', 'request', 'approve'] }),
+  beforeEach: () =>
+    signedIn({ actions: ['ask', 'request', 'approve'], role: 'developer' }),
   play: async ({ canvasElement: root }) => {
     const dialog = await openDialog(root);
-    const ticks = dialog.getAllByRole('checkbox');
-    await expect(ticks).toHaveLength(2);
+    const jobsRead = await toggle(dialog, 'Jobs: Read');
+    await expect(jobsRead).toBeChecked();
+    const jobsWrite = await toggle(dialog, 'Jobs: Write');
+    await expect(jobsWrite).not.toBeChecked();
+    for (const name of [
+      'Everything an owner can do',
+      'Delete projects: Write',
+      'Audit log: Read',
+      'Runners: Read',
+    ]) {
+      await expect(dialog.queryByRole('switch', { name })).toBeNull();
+    }
     await expect(
-      ticks.some((/** @type {Element} */ tick) => tick.matches(':checked'))
-    ).toBe(false);
-    await expect(dialog.queryByRole('checkbox', { name: /owner/ })).toBeNull();
-    await expect(
-      dialog.getByText(
-        /only reads what you can read, .* MCP clients follow this list/s
-      )
-    ).toBeVisible();
+      dialog.getByText(/MCP clients follow these switches/)
+    ).not.toHaveTextContent(/Owner-only pages/);
     await userEvent.type(
       dialog.getByRole('textbox', { name: 'What is it for?' }),
       'home-assistant'
     );
-    await userEvent.click(
-      dialog.getByRole('checkbox', { name: 'Decide approvals' })
-    );
+    const approvalsWrite = await toggle(dialog, 'Approvals: Write');
+    await userEvent.click(approvalsWrite);
     await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
     await expect(api.post).toHaveBeenCalledWith('/tokens', {
       label: 'home-assistant',
-      permissions: ['approve'],
+      access: expect.arrayContaining([...DEFAULTS, 'approvals:write']),
       ttlSec: 90 * 86_400,
     });
     const copy = await dialog.findByRole('button', { name: 'Copy commands' });
     await expect(copy).toBeVisible();
+    await expect(root).toHaveTextContent('vespiary status');
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const CreateWithoutActivity = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn(OWNER),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openDialog(root);
+    await userEvent.type(
+      dialog.getByRole('textbox', { name: 'What is it for?' }),
+      'monitor'
+    );
+    const activityRead = await toggle(dialog, 'Activity: Read');
+    await userEvent.click(activityRead);
+    await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    await dialog.findByRole('button', { name: 'Copy commands' });
+    await expect(root).not.toHaveTextContent('vespiary status');
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const CreateWithNothingOn = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ actions: ['ask'], role: 'read' }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openDialog(root);
+    await userEvent.type(
+      dialog.getByRole('textbox', { name: 'What is it for?' }),
+      'nothing'
+    );
+    await toggle(dialog, 'Jobs: Read');
+    for (const item of dialog.getAllByRole('switch')) {
+      await userEvent.click(item);
+    }
+    await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
   },
 };
 
@@ -308,26 +455,186 @@ export const CreateAsOwner = {
   beforeEach: () => signedIn(OWNER),
   play: async ({ canvasElement: root }) => {
     const dialog = await openDialog(root);
-    const full = dialog.getByRole('checkbox', {
-      name: 'Everything an owner can do',
-    });
     await userEvent.type(
       dialog.getByRole('textbox', { name: 'What is it for?' }),
       'laptop'
     );
-    const reads = dialog.getByText(/MCP clients follow this list/);
-    await expect(reads).toHaveTextContent(/not the owners' pages/);
+    const full = await toggle(dialog, 'Everything an owner can do');
     await userEvent.click(full);
-    await expect(reads).toHaveTextContent(/It also reads what you can read/);
-    const others = dialog
-      .getAllByRole('checkbox')
-      .filter((/** @type {Element} */ tick) => tick !== full);
-    for (const tick of others) {
-      await expect(tick).toBeChecked();
-      await expect(tick).toBeDisabled();
-    }
+    const jobsWrite = await toggle(dialog, 'Jobs: Write');
+    await expect(jobsWrite).toBeDisabled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    await expect(api.post).toHaveBeenCalledWith('/tokens', {
+      label: 'laptop',
+      access: ['owner'],
+      ttlSec: 90 * 86_400,
+    });
   },
 };
+
+/**
+ * A token with switches, as the list says it.
+ *
+ * @param {string} label - What it is for
+ * @param {string[]} writes - What it changes, beside the reads of a new token
+ * @param {Record<string, unknown>} [fields] - What else is special about it
+ * @returns {Record<string, unknown>} The token
+ */
+const narrowed = (label, writes, fields) => {
+  const access = [...DEFAULTS, ...writes];
+
+  return token(label, {
+    person: frank,
+    permissions: [],
+    access,
+    switches: access,
+    ...fields,
+  });
+};
+
+const NARROWED = [
+  narrowed('n8n', ['queue:write', 'approvals:write']),
+  narrowed('monitor', [], {
+    access: ['activity:read', 'machines:read'],
+    switches: ['activity:read', 'machines:read'],
+  }),
+  // Approves and runs machines, and does not answer jobs.
+  token('home-assistant', {
+    person: frank,
+    permissions: ['approve', 'operate'],
+    switches: [...DEFAULTS, 'approvals:write', 'machines:write', 'merge:read'],
+    losesLandings: true,
+  }),
+  token('laptop', {
+    person: frank,
+    permissions: ['owner'],
+    access: [],
+    switches: ['owner'],
+  }),
+  narrowed('phone', [], { person: lea }),
+  narrowed('editor', [], { scope: 'oauth:c_1' }),
+];
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const Narrowed = {
+  render: () => html`<main class="main"><${TokensPanel} /></main>`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: NARROWED }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() =>
+      expect(root).toHaveTextContent('Reads all · writes Queue, Approvals')
+    );
+    await expect(root).toHaveTextContent('Reads Activity, Machines');
+    // Only one's own, and none that an MCP client signed in for.
+    const edits = within(root)
+      .getAllByRole('button', { name: /^Edit / })
+      .map(button => button.getAttribute('aria-label'));
+    await expect(edits).toEqual([
+      'Edit n8n',
+      'Edit monitor',
+      'Edit home-assistant',
+      'Edit laptop',
+    ]);
+  },
+};
+
+/**
+ * Opens the dialog that changes a token.
+ *
+ * @param {HTMLElement} root - The story
+ * @param {string} label - The token
+ * @returns {Promise<ReturnType<typeof within>>} The dialog
+ */
+const openEdit = async (root, label) => {
+  const edit = await within(root).findByRole('button', {
+    name: `Edit ${label}`,
+  });
+  await userEvent.click(edit);
+  const dialog = await within(root).findByRole('dialog');
+
+  return within(dialog);
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const EditAddingWrite = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: NARROWED }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openEdit(root, 'n8n');
+    const save = dialog.getByRole('button', { name: 'Save' });
+    const jobs = await toggle(dialog, 'Jobs: Write');
+    await expect(save).toBeDisabled();
+    await expect(dialog.getByRole('status')).toHaveTextContent(
+      'Adding anything asks for your passkey.'
+    );
+    await userEvent.click(jobs);
+    await expect(dialog.getByRole('status')).toHaveTextContent(
+      'You are adding Read for Merge queue, and Write for Jobs: saving asks for your passkey.'
+    );
+    const jobsRead = await toggle(dialog, 'Jobs: Read');
+    await expect(jobsRead).toBeDisabled();
+    await userEvent.click(save);
+    await expect(api.patch).toHaveBeenCalledWith('/tokens/t_n8n', {
+      access: expect.arrayContaining(['jobs:write', 'queue:write']),
+    });
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const EditTakingAway = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: NARROWED }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openEdit(root, 'n8n');
+    const queueWrite = await toggle(dialog, 'Queue: Write');
+    await userEvent.click(queueWrite);
+    await expect(dialog.getByRole('status')).toHaveTextContent(
+      'Adding anything asks for your passkey.'
+    );
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const EditLosingLandings = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: NARROWED }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openEdit(root, 'home-assistant');
+    const landings = await toggle(dialog, 'Landings: Write');
+    const warning = 'Saving ends its approving of landings';
+    await expect(dialog.getByText(warning)).toBeVisible();
+    await userEvent.click(landings);
+    await expect(dialog.queryByText(warning)).toBeNull();
+  },
+};
+
+/**
+ * Its person lost a role since: saving drops what they no longer hold.
+ *
+ * @type {StoryObj<typeof TokensPanel>}
+ */
+export const EditAfterLosingARole = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () =>
+    signedIn({ actions: ['ask'], role: 'read', tokens: NARROWED }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openEdit(root, 'n8n');
+    await toggle(dialog, 'Jobs: Read');
+    await expect(
+      dialog.getByText(/Saving drops what you no longer hold/)
+    ).toHaveTextContent('Write for Queue and Approvals.');
+  },
+};
+
+/** An owner's one membership. */
+const OWNED = [
+  {
+    group: 'owner',
+    name: 'owner',
+    permissions: [...GROUPS.owner.permissions],
+    projects: null,
+  },
+];
 
 /**
  * A token with a role that no longer works, as the list says it.
@@ -342,6 +649,12 @@ const old = (label, role, convertibleTo) =>
     role,
     retired: true,
     convertibleTo,
+    ...(!convertibleTo.includes('owner') && {
+      convertibleSwitches: boxesShownFor(
+        { roles: ['owner'], groups: OWNED, permissions: null },
+        convertibleTo
+      ),
+    }),
     createdBy: frank.name,
     person: frank,
     expiresAt: now + 30 * DAY,
@@ -384,14 +697,16 @@ export const ConvertAnAdminToken = {
   beforeEach: () => signedIn({ ...OWNER, tokens: [...OWN, ...OLD] }),
   play: async ({ canvasElement: root }) => {
     const dialog = await openConvert(root, 'deploys');
-    await expect(
-      dialog.getByRole('checkbox', { name: 'Everything an owner can do' })
-    ).toBeChecked();
+    const everythingAnOwnerCanDo = await toggle(
+      dialog,
+      'Everything an owner can do'
+    );
+    await expect(everythingAnOwnerCanDo).toBeChecked();
     await expect(dialog.getByText(/Whoever holds its value/)).toBeVisible();
     await expect(dialog.queryByText(/more than before/)).toBeNull();
     await userEvent.click(dialog.getByRole('button', { name: 'Convert' }));
     await expect(api.post).toHaveBeenCalledWith('/tokens/t_deploys/convert', {
-      permissions: ['owner'],
+      access: ['owner'],
       ttlSec: 90 * 86_400,
     });
   },
@@ -403,10 +718,17 @@ export const ConvertAnOperatorToken = {
   beforeEach: () => signedIn({ ...OWNER, tokens: [...OWN, ...OLD] }),
   play: async ({ canvasElement: root }) => {
     const dialog = await openConvert(root, 'runner-watch');
-    const ticks = dialog.getAllByRole('checkbox');
-    await expect(ticks).toHaveLength(5);
-    for (const tick of ticks) {
-      await expect(tick).toBeChecked();
+    await toggle(dialog, 'Jobs: Write');
+    // All its role had is on, and nothing beyond it is offered.
+    for (const item of dialog.getAllByRole('switch')) {
+      await expect(item).toBeChecked();
+    }
+    for (const name of [
+      'Everything an owner can do',
+      'Approvals: Write',
+      'Projects: Write',
+    ]) {
+      await expect(dialog.queryByRole('switch', { name })).toBeNull();
     }
     await expect(dialog.getByText(/more than before/)).toBeVisible();
   },
@@ -418,8 +740,9 @@ export const ConvertAnObserverToken = {
   beforeEach: () => signedIn({ ...OWNER, tokens: [...OWN, ...OLD] }),
   play: async ({ canvasElement: root }) => {
     const dialog = await openConvert(root, 'metrics');
-    await expect(dialog.queryAllByRole('checkbox')).toHaveLength(0);
-    await expect(dialog.getByText(/^\s*It only reads/)).toBeVisible();
+    const jobsRead = await toggle(dialog, 'Jobs: Read');
+    await expect(jobsRead).toBeChecked();
+    await expect(dialog.queryByRole('switch', { name: /: Write$/ })).toBeNull();
   },
 };
 
@@ -440,7 +763,7 @@ export const ConvertAnothersToken = {
     await expect(
       dialog.getByRole('button', { name: 'Convert' })
     ).toBeDisabled();
-    await expect(dialog.queryAllByRole('checkbox')).toHaveLength(0);
+    await expect(dialog.queryAllByRole('switch')).toHaveLength(0);
     await expect(api.post).not.toHaveBeenCalled();
   },
 };

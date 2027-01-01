@@ -8,7 +8,7 @@ import {
   whereClause,
 } from '#store/sql.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { SqlCondition } from '../types.d.ts' */
 /** @import { PlannedTask, TaskDeps, TaskProgress, TaskQuery } from './types.d.ts' */
 
@@ -27,6 +27,8 @@ export const toTask = row => ({
   issue: fromJson(row.issue, null),
   jobId: row.job_id === null ? null : String(row.job_id),
   fromIssue: Boolean(row.from_issue),
+  goalId: row.goal_id === null ? null : String(row.goal_id),
+  needs: fromJson(row.needs, []),
   createdBy: String(row.created_by),
   doneBy: row.done_by === null ? null : String(row.done_by),
   createdAt: Number(row.created_at),
@@ -66,12 +68,25 @@ export const ORDERS = {
 };
 
 /**
+ * @param {string | undefined} goal - A goal, or `none` for the tasks of none
+ * @returns {SqlCondition} The tasks that keeps
+ */
+export const goalCondition = goal => {
+  if (!goal) {
+    return null;
+  }
+
+  return goal === 'none' ? ['goal_id IS NULL'] : ['goal_id = ?', goal];
+};
+
+/**
  * @param {TaskQuery} query - Readable projects and filters
  * @returns {SqlCondition[]} The tasks they keep
  */
-const filtersOf = ({ scope, project, q }) => [
+const filtersOf = ({ scope, project, goal, q }) => [
   inProjects('project_id', scope),
   project ? ['project_id = ?', project] : null,
+  goalCondition(goal),
   textSearch(['title', 'body'], q),
 ];
 
@@ -154,14 +169,14 @@ export const stateCounts = async ({ store }, query) => {
  * The first tasks of every column, in one query.
  *
  * @param {TaskDeps} deps - The store
- * @param {{ place: string, conditions: SqlCondition[], sort?: TaskQuery['sort'], limit: number }}
- * columns - The column of a row as SQL written in code, the tasks asked for,
- * their order and how many a column shows
+ * @param {{ place: string, placeParams?: SqlValue[], conditions: SqlCondition[], sort?: TaskQuery['sort'], limit: number }}
+ * columns - The column of a row as SQL written in code and what is bound to it,
+ * the tasks asked for, their order and how many a column shows
  * @returns {Promise<Row[]>} The tasks, those of one column in their order
  */
 export const headsOf = async (
   { store },
-  { place, conditions, sort = 'order', limit }
+  { place, placeParams = [], conditions, sort = 'order', limit }
 ) => {
   const { where, params } = whereClause(conditions);
 
@@ -173,7 +188,7 @@ export const headsOf = async (
        FROM tasks ${where}
      ) AS ranked JOIN tasks ON tasks.id = ranked.card
      WHERE ranked.place <= ? ORDER BY ranked.place`,
-    [...params, limit]
+    [...placeParams, ...params, limit]
   );
 };
 

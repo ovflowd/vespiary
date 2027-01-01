@@ -23,6 +23,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
+import { deciderOf } from '../auth/rights.mjs';
 import { readScope, visibleApproval } from '../auth/scope/visibility.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
@@ -32,7 +33,6 @@ import {
   assertMayWithdraw,
   bulkApprove,
   bulkDecide,
-  deciderOf,
   decisionBody,
   dismissApproval,
   DISMISS_ACTIONS,
@@ -319,6 +319,7 @@ const cancelApproval = async (ctx, request) => {
   const auth = authOf(request);
   const pending = await visibleApproval(ctx.services, auth, ref);
   await assertMayWithdraw(ctx, auth, pending);
+
   const approval = await ctx.services.approvals.cancel(
     pending.id,
     actorOf(request)

@@ -84,9 +84,11 @@ vespiary status
 
 `--url` and `--token` work on every command that talks to a daemon. `--token` takes a secret like
 any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
-acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
-read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
-`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
+acts as its person. With `--access` it reaches only the [switches](security.md#switches) named, such
+as `jobs:read,queue:write`. With `--allow` instead it reads what its person reads and changes what
+the list names: `request`, `approve` and `queue`, or `none` to only read. `ask` does nothing with a
+token yet, as only the dashboard has [chat](dashboard.md#chat).
+`owner`, in either, can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
 tokens or adding Git accounts, and [no token changes people or sign-ins](security.md#what-no-token-changes):
 `people`, `groups` and `auth` commands that change something are refused. Those need the dashboard, or
 the CLI on the server.
@@ -99,6 +101,13 @@ somebody else made only becomes theirs (`--for <name>`):
 ```sh
 vespiary tokens ls
 vespiary tokens convert t_abc123 --allow queue --ttl 30d
+```
+
+To change what a token may do without changing its value, name all the switches it is to have.
+`vespiary tokens switches` lists them:
+
+```sh
+vespiary tokens edit t_abc123 --access jobs:read,queue:read,queue:write
 ```
 
 ## Conventions
@@ -293,7 +302,10 @@ The rest are groups of subcommands:
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, `models` for configured or locally installed models, and
   `conform <provider[:model]>`, which [runs a provider for real](providers.md#checking-a-provider-for-real)
-  to check that it works with Vespiary (`--account`, `--yes`), admin only
+  to check that it works with Vespiary (`--account`, `--yes`, and `--acp` for the ACP adapter),
+  admin only.
+  `acp claude [on|off]` reads or switches whether [jobs use the ACP
+  adapter](providers.md#jobs-through-the-acp-adapter)
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
   `members` (who has a role in one), `ci` for [GitHub CI](ci-observe.md), `checks` for
   [how each check does](merge-queue.md), `policy` for the [Git policy](git.md), `import` from a
@@ -357,8 +369,11 @@ The rest are groups of subcommands:
   catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
 - `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`,
-  [`convert`](security.md#converting-an-old-token), and
-  `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
+  `allow <id> <address>` for what the [token guard](security.md#the-token-guard) held,
+  [`convert`](security.md#converting-an-old-token), `edit <id> --access <switches>` and `switches`
+  ([switches](security.md#switches)), and
+  `create --for <name> --access <switches>` (or `--allow <permissions>`) with `--label` and
+  `--ttl 30d|never` (90 days unless
   given). `--for` can be left out while there is one owner. `--role node` instead makes one for a
   machine, which belongs to nobody
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
@@ -841,6 +856,38 @@ missing for that host and method. `git doctor` shows the stored results without 
 Jobs receive no gh or glab credentials, even with `--tools` on the mapping. The daemon
 uses the configured account for Git transport and pull request delivery.
 
+### A token for one project
+
+A project can have a token of its own in place of a shared account, entered in the project's
+**Edit** form under **Projects**, or here:
+
+```sh
+vespiary git map token web                      # prompts: the project clones and pushes with it
+vespiary git map token web --github-projects    # a second one, for its GitHub Projects only
+vespiary git map projects-account web work      # or have those read with a shared account
+vespiary git map projects-account web           # back to the project's account
+vespiary git map token web --test               # ask the host about the stored token again
+vespiary git map token web --remove             # remove it: the project uses the default again
+```
+
+The token is stored like any account's, is tested at once and belongs to that project: it is not
+listed with the other accounts, is nobody's default, cannot be chosen for another project, a profile
+or a runner pool, and is removed with the project. It is for the host of the project's repository.
+On a server of your own, add a Git account on that host first, so that Vespiary knows what runs
+there. A token for GitHub Projects is for that repository's GitHub server, else for github.com, and
+the project does not clone or push with it. Storing a token and choosing the GitHub Projects account
+need an owner's passkey or the CLI on the server; no API token can do either.
+
+Without a choice, GitHub Projects are read with the project's account. Nothing reads them yet:
+Vespiary stores the choice and says what the account's last test shows it lacks. A classic token or
+a sign-in needs the `read:project` scope. A fine-grained token needs the organization permission
+**Projects**, and cannot read the projects of a user account.
+
+The project's **Edit** form shows each stored token's last test and expiry, and tests or removes it.
+`vespiary git doctor` reports them with the other accounts, named with their project.
+
+In a cluster, update every server before you store one.
+
 ## `vespiary init`
 
 `init` sets up a node. It writes `config.yaml` and the master key, migrates the store, and seeds
@@ -921,6 +968,10 @@ For agent, runtime and runner installs, use `--home <dir>` to select the service
 reviewed the terms. Updates reuse current reviews and leave changed terms pending for the
 dashboard on first use. New connections still require their own review. As root, these installs ask
 the running daemon and never open its store, so start it first.
+
+`vespiary install acp claude` installs the pinned
+[ACP adapter](providers.md#jobs-through-the-acp-adapter) into this node's data directory
+(`--home`), `--remove` deletes it and `--print` only says what would run.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

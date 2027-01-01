@@ -23,9 +23,11 @@ import {
   clearDefaults,
   lockDefaults,
   CHECK_VERSION,
+  findAccountById,
   OWNED,
   ownerOf,
   secretLabel,
+  SHARED,
   storedName,
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
@@ -55,8 +57,8 @@ import { refToId } from './secrets.mjs';
  */
 export const listAccounts = async deps => {
   const rows = await deps.store.all(
-    `SELECT * FROM git_accounts WHERE ${OWNED} ORDER BY label`,
-    [ownerOf(deps)]
+    `SELECT * FROM git_accounts WHERE ${OWNED} AND COALESCE(project_id, '') = ? ORDER BY label`,
+    [ownerOf(deps), deps.projectId ?? '']
   );
 
   return Promise.all(rows.map(row => readAccount(deps, row)));
@@ -67,16 +69,14 @@ export const listAccounts = async deps => {
  *
  * @param {AccountDeps} deps - The store
  * @param {string} idOrLabel - Its id or label
- * @param {{idOnly?:boolean}} [options] - Require an account ID
+ * @param {{idOnly?:boolean, projectId?:string}} [options] - Require an account
+ * ID, and the project whose own accounts count too
  * @returns {Promise<GitAccountRecord>} The account
  */
 export const getAccount = async (deps, idOrLabel, options) => {
-  const row = await (options?.idOnly
-    ? deps.store.get(`SELECT * FROM git_accounts WHERE id = ? AND ${OWNED}`, [
-        idOrLabel,
-        ownerOf(deps),
-      ])
-    : findAccountRow(deps, idOrLabel));
+  const scope = { ...deps, projectId: options?.projectId ?? deps.projectId };
+  const find = options?.idOnly ? findAccountById : findAccountRow;
+  const row = await find(scope, idOrLabel);
   if (!row) {
     throw notFound(`git account ${idOrLabel} not found`);
   }
@@ -94,7 +94,7 @@ export const getAccount = async (deps, idOrLabel, options) => {
 export const defaultAccount = async (deps, host) => {
   // 0.3 lists people's accounts too, and can mark one as the default.
   const row = await deps.store.get(
-    `SELECT * FROM git_accounts WHERE host = ? AND is_default = 1 AND ${OWNED}`,
+    `SELECT * FROM git_accounts WHERE host = ? AND is_default = 1 AND ${SHARED}`,
     [host, ownerOf(deps)]
   );
 
@@ -142,8 +142,8 @@ export const createAccount = async (deps, input, connection) => {
     );
     await deps.store.run(
       `INSERT INTO git_accounts (id, label, host, host_type, api_url, method, username, secret_ref, app_id,
-         client_id, public_key, is_default, expires_at, created_at, updated_at, connection, person_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         client_id, public_key, is_default, expires_at, created_at, updated_at, connection, person_id, project_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         label,
@@ -162,6 +162,7 @@ export const createAccount = async (deps, input, connection) => {
         now,
         connection ? toJson(connection) : null,
         deps.personId ?? null,
+        deps.projectId ?? null,
       ]
     );
     if (isDefault) {
@@ -388,7 +389,7 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
  *
  * @param {AccountDeps} deps - The store and clock
  * @param {string} id - The account
- * @param {{ check: GitCheck, expiresAt?: number | null, emails?: string[], tested?: Pick<GitAccountRecord, 'apiUrl' | 'username' | 'connectionRevision'> }} result
+ * @param {{ check: GitCheck, expiresAt?: number | null, emails?: string[], tested?: Pick<GitAccountRecord, 'apiUrl' | 'username' | 'connectionRevision' | 'projectId'> }} result
  * - The check, and the account as it was tested
  * @returns {Promise<GitCheck>} The sanitized check
  */
@@ -397,7 +398,7 @@ export const recordAccountCheck = async (
   id,
   { check, expiresAt, emails, tested }
 ) => {
-  const account = await getAccount(deps, id);
+  const account = await getAccount(deps, id, { projectId: tested?.projectId });
   const clean = await cleanCheck(deps, account, check);
 
   if (clean.unreadable) {
@@ -444,9 +445,9 @@ export const recordAccountCheck = async (
  */
 const assertUnused = async (deps, account) => {
   const used = await deps.store.get(
-    `SELECT (SELECT COUNT(*) FROM git_mappings WHERE account_id = ?) AS mappings,
+    `SELECT (SELECT COUNT(*) FROM git_mappings WHERE account_id = ? OR projects_account_id = ?) AS mappings,
        (SELECT COUNT(*) FROM git_profiles WHERE account_id = ?) AS profiles`,
-    [account.id, account.id]
+    [account.id, account.id, account.id]
   );
   if (Number(used?.mappings) > 0 || Number(used?.profiles) > 0) {
     throw conflict(

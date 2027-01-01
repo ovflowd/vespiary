@@ -12,7 +12,10 @@ export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
 /** Something that depends on an integration and stops its removal. */
 export interface IntegrationUser {
-  /** `project`, `profile`, `orchestrator`, `role` or `runner-pool`. */
+  /**
+   * `project`, `github-projects`, `profile`, `orchestrator`, `role` or
+   * `runner-pool`.
+   */
   kind: string;
   id: string;
   name: string;

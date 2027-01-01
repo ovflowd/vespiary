@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { BOX_IDS } from '#access/catalogue.mjs';
 import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
 import { MAX_PARAM_LENGTH } from './constants.mjs';
@@ -40,9 +41,10 @@ export const consentForm = z.looseObject({
   role: param,
   /** The dashboard page's key, which the consent page's script fills in. */
   page_key: param,
+  // The switches, and the list of a page an older version showed.
   ...Object.fromEntries(
-    TOKEN_PERMISSIONS.map(action => [
-      `allow_${action}`,
+    [...TOKEN_PERMISSIONS, ...BOX_IDS].map(name => [
+      `allow_${name}`,
       z.literal('on').optional(),
     ])
   ),

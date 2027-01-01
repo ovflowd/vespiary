@@ -9,6 +9,7 @@ import {
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { seenRunsSchema } from '#executor/check-report.mjs';
 import { launchLimits } from '#executor/controls.mjs';
+import { acpRecord } from '#providers/acp/schema.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
 import { sampleSchema } from '#services/samples.mjs';
@@ -97,6 +98,7 @@ export const runningBody = z.strictObject({
   usedAccountLabel: z.string().min(1).max(200).nullish(),
   pid: z.preprocess(fitsInteger, z.number().int().min(0).nullable().optional()),
   branch: z.string().min(1).max(200).nullable().optional(),
+  acp: acpRecord.optional(),
 });
 
 // Windows has exit codes of 32 bits without a sign.
@@ -124,6 +126,7 @@ export const failBody = z.strictObject({
   error: z.string().min(1).max(4000),
   checkRuns: seenRunsSchema.optional(),
   gateFailureSummary: z.string().max(1200).optional(),
+  acp: acpRecord.optional(),
   // A newer node may know more kinds. The text still says what happened.
   kind: z.preprocess(
     kind => FAILURE_KINDS.find(known => known === kind),

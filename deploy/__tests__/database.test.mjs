@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parseEnv, promisify } from 'node:util';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { readText, readYaml } from '#test/repo.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -124,7 +125,7 @@ const database = async t => {
           [join(dir, 'postgres.sh'), 'postgres'],
           {
             env: {
-              PATH: `${join(dir, 'bin')}:/usr/bin:/bin`,
+              PATH: `${join(dir, 'bin')}:${SYSTEM_PATH}`,
               PGDATA: join(dir, '18', 'docker'),
               VESPIARY_GID: String(process.getgid?.()),
               ...env,

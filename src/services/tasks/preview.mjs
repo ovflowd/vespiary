@@ -27,8 +27,10 @@ const written = async ({ issues, projects }, projectId, { url }) => {
     }
 
     const { title, body } = quotedWords(item);
+    // Read after the words: an editor of them is on record by now.
+    const { outside } = await issues.itemWriters(item);
 
-    return { title: showUnseen(title), body: showUnseen(body) };
+    return { title: showUnseen(title), body: showUnseen(body), outside };
   } catch {
     // Start goes on: a job that gets no words of its issue changes nothing.
     return null;
@@ -39,17 +41,20 @@ const written = async ({ issues, projects }, projectId, { url }) => {
  * @param {TaskDeps} deps - The store, projects, settings and Git hosts
  * @param {string} id - The task
  * @returns {Promise<TaskStartPreview>} Its words, with what nobody would see
- * written out, and for a task from an issue the issue's
+ * written out, for a task from an issue the issue's, and for another the issue
+ * linked to it
  */
 export const startPreview = async (deps, id) => {
   const task = await view(deps, id);
   const { projectId, revision, startable, title, body } = task;
   const issue = task.fromIssue ? task.issue : null;
+  const link = task.fromIssue ? null : task.issue;
   const shown = {
     revision,
     startable,
     title: showUnseen(title),
     body: showUnseen(body),
+    linked: link && { key: link.key, url: showUnseen(link.url) },
   };
 
   if (!issue) {

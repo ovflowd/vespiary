@@ -189,6 +189,47 @@ const hasMount = async path => {
 };
 
 /**
+ * @param {string} path - Where Git looks for a part of a repository
+ * @param {'isFile' | 'isDirectory'} type - What it expects there
+ * @returns {Promise<boolean>} Whether that is there. A link counts wherever it
+ * leads: Git would follow it, and keeping too much is the safe side.
+ */
+const isMarker = async (path, type) => {
+  const info = await lstatOrNull(path);
+
+  return info !== null && (info.isSymbolicLink() || info[type]());
+};
+
+/**
+ * Whether a folder is a bare Git repository: a `HEAD` with its objects and
+ * refs, or with a `commondir` that says they are elsewhere.
+ *
+ * @param {string} folder - The folder
+ * @param {string[]} names - What is in it
+ * @returns {Promise<boolean>} True when it is one
+ */
+const isBareRepository = async (folder, names) => {
+  if (!names.includes('HEAD')) {
+    return false;
+  }
+
+  const head = await isMarker(join(folder, 'HEAD'), 'isFile');
+  if (!head) {
+    return false;
+  }
+
+  const shares = await isMarker(join(folder, 'commondir'), 'isFile');
+  if (shares) {
+    return true;
+  }
+
+  const objects = await isMarker(join(folder, 'objects'), 'isDirectory');
+  const refs = await isMarker(join(folder, 'refs'), 'isDirectory');
+
+  return objects && refs;
+};
+
+/**
  * Looks at everything in a folder, without following a link.
  *
  * @param {string} top - The folder, through the open one it is in
@@ -207,10 +248,11 @@ const inspect = async (top, { mixed }) => {
   const folders = [top];
   for (let at = folders.pop(); at !== undefined; at = folders.pop()) {
     const names = await readdir(at);
+    const bare = await isBareRepository(at, names);
+    if (bare || names.includes('.git')) {
+      return { reason: 'it holds a Git repository' };
+    }
     for (const name of names) {
-      if (name === '.git') {
-        return { reason: 'it holds a Git repository' };
-      }
       if (mixed && ONLY_COPY.test(name)) {
         return { reason: `it holds ${name}, which may be the only copy` };
       }

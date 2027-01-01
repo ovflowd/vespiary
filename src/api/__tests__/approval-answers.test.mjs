@@ -12,6 +12,7 @@ import {
   readCatalog,
   serverSchema,
 } from '#services/catalog/index.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { ownerSession, signIn, startTestDaemon } from '#test/daemon.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { ageSessions, withStore } from '#test/sessions.mjs';
@@ -37,11 +38,12 @@ const tokens = {};
  * @returns {Promise<string>} A person's token
  */
 const personToken = async (personId, label, permissions) => {
-  const { token } = await d.services.tokens.createFor({
+  const { id, token } = await d.services.tokens.createFor({
     personId,
     label,
     permissions,
   });
+  await withStore(d, store => allowToken(store, id));
 
   return token;
 };
@@ -52,11 +54,12 @@ const personToken = async (personId, label, permissions) => {
  * @returns {Promise<string>} A token of nobody
  */
 const roleToken = async (role, scope) => {
-  const { token } = await d.services.tokens.create({
+  const { id, token } = await d.services.tokens.create({
     label: role,
     role: /** @type {any} */ (role),
     scope,
   });
+  await withStore(d, store => allowToken(store, id));
 
   return token;
 };

@@ -24,6 +24,7 @@ import { ProjectPolicies, ruleProps } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { saveProject, useProjectDraft } from './project-draft.mjs';
 import { EditAccountField } from './project-git.mjs';
+import { ProjectTokens } from './project-tokens.mjs';
 import { ReviewSettings } from './review-settings.mjs';
 
 /** @import { Submission, Markup } from '../../types.d.ts' */
@@ -126,10 +127,16 @@ const SourceHeading = ({ project, icon }) =>
 
 /**
  * Show the source and the account that applies to its current host.
- * @param {{project:any, icon:string, git:ProjectGit, draft:ReturnType<typeof useProjectDraft>['values'], set:(key:any)=>(text:string)=>void}} props - Project form
+ * @param {{project:any, icon:string, git:ProjectGit, form:ReturnType<typeof useProjectDraft>}} props - Project form
  * @returns {Markup} The source-specific repository and account fields
  */
-const SourceFields = ({ project, icon, git, draft, set }) => html`
+const SourceFields = ({
+  project,
+  icon,
+  git,
+  form,
+  form: { values: draft, set },
+}) => html`
   ${
     !isAdmin() &&
     html`<p class="muted small">Greyed settings are an owner’s to change.</p>`
@@ -149,8 +156,20 @@ const SourceFields = ({ project, icon, git, draft, set }) => html`
       html`<${EditAccountField}
         source=${gitSource(project, draft.source)}
         git=${git}
+        row=${git.rows.get(project.id)}
         value=${draft.account}
         onChange=${set('account')}
+      />`
+    }
+    ${
+      isAdmin() &&
+      git.accountReady &&
+      (project.sourceKind === 'git' ||
+        git.rows.get(project.id)?.projectAccounts?.length > 0) &&
+      html`<${ProjectTokens}
+        row=${git.rows.get(project.id)}
+        accounts=${git.accounts}
+        form=${form}
       />`
     }
     ${
@@ -224,7 +243,7 @@ export const EditProject = ({
   };
   return html`<form class="form" onSubmit=${submit.onSubmit}>
     <${FormLock} busy=${form.busy || submit.busy}>
-      <${SourceFields} ...${{ project, icon, git, draft, set }} />
+      <${SourceFields} ...${{ project, icon, git, form }} />
       <${Labels}
         values=${draft.labels}
         onChange=${set('labels')}
@@ -276,7 +295,7 @@ const CiPane = ({ project, form }) => {
       ><${CheckField}
         label="Repair CI without being asked"
         checked=${preferences.ciRepair?.enabled === true}
-        hint="When a step turns red after landing, Vespiary finds out why and repairs broken code, up to 16 jobs a day. A person approves a repair that changes what CI runs."
+        hint="When a step turns red after landing, Vespiary finds out why and repairs broken code, up to 16 jobs a day. Also when a check that was left out fails after landing. A person approves a repair that changes what CI runs."
         onChange=${(/** @type {boolean} */ enabled) => change({ ciRepair: { enabled } })}
     /><//>
     ${preferences.ciRepair?.enabled && project.ci.repairsWait && html`<${Notice} tone="warn"><p>${project.ci.repairsWait}.</p><//>`}`;

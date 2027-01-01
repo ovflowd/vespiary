@@ -12,6 +12,14 @@ region, API, model and host before connecting. A subscription may limit automate
 For example, read [Anthropic’s credential rules](https://code.claude.com/docs/en/legal-and-compliance)
 before choosing a login method. Use an API key where required. Stop if permission is unclear.
 
+The optional [ACP adapter](providers.md#jobs-through-the-acp-adapter) is not part of Vespiary and
+is not distributed with it: `vespiary install acp claude` downloads it from the npm registry.
+The adapter is under Apache-2.0, and Anthropic's Agent SDK that it uses is under Anthropic's own
+terms. [Anthropic's credential rules](https://code.claude.com/docs/en/legal-and-compliance) say
+how programs built on the Agent SDK may sign in. The adapter starts your installed Claude Code,
+but whether those rules allow a subscription login through it is yours to check. Use an API key
+where in doubt, and always for an instance that several people use.
+
 Vespiary has no affiliation with or endorsement from Anthropic, OpenAI, xAI, GitHub, GitLab,
 Perplexity, Telegram, Discord or other providers. Names and marks belong to their owners and
 identify compatibility only (nominative use). The software comes as is, without warranty,

@@ -1,0 +1,19 @@
+
+ RUN  v5.1.2 /work/shop
+      Coverage enabled with v8
+
+ ✓ green/mail.test.mjs (1 test) 3ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  14:38:42
+   Duration  171ms (worker 50%, import 28%, transform 15%, tests 6%)
+
+ % Coverage report from v8
+----------|---------|----------|---------|---------|-------------------
+File      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+----------|---------|----------|---------|---------|-------------------
+All files |   28.57 |        0 |   33.33 |      20 |                   
+ cart.js  |       0 |        0 |       0 |       0 | 1-6               
+ mail.js  |     100 |      100 |     100 |     100 |                   
+----------|---------|----------|---------|---------|-------------------

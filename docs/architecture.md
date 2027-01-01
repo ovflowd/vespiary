@@ -378,7 +378,9 @@ For each job, the executor:
    without the [job's keys](security.md#keys-in-the-output-of-an-agent), counts tokens and writes
    `status.json` when the agent exits. Every ten seconds it saves changed counts to
    `usage.json`, using the matching session log for Codex. The executor replaces the current
-   attempt’s usage with each snapshot and reconciles it with the final report.
+   attempt’s usage with each snapshot and reconciles it with the final report. With the
+   [ACP adapter](providers.md#jobs-through-the-acp-adapter) on, `vespiary acp-run` stands where
+   `claude -p` stands, in the same process tree, and prints the same records.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, writes the [final commits](#final-commits), pushes the
    branch if the project says so, completes or fails the job, and revokes its token. A push that
@@ -396,8 +398,12 @@ represent the conflicting versions. Cancelling stops the job until someone expli
 
 A finished job commits nothing while Git lists a file as unmerged, as after a conflicted
 cherry-pick, revert or stash, or while a rebase is unfinished. It fails with the reason and can
-run again in the same worktree. A pending merge is handled as above, and is committed once its
-conflicts are resolved.
+run again in the same worktree, where its agent can finish or abort the rebase. Nothing is staged
+for a target check while a rebase is unfinished. If the target has moved, so that neither `HEAD`
+nor the job's branch has it, Vespiary stops before comparing or merging it, even if all conflicts
+are staged. Copy any files you need and start a new job. Uncommitted work stays in the original
+checkout. [Never run Git yourself there](security.md#your-own-commands-where-jobs-write). A pending
+merge is handled as above, and is committed once its conflicts are resolved.
 
 A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
 online. Existing node pins and the rule after two connection losses take precedence. An attempt
@@ -717,11 +723,13 @@ not confirmed, or a busy screen that stopped changing while no tokens are spent.
 screens, select prompts and usage limits keep their own alerts. The alert waits while someone types,
 and ends once the orchestrator can be woken again, or stops.
 
-The last resort is a restart that continues the conversation. It happens only when the box holds
-text Vespiary can prove it typed, three attempts to send or delete it failed, 15 minutes have passed
-without tokens being spent, no terminal is attached and `restartMinIntervalSec` allows it. All it can
-lose is that text, and a person's message among it is queued again first. A queued message deleted from the input is the one case in
-which it is typed a second time.
+The last resort is a restart that continues the conversation (one that may hold
+[outside issue text](security.md#issue-text-from-outside-vespiary) is replaced by a new one). It
+happens only when the box holds text Vespiary can prove it typed, three attempts to send or delete it
+failed, 15 minutes have passed without tokens being spent, no terminal is attached and
+`restartMinIntervalSec` allows it. All it can lose is that text, and a person's message among it is
+queued again first. A queued message deleted from the input is the one case in which it is typed a
+second time.
 
 ### Select prompts
 

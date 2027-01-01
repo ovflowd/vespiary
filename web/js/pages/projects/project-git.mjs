@@ -14,6 +14,7 @@ import {
   repoOf,
 } from '../../lib/project-sources.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
+import { gitChoices } from './project-tokens.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -149,7 +150,9 @@ export const ProjectSource = ({ project, icon, remote }) => {
  * @returns {Markup} The cell's content
  */
 export const ProjectAccount = ({ row, accounts }) => {
-  const account = accounts.find(item => item.id === row?.accountId);
+  const account = gitChoices(accounts, row).find(
+    item => item.id === row?.accountId
+  );
   if (!row?.repo) {
     return html`<span class="muted">${DASH}</span>`;
   }
@@ -245,17 +248,17 @@ export const AccountField = ({ source, accounts, value, onChange }) => {
 
 /**
  * Waits for the saved mapping and account choices before offering edits.
- * @param {{source: string | null, git: ProjectGit, value: string, onChange: (value: string) => void}} props - The Git account field and its data
+ * @param {{source: string | null, git: ProjectGit, row?: any, value: string, onChange: (value: string) => void}} props - The Git account field and its data
  * @returns {Markup} The field or its load state
  */
-export const EditAccountField = ({ source, git, value, onChange }) => {
+export const EditAccountField = ({ source, git, row, value, onChange }) => {
   if (!source) {
     return null;
   }
   if (git.accountReady) {
     return html`<${AccountField}
       source=${source}
-      accounts=${git.accounts}
+      accounts=${gitChoices(git.accounts, row)}
       value=${value}
       onChange=${onChange}
     />`;

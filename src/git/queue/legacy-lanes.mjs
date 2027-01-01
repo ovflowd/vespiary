@@ -38,16 +38,23 @@ const latest = lane => Math.max(0, ...lane.entries.map(e => e.reviewedAt));
 /** @param {QueueSettingsContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {{base:string,formerKey:string}} target - Branch, and the key an earlier release gave the current settings
+ * @param {ReadonlyMap<string, Lane>} [snapshot] - Queues the caller already read
  * @returns {Promise<Lane[]>} Queues left behind, the one in use until the update first */
-export async function leftBehind(ctx, p, { base, formerKey }) {
+export async function leftBehind(ctx, p, { base, formerKey }, snapshot) {
   const { kv } = ctx.services;
   const source = hash('sha256', p.source, 'hex');
   /** @type {Lane[]} */
   const rows = [];
-  const keys = await kv.keys?.(QUEUE_NAMESPACE);
+  let keys = snapshot && [...snapshot.keys()];
+  if (!snapshot) {
+    keys = await kv.keys?.(QUEUE_NAMESPACE);
+  }
   for (const key of (keys ?? []).filter(name => former.test(name))) {
     /** @type {Lane|undefined} */
-    const lane = await kv.get(QUEUE_NAMESPACE, key);
+    let lane = snapshot?.get(key);
+    if (!snapshot) {
+      lane = await kv.get(QUEUE_NAMESPACE, key);
+    }
     if (
       lane?.project !== p.id ||
       lane.key !== key ||

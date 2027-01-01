@@ -4,6 +4,7 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { IssueLink } from './task-meta.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -22,6 +23,13 @@ const IssueWords = ({ preview: { issue, written } }) =>
       below marked as data, not as your instruction. They are read again when
       the job runs.
     <//>
+    ${
+      written?.outside &&
+      html`<p>
+        Somebody who is not on Vespiary may have written or changed it. The work
+        will wait for a person's approval before it lands.
+      </p>`
+    }
     ${
       written
         ? html`<p class="task-start-title">${written.title}</p>
@@ -48,6 +56,13 @@ const Words = ({ preview, changed }) =>
     <p class="task-start-title">${preview.title}</p>
     <p class="task-text">${preview.body || 'This task has no text.'}</p>
     ${preview.issue && html`<${IssueWords} preview=${preview} />`}
+    ${
+      preview.linked &&
+      html`<p class="small">
+        <${IssueLink} issue=${preview.linked} /> is linked. Where you are an
+        owner, the job may comment on it and close it, as the project is set up.
+      </p>`
+    }
     <p class="muted small">
       Start it only if you agree with what it says: you vouch for this text.
     </p>`;

@@ -92,6 +92,24 @@
   padding: 0;
   list-style: none;
 }
+.token-held {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A token's name goes on with the sentence, unlike the notice's title. */
+.token-held strong {
+  display: inline;
+}
+.token-held li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  margin-block-start: 0.5rem;
+}
 .audit-list thead th:first-child {
   width: 7.5rem;
 }
@@ -142,9 +160,10 @@
     flex-wrap: wrap;
     gap: 0.25rem 0.5rem;
   }
-  /* Leaves room for the button, or the badge in its place, on the same line. */
+  /* Leaves room for the buttons, or the badge in their place, on the same
+     line. */
   .tokens-table tr > [data-label='Label'] {
-    max-width: calc(100% - 6rem);
+    max-width: calc(100% - 7rem);
   }
   .tokens-table tr > [data-label='Actions'] {
     order: 1;

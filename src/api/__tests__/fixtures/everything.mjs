@@ -371,8 +371,15 @@ const addRequests = async (api, each, people) => {
 };
 
 /**
- * Adds `count` tasks of a project, and as many shared boards of it, the first
- * one `bd_page`.
+ * @param {number} index - Which goal
+ * @returns {string} Its id
+ */
+const goalId = index => (index ? idAt('go', index) : 'go_page');
+
+/**
+ * Adds `count` tasks of a project, and as many shared boards and goals of it,
+ * the first ones `bd_page` and `go_page`. Every task is in a goal, most in the
+ * first.
  *
  * @param {Api} api - The API
  * @param {string} projectId - Their project
@@ -381,6 +388,20 @@ const addRequests = async (api, each, people) => {
  */
 const addBoards = async (api, projectId, count) => {
   const each = Array.from({ length: count }, (_, index) => index);
+  await insert(
+    api,
+    'task_goals',
+    each.map(index => ({
+      id: goalId(index),
+      project_id: projectId,
+      title: `Goal ${index}`,
+      stage: index % 3 ? 'open' : 'draft',
+      writers: '[]',
+      created_by: 'cli',
+      created_at: 1,
+      updated_at: index,
+    }))
+  );
   await insert(
     api,
     'tasks',
@@ -395,6 +416,8 @@ const addBoards = async (api, projectId, count) => {
       created_by: 'cli',
       created_at: 1,
       updated_at: index,
+      goal_id: goalId(index % 2 ? index : 0),
+      needs: index ? JSON.stringify([idAt('tk', 0)]) : null,
     }))
   );
   await insert(

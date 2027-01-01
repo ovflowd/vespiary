@@ -1,6 +1,7 @@
 import { serialWarning } from '#config/sections/merge-queue.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
+import { PROJECT_TOKENS } from '#services/git-project.mjs';
 
 import { CLI_SESSION_HINT, cliHealth } from './cli-tokens.mjs';
 import { EXPIRY_WARNING_MS } from './constants.mjs';
@@ -67,16 +68,46 @@ const profileCheck = async (services, profile) => {
       };
 };
 
+/** @typedef {{ id: string, label: string, test: string }} CheckName */
+
+/**
+ * @param {GitAccountRecord} account - A shared account
+ * @returns {CheckName} What its check is called, and the command that tests it
+ */
+const sharedName = ({ label }) => ({
+  id: `git-account-${label}`,
+  label: `git account ${label}`,
+  test: `vespiary git accounts test ${label}`,
+});
+
+/**
+ * @param {GitAccountRecord} account - A token entered on one project
+ * @param {string} project - The project's name
+ * @returns {CheckName} What its check is called, and the command that tests it
+ */
+const projectName = ({ label, projectId }, project) => {
+  const flag =
+    label === PROJECT_TOKENS['github-projects'].label
+      ? ' --github-projects'
+      : '';
+
+  return {
+    id: `git-account-${projectId}-${label}`,
+    label: `git account ${label} of ${project}`,
+    test: `vespiary git map token ${project} --test${flag}`,
+  };
+};
+
 /**
  * An account's check: expiry, then its last test.
  *
  * @param {GitAccountRecord} account - The account
  * @param {number} now - The time
+ * @param {CheckName} [named] - What the check is called
  * @returns {DoctorCheck} The check
  */
-const accountCheck = (account, now) => {
-  const id = `git-account-${account.label}`;
-  const label = `git account ${account.label}`;
+const accountCheck = (account, now, named = sharedName(account)) => {
+  const { id, label, test } = named;
   const { lastCheck } = account;
   const expiresAt = signInExpiry(account, now);
   if (expiresAt !== null && expiresAt <= now) {
@@ -97,7 +128,7 @@ const accountCheck = (account, now) => {
       id,
       label,
       status: 'warn',
-      detail: `not tested yet (vespiary git accounts test ${account.label})`,
+      detail: `not tested yet (${test})`,
     };
   }
 
@@ -107,6 +138,56 @@ const accountCheck = (account, now) => {
     status: lastCheck.status,
     detail: scrubText(lastCheck.detail),
   };
+};
+
+/**
+ * A shared account's check, with the state of its gh or glab sign-in.
+ *
+ * @param {Pick<Services, 'git' | 'secrets'>} services - The accounts
+ * @param {GitAccountRecord} account - The account
+ * @param {number} now - The time
+ * @returns {Promise<DoctorCheck>} The check
+ */
+const sharedAccountCheck = async (services, account, now) => {
+  const check = accountCheck(account, now);
+  if (account.method !== 'cli') {
+    return check;
+  }
+  const problem = await cliHealth(services, account, now);
+  if (problem && check.status === 'fail') {
+    check.detail += `, ${problem}`;
+  } else if (problem) {
+    check.status = 'warn';
+    check.detail = problem;
+  }
+  if (!check.detail.includes(CLI_SESSION_HINT)) {
+    check.detail += `. ${CLI_SESSION_HINT}`;
+  }
+
+  return check;
+};
+
+/**
+ * The checks of the tokens entered on single projects.
+ *
+ * @param {Pick<Services, 'git' | 'projects'>} services - Accounts and projects
+ * @param {number} now - The time
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const projectTokenChecks = async (services, now) => {
+  const accounts = await services.git.listProjectAccounts();
+  const projects = await services.projects.list();
+  const names = new Map(projects.map(project => [project.id, project.name]));
+
+  return accounts.map(account => {
+    const id = String(account.projectId);
+
+    return accountCheck(
+      account,
+      now,
+      projectName(account, names.get(id) ?? id)
+    );
+  });
 };
 
 /**
@@ -140,9 +221,15 @@ const fallbackCheck = executor => {
  * @param {Pick<Services, 'git' | 'settings' | 'secrets' | 'projects' | 'kv'>} services - Profiles, accounts
  * and the executor settings
  * @param {number} now - The time
+ * @param {{ everyProject: boolean }} [scope] - Whether the reader may see
+ * every project, and so whose tokens are their own
  * @returns {Promise<DoctorCheck[]>} The checks
  */
-export const doctorChecks = async (services, now) => {
+export const doctorChecks = async (
+  services,
+  now,
+  { everyProject } = { everyProject: true }
+) => {
   const accounts = await services.git.listAccounts();
   const profiles = await services.git.listProfiles();
   /** @type {DoctorCheck[]} */
@@ -167,21 +254,13 @@ export const doctorChecks = async (services, now) => {
   }
 
   for (const account of accounts) {
-    const check = accountCheck(account, now);
+    const check = await sharedAccountCheck(services, account, now);
     checks.push(check);
-    if (account.method !== 'cli') {
-      continue;
-    }
-    const problem = await cliHealth(services, account, now);
-    if (problem && check.status === 'fail') {
-      check.detail += `, ${problem}`;
-    } else if (problem) {
-      check.status = 'warn';
-      check.detail = problem;
-    }
-    if (!check.detail.includes(CLI_SESSION_HINT)) {
-      check.detail += `. ${CLI_SESSION_HINT}`;
-    }
+  }
+
+  if (everyProject) {
+    const tokens = await projectTokenChecks(services, now);
+    checks.push(...tokens);
   }
 
   const damaged = await services.projects.invalidSettings();

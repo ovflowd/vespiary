@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { apiIdentity } from '#git/hosts.mjs';
+import { writerOfHostAccount } from '#services/git-links.mjs';
 import { keepRights, readRights } from '#services/restore-access.mjs';
 import { ownGitNotices } from '#src/githosts/notices.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -47,6 +49,104 @@ for (const driver of DRIVERS) {
         const person = await git.personOfHostAccount({ host, accountId });
         assert.equal(person, expected, `${host} ${accountId}`);
       }
+    });
+
+    it('count for a text only from the server that proved them', async () => {
+      await using t = await createTestServices({ driver });
+      const git = t.services.git;
+      const ids = await two(t);
+      const alice = ids.alice;
+      await git.of(alice).addGitLink(OCTOCAT);
+      /**
+       * @param {string} server - The API that names the writer
+       * @returns {Promise<string | null>} Who wrote it
+       */
+      const writer = async server => {
+        const person = await writerOfHostAccount(
+          /** @type {any} */ ({ store: t.store }),
+          {
+            host: OCTOCAT.host,
+            endpoint: apiIdentity(server),
+            accountId: OCTOCAT.accountId,
+          }
+        );
+
+        return person;
+      };
+
+      const here = await writer(OCTOCAT.server);
+      const there = await writer('https://elsewhere.example/api/v3');
+
+      assert.deepEqual([here, there], [alice, null]);
+    });
+
+    it("are one person's under two host names with one API address", async () => {
+      await using t = await createTestServices({ driver });
+      const git = t.services.git;
+      const { alice, bob } = await two(t);
+      const server = 'https://git.example.com/api/v1';
+      const forge = {
+        ...OCTOCAT,
+        hostType: /** @type {const} */ ('gitea'),
+        server,
+      };
+      // The same address as another account may spell it.
+      const spelled = 'https://GIT.example.com:443/api/v1';
+      for (const [host, apiUrl] of [
+        ['git.example.com', server],
+        ['git.internal', server],
+        ['git.lan', spelled],
+      ]) {
+        await git.createAccount({
+          label: host,
+          host,
+          hostType: 'gitea',
+          apiUrl,
+          method: 'token',
+          secret: 'shared',
+        });
+      }
+      await git.of(alice).addGitLink({ ...forge, host: 'git.example.com' });
+      const other = { ...forge, host: 'git.internal' };
+      const third = { ...forge, host: 'git.lan', server: spelled };
+
+      await assert.rejects(async () => git.of(bob).addGitLink(other), {
+        code: 'E_CONFLICT',
+      });
+      await assert.rejects(async () => git.of(bob).addGitLink(third), {
+        code: 'E_CONFLICT',
+      });
+      await git.of(alice).addGitLink(other);
+      await git.of(bob).addGitLink({ ...other, accountId: '9' });
+    });
+
+    it('are told to their person for a week', async () => {
+      await using t = await createTestServices({ driver });
+      const git = t.services.git;
+      const { alice, bob } = await two(t);
+      const link = await git.of(alice).addGitLink(OCTOCAT);
+
+      /**
+       * @param {string} person - Whose bell
+       * @param {number} days - Days after the link
+       * @returns {Promise<any[]>} What it says
+       */
+      const told = async (person, days) => {
+        /** @type {any[]} */
+        const rows = [];
+        const now = link.linkedAt + days * 24 * 60 * 60 * 1000;
+        await ownGitNotices(t.services, person, now, rows);
+
+        return rows;
+      };
+      const [notice, ...rest] = await told(alice, 6);
+      const theirs = await told(bob, 0);
+      const later = await told(alice, 8);
+
+      assert.equal(notice.title, 'octocat on github.com is linked to you');
+      assert.equal(notice.kind, 'security');
+      assert.equal(notice.path, '/profile');
+      assert.deepEqual([rest, theirs, later], [[], [], []]);
     });
 
     it('count only while their server is the one that answers', async () => {

@@ -306,11 +306,15 @@ The page opens on **Planned**, with the [tasks somebody wrote down](tasks.md). *
 one and **From issues** [adds open issues](tasks.md#tasks-from-issues). Choose a title to read or
 change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
 jobs](tasks.md#jobs-of-a-task). The menu links a job, marks the task done, moves it or leaves it
-out. You see only what you [may do](tasks.md#who-may-do-what).
+out. On a board, [drag a card or use its handle](tasks.md#moving-cards); on a phone the other
+filters fold behind **Filters**. You see only what you [may do](tasks.md#who-may-do-what).
 
 Switch between [**Table** and **Board**](tasks.md#table-and-board), which the browser remembers,
 filter by project, search titles and texts, and sort. A job's page names its task. **New board**
 makes [a board of your own](tasks.md#boards-of-your-own), shown as a tab beside **All tasks**.
+
+**New goal** groups tasks. Each [goal](tasks.md#goals) has a card above the table with how far it
+is, **Start**, **Pause** or **Resume**, and its tasks in order when unfolded.
 
 The other tabs, **In progress**, **Needs attention**, **Finished** and **All**, show the [issues
 that at least one job was given](issues.md#tasks), each with a count. A row has the issue's number
@@ -506,7 +510,8 @@ that [Git you run there later](security.md#your-own-commands-where-jobs-write) a
 where jobs work in a clone, is safer.
 
 Projects can be edited, pulled and removed, and a file project's form has its sync options and last
-snapshot. The **File remotes** tab adds SFTP, SCP and Samba servers, pins their host keys and tests
+snapshot. An owner can also store [a token for one project](cli.md#a-token-for-one-project) there,
+under **Project tokens and GitHub Projects**. The **File remotes** tab adds SFTP, SCP and Samba servers, pins their host keys and tests
 them. The **Write-backs** tab shows each write back, what it adds, changes, deletes and leaves out,
 and how it ended. **View changes** opens a file tree, each file marked A (added), M (changed), D
 (deleted) or R (moved), and the diff of the file you pick. A binary file shows no diff and a long
@@ -866,8 +871,9 @@ owner also sees it on the card of somebody who has no passkey, and can remove an
 
 **Git accounts** are linked by their person too: **Profile** lists the hosts under _Your accounts on
 Git hosts_, and a sign-in there shows that the account is theirs
-([linked Git accounts](security.md#linked-git-accounts)). An owner sees them on each person's card
-and can remove one.
+([linked Git accounts](security.md#linked-git-accounts)). What that account writes in an issue then
+counts as theirs ([issue text](security.md#issue-text-from-outside-vespiary)). An owner sees them on
+each person's card and can remove one.
 
 Each chat identity shows with its platform's mark.
 
@@ -880,10 +886,12 @@ MCP client. `vespiary people invite` lets you back in.
 ### Tokens for your programs
 
 **Profile → API tokens** makes a token that lets a program act as you: a phone, a home automation, the
-CLI on another machine. Tick only what the program needs. With nothing ticked, it only reads. It ends
-after 90 days unless you choose otherwise, and a notification tells you a week before. The token is
-shown once. [What a token can and can't do](security.md#tokens) lists the rest. Owners see everybody's
-under **System → API tokens** and can revoke any.
+CLI on another machine. Turn on only what the program needs: the [switches](security.md#switches) are
+a Read and a Write for each kind of thing, and a new token starts with the reads anybody holds. It
+ends after 90 days unless you choose otherwise, and a notification tells you a week before. The token
+is shown once. The pencil beside one of your tokens changes its switches later; it keeps its value,
+and adding anything asks for your passkey. [What a token can and can't do](security.md#tokens) lists
+the rest. Owners see everybody's under **System → API tokens** and can revoke any.
 
 ### When it asks for your passkey
 

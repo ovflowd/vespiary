@@ -129,6 +129,51 @@ it(
   }
 );
 
+it('keeps its reporters out of the test runs that a test starts', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'gate-test-'));
+  await mkdir(join(dir.path, 'test'));
+  await mkdir(join(dir.path, 'nested'));
+  await writeFile(join(dir.path, 'test/known-failures.json'), '[]');
+  await writeFile(
+    join(dir.path, 'package.json'),
+    JSON.stringify({ scripts: { test: 'node --test outer.test.mjs' } })
+  );
+  await writeFile(
+    join(dir.path, 'nested/inner.test.mjs'),
+    `
+    import { it } from 'node:test';
+    it('fails', () => { throw new Error('broken'); });
+  `
+  );
+  await writeFile(
+    join(dir.path, 'outer.test.mjs'),
+    `
+    import assert from 'node:assert/strict';
+    import { spawnSync } from 'node:child_process';
+    import { it } from 'node:test';
+    it('starts a run of its own', () => {
+      const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+      const { status, stderr } = spawnSync(
+        process.execPath,
+        ['--test', 'inner.test.mjs'],
+        { cwd: 'nested', env, encoding: 'utf8' }
+      );
+      assert.equal(status, 1, stderr);
+    });
+  `
+  );
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, '../gate.mjs'), '--only=test', '--json'],
+    { cwd: dir.path, env, encoding: 'utf8', timeout: 60_000 }
+  );
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout).results, [
+    { step: 'test', status: 'passed', failures: [], skipped: [] },
+  ]);
+});
+
 /**
  * Runs a script as if one module had changed, without running its tests.
  * @param {string[]} args - Script and options

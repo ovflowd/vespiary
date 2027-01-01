@@ -34,6 +34,7 @@ import type {
   PersonRole,
 } from './models.d.ts';
 import type { NodeCopiesService } from './node-copy-types.d.ts';
+import type { hookReader, offerReader } from './queue/node-holds.mjs';
 
 export type * from './node-copy-types.d.ts';
 import type { createNodesService } from './nodes.mjs';
@@ -369,6 +370,13 @@ export interface QueueDeps extends ServiceDeps {
   startedAt: number;
   leaseTtlMs: number;
   backoffMs: (attempt: number) => number;
+  /** Rows and nodes that one read of the holds got together. */
+  shared?: {
+    jobRow: (id: string) => Promise<Row | undefined>;
+    offerOf: ReturnType<typeof offerReader>;
+    hookedOn: ReturnType<typeof hookReader>;
+    nodes: () => Promise<NodeInfo[]>;
+  };
 }
 
 /** Where a page of the log continues: after this entry. */

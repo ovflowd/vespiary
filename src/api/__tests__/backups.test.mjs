@@ -18,9 +18,11 @@ import { storeNotices } from '#services/notification-sources.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { formatKey, readBackupKey } from '#store/backup-key.mjs';
 import { openSealedFile } from '#store/backup-seal.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { signIn, startTestDaemon } from '#test/daemon.mjs';
 import { fillEveryTable } from '#test/every-table.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { withStore } from '#test/sessions.mjs';
 import { createTestSchema, PG_URL } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -132,6 +134,7 @@ describe('the backup routes', () => {
       label: 'read',
       role: 'observer',
     });
+    await withStore(d, store => allowToken(store, full.id));
     admin = full.token;
     observer = read.token;
     const id = await owner(d.services);

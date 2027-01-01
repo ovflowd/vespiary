@@ -27,7 +27,8 @@ const USAGE_LIMIT = /limits?$/;
  * it on a provider
  */
 export async function runnerFit(deps, { project, labels, affinity, offered }) {
-  const registered = await listNodes(deps);
+  const { shared } = deps;
+  const registered = await (shared ? shared.nodes() : listNodes(deps));
   if (!registered.length) {
     return async () => 'now';
   }
@@ -39,8 +40,8 @@ export async function runnerFit(deps, { project, labels, affinity, offered }) {
   );
   const accounts = await deps.accounts.list();
   const policy = {
-    offerOf: offerReader(deps),
-    hookedOn: hookReader(deps),
+    offerOf: shared?.offerOf ?? offerReader(deps),
+    hookedOn: shared?.hookedOn ?? hookReader(deps),
     accounts,
     // A fallback would answer for another provider than the one asked about.
     fallbacks: [],
@@ -78,25 +79,54 @@ export async function runnerFit(deps, { project, labels, affinity, offered }) {
 }
 
 /**
- * A node that is offline, draining or at a usage limit is waited for only in
- * the job's first `OTHER_NODE_WAIT_MS` of being ready.
+ * Ask the nodes about queued jobs of one snapshot. Jobs that agree on project,
+ * labels, node and provider share an answer, as many held reviews would
+ * otherwise each read the whole fleet again for every node. A node that is
+ * offline, draining or at a usage limit is waited for only in a job's first
+ * `OTHER_NODE_WAIT_MS` of being ready, which counts for each job by itself.
+ *
+ * @param {QueueDeps} deps - Queue services
+ * @returns {(project: Project, row: Row, provider: string) =>
+ * Promise<'soon'|'later'|undefined>} Whether a node takes a job on a provider
+ * now or is still waited for, only one no longer waited for could, or none
+ * ever does
+ */
+export const runsReader = deps => {
+  /** @type {Map<string, Fit>} */
+  const cache = new Map();
+  return async (project, row, provider) => {
+    const key = JSON.stringify([
+      project.id,
+      row.labels,
+      row.node_affinity,
+      provider,
+    ]);
+    if (!cache.has(key)) {
+      const fit = await runnerFit(deps, {
+        project,
+        labels: fromJson(row.labels, []),
+        affinity: row.node_affinity,
+        offered: false,
+      });
+      const answer = await fit(provider);
+      cache.set(key, answer);
+    }
+    const found = cache.get(key);
+    const since = Number(row.available_at ?? row.created_at);
+    const waited = deps.clock.now() - since >= OTHER_NODE_WAIT_MS;
+    return found === 'now' || (found && !waited) ? 'soon' : found;
+  };
+};
+
+/**
+ * Ask about one job and remember nothing, as a lease does for each job it tries
+ * to claim.
  *
  * @param {QueueDeps} deps - Queue services
  * @param {Project} project - Project of the job
  * @param {Row} row - Queued job
  * @param {string} provider - Candidate provider
- * @returns {Promise<'soon'|'later'|undefined>} Whether a node takes it now or
- * is still waited for, only one no longer waited for could, or none ever does
+ * @returns {Promise<'soon'|'later'|undefined>} As `runsReader` tells
  */
-export async function runsSomewhere(deps, project, row, provider) {
-  const fit = await runnerFit(deps, {
-    project,
-    labels: fromJson(row.labels, []),
-    affinity: row.node_affinity,
-    offered: false,
-  });
-  const found = await fit(provider);
-  const since = Number(row.available_at ?? row.created_at);
-  const waited = deps.clock.now() - since >= OTHER_NODE_WAIT_MS;
-  return found === 'now' || (found && !waited) ? 'soon' : found;
-}
+export const runsSomewhere = (deps, project, row, provider) =>
+  runsReader(deps)(project, row, provider);

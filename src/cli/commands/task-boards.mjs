@@ -364,6 +364,30 @@ const takeTask = async (ctx, reference, task) => {
 };
 
 /**
+ * @param {CommandContext} ctx - The command context
+ * @param {string} reference - The board
+ * @param {string} task - A task
+ * @param {string} column - A column by id or name
+ * @returns {Promise<void>}
+ */
+const moveCard = async (ctx, reference, task, column) => {
+  const board = await boardOf(ctx, reference);
+  const chosen = findByIdOrName(board.columns, column, 'column');
+
+  if (!chosen) {
+    throw invalid(`no column ${column}`);
+  }
+
+  const client = await ctx.client();
+  const body = await client.post(
+    `${PATH}/${enc(board.id)}/tasks/${enc(task)}/move`,
+    { column: chosen.id }
+  );
+
+  ctx.out.result(body, () => ctx.out.success(`moved to ${chosen.name}`));
+};
+
+/**
  * @param {Command} command - `add` or `set`
  * @returns {Command} It, with what a board says
  */
@@ -435,6 +459,14 @@ const registerBoardCardCommands = (io, boards) => {
     .argument('<task>', 'the task')
     .description('take a task off a board');
   bind(io, clientOptions(take), takeTask);
+
+  const move = boards
+    .command('move')
+    .argument('<board>', 'its id or name')
+    .argument('<task>', 'a task nobody started')
+    .argument('<column>', 'a column that holds no state, by id or name')
+    .description('put a card in another column');
+  bind(io, clientOptions(move), moveCard);
 };
 
 /**

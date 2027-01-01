@@ -1,5 +1,7 @@
 /** How far a task is. Nobody sets that: its jobs say it. */
 
+import { scrubText } from '#core/scrub.mjs';
+import { onOneLine } from '#core/text.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
@@ -14,13 +16,18 @@ import { manualReviewStatuses } from '../review/state.mjs';
 /** @typedef {{ state: TaskProgress, reason: string | null, workId: string | null, startable: boolean }} Standing */
 /** @typedef {Pick<PlannedTask, 'id' | 'projectId' | 'stage' | 'personId' | 'jobId'>} Placed What of a task says how far it is */
 
+/** The start of why a task with a failed job waits. */
+export const FAILED = 'Its job failed';
+
 const BUSY = new Set(['queued', ...ACTIVE_STATES]);
 /** A job in one of these can still go on by itself or be resumed. */
 const UNOVER = new Set([...BUSY, 'parked', 'succeeded']);
 
+/** How much of a failed job's error a task says. */
+const ERROR_MAX = 200;
+
 /** Why a job that is over did not get its work done. */
 const ENDED = /** @type {Record<string, string>} */ ({
-  failed: 'Its job failed.',
   cancelled: 'Its job was cancelled.',
   parked: 'Its job is parked.',
 });
@@ -49,7 +56,7 @@ export const runsOf = async ({ store }, tasks) => {
   const byId = new Map(tasks.map(task => [task.id, task]));
   const rows = await store.all(
     `SELECT id, project_id, task_id, task_linked, title, kind, mode, state,
-       parent_id, created_by, review_root, review_status, metadata,
+       parent_id, created_by, review_root, review_status, metadata, error,
        EXISTS (SELECT 1 FROM job_relations r
          WHERE r.job_id = jobs.id AND r.relation = 'parent') AS child
      FROM jobs WHERE task_id IN ${sqlList([...byId.keys()])} ORDER BY id`,
@@ -137,6 +144,16 @@ const atWork = live => {
 };
 
 /**
+ * @param {Row} job - A failed job
+ * @returns {string} That it failed, and what it said went wrong
+ */
+const failureOf = ({ error }) => {
+  const words = error ? onOneLine(scrubText(String(error), ERROR_MAX)) : '';
+
+  return words ? `${FAILED}: ${words}` : `${FAILED}.`;
+};
+
+/**
  * Why finished work, or work that stopped, waits for somebody.
  *
  * @param {Row} job - The job whose outcome is the task's
@@ -145,6 +162,10 @@ const atWork = live => {
  * @returns {string} One sentence
  */
 const waitsBecause = (job, at, work) => {
+  if (job.state === 'failed') {
+    return failureOf(job);
+  }
+
   const ended = ENDED[String(job.state)] ?? HELD[at.landing ?? ''];
 
   if (ended) {

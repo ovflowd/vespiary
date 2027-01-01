@@ -108,8 +108,8 @@ export const IssuePicker = ({ projects, chosen, add, has = hasTask }) => {
     />
     <p class="muted small">
       The open issues of the project's repository. Adding one writes nothing
-      there. Its job reads the issue as untrusted data, and the orchestrator
-      never approves its landing.
+      there. Its job reads the issue as untrusted data, and a person approves
+      its landing unless everyone who wrote it is on Vespiary.
     </p>
     ${
       name

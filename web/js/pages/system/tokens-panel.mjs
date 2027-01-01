@@ -1,20 +1,13 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons/action-button.mjs';
-import { SecretOnce } from '../../components/buttons/secret-once.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
-import {
-  confirmAction,
-  DialogActions,
-  Modal,
-} from '../../components/dialog.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { CheckField } from '../../components/fields/check-field.mjs';
-import { FormActions } from '../../components/fields/form-actions.mjs';
-import { SelectField } from '../../components/fields/select-field.mjs';
-import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { ActionsCell } from '../../components/row-actions.mjs';
-import { Snippet } from '../../components/snippet.mjs';
+import { Notice } from '../../components/notice.mjs';
+import { ActionsCell, RowActions } from '../../components/row-actions.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
 import { TokenLabel } from '../../components/token-label.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Card } from '../../components/ui/card.mjs';
@@ -28,26 +21,20 @@ import { api } from '../../lib/api.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { toast, toastError } from '../../lib/toast.mjs';
-import {
-  createWithDraft,
-  draftFields,
-  useDraftForm,
-} from '../../lib/use-draft-form.mjs';
+import { authState } from '../../lib/session.mjs';
+import { toast } from '../../lib/toast.mjs';
+import { accessText } from '../../lib/token-access.mjs';
 import { useRecords } from '../../lib/use-pagination.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
-import {
-  AllowsField,
-  LIFETIMES,
-  offeredToNew,
-  PERMISSION_TEXT,
-  ttlSecOf,
-} from './allows-field.mjs';
+import { PERMISSION_TEXT, useSwitches } from './allows-field.mjs';
 import { ConvertDialog } from './convert-dialog.mjs';
+import { CreateTokenDialog } from './create-token-dialog.mjs';
+import { EditTokenDialog } from './edit-token-dialog.mjs';
 import { scopeId, useNames } from './names.mjs';
-import { HiddenOrigins, UsedFrom } from './token-origins.mjs';
+import { HeldRequests, HiddenOrigins, UsedFrom } from './token-origins.mjs';
 
 /** @import { Resource, Markup } from '../../types.d.ts' */
+/** @import { SwitchRow, TokenSwitches } from '../../lib/token-types.d.ts' */
 /** @import { TokenUse } from './token-origins.mjs' */
 /**
  * @typedef {{
@@ -83,13 +70,25 @@ const isOld = ({ permissions, retired, role, scope }) =>
   retired || (!permissions && !scope && role !== 'node');
 
 /**
+ * @param {any} token - The token
+ * @returns {boolean} Whether switches alone say what it may do
+ */
+const isNarrowed = ({ access, permissions }) =>
+  Boolean(access) && !permissions?.includes('owner');
+
+/**
  * What a token lets a program do.
  *
  * @param {any} token - The token
+ * @param {SwitchRow[]} [rows] - The switches there are, for a narrowed one
  * @returns {string} In words
  */
-export const allowsText = token => {
+export const allowsText = (token, rows) => {
   const { permissions, role, scope } = token;
+
+  if (isNarrowed(token)) {
+    return accessText(rows ?? [], token.access);
+  }
 
   if (permissions) {
     const texts = Object.keys(PERMISSION_TEXT).flatMap(name =>
@@ -144,12 +143,16 @@ const expired = ({ expiresAt }) =>
 /**
  * What a token allows, with the way to convert an old one where an owner can.
  *
- * @param {{ token: any, onConvert?: (token: any) => void }} props - The token
- * and what converting it opens
+ * @param {{ token: any, rows?: SwitchRow[], onConvert?: (token: any) => void }} props
+ * - The token, the switches there are and what converting it opens
  * @returns {Markup} The words and the button
  */
-const Allows = ({ token, onConvert }) =>
-  html`${allowsText(token)}${
+const Allows = ({ token, rows, onConvert }) =>
+  html`${
+    isNarrowed(token) && !rows
+      ? html`<${SkeletonText} count=${1} />`
+      : allowsText(token, rows)
+  }${
     token.convertibleTo &&
     onConvert &&
     isAdmin() &&
@@ -164,13 +167,67 @@ const Allows = ({ token, onConvert }) =>
   }`;
 
 /**
- * One token row, with a revoke button unless it no longer works.
+ * A person changes the switches of their own tokens, and not of one an MCP
+ * client signed in for.
  *
- * @param {{ token: any, names: Map<string,string>, own?: boolean, onRevoke: (token: any) => Promise<void>, onConvert?: (token: any) => void }} props - The
- * token, whether the list is one person's, and the revoke and convert actions
+ * @param {any} token - A listed token that still works
+ * @returns {boolean} Whether they can be changed here
+ */
+const editable = ({ person, scope, switches }) =>
+  Boolean(switches) &&
+  !scope &&
+  person?.id === authState.value?.user?.person?.id;
+
+/**
+ * What can be done with one token.
+ *
+ * @param {{ token: any, name: string, onRevoke: (token: any) => Promise<void>, onEdit?: (token: any) => void }} props
+ * - The token, what to call it, and the edit and revoke actions
+ * @returns {Markup} The buttons, or why there are none
+ */
+const Actions = ({ token, name, onRevoke, onEdit }) => {
+  if (token.revoked || expired(token)) {
+    return html`<${Badge}>${token.revoked ? 'Revoked' : 'Expired'}<//>`;
+  }
+
+  return html`<${RowActions}>
+    ${
+      onEdit &&
+      editable(token) &&
+      html`<${ActionButton}
+        class="small icon"
+        label=${`Edit ${name}`}
+        opensDialog
+        onClick=${() => onEdit(token)}
+        ><${Icon} name="edit"
+      /><//>`
+    }
+    <${ActionButton}
+      class="small icon danger"
+      label=${`Revoke ${name}`}
+      onClick=${() => onRevoke(token)}
+      ><${Icon} name="trash"
+    /><//>
+  <//>`;
+};
+
+/**
+ * One token row, with buttons to change and revoke it while it works.
+ *
+ * @param {{ token: any, names: Map<string,string>, own?: boolean, rows?: SwitchRow[], onRevoke: (token: any) => Promise<void>, onEdit?: (token: any) => void, onConvert?: (token: any) => void }} props - The
+ * token, whether the list is one person's, the switches there are, and the
+ * revoke, edit and convert actions
  * @returns {Markup} The table row
  */
-export const TokenRow = ({ token, names, own, onRevoke, onConvert }) => {
+export const TokenRow = ({
+  token,
+  names,
+  own,
+  rows,
+  onRevoke,
+  onEdit,
+  onConvert,
+}) => {
   const id = token.job ? null : scopeId(token.scope);
   const job = id ? { id, title: names.get(id) ?? 'Job' } : token.job;
   return html`<tr>
@@ -185,7 +242,7 @@ export const TokenRow = ({ token, names, own, onRevoke, onConvert }) => {
           </td>`
     }
     <td class="small" data-label="Allows">
-      <${Allows} token=${token} onConvert=${onConvert} />
+      <${Allows} token=${token} rows=${rows} onConvert=${onConvert} />
     </td>
     <td class="muted small" data-label="Created">
       <${Time} at=${token.createdAt} />
@@ -198,150 +255,14 @@ export const TokenRow = ({ token, names, own, onRevoke, onConvert }) => {
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
     <${ActionsCell} label="Actions">
-      ${token.revoked || expired(token) ? html`<${Badge}>${token.revoked ? 'Revoked' : 'Expired'}<//>` : html`<${ActionButton} class="small icon danger" label=${`Revoke ${job?.title ?? token.label}`} onClick=${() => onRevoke(token)}><${Icon} name="trash" /><//>`}
+      <${Actions}
+        token=${token}
+        name=${job?.title ?? token.label}
+        onRevoke=${onRevoke}
+        onEdit=${onEdit}
+      />
     <//>
   </tr>`;
-};
-
-/**
- * The CLI takes plain HTTP from 127.0.0.1 and not from the name `localhost`,
- * which can resolve elsewhere.
- *
- * @param {string} origin - Where the dashboard is open
- * @returns {string} The address a command on this machine uses
- */
-export const cliAddress = origin => {
-  const url = new URL(origin);
-  if (url.hostname !== 'localhost') {
-    return origin;
-  }
-  url.hostname = '127.0.0.1';
-  return url.origin;
-};
-
-/**
- * A just created token, with how to use it.
- *
- * @param {{ token: string }} props - The token value
- * @returns {Markup} The token and usage
- */
-const CreatedToken = ({ token }) =>
-  html`<${SecretOnce} value=${token} />
-    <p class="small">
-      Programs send it as <code>Authorization: Bearer …</code>. For the CLI on
-      another machine, save it there in <code>~/.config/vespiary-token</code>,
-      then:
-    </p>
-    <${Snippet}
-      text=${`export VESPIARY_URL=${cliAddress(window.location.origin)}\nexport VESPIARY_TOKEN="$(cat ~/.config/vespiary-token)"\nvespiary status`}
-      label="Copy commands"
-      compact
-      caption="How the CLI uses the token"
-    />
-    <${FormActions}>
-      <button type="submit" class="primary">Done</button>
-    <//>`;
-
-/** @typedef {{ label: string, permissions: string[], days: string }} TokenDraft */
-
-/**
- * Label, permissions and lifetime of a new token.
- *
- * @param
- * {{ draft: TokenDraft, set: (key: keyof TokenDraft) => (value: any) => void, onCancel: () => void }}
- * props - Field values, a setter factory, and the cancel handler
- * @returns {Markup} The fields and dialog buttons
- */
-const TokenFields = ({ draft, set, onCancel }) =>
-  html`<${TextField}
-      label="What is it for?"
-      value=${draft.label}
-      onInput=${set('label')}
-      required=${true}
-      maxLength=${100}
-      placeholder="home-assistant"
-    />
-    <${AllowsField}
-      offered=${offeredToNew()}
-      value=${draft.permissions}
-      onChange=${set('permissions')}
-    />
-    <${SelectField}
-      label="Ends after"
-      value=${draft.days}
-      onChange=${set('days')}
-      options=${LIFETIMES}
-      hint=${draft.days === 'never' ? 'Revoke it yourself once nothing uses it.' : 'You are told a week before.'}
-    />
-    <${DialogActions}
-      onCancel=${onCancel}
-      label="Create"
-      disabled=${!draft.label.trim()}
-    />`;
-
-/**
- * Creates an API token, then shows it once.
- *
- * @param
- * {{ open: boolean, onClose: () => void, onCreated: () => Promise<void> }}
- * props - Whether the dialog is open, its close handler, and what to do after a
- * token was created
- * @returns {Markup} The dialog
- */
-const CreateTokenDialog = ({ open, onClose, onCreated }) => {
-  /** @type {TokenDraft} */
-  const initial = { label: '', permissions: [], days: '90' };
-  const edits = useDraftForm({
-    key: 'token-create',
-    serverValue: initial,
-    fields: draftFields(initial),
-  });
-  const { values: draft, set } = edits;
-  const [created, setCreated] = useState(/** @type {any} */ (null));
-  /** Closes the dialog and forgets the shown token. */
-  const close = () => {
-    onClose();
-    setCreated(null);
-  };
-  /** Creates the token, or closes once it is shown. */
-  const submit = async () => {
-    if (created) {
-      close();
-
-      return;
-    }
-
-    try {
-      const result = await createWithDraft(edits, values =>
-        api.post('/tokens', {
-          label: values.label.trim(),
-          permissions: values.permissions.includes('owner')
-            ? ['owner']
-            : values.permissions,
-          ttlSec: ttlSecOf(values.days),
-        })
-      );
-      if (result) {
-        setCreated(result);
-        await onCreated();
-      }
-    } catch (error) {
-      toastError(error);
-    }
-  };
-
-  return html`<${Modal}
-    open=${open}
-    title=${created ? 'Token created' : 'Create a token'}
-    onClose=${close}
-    onSubmit=${submit}
-  >
-    ${
-      created
-        ? html`<${CreatedToken} token=${created.token} />`
-        : html`<${TokenFields} draft=${draft} set=${set} onCancel=${onClose} />`
-    }
-  <//>`;
 };
 
 /**
@@ -368,10 +289,12 @@ const revokeToken = async token => {
 /** @param {boolean} all - Whether to list those that no longer work too
  * @param {string} [personId] - Whose own tokens, for a profile
  * @returns {{
- * tokens: Resource<{tokens: ApiToken[]}> & {replace: (value: {tokens:
- * ApiToken[]}) => void};
- * list: (ApiToken & {scope: string})[]
- * }} The token resource and entries visible under the current filter
+ * tokens: Resource<{tokens: ApiToken[], reportsUntil?: number}> &
+ * {replace: (value: {tokens: ApiToken[]}) => void};
+ * list: (ApiToken & {scope: string})[],
+ * mine: ApiToken[]
+ * }} The token resource, the entries visible under the current filter, and all
+ * of the person's, their signed-in clients too
  */
 const useTokens = (all, personId) => {
   const tokens = useResource(
@@ -382,10 +305,14 @@ const useTokens = (all, personId) => {
     [all],
     { events: ['changed.token', 'changed.person'], intervalMs: 60_000 }
   );
-  const list = /** @type {any[]} */ (tokens.data?.tokens ?? []).filter(
+  const listed = /** @type {any[]} */ (tokens.data?.tokens ?? []);
+  const list = listed.filter(
     token => (all || !expired(token)) && (!personId || isOwn(token, personId))
   );
-  return { tokens, list };
+  const mine = listed.filter(
+    token => !personId || token.person?.id === personId
+  );
+  return { tokens, list, mine };
 };
 
 /**
@@ -407,7 +334,7 @@ const Toolbar = ({ own, showRevoked, onShowRevoked, onCreate }) =>
         own
           ? null
           : html`<${CliCommands}
-              commands=${['vespiary tokens ls', 'vespiary tokens create --for alice --allow approve --label phone']}
+              commands=${['vespiary tokens ls', 'vespiary tokens create --for alice --access jobs:read,approvals:write --label phone', 'vespiary tokens edit <id> --access jobs:read,queue:write']}
             />`
       }
       <button type="button" class="primary" onClick=${onCreate}>
@@ -415,6 +342,82 @@ const Toolbar = ({ own, showRevoked, onShowRevoked, onCreate }) =>
       </button>
     </div>
   </div>`;
+
+/** @param {{ until?: number }} props - Until when the guard only reports
+ * @returns {Markup | null} What an upgrade leaves open, nothing after it */
+const Learning = ({ until }) =>
+  until
+    ? html`<${Notice} title="The token guard is learning addresses">
+        <p>
+          Until <${Time} at=${until} /> it only reports a sensitive action from
+          an address it does not know yet, so a stolen token works until then.
+          Revoke what you do not recognize.
+        </p>
+      <//>`
+    : null;
+
+/**
+ * The dialog that changes one token, whichever is open.
+ *
+ * @param {{ converting: any, editing: any, switches: Resource<TokenSwitches>, onClose: () => void, onDone: () => Promise<void> }}
+ * props - The token being converted or edited, the catalogue, how to close and
+ * what to do once it changed
+ * @returns {Markup} The dialog, if one is open
+ */
+const ChangeDialogs = ({ converting, editing, switches, onClose, onDone }) =>
+  html`${
+    converting &&
+    html`<${ConvertDialog}
+      key=${converting.id}
+      token=${converting}
+      switches=${switches}
+      onClose=${onClose}
+      onConverted=${onDone}
+    />`
+  }${
+    editing &&
+    html`<${EditTokenDialog}
+      key=${editing.id}
+      token=${editing}
+      switches=${switches}
+      onClose=${onClose}
+      onSaved=${onDone}
+    />`
+  }`;
+
+/**
+ * The tokens in their table.
+ *
+ * @param {{ list: any[], loading: boolean, own: boolean, rows?: SwitchRow[], onRevoke: (token: any) => Promise<void>, onEdit: (token: any) => void, onConvert: (token: any) => void }}
+ * props - The tokens, whether the list is one person's, the switches there are
+ * and what the rows can do
+ * @returns {Markup} The table
+ */
+const TokenTable = ({ list, loading, own, rows, ...actions }) => {
+  const { items, anchor, footer } = useRecords(list, '', loading);
+  const names = useNames(
+    list.map(token => (token.job ? null : scopeId(token.scope)))
+  );
+
+  return html`${anchor}<${DataTable}
+      busy=${loading}
+      footer=${footer}
+      class="card flush table-wrap people-table tokens-table"
+      caption="API tokens"
+      columns=${['Label', ...(own ? [] : ['Whose']), 'Allows', 'Created', 'Last used', 'Ends', ACTIONS_COLUMN]}
+    >
+      ${items.map(
+        token =>
+          html`<${TokenRow}
+            ...${actions}
+            token=${token}
+            names=${names}
+            own=${own}
+            rows=${rows}
+          />`
+      )}
+    <//>`;
+};
 
 /**
  * API tokens: everybody's, or one person's own.
@@ -424,13 +427,11 @@ const Toolbar = ({ own, showRevoked, onShowRevoked, onCreate }) =>
  */
 export const TokensPanel = ({ personId } = {}) => {
   const [showRevoked, setShowRevoked] = useState(false);
-  const { tokens, list } = useTokens(showRevoked, personId);
+  const { tokens, list, mine } = useTokens(showRevoked, personId);
   const [open, setOpen] = useState(false);
   const [converting, setConverting] = useState(/** @type {any} */ (null));
-  const { items, anchor, footer } = useRecords(list, '', tokens.loading);
-  const names = useNames(
-    list.map(token => (token.job ? null : scopeId(token.scope)))
-  );
+  const [editing, setEditing] = useState(/** @type {any} */ (null));
+  const switches = useSwitches();
 
   /** @param {any} token - The token to revoke after a confirmation */
   const revoke = async token => {
@@ -438,6 +439,11 @@ export const TokensPanel = ({ personId } = {}) => {
     if (revoked) {
       await tokens.reload();
     }
+  };
+  /** Closes whichever of the dialogs that change a token is open. */
+  const done = () => {
+    setConverting(null);
+    setEditing(null);
   };
 
   return html`<div class="stack">
@@ -448,35 +454,37 @@ export const TokensPanel = ({ personId } = {}) => {
       onCreate=${() => setOpen(true)}
     />
     <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
+    <${HeldRequests} list=${mine} onAllowed=${tokens.reload} />
+    <${Learning} until=${tokens.data?.reportsUntil} />
+    <${ErrorNotice} error=${switches.error} retry=${switches.reload} />
     <${HiddenOrigins} list=${list} />
     <${Loaded}
       empty=${!tokens.loading && list.length === 0}
       fallback=${html`<${Card}><${Empty} title=${personId ? 'You have no tokens' : 'No API tokens yet'}>A token lets a program act as you, with only what you allow it.<//><//>`}
     >
-      ${anchor}<${DataTable}
-        busy=${tokens.loading}
-        footer=${footer}
-        class="card flush table-wrap people-table tokens-table"
-        caption="API tokens"
-        columns=${['Label', ...(personId ? [] : ['Whose']), 'Allows', 'Created', 'Last used', 'Ends', ACTIONS_COLUMN]}
-      >
-        ${items.map(token => html`<${TokenRow} token=${token} names=${names} own=${Boolean(personId)} onRevoke=${revoke} onConvert=${setConverting} />`)}
-      <//>
+      <${TokenTable}
+        list=${list}
+        loading=${tokens.loading}
+        own=${Boolean(personId)}
+        rows=${switches.data?.rows}
+        onRevoke=${revoke}
+        onEdit=${setEditing}
+        onConvert=${setConverting}
+      />
     <//>
     <${CreateTokenDialog}
       open=${open}
+      switches=${switches}
       onClose=${() => setOpen(false)}
       onCreated=${tokens.reload}
     />
-    ${
-      converting &&
-      html`<${ConvertDialog}
-        key=${converting.id}
-        token=${converting}
-        onClose=${() => setConverting(null)}
-        onConverted=${tokens.reload}
-      />`
-    }
+    <${ChangeDialogs}
+      converting=${converting}
+      editing=${editing}
+      switches=${switches}
+      onClose=${done}
+      onDone=${tokens.reload}
+    />
   </div>`;
 };
 

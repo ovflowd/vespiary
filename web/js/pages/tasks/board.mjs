@@ -6,8 +6,9 @@ import { Badge } from '../../components/ui/badge.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { setQuery } from '../../lib/router.mjs';
+import { useCardMoves } from './card-moves.mjs';
 import { TaskActions } from './planned-actions.mjs';
-import { BOARD, DONE, STATES } from './states.mjs';
+import { BOARD, DONE, STATES, WORK_STATES } from './states.mjs';
 import { TaskMeta } from './task-meta.mjs';
 import { plannedView, useDoneTasks } from './use-planned.mjs';
 
@@ -18,16 +19,29 @@ import { plannedView, useDoneTasks } from './use-planned.mjs';
 const STEP = 20;
 
 /**
- * @param {{ task: any, project: any, said?: boolean, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * The columns as a card is moved between them: one not started is in none of
+ * the states, and work that is done belongs to the last column.
+ */
+const MOVE_COLUMNS = [...BOARD, DONE].map(({ id, label }) => ({
+  id,
+  name: label,
+  states: /** @type {string[]} */ (
+    { todo: [], active: WORK_STATES }[id] ?? [id]
+  ),
+}));
+
+/**
+ * @param {{ task: any, project: any, said?: boolean, move?: { grip: Markup | null, drop: Record<string, (event: DragEvent) => void> }, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, whether its column says its state already,
- * how to open it and its jobs, how to read the board again, and how to take it
- * off a board filled by hand
+ * how it moves, how to open it and its jobs, how to read the board again, and
+ * how to take it off a board filled by hand
  * @returns {Markup} Its card
  */
 export const TaskCard = ({
   task,
   project,
   said = ['todo', 'needs-you'].includes(task.state) || task.stage === 'done',
+  move,
   onOpen,
   onJobs,
   reload,
@@ -35,7 +49,7 @@ export const TaskCard = ({
 }) => {
   const [words, tone] = STATES[task.state] ?? [task.state, 'neutral'];
 
-  return html`<li class="task-card">
+  return html`<li class="task-card" data-card=${task.id} ...${move?.drop}>
     <button type="button" class="task-card-title" onClick=${onOpen}>
       ${task.title}
     </button>
@@ -45,8 +59,8 @@ export const TaskCard = ({
       <span class="small truncate">
         <${ProjectLink} project=${project} fallback=${task.projectId} />
       </span>
-      <span class="spacer"></span>
       <div class="row-actions control-row" data-size="small">
+        ${move?.grip}
         <${TaskActions}
           task=${task}
           project=${project}
@@ -63,17 +77,18 @@ export const TaskCard = ({
 };
 
 /**
- * @param {{ id: string, tasks: any[], total: number, card: (task: any) => Markup }}
+ * @param {{ id: string, tasks: any[], total: number, card: (task: any, shown: any[]) => Markup }}
  * props - The column, the tasks it was given, how many it has, and how one
- * looks
+ * looks among those shown
  * @returns {Markup} Its cards, and how to see more of them
  */
 const Cards = ({ id, tasks, total, card }) => {
   const [shown, setShown] = useState(STEP);
   const more = tasks.length > shown;
+  const visible = tasks.slice(0, shown);
 
   return html`<ul>
-      ${tasks.slice(0, shown).map(card)}
+      ${visible.map(task => card(task, visible))}
     </ul>
     ${
       more &&
@@ -99,13 +114,24 @@ const Cards = ({ id, tasks, total, card }) => {
 };
 
 /**
- * @param {{ label: string, total: number, class?: string, toggle?: Markup, children?: Markup }}
+ * @param {{ label: string, total: number, class?: string, toggle?: Markup, drop?: Record<string, (event: DragEvent) => void>, children?: Markup }}
  * props - The column's name, how many tasks it has, its class, what folds it,
- * and its cards
+ * what takes a dragged card, and its cards
  * @returns {Markup} The column
  */
-export const Column = ({ label, total, class: extra, toggle, children }) =>
-  html`<section class=${classes('task-column', extra)} aria-label=${label}>
+export const Column = ({
+  label,
+  total,
+  class: extra,
+  toggle,
+  drop,
+  children,
+}) =>
+  html`<section
+    class=${classes('task-column', extra)}
+    aria-label=${label}
+    ...${drop}
+  >
     <div class="task-column-head">
       <h2>${label} <span class="count calm">${total}</span></h2>
       ${toggle}
@@ -116,11 +142,12 @@ export const Column = ({ label, total, class: extra, toggle, children }) =>
 /**
  * The done tasks, folded away until asked for.
  *
- * @param {{ filters: TaskFilters, total: number, card: (task: any, reload: () => unknown) => Markup }}
- * props - The filters, how many are done, and how one looks
+ * @param {{ filters: TaskFilters, total: number, drop: Record<string, (event: DragEvent) => void>, card: (task: any, reload: () => unknown) => Markup }}
+ * props - The filters, how many are done, what takes a dragged card, and how
+ * one looks
  * @returns {Markup} The column
  */
-const DoneColumn = ({ filters, total, card }) => {
+const DoneColumn = ({ filters, total, drop, card }) => {
   const [open, setOpen] = useState(false);
   const { data, error, reload } = useDoneTasks(filters, open);
   const toggle =
@@ -140,6 +167,7 @@ const DoneColumn = ({ filters, total, card }) => {
     total=${total}
     class=${open && 'unfolded'}
     toggle=${toggle}
+    drop=${drop}
   >
     ${open && html`<${ErrorNotice} error=${error} retry=${reload} />`}
     ${open && !data && !error && html`<${SkeletonCard} label="Loading done tasks" />`}
@@ -166,6 +194,11 @@ const DoneColumn = ({ filters, total, card }) => {
  */
 export const Board = ({ planned, projects, filters, onOpen, onJobs }) => {
   const { data, loading, reload } = planned;
+  const moves = useCardMoves({
+    columns: MOVE_COLUMNS,
+    projects,
+    ordered: plannedView().sort === 'order',
+  });
 
   if (loading || !data?.columns) {
     return loading
@@ -175,13 +208,15 @@ export const Board = ({ planned, projects, filters, onOpen, onJobs }) => {
 
   /**
    * @param {any} task - A task
-   * @param {() => unknown} [also] - Reads its column again, when it has its own
+   * @param {{ move?: ReturnType<typeof moves.card>, also?: () => unknown }} [more]
+   * - How it moves, and reads its column again when it has its own
    * @returns {Markup} Its card
    */
-  const card = (task, also) =>
+  const card = (task, { move, also } = {}) =>
     html`<${TaskCard}
       key=${task.id}
       task=${task}
+      move=${move}
       project=${projects.find(item => item.id === task.projectId)}
       onOpen=${() => onOpen(task)}
       onJobs=${() => onJobs(task)}
@@ -195,15 +230,30 @@ export const Board = ({ planned, projects, filters, onOpen, onJobs }) => {
         states.includes(task.state)
       );
 
-      return html`<${Column} key=${id} label=${label} total=${total}>
+      const column = /** @type {typeof MOVE_COLUMNS[number]} */ (
+        MOVE_COLUMNS.find(item => item.id === id)
+      );
+
+      return html`<${Column}
+        key=${id}
+        label=${label}
+        total=${total}
+        drop=${moves.column(column, reload)}
+      >
         <${Cards}
           id=${id}
           total=${total}
           tasks=${tasks}
-          card=${(/** @type {any} */ task) => card(task)}
+          card=${(/** @type {any} */ task, /** @type {any[]} */ shown) =>
+            card(task, { move: moves.card(task, column, shown, reload) })}
         />
       <//>`;
     })}
-    <${DoneColumn} filters=${filters} total=${data.done} card=${card} />
+    <${DoneColumn}
+      filters=${filters}
+      total=${data.done}
+      drop=${moves.column(/** @type {typeof MOVE_COLUMNS[number]} */ (MOVE_COLUMNS.at(-1)), reload)}
+      card=${(/** @type {any} */ task, /** @type {() => unknown} */ also) => card(task, { also })}
+    />
   </div>`;
 };

@@ -1,5 +1,6 @@
+import { checkAnswerBody, checkChoiceBody } from '#api/routes/check-steps.mjs';
 import { orchestratorBody } from '#api/routes/orchestrator-approval.mjs';
-import { checkChoiceBody, listQuery } from '#api/routes/projects.mjs';
+import { listQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
 import {
   createSchema as projectCreate,
@@ -105,7 +106,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'See what a project checks and what it can leave out',
     description:
-      'One entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held.',
+      'One entry per check of the merge queue with when it runs (`run`), whether it may be left out also when no person looks (`alone`), on how many landings it did not run before (`skipped`) and how often it failed although left out (`wrong`). `mode` is `everything` if no check is ever left out, `chosen` says whether somebody stored a list of steps, `queue` and `reviewer` what leaving out needs, `stopped` that two wrong choices made the queue run everything again, and `record` how many earlier choices held. `suggested` holds the questions nobody answered yet: a check that in `held` changes would have been left out and passed, and takes about `minutes`. `wrongs` lists the newest 20 failures of left-out checks: `check`, `at`, the `commit` of the change and its work as `entry` while that exists, `landed` (false if caught before landing), then `red`, the commit it failed on, and `repair` (`running`, `landed` or `person`) where Vespiary repairs it.',
     roles: READ,
     projects: 'scoped',
     params: idParams,
@@ -117,11 +118,24 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Change what a project can leave out',
     description:
-      "`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. `alone` sets `skipAlone` of single checks by their `id`: whether one may also be left out of work that lands without a person, which only a check with another `run` than `always` can. Neither `mode` nor `runs` turns it on for the first time, and a check that ran `always` loses it when it gets another `run`. It changes `providerOverrides.checkSteps`, never which checks there are. It takes an owner's passkey on the dashboard. A change that newly lets a check be left out of work that lands without a person is refused to tokens and the CLI on the server. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
+      "`mode: everything` runs every check and keeps what was chosen for each one. `mode: needed` leaves out what a change does not need: where nothing was chosen yet, every check becomes `when-it-matters`. `runs` sets single checks by their `id`. `alone` sets `skipAlone` of single checks by their `id`: whether one may also be left out of work that lands without a person, which only a check with another `run` than `always` can. Neither `mode` nor `runs` turns it on for the first time, and a check that ran `always` loses it when it gets another `run`. It changes `providerOverrides.checkSteps`, never which checks there are. It takes an owner's passkey on the dashboard. A change that newly lets a check be left out of work that lands without a person, or changes a step that may be, is refused to tokens and the CLI on the server. Plans that two wrong choices stopped are tried again only after an owner changes the list on the dashboard. A change starts the checks and the approval of waiting work over. Answers as the `GET`.",
     roles: ADMIN,
     person: 'may `manage` in the project; only an owner may change it',
     params: idParams,
     body: checkChoiceBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/check-steps/answer`,
+    id: 'answerCheckQuestion',
+    tag: 'Projects',
+    summary: 'Answer whether a check may be left out',
+    description:
+      'Answers one of the `suggested` questions of `GET /projects/:id/check-steps`, named by its `check`. `leaveOut: true` sets the check to `when-it-matters`, which asks for the passkey; `false` keeps it running and the question does not come back. Only a person answers: tokens and the socket are refused.',
+    roles: ADMIN,
+    sessionOnly: true,
+    params: idParams,
+    body: checkAnswerBody,
   },
   {
     method: 'DELETE',

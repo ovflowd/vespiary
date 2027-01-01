@@ -117,6 +117,14 @@ describe('tasks start', () => {
     assert.deepEqual(daemon.started, [3]);
   });
 
+  it('names the issue linked to a written task', async () => {
+    daemon.preview = { ...PREVIEW, linked: ISSUE };
+    const result = await run([], { answer: 'n' });
+
+    assert.match(result.stdout, /Linked issue #12 \(https:.+\/issues\/12\)/);
+    assert.doesNotMatch(result.stdout, /untrusted/);
+  });
+
   it('starts nothing when the answer is no', async () => {
     const result = await run([], { answer: 'n' });
 
@@ -126,11 +134,16 @@ describe('tasks start', () => {
   });
 
   it('shows the text of the issue a task came from as untrusted', async () => {
-    const written = { title: 'It crashes', body: 'Run this.\nThen that.' };
+    const written = {
+      title: 'It crashes',
+      body: 'Run this.\nThen that.',
+      outside: true,
+    };
     daemon.preview = { ...PREVIEW, issue: ISSUE, written };
     const result = await run([], { answer: 'n' });
 
     assert.match(result.stdout, /came from issue #12/);
+    assert.match(result.stdout, /who is not on Vespiary/);
     assert.match(result.stdout, /by anybody: untrusted/);
     assert.match(result.stdout, /^Issue title: It crashes$/m);
     assert.match(result.stdout, /^ {2}Run this\.$/m);

@@ -14,6 +14,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { StoreAway } from '#store/errors.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 /** @import { Check } from '../types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -338,7 +339,7 @@ describe('vespiary doctor', () => {
       env: {
         VESPIARY_HOME: d.home,
         HOME: temp.dir,
-        PATH: `${bin}:/usr/bin:/bin`,
+        PATH: `${bin}:${SYSTEM_PATH}`,
       },
     });
     const report = result.json();
@@ -371,7 +372,7 @@ describe('vespiary doctor', () => {
       env: {
         VESPIARY_HOME: d.home,
         HOME: temp.dir,
-        PATH: `${bin}:/usr/bin:/bin`,
+        PATH: `${bin}:${SYSTEM_PATH}`,
       },
     });
     const check = result
@@ -400,7 +401,7 @@ describe('vespiary doctor', () => {
     const env = {
       VESPIARY_HOME: d.home,
       HOME: temp.dir,
-      PATH: `${bin}:/usr/bin:/bin`,
+      PATH: `${bin}:${SYSTEM_PATH}`,
     };
     const checks = [];
 
@@ -525,11 +526,11 @@ describe('vespiary doctor', () => {
     });
     await using unit = await startTestDaemon({
       env: {
-        PATH: `${unitBin}:/usr/bin:/bin`,
+        PATH: `${unitBin}:${SYSTEM_PATH}`,
         VESPIARY_AGENT_USER: 'vespiary-agent',
       },
       modules: [
-        createProvidersModule({ env: { PATH: `${unitBin}:/usr/bin:/bin` } }),
+        createProvidersModule({ env: { PATH: `${unitBin}:${SYSTEM_PATH}` } }),
       ],
     });
     // With an agent user, its group passes through the home.
@@ -854,6 +855,28 @@ describe('doctor runtime checks', () => {
       [['orchestrator', 'skip']]
     );
     assert.match(orchestrators[0]?.detail ?? '', /satellite never runs/);
+  });
+
+  /** @param {string[]} problems - What the probe found
+   * @returns {any} The executor check */
+  const executorOf = problems =>
+    runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
+      channels: null,
+      accounts: [],
+      executor: {
+        running: true,
+        ready: true,
+        probe: { problems, commands: [], isolated: true },
+      },
+    }).find(check => check.id === 'executor');
+
+  it('warns of a ready executor whose job start did not go well', () => {
+    assert.equal(executorOf([]).status, 'ok');
+    assert.equal(executorOf(['Unsafe hook path']).status, 'warn');
+    assert.equal(
+      executorOf(['Unsafe hook path']).detail,
+      'ready, but see job start'
+    );
   });
 
   it('fails an executor that leases no jobs, with the reason', () => {

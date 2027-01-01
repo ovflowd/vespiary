@@ -9,6 +9,7 @@ import {
 import { isAdmin } from '../../lib/rights.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { accountOnHost, saveAccount } from './project-git.mjs';
+import { gitChoices, hasUnstoredToken } from './project-tokens.mjs';
 
 /** @import { Values } from '../../lib/draft-store.mjs' */
 
@@ -251,10 +252,11 @@ export async function saveProjectFields(form, project, only, onPatched) {
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
  * @param {ProjectGit} git - Loaded mappings and accounts
+ * @param {string} projectId - The project, whose own token counts too
  * @returns {string | null | undefined} The account ID to use on the selected
  * source host
  */
-function selectedAccount(form, git) {
+function selectedAccount(form, git, projectId) {
   const { source, account } = form.values;
   if (
     source === form.serverValue.source &&
@@ -262,7 +264,29 @@ function selectedAccount(form, git) {
   ) {
     return account;
   }
-  return accountOnHost(source, git.accounts, account);
+  const accounts = gitChoices(git.accounts, git.rows.get(projectId));
+  return accountOnHost(source, accounts, account);
+}
+
+/**
+ * @param {ReturnType<typeof useDraftForm>} form - Project draft
+ * @param {any} project - Server project
+ * @param {ProjectGit} git - Loaded mappings and accounts
+ * @returns {string | null} Why nothing may be saved yet
+ */
+function saveRefusal(form, project, git) {
+  if (hasUnstoredToken(form.pending)) {
+    return 'A token is typed but not stored. Save it or clear its field, under Project tokens and GitHub Projects.';
+  }
+  const moved =
+    project.sourceKind === 'git' &&
+    !git.accountReady &&
+    gitHostOf(form.values.source.trim(), true) !==
+      gitHostOf(form.serverValue.source, true);
+
+  return moved
+    ? 'Load Git accounts and mappings before changing repository hosts.'
+    : null;
 }
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
@@ -272,16 +296,13 @@ function selectedAccount(form, git) {
  * success
  */
 export async function saveProject(form, project, { git, onPatched }) {
-  const { source, account: picked } = form.values;
-  const ready = project.sourceKind === 'git' && git.accountReady;
-  if (
-    project.sourceKind === 'git' &&
-    !ready &&
-    gitHostOf(source.trim(), true) !== gitHostOf(form.serverValue.source, true)
-  ) {
-    return ['Load Git accounts and mappings before changing repository hosts.'];
+  const refusal = saveRefusal(form, project, git);
+  if (refusal) {
+    return [refusal];
   }
-  const account = ready ? selectedAccount(form, git) : picked;
+  const { account: picked } = form.values;
+  const ready = project.sourceKind === 'git' && git.accountReady;
+  const account = ready ? selectedAccount(form, git, project.id) : picked;
   if (account !== picked) {
     form.set('account')(account);
   }

@@ -36,6 +36,10 @@ export interface PlannedTask {
   jobId: string | null;
   /** Added from an issue, whose title is the Git host's words. */
   fromIssue: boolean;
+  /** The goal it is a part of. */
+  goalId: string | null;
+  /** The tasks that have to be done before Vespiary starts it. */
+  needs: string[];
   createdBy: string;
   /** `vespiary` once its work landed, else who marked it. */
   doneBy: string | null;
@@ -93,6 +97,8 @@ export interface TaskPage {
 export interface TaskQuery {
   scope: readonly string[] | null;
   project?: string;
+  /** A goal, or `none` for the tasks of no goal. */
+  goal?: string;
   q?: string;
   state?: TaskShown;
   sort?: TaskSort;
@@ -121,7 +127,7 @@ export interface Board {
   /** Null for every project, which only a private board may say. */
   projects: string[] | null;
   /** `person` is `me`, `nobody` or a person's id. */
-  filter: { person?: string; q?: string };
+  filter: { person?: string; q?: string; goal?: string };
   columns: BoardColumn[];
   layout: BoardLayout;
   revision: number;
@@ -168,7 +174,92 @@ export interface TaskWriter {
   personId: string | null;
   /** Whether they may steer work in the task's project. */
   steer: boolean;
+  /** Whether a job they queue may comment on and close its linked issues. */
+  delivers?: boolean;
 }
+
+/**
+ * `draft` until somebody presses Start, then `open` while Vespiary works
+ * through it, `paused` while it starts nothing, and `done`.
+ */
+export type GoalStage = 'draft' | 'open' | 'paused' | 'done';
+
+/** Tasks that belong together, worked through in order once started. */
+export interface TaskGoal {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  stage: GoalStage;
+  /** Why it is paused, or why nothing of it starts now. */
+  reason: string | null;
+  /** When it was started or resumed last. */
+  startedAt: number | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
+/** A goal with how its tasks are. `total` leaves out those left out. */
+export interface GoalView extends TaskGoal {
+  total: number;
+  done: number;
+  running: number;
+  needsYou: number;
+  leftOut: number;
+}
+
+export type GoalTask = TaskView & {
+  /** Why Vespiary does not start it yet, when a reason is not its state's. */
+  waits: string | null;
+};
+
+export interface GoalDetail extends GoalView {
+  /** In their order. */
+  tasks: GoalTask[];
+  /** Tasks they wait for that have left the goal. */
+  elsewhere: Pick<PlannedTask, 'id' | 'title' | 'stage'>[];
+}
+
+export interface GoalPage {
+  goals: GoalView[];
+  total: number;
+  offset: number;
+  /** How many goals are done. */
+  finished: number;
+  /** The tasks of any goal, which the list of the others leaves out. */
+  grouped: { open: number; done: number; leftOut: number };
+}
+
+export interface GoalQuery {
+  scope: readonly string[] | null;
+  project?: string;
+  state?: 'open' | 'done';
+  offset?: number;
+  limit?: number;
+}
+
+/** What the Start of a goal shows, and vouches for. */
+export type GoalStartPreview = {
+  /** Stands for all that is shown: Start is refused once any of it changed. */
+  plan: string;
+  /** Why it cannot be started as it is. */
+  refusal: string | null;
+  title: string;
+  body: string;
+  tasks: {
+    id: string;
+    title: string;
+    body: string;
+    /** The issue linked to it. */
+    issue: { key: string; url: string } | null;
+    /** The titles of the tasks it waits for. */
+    after: string[];
+    /** Why Vespiary will not start this one. */
+    note: string | null;
+  }[];
+};
 
 /** What Start shows. Characters nobody would see are written out. */
 export type TaskStartPreview = {
@@ -176,10 +267,15 @@ export type TaskStartPreview = {
   startable: boolean;
   title: string;
   body: string;
+  /** The issue linked to a task somebody wrote. */
+  linked: { key: string; url: string } | null;
   /** The issue a task was added from. */
   issue: { key: string; url: string } | null;
-  /** That issue's words as a job would get them, or null when unreadable. */
-  written: { title: string; body: string } | null;
+  /**
+   * That issue's words as a job would get them, or null when unreadable, and
+   * whether somebody who is not on Vespiary may have written them.
+   */
+  written: { title: string; body: string; outside: boolean } | null;
 };
 
 export type TaskDeps = ServiceDeps &

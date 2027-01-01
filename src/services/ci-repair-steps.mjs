@@ -13,6 +13,7 @@ import {
   isRepairOn,
   otherRelease,
   isRepairPaused,
+  LANDED,
   LIMITS,
   TOLD,
 } from './ci-repair-limits.mjs';
@@ -298,7 +299,10 @@ export async function follow(deps, project, config) {
   const open = new Set(
     rows.filter(row => !row.closed_at).map(row => row.repair)
   );
-  await cancelJobs(deps, project.id, repair => !open.has(repair), {
+  const over = /** @type {(repair:string)=>boolean} */ (
+    repair => !open.has(repair) && !repair.startsWith(LANDED)
+  );
+  await cancelJobs(deps, project.id, over, {
     states: ['queued', 'parked'],
     reason: NOTHING_LEFT,
     // One pass can be luck, so finished work goes on to its review and a person.

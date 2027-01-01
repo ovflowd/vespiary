@@ -10,6 +10,7 @@ import {
 import { join } from 'node:path';
 import { after, beforeEach, describe, it, mock } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import * as constants from '../constants.mjs';
@@ -84,7 +85,7 @@ esac`,
     user: 'vespiary',
     home,
     listen: { host: '127.0.0.1', port: 7700 },
-    env: { PATH: [...path, bin, '/usr/bin', '/bin'].join(':') },
+    env: { PATH: [...path, bin, SYSTEM_PATH].join(':') },
     resolvConf: join(etc, 'resolv.conf'),
   });
   const calls = await readFile(join(root, 'systemctl'), 'utf8');

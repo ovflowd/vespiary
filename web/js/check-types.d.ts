@@ -98,12 +98,12 @@ export interface CheckPlanShown {
     files?: string[];
     /** Changes this check failed before they landed. */
     stopped: number;
+    /** On how many of the commits that left it out, and that have a result,
+     * it held. Missing in a plan of an older release. */
+    proof?: { held: number; tried: number };
   }[];
   kept: { name: string; why: string }[];
   of: number;
-  sure: number | null;
-  held: number;
-  tried: number;
   wrong?: string[];
   /** Whether the check jobs left something out. */
   followed?: boolean;
@@ -140,5 +140,22 @@ export interface CheckChoices {
     skipped: number;
     /** Times it failed although it was left out. */
     wrong: number;
+  }[];
+  /** Questions that a person has not answered: `held` changes would have left
+   * the check out, and it passed in all of them. */
+  suggested?: { id: string; name: string; minutes: number; held: number }[];
+  /** The newest failures of left-out checks. */
+  wrongs?: {
+    check: string;
+    /** When it landed, or else was planned. */
+    at: number;
+    /** The work, missing once it was deleted. */
+    entry?: string;
+    commit: string;
+    /** The commit it failed on after landing. */
+    red?: string;
+    /** False if it was caught before the change landed. */
+    landed: boolean;
+    repair?: 'running' | 'landed' | 'person';
   }[];
 }

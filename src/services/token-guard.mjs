@@ -1,138 +1,67 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { isIP } from 'node:net';
 
-import { HOUR_MS, IPV4_MAPPED_PREFIX } from '#core/constants.mjs';
-import { scrubText } from '#core/scrub.mjs';
-import { collapseWhitespace, truncate } from '#core/text.mjs';
+import { addressKey } from '#api/auth/login-failures.mjs';
+import { IPV4_MAPPED_PREFIX } from '#core/constants.mjs';
+import { forbidden } from '#core/errors.mjs';
 
-import { record } from './audit.mjs';
 import {
   GUARD_BURST,
   GUARD_BURST_HOLD_MS,
   GUARD_BURST_WINDOW_MS,
-  GUARD_REPORT_EVERY_MS,
-  GUARD_REPORTS_MAX,
-  KNOWN_ADDRESS_MS,
-  NEW_TOKEN_MS,
+  OWN_TOKEN_ROLES,
   TOKEN_ADDRESS_MAX,
   TOKEN_CLIENT_MAX,
-  TOKEN_SOURCES_MAX,
 } from './token-guard-constants.mjs';
 import {
-  addressRecord,
-  pruneUse,
-  saveSeen,
-  subjectOf,
-  usedFrom,
-} from './token-sources.mjs';
+  allowAddress,
+  forgetTrust,
+  listHolds,
+  noteSignIn,
+  pruneHolds,
+  reportsUntil,
+} from './token-holds.mjs';
+import { countOne, judge, written } from './token-rules.mjs';
+import { addSource, flush } from './token-saving.mjs';
+import { pruneUse, subjectOf, usedFrom } from './token-sources.mjs';
 
 /** @import { Auth } from '#api/types.d.ts' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { ServiceDeps } from './types.d.ts' */
 /**
  * @import {
  *   ActivityCount,
- *   GuardReport,
- *   GuardRule,
- *   SourceSeen,
+ *   GuardAction,
+ *   GuardState,
  *   TokenGuardService,
  *   TokenVisit,
  * } from './token-models.d.ts'
  */
 
-/** What a reader would not see, or would see in another order. */
-const HIDDEN = /[\p{C}\p{Default_Ignorable_Code_Point}]/gu;
-
 /** How many names of clients are kept cleaned, so each is cleaned once. */
 const CLIENTS_KEPT = 200;
 
-/** The most reports that wait to be saved, also while saving fails. */
-const REPORTS_WAITING = 1000;
-
 /**
- * @typedef {object} GuardState
- * @property {Map<string, Map<string, SourceSeen>>} sources - Not yet saved, by
- * subject and address
- * @property {Map<string, ActivityCount>} activity - Not yet saved
- * @property {GuardReport[]} reports - Not yet saved
- * @property {Map<string, Map<string, number>>} reported - Of each subject, what
- * was reported lately and when
- * @property {Map<string, number[]>} strain - When a subject's latest sensitive
- * and refused requests ended
- * @property {Map<string, number>} held - Until when a subject is held
- * @property {Map<string, string>} clients - Cleaned names, by what was sent
- */
-
-/**
- * The rules of the first layer: which of them would hold a sensitive action.
- * An address is known once a person allowed it, or it carried the token's
- * requests long enough ago: one read does not make it so.
+ * A machine takes a new IPv6 address of its network about every day, so such an
+ * address counts by its /64. An untrusted proxy's stays whole: the list of
+ * tokens names it as the one to trust.
  *
- * @param {object} action - What is tried
- * @param {string} action.line - Its line on the list of sensitive actions
- * @param {boolean} [action.weakensGuard] - Whether it turns a guard off
- * @param {number} action.at - When
- * @param {number} action.born - Since when the token is there
- * @param {number} action.firstSeen - When the address first carried it
- * @param {boolean} action.allowed - Whether a person allowed the address
- * @param {boolean} action.held - Whether the token had too many lately
- * @returns {GuardRule[]} The rules, none for one that would pass
- */
-export const rulesFor = ({
-  line,
-  weakensGuard,
-  at,
-  born,
-  firstSeen,
-  allowed,
-  held,
-}) => {
-  /** @type {GuardRule[]} */
-  const rules = [];
-
-  if (weakensGuard) {
-    rules.push('guard');
-  }
-
-  if (!allowed && at - firstSeen < KNOWN_ADDRESS_MS) {
-    rules.push('new-address');
-  }
-
-  if ((line === 'backups' || line === 'commands') && at - born < NEW_TOKEN_MS) {
-    rules.push('new-token');
-  }
-
-  if (held) {
-    rules.push('burst');
-  }
-
-  return rules;
-};
-
-/**
- * Text the caller wrote, as it is kept: masked whole, then cut.
- *
- * @param {unknown} value - What was sent
- * @param {number} max - The longest kept
- * @returns {string} One visible line
- */
-const written = (value, max) => {
-  const line = collapseWhitespace(String(value ?? '').replaceAll(HIDDEN, ' '));
-
-  return truncate(scrubText(line, Infinity), max);
-};
-
-/**
  * @param {string | undefined} address - The caller's address, as the proxy
  * settings give it
+ * @param {boolean} [relayed] - Whether forwarding headers came with it
  * @returns {string} It as kept, IPv4 without its IPv6 prefix
  */
-const addressOf = address => {
+const addressOf = (address, relayed) => {
   const plain = address?.startsWith(IPV4_MAPPED_PREFIX)
     ? address.slice(IPV4_MAPPED_PREFIX.length)
     : (address ?? '');
 
   // Behind a trusted proxy, or on a machine's own entrance, it may be a name.
-  return isIP(plain) ? plain : written(plain, TOKEN_ADDRESS_MAX);
+  if (!isIP(plain)) {
+    return written(plain, TOKEN_ADDRESS_MAX);
+  }
+
+  return relayed || plain === '::1' ? plain : addressKey(plain.toLowerCase());
 };
 
 /**
@@ -159,61 +88,6 @@ const clientName = ({ clients }, sent = '') => {
 };
 
 /**
- * Adds what was seen of one address to what waits to be saved. A token keeps no
- * more waiting than it keeps saved, so many addresses fill no memory.
- *
- * @param {GuardState} state - What waits
- * @param {SourceSeen} next - What was seen
- * @returns {void}
- */
-const addSource = ({ sources }, next) => {
-  const addresses = sources.get(next.subject) ?? new Map();
-  const old = addresses.get(next.address);
-  const latest = old && old.lastSeen > next.lastSeen ? old : next;
-
-  // Put last again, so the first is the one not seen the longest.
-  addresses.delete(next.address);
-  addresses.set(next.address, {
-    ...latest,
-    firstSeen: Math.min(old?.firstSeen ?? next.firstSeen, next.firstSeen),
-    count: (old?.count ?? 0) + next.count,
-  });
-
-  if (addresses.size > TOKEN_SOURCES_MAX) {
-    addresses.delete(/** @type {string} */ (addresses.keys().next().value));
-  }
-
-  sources.set(next.subject, addresses);
-};
-
-/**
- * @param {GuardState} state - What waits
- * @param {ActivityCount} next - Requests of one kind in one hour
- * @returns {void}
- */
-const addActivity = ({ activity }, next) => {
-  const key = `${next.subject}\n${next.hour}\n${next.kind}`;
-  const count = (activity.get(key)?.count ?? 0) + next.count;
-
-  activity.set(key, { ...next, count });
-};
-
-/**
- * @param {GuardState} state - What waits
- * @param {string} subject - The token
- * @param {ActivityCount['kind']} kind - What it did
- * @param {number} at - When
- * @returns {void}
- */
-const countOne = (state, subject, kind, at) =>
-  addActivity(state, {
-    subject,
-    hour: Math.floor(at / HOUR_MS) * HOUR_MS,
-    kind,
-    count: 1,
-  });
-
-/**
  * Notes a sensitive or refused request, and holds the token once it had too
  * many of them in a short time.
  *
@@ -222,7 +96,7 @@ const countOne = (state, subject, kind, at) =>
  * @param {number} at - When it ended
  * @returns {void}
  */
-const strain = ({ strain: latest, held }, subject, at) => {
+const strain = ({ strain: latest, bursts }, subject, at) => {
   const times = [...(latest.get(subject) ?? []), at]
     .filter(time => at - time < GUARD_BURST_WINDOW_MS)
     .slice(-GUARD_BURST);
@@ -230,7 +104,10 @@ const strain = ({ strain: latest, held }, subject, at) => {
   latest.set(subject, times);
 
   if (times.length >= GUARD_BURST) {
-    held.set(subject, at + GUARD_BURST_HOLD_MS);
+    bursts.set(subject, {
+      since: /** @type {number} */ (times[0]),
+      until: at + GUARD_BURST_HOLD_MS,
+    });
   }
 };
 
@@ -246,15 +123,21 @@ const strain = ({ strain: latest, held }, subject, at) => {
  */
 const arrive = ({ clock }, state, auth, from) => {
   const at = clock.now();
+  const label = auth.actor.replace(/^token:/, '');
+  const personId = auth.personId ?? undefined;
   const visit = {
     subject: subjectOf(auth),
     tokenId: String(auth.tokenId),
     actor: auth.actor,
-    address: addressOf(from.address),
+    label,
+    personId,
+    address: addressOf(from.address, from.relayed),
     client: clientName(state, from.client),
     kind: from.kind,
     /** @type {Set<string>} */
     lines: new Set(),
+    /** @type {Set<string>} */
+    passed: new Set(),
     refused: false,
     wouldHold: false,
     left: false,
@@ -268,6 +151,9 @@ const arrive = ({ clock }, state, auth, from) => {
     firstSeen: at,
     lastSeen: at,
     count: 1,
+    ...(!OWN_TOKEN_ROLES.includes(auth.role) && {
+      news: { label, personId },
+    }),
   });
 
   return visit;
@@ -302,203 +188,14 @@ const leave = ({ clock }, state, visit, status) => {
 };
 
 /**
- * @param {Map<string, number>} recent - When each thing was reported
- * @param {number} now - The time
- * @returns {void}
- */
-const dropOld = (recent, now) => {
-  for (const [key, at] of recent) {
-    if (now - at >= GUARD_REPORT_EVERY_MS) {
-      recent.delete(key);
-    }
-  }
-};
-
-/**
- * Keeps one report of each rule, line and address in an hour, and few of one
- * token. By the address too: a harmless first one must not hide what another
- * address goes on to do.
- *
- * @param {ServiceDeps} deps - The log
- * @param {GuardState} state - What was reported lately
- * @param {GuardReport} next - The rule and what it would have held
- * @returns {void}
- */
-const report = ({ log }, { reported, reports }, next) => {
-  const recent = reported.get(next.subject) ?? new Map();
-  const key = `${next.rule}\n${next.line}\n${next.address}`;
-
-  dropOld(recent, next.at);
-
-  if (
-    recent.has(key) ||
-    recent.size >= GUARD_REPORTS_MAX ||
-    reports.length >= REPORTS_WAITING
-  ) {
-    return;
-  }
-
-  recent.set(key, next.at);
-  reported.set(next.subject, recent);
-  reports.push(next);
-  log.warn(
-    {
-      token: next.tokenId,
-      rule: next.rule,
-      line: next.line,
-      address: next.address,
-    },
-    'the token guard would have held an action: it only reports so far'
-  );
-};
-
-/**
- * Runs the rules on a sensitive action and reports what they would hold. It
- * holds nothing.
- *
- * @param {ServiceDeps} deps - The store, clock and log
- * @param {GuardState} state - What waits
- * @param {TokenVisit} visit - The request
- * @param {{ line: string, weakensGuard?: boolean }} action - The action
- * @returns {Promise<void>}
- */
-const judge = async (deps, state, visit, { line, weakensGuard }) => {
-  const known = await addressRecord(deps, visit);
-  const at = deps.clock.now();
-  const rules = rulesFor({
-    line,
-    weakensGuard,
-    at,
-    born: known.born ?? at,
-    firstSeen: known.firstSeen ?? at,
-    allowed: known.allowed,
-    held: (state.held.get(visit.subject) ?? 0) > at,
-  });
-
-  if (rules.length === 0) {
-    return;
-  }
-
-  if (!visit.wouldHold) {
-    visit.wouldHold = true;
-    countOne(state, visit.subject, 'would-hold', at);
-  }
-
-  const { subject, tokenId, actor, address, client } = visit;
-
-  for (const rule of rules) {
-    report(deps, state, {
-      subject,
-      tokenId,
-      actor,
-      address,
-      client,
-      rule,
-      line,
-      at,
-    });
-  }
-};
-
-/**
- * Forgets what no rule or report looks at any more.
- *
- * @param {GuardState} state - What is kept in memory
- * @param {number} now - The time
- * @returns {void}
- */
-const forget = ({ reported, strain: latest, held }, now) => {
-  for (const [subject, recent] of reported) {
-    dropOld(recent, now);
-
-    if (recent.size === 0) {
-      reported.delete(subject);
-    }
-  }
-
-  for (const [subject, times] of latest) {
-    if (now - (times.at(-1) ?? 0) >= GUARD_BURST_WINDOW_MS) {
-      latest.delete(subject);
-    }
-  }
-
-  for (const [subject, until] of held) {
-    if (until <= now) {
-      held.delete(subject);
-    }
-  }
-};
-
-/**
- * Saves what was seen since the last time, and what the rules reported, in one
- * transaction. What could not be saved waits for the next time.
- *
- * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {GuardState} state - What waits
- * @returns {Promise<void>}
- */
-const flush = async (deps, state) => {
-  const sources = [...state.sources.values()].flatMap(map => [...map.values()]);
-  const activity = [...state.activity.values()];
-  const reports = state.reports.splice(0);
-
-  state.sources.clear();
-  state.activity.clear();
-  forget(state, deps.clock.now());
-
-  if (sources.length + activity.length + reports.length === 0) {
-    return;
-  }
-
-  try {
-    await deps.tx.run(async () => {
-      await saveSeen(deps, { sources, activity });
-
-      for (const { tokenId, actor, rule, line, address, client } of reports) {
-        await record(deps, {
-          actor: 'vespiary',
-          via: 'daemon',
-          action: 'token.guard',
-          target: tokenId,
-          tokenId,
-          // Not under `token`, which the log masks.
-          data: {
-            label: actor.replace(/^token:/, ''),
-            rule,
-            line,
-            address,
-            client,
-            held: false,
-          },
-        });
-      }
-    });
-  } catch (error) {
-    for (const source of sources) {
-      addSource(state, source);
-    }
-
-    for (const count of activity) {
-      addActivity(state, count);
-    }
-
-    // Those from before go first: what was noted first is what is kept.
-    state.reports = [...reports, ...state.reports].slice(0, REPORTS_WAITING);
-
-    throw error;
-  }
-};
-
-/**
- * Watches the use of API tokens: where each one is used from and what it does,
- * kept in memory and saved in batches, and the rules of the first layer, which
- * only report what they would hold. This is not a boundary: whoever holds a
- * token still may do what it allows.
+ * What the guard keeps in memory, and the one way it is saved: one save at a
+ * time, so one who asks for it waits for what is under way.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and log
- * @returns {TokenGuardService} The guard
+ * @returns {{ state: GuardState, save: () => Promise<void> }} The state and
+ * the save
  */
-export const createTokenGuardService = deps => {
+const createState = deps => {
   /** @type {GuardState} */
   const state = {
     sources: new Map(),
@@ -506,9 +203,49 @@ export const createTokenGuardService = deps => {
     reports: [],
     reported: new Map(),
     strain: new Map(),
-    held: new Map(),
+    bursts: new Map(),
+    holds: new Map(),
     clients: new Map(),
+    saving: Promise.resolve(),
+    /** @returns {Promise<void>} */
+    async flushNow() {
+      try {
+        await save();
+      } catch (error) {
+        deps.log.warn({ err: error }, 'the token guard could not save');
+      }
+    },
   };
+  // Outside every request and transaction, whoever asks for the save.
+  const outside = AsyncResource.bind(() => flush(deps, state));
+
+  /** @returns {Promise<void>} */
+  const save = () => {
+    const before = state.saving;
+    const next = (async () => {
+      await before;
+      await outside();
+    })();
+
+    state.saving = Promise.allSettled([next]);
+
+    return next;
+  };
+
+  return { state, save };
+};
+
+/**
+ * Watches the use of API tokens: where each one is used from and what it does,
+ * kept in memory and saved in batches, and the rules of the first layer, which
+ * refuse a sensitive action they hold. This is not a boundary: whoever holds a
+ * token still may do what the rules let through.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and log
+ * @returns {TokenGuardService} The guard
+ */
+export const createTokenGuardService = deps => {
+  const { state, save } = createState(deps);
   /** @type {AsyncLocalStorage<TokenVisit>} */
   const visits = new AsyncLocalStorage();
 
@@ -558,36 +295,87 @@ export const createTokenGuardService = deps => {
     },
 
     /**
-     * Runs the rules on a sensitive action a token is about to take. It never
-     * throws: the guard must not change what a request does.
+     * Runs the rules on a sensitive action a token is about to take, before
+     * anything of it happened. What it cannot judge it does not let through.
      *
      * @param {Auth} auth - The caller
-     * @param {{ line: string, weakensGuard?: boolean }} action - The action
+     * @param {GuardAction} action - The action
      * @returns {Promise<void>}
+     * @throws {VespiaryError} `E_FORBIDDEN` for a
+     * held action
      */
     async sensitive(auth, action) {
+      if (auth.via !== 'token') {
+        return;
+      }
+
       const visit = visits.getStore();
 
-      if (!visit || auth.via !== 'token' || visit.lines.has(action.line)) {
-        return;
+      if (!visit) {
+        throw forbidden(
+          'Held by the guard: it cannot tell where this request comes from'
+        );
       }
 
       visit.lines.add(action.line);
 
-      try {
-        await judge(deps, state, visit, action);
-      } catch (error) {
-        deps.log.warn({ err: error }, 'the token guard could not judge');
+      const key = `${action.line}\n${Boolean(action.weakensGuard)}`;
+
+      if (visit.passed.has(key)) {
+        return;
+      }
+
+      await judge(deps, state, visit, action);
+      // A route's own check with the exact action comes later, and asks again.
+      if (!action.precise) {
+        visit.passed.add(key);
       }
     },
 
+    /**
+     * @param {Parameters<typeof allowAddress>[1]} given - The token, the
+     * address and who allows it
+     * @returns {Promise<void>}
+     */
+    async allow(given) {
+      // A hold that waits to be saved must not come back after this.
+      await save();
+      await allowAddress(deps, given);
+    },
+
+    /**
+     * @param {string} scope - An MCP client's
+     * @param {string | null | undefined} personId - Who approved it
+     * @returns {Promise<void>}
+     */
+    signedIn: (scope, personId) =>
+      noteSignIn(deps, subjectOf({ principal: scope, personId })),
+
+    /**
+     * @param {string} scope - An MCP client's
+     * @param {string | null | undefined} personId - Who had approved it
+     * @returns {Promise<void>}
+     */
+    signedOut: (scope, personId) =>
+      forgetTrust(deps, subjectOf({ principal: scope, personId })),
+
+    /** @returns {Promise<number | null>} Until when addresses are reported */
+    reportsUntil: () => reportsUntil(deps),
+
     /** @returns {Promise<void>} */
-    flush: () => flush(deps, state),
+    flush: save,
 
     /** @returns {ReturnType<typeof usedFrom>} By token id or scope */
-    usedFrom: () => usedFrom(deps),
+    async usedFrom() {
+      const held = await listHolds(deps);
+
+      return usedFrom(deps, held);
+    },
 
     /** @returns {Promise<void>} */
-    prune: () => pruneUse(deps),
+    async prune() {
+      await pruneUse(deps);
+      await pruneHolds(deps);
+    },
   };
 };

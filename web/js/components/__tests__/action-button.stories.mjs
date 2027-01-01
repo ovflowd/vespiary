@@ -367,3 +367,32 @@ export const BusyMainButton = {
     }
   },
 };
+
+/**
+ * A button without an icon is no wider than its words need: the spinner has no
+ * room of its own, and covers the words while it works.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const NoRoomForTheSpinner = {
+  render: () =>
+    html`<div class="row control-row" data-size="small">
+      <button type="button">Test token</button>
+      <${ActionButton} onClick=${() => new Promise(() => {})}>Test token<//>
+    </div>`,
+  play: async ({ canvas }) => {
+    const [plain, action] = canvas.getAllByRole('button', {
+      name: 'Test token',
+    });
+    const { width } = plain.getBoundingClientRect();
+    await expect(action.getBoundingClientRect().width).toBeCloseTo(width, 1);
+    action.click();
+    await waitFor(() => expect(action).toHaveAttribute('aria-busy', 'true'));
+    const box = action.getBoundingClientRect();
+    const spinner = action.querySelector('.spinner');
+    const ring = /** @type {Element} */ (spinner).getBoundingClientRect();
+    await expect(box.width).toBeCloseTo(width, 1);
+    await expect(ring.x + ring.width / 2).toBeCloseTo(box.x + box.width / 2, 0);
+    await expect(action).toHaveAccessibleName('Test token');
+  },
+};

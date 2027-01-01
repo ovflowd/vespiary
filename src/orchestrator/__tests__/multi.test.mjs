@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -53,7 +54,7 @@ const createFleetHarness = async () => {
     sleep: async () => {},
     tickMs: 0,
     wakeDebounceMs: 0,
-    env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+    env: { PATH: SYSTEM_PATH, HOME: '/home/test' },
     nodePath: '/usr/bin/node',
   });
   const listeners = h.events.listenerCount();

@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { after, describe, it } from 'node:test';
 
 import { createPaths } from '#core/paths.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { socketPath } from '#test/socket.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
@@ -65,7 +66,7 @@ describe('what stops every job of a node', () => {
     const check = await checkStart(temp.path, {
       op: 'check',
       jobId: 'check',
-      env: { PATH: '/usr/bin:/bin' },
+      env: { PATH: SYSTEM_PATH },
       commands: ['sh', 'vsp-no-such-cli', '/bin/sh'],
     });
 

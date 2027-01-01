@@ -205,6 +205,208 @@ for (const driver of /** @type {StoreDriver[]} */ (DRIVERS)) {
       assert.equal(totals(page).Never, 0);
     });
 
+    it('keeps a card where somebody put it while no column holds its state', async () => {
+      await using t = await createTestServices({ driver });
+      const ids = await projects(t, 1);
+      await fill(t, ids, [1, 8]);
+      const tasks = t.services.tasks;
+      const board = await tasks.addBoard(
+        {
+          name: 'Own',
+          columns: [
+            { name: 'Now' },
+            { name: 'Later' },
+            { name: 'Busy', states: ['running'] },
+            { name: 'Someday' },
+          ],
+        },
+        viewer
+      );
+      const [now, later, busy, someday] = /** @type {any[]} */ (board.columns);
+      const seen = { board, viewer };
+      /** @returns {Promise<Record<string, string>>} The column of each task */
+      const places = async () => {
+        const page = await tasks.boardTasks(seen, { view: 'board' });
+        const table = await tasks.boardTasks(seen, {});
+        const found = Object.fromEntries(
+          page.tasks.map(task => [
+            task.id,
+            board.columns.find(item => item.id === task.columnId)?.name ?? '',
+          ])
+        );
+        assert.deepEqual(
+          Object.fromEntries(
+            table.tasks.map(task => [
+              task.id,
+              board.columns.find(item => item.id === task.columnId)?.name,
+            ])
+          ),
+          found
+        );
+
+        return found;
+      };
+      const move = (/** @type {string} */ taskId, /** @type {any} */ column) =>
+        tasks.placeCard(seen, { taskId, column: column.id });
+
+      await move('tk_1', later);
+      await move('tk_2', someday);
+      await move('tk_4', later);
+      await move('tk_4', now);
+      const placed = await places();
+      assert.deepEqual(
+        [placed.tk_1, placed.tk_2, placed.tk_4, placed.tk_5],
+        ['Later', 'Someday', 'Now', 'Busy']
+      );
+      const counted = await tasks.boardTasks(seen, { column: later.id });
+      assert.deepEqual(
+        [counted.total, counted.tasks.map(task => task.id)],
+        [1, ['tk_1']]
+      );
+
+      // Work moves it while it runs, and it goes back where it was put.
+      await t.store.run("UPDATE tasks SET state = 'running' WHERE id = 'tk_1'");
+      const running = await places();
+      assert.equal(running.tk_1, 'Busy');
+      await assert.rejects(move('tk_1', later), { code: 'E_CONFLICT' });
+      await t.store.run("UPDATE tasks SET state = 'todo' WHERE id = 'tk_1'");
+      const stopped = await places();
+      assert.equal(stopped.tk_1, 'Later');
+
+      await assert.rejects(move('tk_2', busy), { code: 'E_CONFLICT' });
+      await assert.rejects(move('tk_2', { id: 'bc_none' }), {
+        code: 'E_INVALID',
+      });
+      // A done one and one that does not exist are not there to move.
+      await assert.rejects(move('tk_3', later), { code: 'E_CONFLICT' });
+      await assert.rejects(move('tk_none', later), { code: 'E_CONFLICT' });
+    });
+
+    it('moves only cards that are on a board filled by hand', async () => {
+      await using t = await createTestServices({ driver });
+      const ids = await projects(t, 1);
+      await fill(t, ids, [1, 2]);
+      const tasks = t.services.tasks;
+      const board = await tasks.addBoard(
+        {
+          name: 'Picked',
+          membership: 'added',
+          columns: [{ name: 'Now' }, { name: 'Later' }],
+        },
+        viewer
+      );
+      const later = /** @type {{ id: string }} */ (board.columns[1]);
+      const seen = { board, viewer };
+      await tasks.putOnBoard(board, 'tk_1');
+
+      await tasks.placeCard(seen, { taskId: 'tk_1', column: later.id });
+      await assert.rejects(
+        tasks.placeCard(seen, { taskId: 'tk_2', column: later.id }),
+        { code: 'E_CONFLICT' }
+      );
+
+      const page = await tasks.boardTasks(seen, {});
+      assert.deepEqual(
+        page.tasks.map(task => [task.id, task.columnId]),
+        [['tk_1', later.id]]
+      );
+    });
+
+    it('does not undo with a move what happened meanwhile', async () => {
+      await using t = await createTestServices({ driver });
+      const ids = await projects(t, 1);
+      await fill(t, ids, [1, 2]);
+      const tasks = t.services.tasks;
+      const columns = [{ name: 'Now' }, { name: 'Later' }];
+      const picked = await tasks.addBoard(
+        { name: 'Picked', membership: 'added', columns },
+        viewer
+      );
+      const later = /** @type {{ id: string }} */ (picked.columns[1]);
+      await tasks.putOnBoard(picked, 'tk_1');
+
+      await Promise.all([
+        tasks.placeCard(
+          { board: picked, viewer },
+          { taskId: 'tk_1', column: later.id }
+        ),
+        tasks.takeOffBoard(picked, 'tk_1'),
+      ]);
+
+      const page = await tasks.boardTasks({ board: picked, viewer }, {});
+      assert.equal(page.total, 0);
+
+      const found = await tasks.addBoard({ name: 'Found', columns }, viewer);
+      const column = /** @type {{ id: string }} */ (found.columns[1]).id;
+      await tasks.removeBoard(found.id);
+      await assert.rejects(
+        tasks.placeCard({ board: found, viewer }, { taskId: 'tk_1', column }),
+        { code: 'E_NOT_FOUND' }
+      );
+    });
+
+    it('does not count a moved card as one added by hand', async () => {
+      await using t = await createTestServices({ driver });
+      const ids = await projects(t, 1);
+      await fill(t, ids, [1, 2]);
+      const tasks = t.services.tasks;
+      const made = await tasks.addBoard(
+        { name: 'Own', columns: [{ name: 'Now' }, { name: 'Later' }] },
+        viewer
+      );
+      const later = /** @type {{ id: string }} */ (made.columns[1]).id;
+      /**
+       * @param {Board} board - The board as stored
+       * @param {'added' | 'matching'} membership - Which tasks it shows next
+       * @returns {Promise<Board>} It, changed
+       */
+      const switched = async (board, membership) => {
+        const changed = await tasks.updateBoard(
+          { id: board.id, input: { revision: board.revision, membership } },
+          viewer
+        );
+
+        return changed;
+      };
+      /**
+       * @param {Board} board - The board
+       * @returns {Promise<[string, string][]>} Its tasks and their columns
+       */
+      const shown = async board => {
+        const page = await tasks.boardTasks({ board, viewer }, {});
+
+        return page.tasks.map(task => [task.id, task.columnId]);
+      };
+      await tasks.placeCard(
+        { board: made, viewer },
+        { taskId: 'tk_1', column: later }
+      );
+
+      let board = await switched(made, 'added');
+      const unadded = await shown(board);
+      assert.deepEqual(unadded, []);
+      const candidates = await tasks.boardCandidates({ board, viewer }, {});
+      assert.deepEqual(
+        candidates.tasks.map(task => task.id),
+        ['tk_1', 'tk_2']
+      );
+
+      // Adding it finds the column it was put in.
+      await tasks.putOnBoard(board, 'tk_1');
+      const added = await shown(board);
+      assert.deepEqual(added, [['tk_1', later]]);
+
+      // What was added stays added, whatever moves while all are shown.
+      board = await switched(board, 'matching');
+      await tasks.placeCard(
+        { board, viewer },
+        { taskId: 'tk_1', column: later }
+      );
+      board = await switched(board, 'added');
+      const kept = await shown(board);
+      assert.deepEqual(kept, [['tk_1', later]]);
+    });
+
     it('drops the cards of a deleted board and keeps its tasks', async () => {
       await using t = await createTestServices({ driver });
       const ids = await projects(t, 1);

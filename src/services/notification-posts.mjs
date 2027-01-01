@@ -316,9 +316,10 @@ export const alertNotices = async (s, now, rows, { recovered, scope }) => {
  * known.
  */
 const alertItem = (event, { kind, source, text, project }) => {
+  const page = /** @type {string|undefined} */ (event.data.page);
   const path = project
     ? `/jobs/${event.subjectId}`
-    : (paths.get(kind) ?? '/logs');
+    : (page ?? paths.get(kind) ?? '/logs');
   return {
     ...item(
       kind,

@@ -86,8 +86,9 @@ curl -H "Authorization: Bearer $VESPIARY_TOKEN" https://vespiary.example.com/api
 ```
 
 Everybody makes [tokens](security.md#tokens) for themselves on the dashboard, under
-**Profile → API tokens**. On the server, `vespiary tokens create --for <name> --allow <permissions>`
-makes one ([cli.md](cli.md#local-and-remote)). It is shown once. An MCP client can also get one by
+**Profile → API tokens**. On the server, `vespiary tokens create --for <name> --access <switches>`
+makes one ([cli.md](cli.md#local-and-remote)). A token with [switches](security.md#switches) is
+refused, 403, on any route none of its switches opens. It is shown once. An MCP client can also get one by
 signing in with [OAuth](mcp.md#oauth), and that token works on `/mcp` only.
 
 A passkey session is two things a signed-in browser holds: the cookie, and in the `x-vespiary-key`
@@ -344,29 +345,38 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 Work somebody wrote down: a list per project, in order, that a person starts one task at a time.
 
-| Route                                    | Who         | What                                        |
-| ---------------------------------------- | ----------- | ------------------------------------------- |
-| `GET /tasks/planned`                     | read        | List the tasks written down                 |
-| `GET /tasks/planned/:id`                 | read        | Read one task                               |
-| `POST /tasks/planned`                    | may request | Write a task down                           |
-| `PATCH /tasks/planned/:id`               | may request | Change a task, or close or reopen it        |
-| `POST /tasks/planned/:id/move`           | admin       | Move a task in its project’s list           |
-| `GET /tasks/planned/:id/start`           | admin       | Read what Start would queue                 |
-| `POST /tasks/planned/:id/start`          | admin       | Start a task                                |
-| `GET /tasks/planned/:id/jobs`            | admin       | List the jobs that can be linked to a task  |
-| `POST /tasks/planned/:id/jobs`           | admin       | Link a job to a task                        |
-| `DELETE /tasks/planned/:id/jobs/:jobId`  | admin       | Unlink a job from a task                    |
-| `GET /tasks/planned/issues`              | may request | List the open issues of a project           |
-| `POST /tasks/planned/issues`             | may request | Add an open issue as a task                 |
-| `GET /tasks/boards`                      | read        | List the boards of tasks                    |
-| `POST /tasks/boards`                     | may request | Make a board                                |
-| `GET /tasks/boards/:id`                  | read        | Read one board                              |
-| `PATCH /tasks/boards/:id`                | may request | Change a board                              |
-| `DELETE /tasks/boards/:id`               | may request | Delete a board                              |
-| `GET /tasks/boards/:id/tasks`            | read        | List the tasks of a board                   |
-| `GET /tasks/boards/:id/candidates`       | may request | List the tasks that can be added to a board |
-| `POST /tasks/boards/:id/tasks`           | may request | Add a task to a board                       |
-| `DELETE /tasks/boards/:id/tasks/:taskId` | may request | Take a task off a board                     |
+| Route                                       | Who         | What                                        |
+| ------------------------------------------- | ----------- | ------------------------------------------- |
+| `GET /tasks/planned`                        | read        | List the tasks written down                 |
+| `GET /tasks/planned/:id`                    | read        | Read one task                               |
+| `POST /tasks/planned`                       | may request | Write a task down                           |
+| `PATCH /tasks/planned/:id`                  | may request | Change a task, or close or reopen it        |
+| `POST /tasks/planned/:id/move`              | admin       | Move a task in its project’s list           |
+| `GET /tasks/planned/:id/start`              | admin       | Read what Start would queue                 |
+| `POST /tasks/planned/:id/start`             | admin       | Start a task                                |
+| `GET /tasks/planned/:id/jobs`               | admin       | List the jobs that can be linked to a task  |
+| `POST /tasks/planned/:id/jobs`              | admin       | Link a job to a task                        |
+| `DELETE /tasks/planned/:id/jobs/:jobId`     | admin       | Unlink a job from a task                    |
+| `GET /tasks/planned/issues`                 | may request | List the open issues of a project           |
+| `POST /tasks/planned/issues`                | may request | Add an open issue as a task                 |
+| `GET /tasks/boards`                         | read        | List the boards of tasks                    |
+| `POST /tasks/boards`                        | may request | Make a board                                |
+| `GET /tasks/boards/:id`                     | read        | Read one board                              |
+| `PATCH /tasks/boards/:id`                   | may request | Change a board                              |
+| `DELETE /tasks/boards/:id`                  | may request | Delete a board                              |
+| `GET /tasks/boards/:id/tasks`               | read        | List the tasks of a board                   |
+| `GET /tasks/boards/:id/candidates`          | may request | List the tasks that can be added to a board |
+| `POST /tasks/boards/:id/tasks`              | may request | Add a task to a board                       |
+| `DELETE /tasks/boards/:id/tasks/:taskId`    | may request | Take a task off a board                     |
+| `POST /tasks/boards/:id/tasks/:taskId/move` | may request | Put a card in a column                      |
+| `GET /tasks/goals`                          | read        | List the goals                              |
+| `GET /tasks/goals/:id`                      | read        | Read one goal with its tasks                |
+| `POST /tasks/goals`                         | may request | Write a goal down                           |
+| `PATCH /tasks/goals/:id`                    | may request | Change the words of a goal                  |
+| `DELETE /tasks/goals/:id`                   | may request | Delete a goal                               |
+| `GET /tasks/goals/:id/start`                | admin       | Read what starting a goal agrees to         |
+| `POST /tasks/goals/:id/start`               | admin       | Start or resume a goal                      |
+| `POST /tasks/goals/:id/pause`               | admin       | Pause a goal                                |
 
 ### Requests
 
@@ -434,31 +444,34 @@ Encrypted values other settings refer to as `secret:<id>`. Values go in, never o
 
 The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
-| Route                           | Who   | What                                     |
-| ------------------------------- | ----- | ---------------------------------------- |
-| `GET /login-tools`              | read  | Check sign-in CLIs on this node          |
-| `POST /login-tools/:id`         | admin | Install a missing sign-in CLI            |
-| `GET /providers`                | read  | List the providers                       |
-| `GET /providers/:id`            | read  | Read a provider                          |
-| `GET /providers/:id/models`     | read  | List known and preferred provider models |
-| `POST /providers/:id/conform`   | admin | Run one conformance check                |
-| `GET /models/catalogue`         | read  | Search the local model catalogue         |
-| `GET /models`                   | read  | List the nodes' local models             |
-| `POST /models/pull`             | admin | Pull a local model onto a node           |
-| `POST /models/remove`           | admin | Remove a local model from a node         |
-| `GET /accounts`                 | read  | List provider accounts                   |
-| `GET /accounts/:id`             | read  | Read a provider account                  |
-| `POST /accounts`                | admin | Add a provider account                   |
-| `PATCH /accounts/:id`           | admin | Change a provider account                |
-| `DELETE /accounts/:id`          | admin | Remove a provider account                |
-| `POST /accounts/:id/test`       | admin | Check an account's credentials           |
-| `GET /accounts/:id/login`       | read  | Show how to sign an account in           |
-| `POST /accounts/:id/login`      | admin | Start a guided sign-in                   |
-| `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in      |
-| `GET /login-sessions/:id`       | admin | Follow a guided sign-in                  |
-| `GET /login-sessions/:id/qr`    | admin | Draw a sign-in's link as a QR code       |
-| `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in       |
-| `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in                  |
+| Route                             | Who   | What                                              |
+| --------------------------------- | ----- | ------------------------------------------------- |
+| `GET /login-tools`                | read  | Check sign-in CLIs on this node                   |
+| `POST /login-tools/:id`           | admin | Install a missing sign-in CLI                     |
+| `GET /providers`                  | read  | List the providers                                |
+| `GET /providers/:id`              | read  | Read a provider                                   |
+| `GET /providers/:id/models`       | read  | List known and preferred provider models          |
+| `POST /providers/:id/conform`     | admin | Run one conformance check                         |
+| `GET /providers/:id/acp`          | read  | Read the ACP adapter switch                       |
+| `PUT /providers/:id/acp`          | admin | Switch the ACP adapter on or off                  |
+| `POST /providers/:id/acp/conform` | admin | Run one conformance check through the ACP adapter |
+| `GET /models/catalogue`           | read  | Search the local model catalogue                  |
+| `GET /models`                     | read  | List the nodes' local models                      |
+| `POST /models/pull`               | admin | Pull a local model onto a node                    |
+| `POST /models/remove`             | admin | Remove a local model from a node                  |
+| `GET /accounts`                   | read  | List provider accounts                            |
+| `GET /accounts/:id`               | read  | Read a provider account                           |
+| `POST /accounts`                  | admin | Add a provider account                            |
+| `PATCH /accounts/:id`             | admin | Change a provider account                         |
+| `DELETE /accounts/:id`            | admin | Remove a provider account                         |
+| `POST /accounts/:id/test`         | admin | Check an account's credentials                    |
+| `GET /accounts/:id/login`         | read  | Show how to sign an account in                    |
+| `POST /accounts/:id/login`        | admin | Start a guided sign-in                            |
+| `DELETE /accounts/:id/login`      | admin | Cancel an account's running sign-in               |
+| `GET /login-sessions/:id`         | admin | Follow a guided sign-in                           |
+| `GET /login-sessions/:id/qr`      | admin | Draw a sign-in's link as a QR code                |
+| `POST /login-sessions/:id/code`   | admin | Paste a code into a guided sign-in                |
+| `DELETE /login-sessions/:id`      | admin | Cancel a guided sign-in                           |
 
 ### Projects
 
@@ -474,6 +487,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `PUT /projects/:id/orchestrator-approval` | admin                   | Allow the orchestrator to approve a project’s landings   |
 | `GET /projects/:id/check-steps`           | read                    | See what a project checks and what it can leave out      |
 | `PUT /projects/:id/check-steps`           | admin                   | Change what a project can leave out                      |
+| `POST /projects/:id/check-steps/answer`   | owner session           | Answer whether a check may be left out                   |
 | `DELETE /projects/:id`                    | admin                   | Remove a project by ID                                   |
 | `GET /projects/:id/checks`                | read                    | See how the checks of a project do                       |
 | `POST /projects/:id/ci/refresh`           | admin                   | Refresh default branch CI or a published job commit      |
@@ -536,7 +550,10 @@ API tokens. One acts as its person, with what its list allows; older ones and th
 | -------------------------- | ------------------------------ | -------------------------------------- |
 | `GET /tokens`              | admin, any session for its own | List API tokens                        |
 | `POST /tokens`             | admin, any session for its own | Create an API token                    |
+| `GET /tokens/access`       | admin, any session for its own | List the switches of a token           |
+| `PATCH /tokens/:id`        | admin, any session for its own | Change the switches of a token         |
 | `POST /tokens/:id/convert` | admin                          | Turn an old role token into a person’s |
+| `POST /tokens/:id/allow`   | admin, any session for its own | Let a token act from an address        |
 | `DELETE /tokens/:id`       | admin, any session for its own | Revoke an API token                    |
 
 ### Orchestrators
@@ -625,35 +642,39 @@ Everything Vespiary connects to, in one list: provider accounts, Git accounts, f
 
 Git accounts, commit profiles and signing keys, per-project mappings, and signing for jobs.
 
-| Route                                  | Who   | What                                           |
-| -------------------------------------- | ----- | ---------------------------------------------- |
-| `POST /git/cleanup`                    | admin | Preview, delete or restore landed job branches |
-| `GET /git`                             | read  | Read the git overview                          |
-| `GET /git/accounts`                    | read  | List git accounts                              |
-| `POST /git/accounts`                   | admin | Add a git account                              |
-| `PATCH /git/accounts/:id`              | admin | Change a git account                           |
-| `DELETE /git/accounts/:id`             | admin | Remove a git account                           |
-| `POST /git/accounts/:id/test`          | admin | Check a git account's credential               |
-| `POST /git/device`                     | admin | Start a device sign-in                         |
-| `POST /git/device/:id/poll`            | admin | Poll a device sign-in once                     |
-| `GET /git/device/:id/qr`               | admin | Draw a device sign-in's link as a QR code      |
-| `DELETE /git/device/:id`               | admin | Cancel a device sign-in                        |
-| `GET /git/profiles`                    | read  | List commit profiles                           |
-| `POST /git/profiles`                   | admin | Add a commit profile                           |
-| `PATCH /git/profiles/:id`              | admin | Change a commit profile                        |
-| `DELETE /git/profiles/:id`             | admin | Remove a commit profile and its key            |
-| `POST /git/profiles/:id/check`         | admin | Check that the host lists a profile's key      |
-| `GET /git/mappings`                    | read  | List the project mappings                      |
-| `PUT /git/mappings/:project`           | admin | Set a project's account and profile            |
-| `DELETE /git/mappings/:project`        | admin | Put a project back on the defaults             |
-| `GET /git/doctor`                      | read  | Read the git checks                            |
-| `POST /git/sign`                       | agent | Sign a commit or tag for a job                 |
-| `POST /git/hosts/oauth`                | admin | Start Gitea browser authorization              |
-| `POST /git/hosts/oauth/finish`         | admin | Complete Gitea browser authorization           |
-| `POST /git/hosts/discover`             | admin | Check a git host before sign-in                |
-| `POST /git/hosts/permissions`          | admin | Prepare git host permissions                   |
-| `POST /git/accounts/:id/verify-grants` | admin | Refresh git host grants                        |
-| `PATCH /git/accounts/:id/permissions`  | admin | Replace a credential or change GitHub CI write |
+| Route                                          | Who   | What                                           |
+| ---------------------------------------------- | ----- | ---------------------------------------------- |
+| `POST /git/cleanup`                            | admin | Preview, delete or restore landed job branches |
+| `GET /git`                                     | read  | Read the git overview                          |
+| `GET /git/accounts`                            | read  | List git accounts                              |
+| `POST /git/accounts`                           | admin | Add a git account                              |
+| `PATCH /git/accounts/:id`                      | admin | Change a git account                           |
+| `DELETE /git/accounts/:id`                     | admin | Remove a git account                           |
+| `POST /git/accounts/:id/test`                  | admin | Check a git account's credential               |
+| `POST /git/device`                             | admin | Start a device sign-in                         |
+| `POST /git/device/:id/poll`                    | admin | Poll a device sign-in once                     |
+| `GET /git/device/:id/qr`                       | admin | Draw a device sign-in's link as a QR code      |
+| `DELETE /git/device/:id`                       | admin | Cancel a device sign-in                        |
+| `GET /git/profiles`                            | read  | List commit profiles                           |
+| `POST /git/profiles`                           | admin | Add a commit profile                           |
+| `PATCH /git/profiles/:id`                      | admin | Change a commit profile                        |
+| `DELETE /git/profiles/:id`                     | admin | Remove a commit profile and its key            |
+| `POST /git/profiles/:id/check`                 | admin | Check that the host lists a profile's key      |
+| `GET /git/mappings`                            | read  | List the project mappings                      |
+| `PUT /git/mappings/:project`                   | admin | Set a project's account and profile            |
+| `DELETE /git/mappings/:project`                | admin | Put a project back on the defaults             |
+| `PUT /git/mappings/:project/tokens/:use`       | admin | Store a token for one project                  |
+| `DELETE /git/mappings/:project/tokens/:use`    | admin | Remove a project's own token                   |
+| `POST /git/mappings/:project/tokens/:use/test` | admin | Test a project's own token                     |
+| `PUT /git/mappings/:project/projects-account`  | admin | Set a project's GitHub Projects account        |
+| `GET /git/doctor`                              | read  | Read the git checks                            |
+| `POST /git/sign`                               | agent | Sign a commit or tag for a job                 |
+| `POST /git/hosts/oauth`                        | admin | Start Gitea browser authorization              |
+| `POST /git/hosts/oauth/finish`                 | admin | Complete Gitea browser authorization           |
+| `POST /git/hosts/discover`                     | admin | Check a git host before sign-in                |
+| `POST /git/hosts/permissions`                  | admin | Prepare git host permissions                   |
+| `POST /git/accounts/:id/verify-grants`         | admin | Refresh git host grants                        |
+| `PATCH /git/accounts/:id/permissions`          | admin | Replace a credential or change GitHub CI write |
 
 ### Nodes
 

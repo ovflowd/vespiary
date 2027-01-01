@@ -47,6 +47,13 @@ import {
   removeProfile,
   updateProfile,
 } from './git-profiles.mjs';
+import {
+  listProjectAccounts,
+  removeProjectAccounts,
+  removeProjectToken,
+  setProjectsAccount,
+  setProjectToken,
+} from './git-project.mjs';
 import { changed, mappingSet, toMapping } from './git-records.mjs';
 import { refreshAlone } from './git-refresh.mjs';
 
@@ -66,7 +73,8 @@ const MAPPINGS = `SELECT project_id, tools, updated_at,
     CASE WHEN account_id IN (SELECT id FROM git_accounts WHERE person_id IS NOT NULL)
       THEN NULL ELSE account_id END AS account_id,
     CASE WHEN profile_id IN (SELECT id FROM git_profiles WHERE person_id IS NOT NULL)
-      THEN NULL ELSE profile_id END AS profile_id
+      THEN NULL ELSE profile_id END AS profile_id,
+    projects_account_id
   FROM git_mappings`;
 
 /**
@@ -117,20 +125,24 @@ const setMapping = (deps, projectId, input) => {
       throw notFound(`project ${projectId} not found`);
     }
 
-    const accountId = await accountRef(deps, data.accountId);
+    const accountId = await accountRef({ ...deps, projectId }, data.accountId);
     let profileId = null;
     if (data.profileId) {
       const profile = await getProfile(deps, data.profileId, lock);
       profileId = profile.id;
     }
 
-    await deps.store.run('DELETE FROM git_mappings WHERE project_id = ?', [
-      projectId,
-    ]);
-    await deps.store.run(
-      'INSERT INTO git_mappings (project_id, account_id, profile_id, tools, updated_at) VALUES (?, ?, ?, ?, ?)',
+    // One statement: a GitHub Projects choice committed meanwhile is kept.
+    const saved = await deps.store.get(
+      `INSERT INTO git_mappings (project_id, account_id, profile_id, tools, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (project_id) DO UPDATE SET account_id = excluded.account_id,
+         profile_id = excluded.profile_id, tools = excluded.tools,
+         updated_at = excluded.updated_at
+       RETURNING projects_account_id`,
       [projectId, accountId ?? null, profileId, toFlag(data.tools), now]
     );
+    const projectsAccountId = saved?.projects_account_id ?? null;
     await changed(deps, 'mapping', projectId);
 
     return {
@@ -139,6 +151,7 @@ const setMapping = (deps, projectId, input) => {
       profileId,
       tools: data.tools,
       updatedAt: now,
+      ...(projectsAccountId ? { projectsAccountId } : {}),
     };
   });
 };
@@ -203,7 +216,10 @@ const ACCOUNTS = {
  * typeof setMapping, removeMapping: typeof removeMapping, disconnectedBy:
  * typeof disconnectedBy, forgetRemoved: typeof forgetRemoved, refreshAlone:
  * typeof refreshAlone, personOfHostAccount: typeof personOfHostAccount,
- * gitLinksByPerson: typeof gitLinksByPerson }> & { of:
+ * gitLinksByPerson: typeof gitLinksByPerson, listProjectAccounts: typeof
+ * listProjectAccounts, setProjectToken: typeof setProjectToken,
+ * removeProjectToken: typeof removeProjectToken, removeProjectAccounts: typeof
+ * removeProjectAccounts, setProjectsAccount: typeof setProjectsAccount }> & { of:
  * (personId: string) => BoundOperations<{ listAccounts: typeof listAccounts,
  * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
  * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
@@ -241,6 +257,11 @@ export const createGitService = (deps, { secrets }) => {
       forgetRemoved,
       personOfHostAccount,
       gitLinksByPerson,
+      listProjectAccounts,
+      setProjectToken,
+      removeProjectToken,
+      removeProjectAccounts,
+      setProjectsAccount,
     }),
 
     /**

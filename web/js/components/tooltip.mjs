@@ -273,10 +273,12 @@ const useToggletip = ({ preview, disabled, menu }, anchor, tip) => {
  * and picking one closes it.
  *
  * @param
- * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string, disabled?: boolean, alignEnd?: boolean, preview?: string, tooltip?: boolean }}
+ * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string, disabled?: boolean, alignEnd?: boolean, preview?: string, tooltip?: boolean | string, triggerProps?: Record<string, any> }}
  * props - The button's accessible name and title, its icon, the panel, and
  * the panel's classes and an accessible description when it previews on hover and focus.
- * A trigger that shows its label as text turns `tooltip` off
+ * A trigger that shows its label as text turns `tooltip` off, and one that
+ * does more than open the panel says so in it. `triggerProps` adds to the
+ * button, whose own `onKeyDown` runs before the one given here
  * @returns {Markup} The button and its panel
  */
 export const Toggletip = ({
@@ -290,6 +292,7 @@ export const Toggletip = ({
   alignEnd,
   preview,
   tooltip = true,
+  triggerProps,
 }) => {
   const id = `toggletip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
@@ -299,6 +302,8 @@ export const Toggletip = ({
     anchor,
     tip
   );
+  const { onKeyDown, ...attributes } = triggerProps ?? {};
+  const hint = typeof tooltip === 'string' ? tooltip : tooltip && label;
   const button = html`<button
     ref=${anchor}
     type="button"
@@ -309,10 +314,12 @@ export const Toggletip = ({
     disabled=${disabled}
     aria-describedby=${preview ? `${id}-description` : undefined}
     ...${events.trigger}
+    ...${attributes}
+    ...${onKeyDown && chain(events.trigger, { onKeyDown })}
   >
     ${icon}
   </button>`;
-  return html`${preview ? button : html`<${Tooltip} content=${tooltip && !open && label} toggleOnClick=${false}>${button}<//>`}
+  return html`${preview ? button : html`<${Tooltip} content=${!open && hint} toggleOnClick=${false}>${button}<//>`}
     ${preview ? html`<span id=${`${id}-description`} hidden>${preview}</span>` : null}
     <div
       ref=${tip}

@@ -1,15 +1,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { it } from 'node:test';
 
+import { AGENTS } from '#providers/install-plan.mjs';
+import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
+import { AGENT_CLIS as STAND_INS } from '#test/constants.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 const setup = import.meta.resolve('#test/machine.mjs');
 
 const store = import.meta.resolve('#store/sqlite.mjs');
+
+const detector = import.meta.resolve('#providers/detector.mjs');
+
+const registry = import.meta.resolve('#providers/registry.mjs');
+
+/** Every program Vespiary runs as an agent or a local model server. */
+const AGENT_CLIS = [
+  ...Object.values(AGENTS).map(agent => agent.binary),
+  ...Object.values(LOCAL_RUNTIMES).map(runtime => runtime.command),
+];
 
 /** SQLite's own numbers for `PRAGMA synchronous`. */
 const SYNCHRONOUS = { OFF: 0, FULL: 2 };
@@ -96,6 +109,97 @@ it(
       '--test',
       'src/executor/git-jail/__tests__/stays.test.mjs',
       'src/runners/claude/__tests__/install.test.mjs'
+    );
+  }
+);
+
+/**
+ * Starts each agent CLI by name, then asks every provider what is installed, as
+ * a daemon does. Local servers are pointed at a closed port.
+ */
+const DETECT = `
+import { spawnSync } from 'node:child_process';
+import { createDetector } from '${detector}';
+import { listProviders } from '${registry}';
+for (const name of ${JSON.stringify(AGENT_CLIS)}) {
+  spawnSync(name, ['--version']);
+}
+const closed = { url: 'http://127.0.0.1:9' };
+const { detect } = createDetector();
+const installed = await Promise.all(
+  listProviders().map(async ({ id }) => {
+    const found = await detect(id, { ollama: closed, mlx: closed });
+    return [id, found.installed];
+  })
+);
+console.log(JSON.stringify(installed));
+`;
+
+/** Prints the errors from starting each of the programs in `argv`. */
+const START = `
+import { spawnSync } from 'node:child_process';
+console.log(JSON.stringify(process.argv.slice(2).map(
+  name => [name, spawnSync(name, ['--version']).error?.code ?? null]
+)));
+`;
+
+it(
+  'never starts an agent CLI that the machine has installed',
+  { skip: process.platform === 'win32' && 'the setup leaves Windows alone' },
+  async () => {
+    await using dir = await tempDirectory('vsp-machine-');
+    const installed = join(dir.path, 'installed');
+    const started = join(dir.path, 'started');
+    await mkdir(installed);
+    for (const name of AGENT_CLIS) {
+      await writeFile(
+        join(installed, name),
+        `#!/bin/sh\necho ${name} >> '${started}'\n`,
+        { mode: 0o700 }
+      );
+    }
+    const file = join(dir.path, 'clis.test.mjs');
+    await writeFile(file, DETECT);
+
+    const output = execFileSync(process.execPath, ['--import', setup, file], {
+      env: { PATH: `${installed}:${process.env.PATH}`, TMPDIR: dir.path },
+      encoding: 'utf8',
+    });
+
+    const ran = existsSync(started) ? readFileSync(started, 'utf8') : '';
+    assert.equal(ran, '', 'a CLI of the machine was started');
+    for (const [id, found] of JSON.parse(output)) {
+      assert.equal(found, false, `${id} is as on a machine without it`);
+    }
+  }
+);
+
+it(
+  'finds no agent CLI that the machine lacks',
+  { skip: process.platform === 'win32' && 'the setup leaves Windows alone' },
+  async () => {
+    await using dir = await tempDirectory('vsp-machine-');
+    const file = join(dir.path, 'lacking.test.mjs');
+    await writeFile(file, START);
+    const folders = [
+      ...(process.env.PATH ?? '').split(delimiter).filter(Boolean),
+      '/usr/bin',
+      '/bin',
+      dirname(process.execPath),
+    ].filter(folder => folder !== STAND_INS);
+    const lacking = AGENT_CLIS.filter(
+      name => !folders.some(folder => existsSync(join(folder, name)))
+    );
+
+    const output = execFileSync(
+      process.execPath,
+      ['--import', setup, file, ...lacking],
+      { env: { PATH: process.env.PATH, TMPDIR: dir.path }, encoding: 'utf8' }
+    );
+
+    assert.deepEqual(
+      JSON.parse(output),
+      lacking.map(name => [name, 'ENOENT'])
     );
   }
 );

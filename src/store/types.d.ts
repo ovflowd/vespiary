@@ -403,6 +403,7 @@ export interface MigrationContext {
 
 export interface MigrateOptions {
   migrations?: Migration[];
+  log?: import('pino').Logger;
 }
 
 /** The clear header of an encrypted backup. */

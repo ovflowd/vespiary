@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { allowToken } from '#test/allow-token.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
+import { withStore } from '#test/sessions.mjs';
 
 import { SESSION_SWEEP_MS } from '../constants.mjs';
 import { createMcpModule } from '../index.mjs';
@@ -116,6 +118,9 @@ describe('MCP confirmations through elicitation', () => {
         label: role,
         role: /** @type {any} */ (role),
       });
+      // As once its person allowed it here: the token guard would hold the
+      // first sensitive action of the full-power one.
+      await withStore(d, store => allowToken(store, created.id));
       tokens[role] = created.token;
     }
   });

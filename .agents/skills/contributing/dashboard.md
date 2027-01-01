@@ -15,6 +15,11 @@ them before handing over. A new state gets a story.
 - A badge is never as large as a button.
 - Use plain words, and show no internal ids.
 - A button's accessible name matches what it shows.
+- HTML and CSS come before JavaScript: use the native `dialog`, `details`, `popover` and form
+  validation (`required`, `min`, `pattern`, `:user-invalid`), and write script only for what they
+  cannot do. What can work without script should.
+- Write small components of your own. A library has to be small and easy to restyle, and needs the
+  maintainer's agreement.
 - Before an action that merges work, or turns on automatic merging, say what it will do and ask for
   confirmation, even right after a passkey check.
 

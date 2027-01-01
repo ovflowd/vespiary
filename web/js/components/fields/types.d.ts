@@ -98,6 +98,38 @@ export interface SelectFieldProps
   options: (string | SelectOption)[];
 }
 
+/** A date input with a calendar and a value-level edit handler. */
+export interface DateFieldProps
+  extends
+    FieldLabel,
+    Omit<
+      ComponentProps<'input'>,
+      | 'onInput'
+      | 'value'
+      | 'required'
+      | 'type'
+      | 'min'
+      | 'max'
+      | 'disabled'
+      | 'readonly'
+      | 'label'
+    > {
+  /** The day as `YYYY-MM-DD`, or '' for none. */
+  value: string;
+  /** Receives every edit, typed or picked; '' while a date is incomplete. */
+  onInput: (value: string) => void;
+  /** First day allowed, as `YYYY-MM-DD`. */
+  min?: string;
+  /** Last day allowed, as `YYYY-MM-DD`. */
+  max?: string;
+  /** Language tag for names and the week's first day; the browser's if unset. */
+  locale?: string;
+  /** Whether the field takes no input. */
+  disabled?: boolean;
+  /** Whether the value can only be read. */
+  readonly?: boolean;
+}
+
 /** A checkbox with a boolean change handler. */
 export interface CheckFieldProps extends Omit<
   ComponentProps<'input'>,

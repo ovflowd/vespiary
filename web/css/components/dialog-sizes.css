@@ -70,6 +70,11 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
     position: sticky;
     bottom: 0;
     background: var(--surface);
+    /* What scrolls behind can reach past the fields: a letter's tail, a hover
+       background. */
+    box-shadow:
+      -0.5rem 0 var(--surface),
+      0.5rem 0 var(--surface);
     padding-block: 0.4rem;
     z-index: 1;
   }

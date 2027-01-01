@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 
 import * as owners from '#core/owners.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 
 /** @import { Server } from 'node:http' */
 
@@ -45,7 +46,7 @@ describe(
     let roots;
     /** @type {Server} */
     let server;
-    const env = { PATH: '/usr/bin:/bin', HOME: '/nonexistent' };
+    const env = { PATH: SYSTEM_PATH, HOME: '/nonexistent' };
 
     before(async () => {
       temp = await socketHome();
@@ -65,7 +66,7 @@ describe(
         '/api/v1/accounts': { accounts: [] },
         '/api/v1/environment': {
           user: 'vespiary',
-          path: `${bin}:/usr/bin:/bin`,
+          path: `${bin}:${SYSTEM_PATH}`,
           home,
           configFile: join(home, 'config.yaml'),
           executor: { agentUser: null },

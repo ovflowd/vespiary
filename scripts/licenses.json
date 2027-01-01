@@ -328,6 +328,10 @@
       "source": "Vespiary: output of its own small tests with Vitest 5.1",
       "license": "BUSL-1.1"
     },
+    "src/__tests__/fixtures/seen/vitest-5-coverage-colors.txt": {
+      "source": "Vespiary: output of its own small tests with Vitest 5.1.2",
+      "license": "BUSL-1.1"
+    },
     "src/__tests__/fixtures/seen/vitest-5-projects-errors.txt": {
       "source": "Vespiary: output of its own small tests with Vitest 5.1",
       "license": "BUSL-1.1"

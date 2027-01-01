@@ -88,3 +88,30 @@ export const repairPrompt = ({ branch, steps, report }) =>
       2
     ),
   ].join('\n\n');
+
+/** For a check of the merge queue that no landing ran. Its output stays out, as
+ * for a red step.
+ * @param {{branch:string,checks:{name:string,run:string[],red?:string}[]}} failure - Checks that fail there
+ * @returns {string} Prompt of the job that repairs them */
+export const landedRepairPrompt = ({ branch, checks }) =>
+  [
+    `A check fails on ${branch}. It was left out before landing and ran afterwards. Repair the code, for all failed checks together.`,
+    [
+      '1. Run the command of each failed check here. See it fail yourself before you change anything.',
+      '2. Fix the cause and add a regression test where one makes sense. Never weaken, skip or delete a test or a check. Change nothing else.',
+      '3. Run the same commands again.',
+      '4. If a check does not fail here, or only a change of a machine or an account would help, leave it and say so in your report.',
+    ].join('\n'),
+    EVIDENCE,
+    JSON.stringify(
+      {
+        failedChecks: checks.map(({ name, run, red }) => ({
+          name: scrubText(name, 200),
+          command: run.map(part => scrubText(part, 2000)),
+          commit: red,
+        })),
+      },
+      null,
+      2
+    ),
+  ].join('\n\n');

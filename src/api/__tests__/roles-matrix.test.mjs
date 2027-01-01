@@ -237,6 +237,22 @@ const makeBoard = async project => {
   return board.id;
 };
 
+/** How many goals the calls made. */
+let goalsMade = 0;
+
+/**
+ * @param {Place} project - The project
+ * @returns {Promise<string>} A goal of it
+ */
+const makeGoal = async project => {
+  const { id } = await d.services.tasks.addGoal(
+    { project, title: `Shared goal ${(goalsMade += 1)}` },
+    { by: 'cli', personId: null, steer: true }
+  );
+
+  return id;
+};
+
 /** @type {Map<string, Things>} */
 const shared = new Map();
 
@@ -269,6 +285,10 @@ const thingsFor = async (url, place) => {
 
   const board = url.startsWith('/api/v1/tasks/boards/');
 
+  if (url.startsWith('/api/v1/tasks/goals/') && !ids.goal) {
+    ids.goal = await makeGoal(place);
+  }
+
   if ((board || url.startsWith('/api/v1/tasks/planned/')) && !ids.task) {
     ids.task = await makeTask(place);
   }
@@ -278,6 +298,20 @@ const thingsFor = async (url, place) => {
   }
 
   return ids;
+};
+
+/**
+ * @param {string} url - A route below `/tasks`
+ * @param {Things} ids - What there is
+ * @returns {string | undefined} The id it names: a board's, a goal's or a
+ * task's
+ */
+const taskThingOf = (url, ids) => {
+  if (url.startsWith('/api/v1/tasks/boards/')) {
+    return ids.board;
+  }
+
+  return url.startsWith('/api/v1/tasks/goals/') ? ids.goal : ids.task;
 };
 
 /**
@@ -294,7 +328,7 @@ const pathOf = (url, place, ids) => {
     jobs: ids.job,
     requests: ids.request,
     projects: place,
-    tasks: url.startsWith('/api/v1/tasks/boards/') ? ids.board : ids.task,
+    tasks: taskThingOf(url, ids),
   }[area ?? ''];
 
   return url

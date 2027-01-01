@@ -27,30 +27,31 @@ export function matchesReview(review, work) {
 }
 
 /** Resolve a manually queued review before the loop has adopted it.
- * @param {ServiceDeps} deps - Job store
+ * @param {ServiceDeps & {shared?: {jobRow: (id: string) => Promise<Row|undefined>}}} deps - Job
+ * store, and the jobs that were read together
  * @param {Row|undefined} child - Candidate job
  * @returns {Promise<Row | undefined>} Row of the series root, if the child
  * belongs to one. */
-export async function childRoot({ store }, child) {
+export async function childRoot({ store, shared }, child) {
   if (!child) {
     return;
   }
+  const jobRow =
+    shared?.jobRow ?? (id => store.get('SELECT * FROM jobs WHERE id=?', [id]));
   if (child.review_root) {
-    return store.get('SELECT * FROM jobs WHERE id=?', [child.review_root]);
+    return jobRow(child.review_root);
   }
   if (child.kind !== 'review' || !child.parent_id) {
     return;
   }
-  const work = await store.get('SELECT * FROM jobs WHERE id=?', [
-    child.parent_id,
-  ]);
+  const work = await jobRow(child.parent_id);
   if (!work || !matchesReview(toJob(child), toJob(work))) {
     return;
   }
   /** @type {Row|undefined} */
   let root = work;
   if (work.review_root) {
-    root = await store.get('SELECT * FROM jobs WHERE id=?', [work.review_root]);
+    root = await jobRow(work.review_root);
   }
   if (
     root &&

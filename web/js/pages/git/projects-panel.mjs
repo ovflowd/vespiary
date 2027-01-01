@@ -27,6 +27,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { gitChoices } from '../projects/project-tokens.mjs';
 import {
   accountFor,
   JobToolsBadge,
@@ -73,7 +74,8 @@ const Chosen = ({ items, id, from, name }) => {
  * @returns {Markup} The form
  */
 const MappingForm = ({ row, data, onDone }) => {
-  const initial = mappingDraft(row, data.accounts);
+  const accounts = gitChoices(data.accounts, row);
+  const initial = mappingDraft(row, accounts);
   const form = useDraftForm({
     key: 'git-mapping',
     entityId: row.projectId,
@@ -83,7 +85,7 @@ const MappingForm = ({ row, data, onDone }) => {
   const draft = /** @type {ReturnType<typeof mappingDraft>} */ (form.values);
   const { set } = form;
   const tools = toolsFor(
-    accountFor(data.accounts, row.repo, draft.account),
+    accountFor(accounts, row.repo, draft.account),
     row.repo
   );
   /**
@@ -91,9 +93,7 @@ const MappingForm = ({ row, data, onDone }) => {
    * @returns {void} No value
    */
   const pickAccount = value =>
-    form.replace(
-      withAccount(draft, value, { repo: row.repo, accounts: data.accounts })
-    );
+    form.replace(withAccount(draft, value, { repo: row.repo, accounts }));
   const submit = useMappingSubmit(form, row.projectId, onDone);
 
   return html`<${SubmitForm} class="stack" submission=${submit}>
@@ -101,7 +101,7 @@ const MappingForm = ({ row, data, onDone }) => {
       label="Account (clone and push)"
       value=${draft.account}
       onChange=${pickAccount}
-      options=${choices(data.accounts, account => `${account.label} (${account.host})`)}
+      options=${choices(accounts, account => `${account.label} (${account.host})`)}
     />
     <${SelectField}
       label="Profile (commit as)"
@@ -162,7 +162,7 @@ const ProjectRow = ({ row, active, check, data, onEdit }) =>
     </td>
     <td data-label="Account">
       <${Chosen}
-        items=${data.accounts}
+        items=${gitChoices(data.accounts, row)}
         id=${row.accountId}
         from=${row.accountFrom}
         name=${(/** @type {any} */ account) => account.label}
@@ -223,7 +223,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         confirmVerb: 'Use defaults for',
         icon: 'undo',
         confirm:
-          'Each selected project drops its chosen account, profile and gh or glab access, and uses the defaults.',
+          'Each selected project drops its chosen account, profile, GitHub Projects account and gh or glab access, and uses the defaults.',
         apply: clearMapping,
       },
     ],

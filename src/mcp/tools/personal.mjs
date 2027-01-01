@@ -1,5 +1,6 @@
 import { hasAction, holdsEverywhere, isPerson } from '#api/auth/rights.mjs';
 import { isProjectLimited } from '#api/auth/scope/visibility.mjs';
+import { callerOfTool } from '#api/auth/token-boxes.mjs';
 import { QUEUE_RUNNERS } from '#api/routes/queue-again.mjs';
 import { OPERATORS } from '#git/queue/constants.mjs';
 
@@ -130,7 +131,8 @@ function passes(permission, auth) {
 
 /**
  * The route's outer guard, before the project or command is known.
- * Tools with no personal mapping stay unavailable even to owner tokens.
+ * Tools with no personal mapping stay unavailable even to owner tokens, and a
+ * narrowed token needs one of the tool's switches.
  * @param {ToolDefinition} tool - Registered tool
  * @param {Auth} auth - Current caller
  * @returns {boolean} Whether the caller can use the tool at all
@@ -141,5 +143,11 @@ export const mayUse = (tool, auth) => {
   }
 
   const name = /** @type {keyof typeof permissions} */ (tool.name);
-  return Object.hasOwn(permissions, name) && passes(permissions[name], auth);
+  const caller = callerOfTool(auth, tool.name);
+
+  return (
+    caller !== null &&
+    Object.hasOwn(permissions, name) &&
+    passes(permissions[name], caller)
+  );
 };

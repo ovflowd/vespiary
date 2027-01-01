@@ -98,7 +98,7 @@ export const defaultProfile = async (deps, host) => {
  * Checks a referenced account exists, and keeps it until the caller's
  * transaction, which writes the reference, ends.
  *
- * @param {GitScope} deps - The store
+ * @param {GitScope} deps - The store, and the project whose own accounts count
  * @param {string | null | undefined} accountId - The account, if any
  * @returns {Promise<string | null | undefined>} Its id
  */

@@ -4,7 +4,7 @@ import type {
   fsSize,
   graphics,
   mem,
-  networkStats,
+  Systeminformation,
 } from 'systeminformation';
 
 import type { Paths } from '#core/types.d.ts';
@@ -63,7 +63,11 @@ export interface SystemInfo {
   mem: typeof mem;
   fsSize: typeof fsSize;
   cpuTemperature: typeof cpuTemperature;
-  networkStats: typeof networkStats;
+  networkStats: (
+    ifaces: string
+  ) => Promise<
+    Pick<Systeminformation.NetworkStatsData, 'iface' | 'rx_sec' | 'tx_sec'>[]
+  >;
   graphics: typeof graphics;
   /** AMD cards' video memory by PCI address, from the amdgpu driver */
   amdVram?: () => Promise<Map<string, number>>;

@@ -127,8 +127,11 @@ dialog button:not(.icon, .badge, .control-row > *) {
 .tokens-table thead th:first-child {
   width: 35%;
 }
-:is(.sessions-table, .tokens-table) thead th:last-child {
+.sessions-table thead th:last-child {
   width: 4rem;
+}
+.tokens-table thead th:last-child {
+  width: 6rem;
 }
 .tokens-table .token-name {
   max-width: 100%;

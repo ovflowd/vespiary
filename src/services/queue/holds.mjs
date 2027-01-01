@@ -21,7 +21,8 @@ import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { hasSlotFor, hasSlots, matching, unmatched } from './node-match.mjs';
 import { possibleTarget } from './node-target.mjs';
-import { runsSomewhere } from './runner-fit.mjs';
+import { runsReader } from './runner-fit.mjs';
+import { sharedReads, snapshotOf } from './snapshot.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
@@ -124,9 +125,10 @@ export const jobHold = async (deps, id, nodes, offerOf) => {
   }
   const now = deps.clock.now();
   const { fallbacks } = await deps.settings.get('swarm');
-  const accounts = await deps.accounts.list();
+  const snapshot = sharedReads(deps);
+  const accounts = await snapshot.accounts.list();
   const hold = await waitsForNode(
-    deps,
+    snapshot,
     row,
     { nodes, live: liveNodes(nodes, now) },
     {
@@ -135,7 +137,7 @@ export const jobHold = async (deps, id, nodes, offerOf) => {
       accounts,
       fallbacks,
       now,
-      runs: runsSomewhere.bind(null, deps),
+      runs: runsReader(snapshot),
     }
   );
   return hold?.reason ?? null;
@@ -271,12 +273,13 @@ export async function holds(deps, nodes, query = {}) {
   const now = deps.clock.now();
   const fleet = { nodes, live: liveNodes(nodes, now) };
   const { review, fallbacks } = await deps.settings.get('swarm');
-  const limits = await providerLimits(deps, now);
-  const runs = runsSomewhere.bind(null, deps);
+  const snapshot = await snapshotOf(deps, nodes, rows);
+  const limits = await providerLimits(snapshot, now);
+  const runs = runsReader(snapshot);
   const policy = { ...limits, now, fallbacks, runs };
   const waiting = [];
   for (const row of rows) {
-    const hold = await holdReason(deps, row, fleet, {
+    const hold = await holdReason(snapshot, row, fleet, {
       ...policy,
       paused: review.paused,
     });
@@ -287,7 +290,7 @@ export async function holds(deps, nodes, query = {}) {
     held.total++;
     reasons[reason] = (reasons[reason] ?? 0) + 1;
     if (node && waiting.length < NAMED) {
-      const item = await waitingFor(deps, row, { ...fleet, node }, policy);
+      const item = await waitingFor(snapshot, row, { ...fleet, node }, policy);
       waiting.push(item);
     }
     const reset =
@@ -362,7 +365,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
 }
 
 /** Distinguish recent errors from account and usage-window resets.
- * @param {QueueDeps} deps - Account picker
+ * @param {Awaited<ReturnType<typeof snapshotOf>>} deps - Account picker
  * @param {number} now - Snapshot time
  * @returns {Promise<{ limited: Set<string>, reasons: Map<any, any>, resets:
  * Map<any, any>, accounts: Account[], accountHold: ReturnType<typeof
@@ -371,6 +374,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
  * account limits of this snapshot.
  */
 async function providerLimits(deps, now) {
+  const { offerOf, hookedOn } = deps.shared;
   const accounts = await deps.accounts.list();
   const limited = new Set(
     accounts.filter(a => limitedNow(a, now)).map(a => a.id)
@@ -398,8 +402,8 @@ async function providerLimits(deps, now) {
     resets,
     accounts,
     accountHold: accountHolds(deps),
-    offerOf: offerReader(deps),
-    hookedOn: hookReader(deps),
+    offerOf,
+    hookedOn,
   };
 }
 

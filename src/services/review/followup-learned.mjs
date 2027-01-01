@@ -105,8 +105,8 @@ export async function countTestJob(deps, items, { by }) {
 }
 
 /** Serious follow-ups go first, and no more than four jobs for tests start by
- * themselves in 30 days. None does while a member of another release may lead,
- * which would land such a job without asking.
+ * themselves in 30 days. While a member of another release may lead, which
+ * would land such a job without asking, nobody's clean-up takes one.
  * @param {ServiceDeps} deps - Transaction
  * @param {string} project - Project id
  * @param {Followup[]} items - What a clean-up could take
@@ -117,10 +117,14 @@ export async function allowedTests(deps, project, items, { by }) {
   if (rest.some(item => ['critical', 'high'].includes(item.finding.severity))) {
     return rest;
   }
-  if (by !== KEEPER || rest.length === items.length) {
+  if (rest.length === items.length) {
     return items;
   }
   const older = await otherRelease(deps);
+  if (by !== KEEPER) {
+    // With nothing else to take, the claim says why the tests wait.
+    return older && rest.length ? rest : items;
+  }
   const used = await testJobs(deps, project);
   return older || used.length >= TEST_JOBS ? rest : items;
 }

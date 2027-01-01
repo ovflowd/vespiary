@@ -7,7 +7,8 @@ import {
   roleWords,
   shown,
 } from '#access/sensitive.mjs';
-import { leaveOutAloneWords, sameButAlone } from '#services/check-steps.mjs';
+import { leaveOutAloneWords } from '#services/check-step-leave.mjs';
+import { sameButAlone } from '#services/check-steps.mjs';
 import { PERSON_ACTIONS } from '#services/constants.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 import {

@@ -314,3 +314,48 @@ export const OtherWords = {
     ).toBeNull();
   },
 };
+
+/** Entries about a board name it, or say that it is one.
+ * @type {StoryObj<typeof AuditPanel>} */
+export const Boards = {
+  beforeEach: () => {
+    location.value = { ...location.value, query: new URLSearchParams() };
+    const get = /** @type {ReturnType<typeof spyOn>} */ (
+      /** @type {unknown} */ (api.get)
+    );
+    get.mockImplementation(async () => ({
+      entries: [
+        {
+          ...entry,
+          id: 'au_2',
+          action: 'task.card-add',
+          target: 'bd_01m9cxvt68hxnstd9wpa2s',
+          data: { name: 'Release 2.0', task: 'Upload large files in parts' },
+        },
+        {
+          ...entry,
+          id: 'au_1',
+          action: 'task.board-remove',
+          target: 'bd_01m9cxvt68hxnstd9wpa2t',
+          data: { shared: false },
+        },
+      ],
+      next: null,
+    }));
+  },
+  play: async ({ canvas }) => {
+    for (const [action, target] of [
+      ['Added a task to a board', 'Release 2.0'],
+      ['Deleted a task board', 'Board'],
+    ]) {
+      const cell = await canvas.findByRole('cell', { name: action });
+      const row = cell.closest('tr');
+      await expect(
+        row?.querySelector('[data-label="Target"]')
+      ).toHaveTextContent(target);
+    }
+    await expect(
+      canvas.getByText('Task: Upload large files in parts')
+    ).toBeInTheDocument();
+  },
+};

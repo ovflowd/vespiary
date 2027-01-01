@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { adoptQueues } from '#git/queue/adoption.mjs';
 import { control } from '#git/queue/control.mjs';
 import { supersede } from '#git/queue/hygiene.mjs';
 import { laneFor } from '#git/queue/policy.mjs';
@@ -1133,6 +1134,69 @@ for (const driver of DRIVERS) {
       const moved = await outcomes(t);
       assert.deepEqual(moved, { 1: waiting });
     });
+
+    for (const { state, checks, pause, expected } of [
+      {
+        state: 'needs decision',
+        checks: ['build'],
+        pause: false,
+        expected: { ...active, landing: 'moving' },
+      },
+      {
+        state: 'waiting',
+        checks: undefined,
+        pause: true,
+        expected: { ...attention, landing: 'paused' },
+      },
+    ]) {
+      it(`matches adoption for legacy ${state} with checks ${JSON.stringify(checks) ?? 'unset'} and current pause ${pause}`, async () => {
+        await using t = await open(driver);
+        const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
+        const project = await repository(t, 'demo', {
+          mergeQueue: { enabled: true, requiredChecks: checks },
+        });
+        const { id } = await linked(t, project, ['#1'], { mode: 'rw' });
+        await set(t, id, approved);
+        const { formerKey, key, base } = await laneFor(t, project);
+        const { kv, issues } = t.services;
+        const legacy = {
+          project: project.id,
+          name: project.name,
+          base,
+          key: formerKey,
+          paused: false,
+          entries: [{ id, state }],
+        };
+        await kv.set('merge.queue', formerKey, legacy);
+        if (pause) {
+          await control(
+            ctx,
+            { action: 'pause', id: project.id },
+            'owner',
+            true
+          );
+        }
+        const stored = await kv.get('merge.queue', key);
+        const before = await issues.tasks({ scope: null });
+        const sameLegacy = await kv.get('merge.queue', formerKey);
+        const sameCurrent = await kv.get('merge.queue', key);
+        assert.deepEqual(sameLegacy, legacy);
+        assert.deepEqual(sameCurrent, stored);
+
+        await adoptQueues(ctx, project, base);
+        const after = await issues.tasks({ scope: null });
+        assert.deepEqual(after.tasks, before.tasks);
+        const [task] = before.tasks;
+        assert.deepEqual(
+          {
+            state: task.state,
+            landed: task.landed,
+            landing: task.jobs[0].landing,
+          },
+          expected
+        );
+      });
+    }
 
     it('keeps its queue when a rule changes, and only what landed when the remote does', async () => {
       await using t = await open(driver);

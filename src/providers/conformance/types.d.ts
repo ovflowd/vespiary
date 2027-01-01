@@ -28,6 +28,10 @@ export interface Check {
   /** Runs with the options of a job, or of a headless orchestrator's turn */
   role: 'swarm' | 'orchestrator';
   mode?: JobMode;
+  /** Runs only through the ACP adapter */
+  acpOnly?: boolean;
+  /** Files put in the working folder before the run, by relative path */
+  plant?: Readonly<Record<string, string>>;
   /** One prompt per turn, all in one session */
   prompts: (marker: string) => string[];
   /** What went wrong, in our own words, or null when the check passes */
@@ -44,6 +48,8 @@ export interface Target {
   detected: DetectResult;
   /** Null for the CLI's own login, or none */
   account: AccountCredential | null;
+  /** The ACP adapter's entry point, for a check that runs through it */
+  acp?: string;
 }
 
 export interface CheckResult {

@@ -106,7 +106,10 @@ vespiary projects checks demo --without-you 'npm test=no'
 
 With `=yes` the command says where on the dashboard to do it. A check loses the leave when you
 choose another time for it. **Check everything** keeps it for later, so going back from there asks
-for the passkey again. The leave is for a step with this name and this command. A check whose
+for the passkey again. The leave is for the whole step: changing anything of a step that keeps it,
+such as when it runs, asks like giving it, and so does taking a pattern out of `everything` while a
+step is allowed. Where no person looks, a step with `selects` runs its `whole` command, so a write
+that stops a command from running whole asks too. A check whose
 command leaves `checks` loses it, also when the defaults of all projects drop the command. Only an
 owner can change what a project checks.
 
@@ -152,10 +155,25 @@ alert says so. The list is a project setting and never read from a branch. Only 
 it, and a change starts the checks and the approval of waiting work over. Set it as `checkSteps` in
 the project's `providerOverrides`, and `null` removes it.
 
+### Trying a check before anybody chooses
+
+Vespiary also asks the reviewer about checks for which nobody has chosen a time, if the project uses
+the queue, has at least two checks and a person approves its landings, and the check has 10 results
+and usually takes a minute or more. Every check still runs; the queue only notes what would have
+been left out, and nothing shows on the change. Projects set to **Check everything** are not tried,
+nor is a check for which somebody chose to run it always.
+
+After 10 right trials of a check, and no wrong one, Vespiary asks once, with an alert and under
+**What is checked before landing**: **Skip it when it cannot matter** sets the check to
+`when-it-matters` and takes an owner's passkey, and **Keep running it** ends the question for good.
+Only a person answers: tokens and the CLI are refused. The alert ends
+while the question cannot be put, for example with the queue off, and comes back when it can. Records are kept for 90 days, so a project
+with few changes may never be asked.
+
 ### Leave out what a change does not need
 
 With a step on `when-it-matters` or `after-landing`, the queue plans for each candidate which checks
-it can do without, runs the others and shows what it did, such as **Left out 1 of 3 checks · 97 %**.
+it can do without, runs the others and shows what it did, such as **Left out 1 of 3 checks · right 33 of 34 times**.
 What it left out runs after the landing on the leader, or on another node that can lead if the
 leader cannot take the project's jobs. With no such node, nothing is left out. A project without a
 list, or whose steps are all `always`, behaves as before.
@@ -188,8 +206,10 @@ The queue runs no part of a check: a step for which the reviewer names some test
 Results that a satellite reported, or a node since removed, do not count for leaving a step out. The
 risks of what is left out add up to at most 10 %, and at least one check runs.
 
-The number is the reviewer's estimate. Once 10 earlier plans have a result, it is never higher than
-the share that held. There is no number while a left-out step has no estimate.
+The badge shows a count from history for the left-out check that it says the least about: on how
+many of the commits that left the check out it held, also where that was only shown or tried. Below 10
+results it says **not measured yet**, and it warns when fewer than 90 % held. The detail gives the
+count of each check, and how sure the reviewer is, which limits what is left out.
 
 A left-out check holds when it passed on the commit it ran on, the landed one or the last one of its
 batch. For a step with `selects` and `whole` only a pass of `whole` counts, here and as a result of
@@ -211,8 +231,8 @@ candidate. These always run every check:
 
 - a batch of more than one job;
 - work of a queue that stopped following plans: two left-out checks in the last 20
-  landings were wrong. An alert says so, and it holds until the list of steps
-  changes;
+  landings were wrong. An alert says so, and it holds until an owner changes the
+  list of steps on the dashboard;
 - work for which no plan could be made. Without a reviewer's plan, such as after
   an agent repaired the work, only `after-landing` steps are left out. The same
   holds for a landing with earlier work that its reviewer did not read, such as a
@@ -946,8 +966,10 @@ Your own [API token](security.md#tokens) approves a landing as you, over the API
 `vespiary approvals choose <ref> 'Land tested commit' --url <dashboard> --token <token>`. It needs no
 passkey, so whoever holds it approves as you. It works where all of these hold:
 
-- You may approve landings in the project, and the token's list has **Decide approvals** with
-  **Answer jobs** or the right to operate or manage, or **Everything an owner can do**. A token with
+- You may approve landings in the project, and the token has the **Landings**
+  [switch](security.md#switches) (which needs Approvals and Jobs Write), or, without switches, its
+  list has **Decide approvals** with **Answer jobs** or the right to operate or manage, or it has
+  **Everything an owner can do**. A token with
   a role, or of an MCP client that signed in, a job or the orchestrator, never approves.
 - You did not queue or ask for the work, or for anything it continues, repairs or follows up,
   yourself, through any token of yours or through the orchestrator. Running a job again counts as
@@ -1153,9 +1175,9 @@ an earlier review that cannot be selected. The button counts reviews outside the
 disappears when all are covered. A changed list or a selection that became ineligible takes a fresh
 confirmation. **Renew until** starts a new window for future reviews when saved, and with **Include
 waiting work** also carries the selected reviews into it. Neither grant covers work its giver wrote
-or queued, and a repair can still need an individual decision. Neither ever covers the work of a
-[task added from an issue](tasks.md#tasks-from-issues), or what comes from it, since anybody may
-have written the issue: a person approves it, and the row says why. When an owner replaces a grant,
+or queued, and a repair can still need an individual decision. Neither ever covers work for
+[issue text from outside Vespiary](security.md#issue-text-from-outside-vespiary), or what comes from
+it: a person approves it, and the row says why. When an owner replaces a grant,
 the queue reconsiders landings selected under the earlier one with the new scope.
 
 Vespiary must have queued each review itself. One that somebody queued by hand, or moved to another
@@ -1229,8 +1251,8 @@ leaves an entry to a person, whose request says why, when:
 - somebody who asked for it or wrote it, or did so for work it comes from, may not approve landings in
   the project, or Vespiary cannot tell who asked, such as for a removed job, a cleared token, a
   removed passkey or a token that belongs to nobody other than the orchestrator's,
-- it is the work of a [task added from an issue](tasks.md#tasks-from-issues), or comes from such work,
-  since anybody may have written the issue,
+- it is work for [issue text from outside Vespiary](security.md#issue-text-from-outside-vespiary), or
+  comes from such work,
 - an owner left the commit unticked in a standing or automatic approval, also once that approval is
   gone.
 
@@ -1288,8 +1310,8 @@ The entry and its landing request say "Needs you" and name the first such file. 
 files while it builds the candidate, and asks too where it cannot read them, as for such work built
 before an update brought this rule.
 
-Work for a [task added from an issue](tasks.md#tasks-from-issues) is held further, as anybody may
-have written the issue: no standing or automatic approval lands it, whatever it changes, nor does
+Work for [issue text from outside Vespiary](security.md#issue-text-from-outside-vespiary) is held
+further: no standing or automatic approval lands it, whatever it changes, nor does
 the orchestrator. Its entry and request say that the work is for an issue, and name the first
 protected file or removed test if there is one.
 

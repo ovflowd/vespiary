@@ -173,13 +173,14 @@ export const CREDENTIAL_FILE =
 
 /**
  * The `vespiary` commands that change who or what Vespiary trusts: people,
- * credentials, settings, connections to something outside and the rules for
- * approvals. A group that also reads names only the commands that change
- * something, under every alias: a missing alias is a way around the gate.
+ * credentials, settings, connections to something outside, what runs on a
+ * machine and the rules for approvals. A group that also reads names only the
+ * commands that change something, under every alias: a missing alias is a way
+ * around the gate. The patterns hold no literal space, which stands for `GAP`.
  */
 const VESPIARY_ADMIN = [
   'accounts',
-  'approvals standing (?:create|edit)',
+  'approvals standing (?:create|edit|revoke)',
   'auth',
   // Only with a file, which the command needs: `cp -r vespiary backup` passes.
   String.raw`backup(?=\s+[^\s|;&])`,
@@ -189,33 +190,47 @@ const VESPIARY_ADMIN = [
   'config (?:add|edit|import|remove|reset|set|unset)',
   'git accounts (?:add|login|remove|rm|set)',
   'git hosts (?:connect|disable-ci-write|enable-ci-write|oauth-finish|replace)',
-  'git map (?:remove|rm|set)',
+  'git map (?:projects-account|remove|rm|set|token)',
   'git profiles (?:add|remove|rm|set)',
+  'groups (?:add|remove|rm|set)',
   'init',
   'install',
   'integrations (?:accept|add|login|pin|remove|rm)',
   'mcp clients (?:remove|rm)',
+  // What later agents are told.
+  'memory (?:approve|create|import|merge|pin|restore|update)',
   'mcp-servers (?:apply|import)',
-  'messaging (?:add|approvals|disable|enable|logout|pair|remove|rm|set|use-group|voice)',
-  'nodes (?:add|drain|remove|rm)',
+  'messaging (?:add|approvals|connect|disable|disconnect|enable|logout|pair|progress|qr|remove|rm|set|use-group|voice)',
+  'models pull',
+  'nodes (?:add|drain|remove|rm|undrain)',
+  String.raw`nodes labels\b[^|;&]*\s--set`,
+  String.raw`nodes limits\b[^|;&]*\s--(?:clear|cores|jobs|load-per-cpu|max-total|memory-max|reserve-for-host|tasks-max)`,
   String.raw`nodes (?:capabilities|caps)\b[^|;&]*\s--(?:disable|enable)`,
   'nodes files accept',
   String.raw`nodes files policy\b[^|;&]*\s--(?:disabled-roots|outbox-fetch|queue-while-asleep|read-fetch|writes)`,
-  'orchestrator (?:restart|stop|use)',
-  'orchestrators (?:add|remove|restart|rm|set|stop)',
+  'orchestrator (?:disable|enable|restart|start|stop|use)',
+  // Without a text or `--clear` it only shows it.
+  String.raw`orchestrator prompt(?!(?:\s+--json)*\s*(?:$|[|;&)]|\d*>))`,
+  'orchestrators (?:add|remove|restart|rm|set|start|stop)',
   'people',
   'projects (?:add|import|remove|rm|set)',
+  String.raw`projects checks\b[^|;&]*\s--(?:everything|leave-out|set|without-you)`,
   String.raw`projects policy\b[^|;&]*\s--(?:confirm|set)`,
   'projects sources (?:add|pin|remove|rm|update)',
   // Spends an account's tokens.
   'providers conform',
+  // Without `on` or `off` it only reads the switch.
+  String.raw`providers acp\b[^|;&]*\s["']?(?:off|on)`,
   'queue clear',
-  'runners (?:add|login|pair|remove|rm|set)',
+  'runners (?:add|drain|login|pair|remove|restart|rm|set|start|stop)',
   'secrets',
   'setup-code',
   'signer',
-  'swarm use',
+  'swarm (?:attempts|max-jobs|mode|review|stall|timeout|use)',
+  'swarm fallbacks set',
   'tokens',
+  'updates (?:apply|cancel)',
+  String.raw`updates cluster\b[^|;&]*\s["']?(?:cancel|pause|resume|start)`,
 ];
 
 /** @type {[RegExp, string][]} */

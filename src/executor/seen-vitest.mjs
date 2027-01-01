@@ -32,7 +32,7 @@ import {
 /** `file` is the one that the next line can belong to, `files` has a number for each,
  * `wasSlow` says that the name of the last slow test can go on, `announced` and
  * `fails` are from stderr.
- * @typedef {{root:string,version:number,sum:Counts,file?:File,files:number[],red:Result[],slow:Slow[],wasSlow:boolean,labels:boolean,totals:Record<string,Totals>,ended:boolean,announced:number,fails:Set<string>}} Run */
+ * @typedef {{root:string,version:number,sum:Counts,file?:File,files:number[],red:Result[],slow:Slow[],wasSlow:boolean,labels:boolean,coverage:boolean,totals:Record<string,Totals>,ended:boolean,announced:number,fails:Set<string>}} Run */
 
 /** What older versions print, nobody has looked at. */
 const BANNER = /^ RUN {2}v([4-9]|\d\d)\.\d+\.\d+\S* (\S.*)$/;
@@ -54,6 +54,11 @@ const LAST = /^ *Duration {2}\d/;
 /** What Vitest itself can still say after them. */
 const AFTER =
   /^(?:| *Isolate {2}\d+ workers spawned .*| {13}(?:at least )?~\S+ faster with isolate: false .*|(?:JSON|JUNIT) report written to .+)$/;
+/** Vitest's own report of the coverage: its header, then the table and the
+ * summary of it. */
+const COVERAGE = /^ % Coverage report from (?:v8|istanbul)$/;
+const OF_COVERAGE =
+  /^(?:|-+(?:\|-+)+|File +\| % Stmts \| % Branch \| % Funcs \| % Lines \| Uncovered Line #s *|[^|]*(?:\| *\d+(?:\.\d+)? ){4}\|[\d ,.-]*|=+(?: Coverage summary =+)?|(?:Statements|Branches|Functions|Lines) +: (?:\d+(?:\.\d+)?|Unknown)% \( \d+\/\d+ \)(?:, \d+ ignored)?)$/;
 /** What can follow a test, maybe after empty lines. Else its name goes on there. */
 const NEXT =
   /^(?: {3,}(?:[✓×❯·] .*(?:ms|\)|\]|used)|[↓□] .*)| {2}Snapshots {2}\d+ .*)$/;
@@ -289,7 +294,10 @@ function checkNext({ slow }, line) {
  * @param {boolean} whole - Whether it is all of it */
 function readLine(run, line, whole) {
   if (run.ended) {
-    requireProof(AFTER.test(line));
+    const starts = COVERAGE.test(line);
+    const more = run.coverage && OF_COVERAGE.test(line);
+    requireProof(starts || more || AFTER.test(line));
+    run.coverage ||= starts;
     return;
   }
   if (run.wasSlow && line) {
@@ -374,6 +382,7 @@ export function vitestReader() {
     slow: [],
     wasSlow: false,
     labels: false,
+    coverage: false,
     totals: {},
     ended: false,
     announced: 0,

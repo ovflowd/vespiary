@@ -1,4 +1,5 @@
 import { commandsOf } from '#security/deployed-hooks.mjs';
+import { noteConversation } from '#services/issues/outside-session.mjs';
 
 import { carryPause, observeAccount } from '../account.mjs';
 import { unstick } from '../blocked.mjs';
@@ -17,10 +18,11 @@ import { adoptSession } from './adopt.mjs';
 import { readForGuard, submitLine } from './input.mjs';
 import {
   buildInteractiveInvocation,
-  conversationSince,
+  conversationFor,
   hookRefresh,
   describeQuickExit as quickExit,
   lastStart,
+  proveConversation,
   saveStart,
   startTarget,
   startTmuxSession,
@@ -109,13 +111,13 @@ export class TmuxDriver {
    * guard.
    *
    * @param {Prepared} prepared - The prepared session
-   * @param {{ reason: string, continued: boolean, since?: number }} start - Why it started, and
-   * whether it continues the last conversation
+   * @param {{ reason: string, continued: boolean, since?: number, unproven?: true }} start
+   * - Why it started, and its conversation
    * @returns {Promise<Session>} The session
    */
   async #recordStart(
     { adapter, account, build, settings },
-    { reason, continued, since }
+    { reason, continued, since, unproven }
   ) {
     const { runtime } = this;
     const now = runtime.clock.now();
@@ -130,6 +132,7 @@ export class TmuxDriver {
       ...login,
       gated,
       since,
+      unproven,
       hookCommands: commandsOf(build),
     });
     await runtime.kvSet('node', runtime.nodeId);
@@ -164,6 +167,7 @@ export class TmuxDriver {
       since,
       reason,
       gated,
+      ...(unproven && { unproven }),
     };
   }
 
@@ -185,19 +189,26 @@ export class TmuxDriver {
     const accountId = prepared.account?.id ?? null;
     // The CLI keeps its conversations in the account's home, so one made under
     // another account cannot continue.
-    const continued =
-      resume && Boolean(started) && started.accountId === accountId;
+    const resumable =
+      resume &&
+      Boolean(started) &&
+      started.accountId === accountId &&
+      !started.unproven;
+    const conversation = await conversationFor(runtime, current.provider, {
+      resumable,
+      started,
+    });
+    const { continued, since } = conversation;
     const pending = await runtime.gatherPending();
     const invocation = await buildInteractiveInvocation(runtime, prepared, {
       reason,
       continued,
       pending,
     });
+    await noteConversation(runtime.services.kv.set, runtime.id, since);
     const cursor = await startTmuxSession(this, prepared, invocation);
     this.#wakeRequests = pending.requests;
-    const start = { continued, started };
-    const since = await conversationSince(runtime, current.provider, start);
-    const how = { reason, continued, since };
+    const how = { reason, ...conversation };
     const session = await this.#recordStart(prepared, how);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
@@ -460,6 +471,7 @@ export class TmuxDriver {
 
     const activity = await this.usage.collect();
     const seen = await this.#watch(session, activity);
+    await proveConversation(runtime, session, [activity, seen.view.busy]);
     const { result, view, pending } = seen;
     const stands = await this.stands(result.actions);
     if (!stands) {

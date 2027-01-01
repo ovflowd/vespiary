@@ -8,6 +8,7 @@ import { registerBackupRoutes } from './backup.mjs';
 import { registerBoardRoutes } from './board.mjs';
 import { registerCapacityRoutes } from './capacity.mjs';
 import { registerCatalogRoutes } from './catalog.mjs';
+import { registerCheckStepRoutes } from './check-steps.mjs';
 import { registerEnvironmentRoutes } from './environment.mjs';
 import { registerEventRoutes } from './events.mjs';
 import { registerFollowupRoutes } from './followups.mjs';
@@ -30,6 +31,7 @@ import { registerSecretRoutes } from './secrets.mjs';
 import { registerSettingsRoutes } from './settings.mjs';
 import { registerStatusRoutes } from './status.mjs';
 import { registerTaskBoardRoutes } from './task-boards.mjs';
+import { registerTaskGoalRoutes } from './task-goals.mjs';
 import { registerTaskLinkRoutes } from './task-links.mjs';
 import { registerTaskRoutes } from './tasks.mjs';
 import { registerTermsRoutes } from './terms.mjs';
@@ -52,6 +54,7 @@ const REGISTRARS = [
   registerAccountRoutes,
   registerTermsRoutes,
   registerProjectRoutes,
+  registerCheckStepRoutes,
   registerOrchestratorApprovalRoutes,
   registerQueueRoutes,
   registerReferenceRoutes,
@@ -62,6 +65,7 @@ const REGISTRARS = [
   registerPlannedTaskRoutes,
   registerTaskLinkRoutes,
   registerTaskBoardRoutes,
+  registerTaskGoalRoutes,
   registerRequestRoutes,
   registerBoardRoutes,
   registerMemoryRoutes,

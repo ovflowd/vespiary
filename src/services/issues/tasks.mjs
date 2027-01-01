@@ -1,4 +1,4 @@
-import { laneBases, laneFor, policyFor } from '#git/queue/policy.mjs';
+import { QUEUE_NAMESPACE } from '#git/queue/constants.mjs';
 import { group } from '#git/queue/summary.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
@@ -11,6 +11,7 @@ import {
   manualReviewStatuses,
   resumable,
 } from '../review/state.mjs';
+import { taskLanes } from './task-lanes.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { Entry, Lane } from '#git/queue/merge.mjs' */
@@ -307,41 +308,20 @@ const entriesOf = async (deps, lanes, current) => {
  *
  * @param {QueueReader} deps - The store and settings
  * @param {Project} project - The project
- * @param {Lane[]} lanes - Every stored queue
+ * @param {Map<string, Lane>} lanes - The project's stored queues
  * @returns {Promise<Places | null>} The places, or null for a project
  * without a merge queue
  */
 const placesOf = async (deps, project, lanes) => {
-  const { settings } = deps;
-  const ctx = { services: { settings, kv: createKvService(deps) } };
-  const policy = await policyFor(ctx, project);
-  const { enabled } = policy;
-  // A queue kept for its entries still has a place for them.
-  const bases = laneBases(policy);
-
-  if (
-    !enabled ||
-    bases.length === 0 ||
-    project.sourceKind !== 'git' ||
-    !project.pushBranches
-  ) {
+  const queues = await taskLanes(deps, project, lanes);
+  if (!queues) {
     return null;
-  }
-
-  const current = new Set();
-
-  for (const base of bases) {
-    const { key, formerKey } = await laneFor(ctx, project, base);
-
-    current.add(key);
-    // Before adoption, the 0.3 key still identifies this remote and policy.
-    current.add(formerKey);
   }
 
   const { entries, jobs, lines } = await entriesOf(
     deps,
-    lanes.filter(lane => lane.project === project.id),
-    current
+    [...queues.projected.values()],
+    queues.current
   );
   // The queue holds the last fix of a series, or its own repair of that.
   const workOf = await workFinder(deps, jobs);
@@ -389,20 +369,31 @@ export const queuePlaces = async (deps, works) => {
   const kv = createKvService(deps);
   const wanted = new Set(works.map(work => work.project_id));
   const projects = await deps.projects.list();
-  /** @type {Lane[]} */
-  const lanes = [];
-  const keys = await kv.keys('merge.queue');
+  /** @type {Map<string, Map<string, Lane>>} */
+  const lanes = new Map();
+  const keys = await kv.keys(QUEUE_NAMESPACE);
 
   for (const key of keys) {
-    const lane = await kv.get('merge.queue', key);
+    /** @type {Lane | undefined} */
+    const lane = await kv.get(QUEUE_NAMESPACE, key);
+    if (!lane || !wanted.has(lane.project)) {
+      continue;
+    }
 
-    lanes.push(lane);
+    if (!lanes.has(lane.project)) {
+      lanes.set(lane.project, new Map());
+    }
+    lanes.get(lane.project)?.set(key, lane);
   }
 
   const places = new Map();
 
   for (const project of projects.filter(({ id }) => wanted.has(id))) {
-    const own = await placesOf(deps, project, lanes);
+    const own = await placesOf(
+      deps,
+      project,
+      lanes.get(project.id) ?? new Map()
+    );
 
     places.set(project.id, own);
   }

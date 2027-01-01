@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { policyFields } from '#config/sections/git-policy.mjs';
+import { FALLBACK_MAX } from '#providers/acp/constants.mjs';
 import { fixUsage } from '#services/fix-usage.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
@@ -211,6 +212,7 @@ export const jobStatusSchema = z.object({
     )
     .max(1000),
   windows: lenientWindowsSchema.optional(),
+  adapterFallback: z.string().max(FALLBACK_MAX).optional(),
   startedAt: z.number(),
   finishedAt: z.number(),
 });

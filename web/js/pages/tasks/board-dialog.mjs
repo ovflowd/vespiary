@@ -22,12 +22,13 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { usePeople } from '../../lib/people.mjs';
 import { may } from '../../lib/rights.mjs';
+import { GoalField } from './goal-field.mjs';
 import { HELD, STATES } from './states.mjs';
 import { me } from './task-rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @typedef {{ key: string, id?: string, name: string }} ColumnDraft */
-/** @typedef {{ name: string, shared: boolean, membership: string, projects: string[], person: string, q: string, columns: ColumnDraft[], holds: Record<string, string>, layout: string }} BoardDraft */
+/** @typedef {{ name: string, shared: boolean, membership: string, projects: string[], person: string, goal: string, q: string, columns: ColumnDraft[], holds: Record<string, string>, layout: string }} BoardDraft */
 
 const COLUMNS_MAX = 12;
 
@@ -89,6 +90,7 @@ const draftOf = board => {
     layout,
     projects: board?.projects ?? [],
     person: filter.person ?? '',
+    goal: filter.goal ?? '',
     q: filter.q ?? '',
     ...columnsOf(columns),
   };
@@ -98,13 +100,17 @@ const draftOf = board => {
  * @param {BoardDraft} draft - The fields
  * @returns {Record<string, unknown>} The board as the server takes it
  */
-const bodyOf = ({ columns, holds, person, q, projects, ...rest }) => ({
+const bodyOf = ({ columns, holds, person, goal, q, projects, ...rest }) => ({
   ...rest,
   name: rest.name.trim(),
   projects: projects.length > 0 ? projects : null,
   filter:
     rest.membership === 'matching'
-      ? { ...(person && { person }), ...(q.trim() && { q: q.trim() }) }
+      ? {
+          ...(person && { person }),
+          ...(goal && { goal }),
+          ...(q.trim() && { q: q.trim() }),
+        }
       : {},
   columns: columns.map(({ key, id, name }) => ({
     ...(id && { id }),
@@ -372,6 +378,7 @@ const ScopeFields = ({ draft, board, projects, change }) => {
       draft.membership === 'matching' &&
       html`<div class="form-grid">
         <${PersonField} value=${draft.person} onChange=${change('person')} />
+        <${GoalField} value=${draft.goal} onChange=${change('goal')} />
         <${TextField}
           label="Words in title or text"
           value=${draft.q}

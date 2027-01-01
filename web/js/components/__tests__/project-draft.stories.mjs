@@ -6,6 +6,7 @@ import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
+import { Modal } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { saveWithoutEnter } from './pending-chip.mjs';
 import { policySettings } from './policy-settings.mjs';
@@ -468,5 +469,31 @@ export const ProjectAdmin = {
         rules: { minApprovals: 2, countOwnApprovals: true },
       },
     });
+  },
+};
+
+/** What scrolls behind the footer of a long dialog shows nowhere beside it,
+ * also where a letter or a hover background reaches past the fields.
+ * @type {StoryObj<typeof EditProject>} */
+export const FooterOfALongDialog = {
+  render: () =>
+    html`<${DraftProvider} scope="project-footer-story"
+      ><${Modal} open wide title="Edit web" onClose=${() => {}}
+        ><${EditProject}
+          project=${project}
+          icon="github"
+          git=${git}
+          onDone=${() => {}}
+          onCancel=${() => {}} /><//
+    ><//>`,
+  play: async ({ canvas }) => {
+    const save = await canvas.findByRole('button', { name: 'Save' });
+    const footer = /** @type {Element} */ (save.closest('.actions'));
+    await waitFor(() =>
+      expect(getComputedStyle(footer).position).toBe('sticky')
+    );
+    await expect(getComputedStyle(footer).boxShadow).toMatch(
+      /-8px 0px 0px.*, .* 8px 0px 0px/
+    );
   },
 };

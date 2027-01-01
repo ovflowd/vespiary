@@ -1,6 +1,7 @@
 import { hasErrorCode, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
+import { noteConversation } from '#services/issues/outside-session.mjs';
 
 import { startPause } from './account.mjs';
 import { TURN_TIMEOUT_MS } from './constants.mjs';
@@ -11,6 +12,7 @@ import { launchTarget } from './instances.mjs';
 import {
   completeTurn,
   headlessSessionKey,
+  keepSaved,
   resumeHeadlessTurn,
   evaluateHeadless,
   failTurn,
@@ -282,6 +284,7 @@ export class HeadlessDriver {
     runtime.session.gated = build.gateCommand !== null;
     const since = sessionId ? saved?.since : runtime.clock.now();
     this.console.began(since);
+    await noteConversation(runtime.services.kv.set, runtime.id, since);
     const turn = { text, reason, onSuccess, onSubmit, valid };
     const result = await this.#execute(prepared, invocation, turn);
     if (!result) {
@@ -400,9 +403,8 @@ export class HeadlessDriver {
   async launch(current, reason) {
     const { runtime } = this;
     const security = await runtime.services.settings.get('security');
-    const previous = await runtime.kvGet(
-      headlessSessionKey(runtime, current.provider)
-    );
+    const key = headlessSessionKey(runtime, current.provider);
+    const previous = await runtime.kvGet(key);
     // The guard retries only while a notice shows, and this turn may not run.
     this.limited = await startPause(runtime, current, previous?.accountId);
     this.#failures = 0;
@@ -415,7 +417,8 @@ export class HeadlessDriver {
     };
     runtime.launches += 1;
     await runtime.kvSet('node', runtime.nodeId);
-    await startResume(this, reason, 'start', Boolean(previous));
+    const continued = await keepSaved(runtime, key, previous);
+    await startResume(this, reason, 'start', continued);
   }
 
   /**

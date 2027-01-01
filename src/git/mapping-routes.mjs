@@ -2,11 +2,48 @@ import { audit } from '#api/audit.mjs';
 import { validate } from '#api/validation.mjs';
 
 import { resolveProject } from './grant.mjs';
-import { assertMappingAccount, projectJobTools } from './job-tools.mjs';
+import {
+  accountView,
+  assertMappingAccount,
+  projectJobTools,
+} from './job-tools.mjs';
 import { mappingBody, projectParams } from './manage-inputs.mjs';
+import { projectsNote, termsKind, tokenTarget } from './project-accounts.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { GitAccountRecord, GitMapping } from './types.d.ts' */
 /** @import { GitRouteContext } from './routes.mjs' */
+
+/**
+ * What a project has of its own: its tokens, where another would go and the
+ * account its GitHub Projects are read with.
+ *
+ * @param {Project} project - The project
+ * @param {GitMapping | undefined} mapping - Its mapping
+ * @param {{ shared: GitAccountRecord[], own: GitAccountRecord[], used: GitAccountRecord | null }} accounts
+ * - The shared accounts, every project's, and the one this project uses
+ * @returns {Record<string, unknown>} The fields of its row
+ */
+const ownFields = (project, mapping, { shared, own, used }) => {
+  const held = own.filter(account => account.projectId === project.id);
+  const known = [...shared, ...held];
+  const chosen = known.find(
+    account => account.id === mapping?.projectsAccountId
+  );
+  const targets = /** @type {const} */ (['git', 'github-projects']).map(use => {
+    const target = tokenTarget(known, project, use);
+
+    return [use, target && { host: target.host, kind: termsKind(target) }];
+  });
+
+  return {
+    projectAccounts: held.map(accountView),
+    projectsAccountId: mapping?.projectsAccountId ?? null,
+    projectsNote: projectsNote(chosen ?? used),
+    tokenTargets: Object.fromEntries(targets),
+  };
+};
 
 /**
  * Every project with the account and profile it resolves to, and why, and
@@ -18,21 +55,29 @@ import { mappingBody, projectParams } from './manage-inputs.mjs';
 export const projectRows = async ctx => {
   const projects = await ctx.services.projects.list();
   const mappings = await ctx.services.git.listMappings();
+  const shared = await ctx.services.git.listAccounts();
+  const own = await ctx.services.git.listProjectAccounts();
   const rows = [];
   for (const project of projects) {
     const resolution = await resolveProject(ctx.services, project);
+    const mapping = mappings.find(item => item.projectId === project.id);
     rows.push({
       projectId: project.id,
       project: project.name,
       sourceKind: project.sourceKind,
       repo: resolution.repo,
-      mapped: mappings.some(mapping => mapping.projectId === project.id),
+      mapped: Boolean(mapping),
       accountId: resolution.account?.id ?? null,
       accountFrom: resolution.accountFrom,
       profileId: resolution.profile?.id ?? null,
       profileFrom: resolution.profileFrom,
       tools: resolution.tools,
       jobTools: projectJobTools(resolution),
+      ...ownFields(project, mapping, {
+        shared,
+        own,
+        used: resolution.account,
+      }),
     });
   }
 

@@ -83,6 +83,10 @@ export const REST_ROUTES = {
   'GET /api/v1/git/mappings': 'read@S',
   'DELETE /api/v1/git/mappings/:project': 'owner',
   'PUT /api/v1/git/mappings/:project': 'owner',
+  'PUT /api/v1/git/mappings/:project/projects-account': 'owner',
+  'DELETE /api/v1/git/mappings/:project/tokens/:use': 'owner',
+  'PUT /api/v1/git/mappings/:project/tokens/:use': 'owner',
+  'POST /api/v1/git/mappings/:project/tokens/:use/test': 'owner',
   'GET /api/v1/git/profiles': 'read',
   'POST /api/v1/git/profiles': 'owner',
   'DELETE /api/v1/git/profiles/:id': 'owner',
@@ -150,6 +154,9 @@ export const REST_ROUTES = {
   'POST /api/v1/notifications': 'read',
   'GET /api/v1/providers': 'read',
   'GET /api/v1/providers/:id': 'read',
+  'GET /api/v1/providers/:id/acp': 'read',
+  'PUT /api/v1/providers/:id/acp': 'owner',
+  'POST /api/v1/providers/:id/acp/conform': 'owner',
   'POST /api/v1/providers/:id/conform': 'owner',
   'GET /api/v1/providers/:id/models': 'read',
   'GET /api/v1/references/resolve': 'read',
@@ -201,6 +208,32 @@ export const REST_ROUTES = {
     needs: 'steer@P',
     path: (_, ids) => `/api/v1/tasks/boards/${ids.board}/tasks/${ids.task}`,
   },
+  'POST /api/v1/tasks/boards/:id/tasks/:taskId/move': {
+    needs: 'steer@P',
+    path: (_, ids) =>
+      `/api/v1/tasks/boards/${ids.board}/tasks/${ids.task}/move`,
+    body: () => ({ column: 'x0' }),
+  },
+  'GET /api/v1/tasks/goals': 'read',
+  'POST /api/v1/tasks/goals': {
+    needs: 'request@P',
+    body: place => ({ project: place, title: 'Goal' }),
+  },
+  'GET /api/v1/tasks/goals/:id': 'read@P',
+  // Somebody else wrote the goal of the test. Who may only post requests
+  // changes their own, which task-goals.test.mjs shows.
+  'PATCH /api/v1/tasks/goals/:id': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1, title: 'Changed' }),
+  },
+  'DELETE /api/v1/tasks/goals/:id': 'steer@P',
+  // These take `queue` too, which every group that holds `steer` has.
+  'GET /api/v1/tasks/goals/:id/start': 'steer@P',
+  'POST /api/v1/tasks/goals/:id/start': {
+    needs: 'steer@P',
+    body: () => ({ plan: 'stale' }),
+  },
+  'POST /api/v1/tasks/goals/:id/pause': 'steer@P',
   'GET /api/v1/tasks/planned': 'read',
   'POST /api/v1/tasks/planned': {
     needs: 'request@P',
@@ -245,6 +278,9 @@ export const REST_ROUTES = {
   'GET /api/v1/tokens': 'read',
   'POST /api/v1/tokens': 'read',
   'DELETE /api/v1/tokens/:id': 'read',
+  'POST /api/v1/tokens/:id/allow': 'read',
+  'PATCH /api/v1/tokens/:id': 'read',
+  'GET /api/v1/tokens/access': 'read',
   'POST /api/v1/tokens/:id/convert': 'owner',
   'GET /api/v1/updates': 'read',
   'POST /api/v1/updates/apply': 'owner',

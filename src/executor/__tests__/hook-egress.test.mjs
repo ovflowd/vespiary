@@ -17,6 +17,7 @@ import { it } from 'node:test';
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { mergeQueueSchema } from '#config/sections/merge-queue.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
+import { SYSTEM_PATH } from '#test/constants.mjs';
 
 import { requirements } from '../completion-gate.mjs';
 import { runGitHooks } from '../git-hooks.mjs';
@@ -212,7 +213,7 @@ const probe = async (t, hook, hosts = []) => {
   const file = join(dir.path, 'log');
   await using log = await open(file, 'a');
   const problem = await runGitHooks(launch, supervisor, log, {
-    PATH: '/usr/bin:/bin',
+    PATH: SYSTEM_PATH,
   });
   const text = await readFile(file, 'utf8');
   const answer = await readFile(join(cwd, 'seen.json'), 'utf8').catch(

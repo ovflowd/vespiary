@@ -1,5 +1,6 @@
 import { claudeBlocks, claudeFailed } from '#web/lib/provider-lines.mjs';
 
+import { FALLBACK_MAX, FALLBACK_RECORD } from '../acp/constants.mjs';
 import {
   messageUsageFields,
   parseJsonLine,
@@ -83,6 +84,30 @@ const parseRateLimit = info => {
 };
 
 /**
+ * A record that is not Claude's answer: an error, or the ACP bridge saying
+ * that the CLI ran in the adapter's place.
+ *
+ * @param {Record<string, any> | null} event - The record
+ * @returns {ProviderEvent | null} The event, or null for any other record
+ */
+const parseProblem = event => {
+  if (event?.type === FALLBACK_RECORD) {
+    const reason = String(event.reason ?? '').slice(0, FALLBACK_MAX);
+
+    return { type: 'fallback', message: reason };
+  }
+
+  if (event?.type === 'error') {
+    return {
+      type: 'error',
+      message: String(event.message ?? event.error ?? 'error'),
+    };
+  }
+
+  return null;
+};
+
+/**
  * Parses `claude -p --output-format stream-json` events. The result's
  * `modelUsage` and `total_cost_usd` cover the whole session: a run that
  * resumed one also carries the spend restored from its earlier runs. A
@@ -109,12 +134,5 @@ export const parseClaudeLine = line => {
     return parseRateLimit(event.rate_limit_info);
   }
 
-  if (event?.type === 'error') {
-    return {
-      type: 'error',
-      message: String(event.message ?? event.error ?? 'error'),
-    };
-  }
-
-  return null;
+  return parseProblem(event);
 };

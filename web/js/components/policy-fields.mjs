@@ -257,16 +257,18 @@ const useRowFocus = local => {
 };
 
 /**
- * @param {{label:string,checked:boolean,onChange:(checked:boolean)=>void}} props - Switch of a yes or no setting
+ * @param {{label:string,checked:boolean,onChange:(checked:boolean)=>void,disabled?:boolean,describedBy?:string}} props - Switch of a yes or no setting
  * @returns {Markup} Markup for the policy toggle.
  */
-export const Toggle = ({ label, checked, onChange }) =>
+export const Toggle = ({ label, checked, onChange, disabled, describedBy }) =>
   html`<button
     type="button"
     role="switch"
     class="policy-toggle"
     aria-label=${label}
+    aria-describedby=${describedBy}
     aria-checked=${Boolean(checked)}
+    disabled=${disabled}
     onClick=${() => onChange(!checked)}
   ></button>`;
 

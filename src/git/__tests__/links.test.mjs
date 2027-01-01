@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createBrowser } from '#api/auth/__tests__/fixtures/browser.mjs';
 import { createAuthModule } from '#api/auth/index.mjs';
+import { apiIdentity } from '#git/hosts.mjs';
 import { createGitModule } from '#git/index.mjs';
+import { writerOfHostAccount } from '#services/git-links.mjs';
 import { signIn, startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { withStore } from '#test/sessions.mjs';
@@ -395,9 +397,60 @@ describe("linking one's own Git accounts", () => {
     assert.deepEqual(
       entries
         .filter(entry => entry.target === done.accountId)
-        .map(entry => [entry.action, entry.actorPersonId]),
-      [['git.link.add', carl.id]]
+        .map(entry => [entry.action, entry.actorPersonId, entry.data]),
+      [
+        [
+          'git.link.add',
+          carl.id,
+          { host: 'github.com', login: 'octocat', accountId: '583231' },
+        ],
+      ]
     );
+
+    // A sign-in with a code makes what the account writes count as theirs.
+    const writer = await withStore(d, store =>
+      writerOfHostAccount(
+        /** @type {any} */ ({ store }),
+        {
+          host: 'github.com',
+          endpoint: apiIdentity('https://api.github.com'),
+          accountId: '583231',
+        }
+      )
+    );
+    assert.equal(writer, carl.id);
+    assert.equal(done.login, 'octocat');
+  });
+
+  it('signs in where nothing of the machine is, for five minutes', async () => {
+    const lou = await enter('Lou');
+    /** @type {any[]} */
+    const seen = [];
+    process.env.GH_TOKEN = 'gho_machine';
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      const [name = ''] = await logins();
+      const dir = join(d.home, 'git', 'cli-logins', name);
+      const text = await readFile(join(dir, 'env.json'), 'utf8');
+      seen.push({ dir, env: JSON.parse(text) });
+    };
+    const asked = Date.now();
+    const done = await signedIn(lou, 'gho_mona').finally(
+      () => delete process.env.GH_TOKEN
+    );
+    assert.equal(done.state, 'done', done.detail);
+    const [{ dir, env }] = seen;
+    assert.equal(env.HOME, dir);
+    assert.equal(env.GH_CONFIG_DIR, join(dir, 'gh'));
+    assert.equal(env.XDG_CONFIG_DIRS, join(dir, '.config-system'));
+    assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
+    assert.equal(env.GIT_CEILING_DIRECTORIES, dirname(dir));
+    assert.equal(env.GH_TOKEN, undefined);
+    const left = await logins();
+    assert.deepEqual(left, []);
+    const lasted = done.expiresAt - asked;
+    assert.ok(lasted > 0 && lasted <= 5 * 60_000 + 5000, String(lasted));
+    await d.services.git.of(lou.id).removeGitLink(done.accountId);
   });
 
   it('is nobody else’s to do, and an owner’s only to undo', async () => {
@@ -530,6 +583,7 @@ describe("linking one's own Git accounts", () => {
       [['git.example.com', '7']]
     );
     assert.doesNotMatch(JSON.stringify(finished.body), /forge-(access|keep)/);
+    assert.equal(finished.body.linked, finished.body.links[0].id);
     const again = await hugo.browser.json(`${LINKS}/finish`, { body });
     assert.equal(again.status, 404);
     const afterwards = await credentials();

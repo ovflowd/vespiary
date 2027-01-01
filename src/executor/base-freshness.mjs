@@ -20,7 +20,7 @@ import {
 } from './merge-work.mjs';
 import { currentTarget, integrateReview } from './review-base.mjs';
 import { hasChanges } from './stage-files.mjs';
-import { assertMerged, assertRebased } from './unsettled.mjs';
+import { assertMerged, assertRebased, isRebasing } from './unsettled.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
@@ -44,11 +44,24 @@ const missingFromHead = async (context, workspace, job) => {
   if (!base) {
     return null;
   }
+  const options = worktreeOptions(context, workspace);
   const head = await context.probe(
     ['merge-base', '--is-ancestor', base, 'HEAD'],
-    worktreeOptions(context, workspace)
+    options
   );
-  return head === null ? base : null;
+  if (head !== null) {
+    return null;
+  }
+  // An unfinished rebase detaches HEAD. Until it ends, the branch has the work.
+  const rebasing = await isRebasing(workspace.gitDir);
+  if (!rebasing || !workspace.branch) {
+    return base;
+  }
+  const branch = await context.probe(
+    ['merge-base', '--is-ancestor', base, `refs/heads/${workspace.branch}`],
+    options
+  );
+  return branch === null ? base : null;
 };
 
 /** Accept a pending merge only once the checked files are fully staged.
@@ -100,6 +113,7 @@ const alreadyThere = async (context, options, tested, work) => {
  * @param {string} target - Newest target commit
  * @returns {Promise<{tested:string|null,conflicts:string[],kept?:boolean}>} The target commit it was checked on, and the files somebody has to resolve */
 export async function compareTarget(context, workspace, job, target) {
+  await assertRebased(workspace.gitDir, true);
   const options = worktreeOptions(context, workspace);
   const pending = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
@@ -157,6 +171,7 @@ export async function integrateBase(context, workspace, job, remote = {}) {
   if (!base) {
     return workspace;
   }
+  await assertRebased(workspace.gitDir, true);
   await loadMerge(context, workspace, [base, 'HEAD'], auth);
   const options = worktreeOptions(context, workspace);
   const shared = await keepLinear(context, options, job, {
@@ -377,7 +392,8 @@ export async function retainWork(context, options, gitDir, merge) {
   return snapshot;
 }
 
-/** Stage disk resolutions before checking freshness.
+/** Stage disk resolutions before checking freshness. An unfinished rebase that
+ * recreates a merge has a MERGE_HEAD too, and its index stays as it is.
  * @param {WorkspaceContext} context - Git runner
  * @param {Workspace} workspace - Completed workspace
  * @param {string} jobId - Scratch owner */
@@ -387,7 +403,8 @@ export async function stageResolution(context, workspace, jobId) {
     ['rev-parse', '--verify', 'MERGE_HEAD'],
     options
   );
-  if (!pending) {
+  const rebasing = await isRebasing(workspace.gitDir);
+  if (!pending || rebasing) {
     return;
   }
   await stageWork(context, options, workspace.gitDir, {

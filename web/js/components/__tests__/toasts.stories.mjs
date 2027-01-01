@@ -2,7 +2,12 @@ import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { toasts } from '../../lib/toast.mjs';
-import { ConfirmHost, confirmAction, Modal } from '../dialog.mjs';
+import {
+  ConfirmHost,
+  confirmAction,
+  DialogActions,
+  Modal,
+} from '../dialog.mjs';
 import { Toasts } from '../toasts.mjs';
 import { notificationCanvas } from './notification-canvas.mjs';
 
@@ -97,5 +102,32 @@ export const OverDialog = {
     await waitFor(() => expect(reachable()).toBe(true));
     await userEvent.click(button);
     await expect(undo).toHaveBeenCalledOnce();
+  },
+};
+
+/** A toast leaves the buttons of a dialog that fills a phone free.
+ * @type {StoryObj<typeof Toasts>} */
+export const OverAFullDialog = {
+  beforeEach: () => show([{ id: 1, kind: 'ok', text: 'Token removed.' }]),
+  render: () =>
+    html`<${Modal} open title="Edit web" onClose=${() => {}}
+        ><div style="height: 100vh">The project's settings.</div>
+        <${DialogActions} onCancel=${() => {}} label="Save" /><//
+      ><${Toasts} />`,
+  play: async ({ canvas }) => {
+    const save = canvas.getByRole('button', { name: 'Save' });
+    save.scrollIntoView({ block: 'end' });
+    const message = canvas.getByRole('listitem');
+    await waitFor(() => expect(message.closest('dialog')).not.toBeNull());
+    for (const name of ['Cancel', 'Save']) {
+      const button = canvas.getByRole('button', { name });
+      const box = button.getBoundingClientRect();
+      // Inside the rounded corners.
+      for (const x of [box.left + 8, box.right - 8]) {
+        for (const y of [box.top + 8, box.bottom - 8]) {
+          await expect(document.elementFromPoint(x, y)).toBe(button);
+        }
+      }
+    }
   },
 };

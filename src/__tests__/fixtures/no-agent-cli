@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands before an agent CLI of the machine on a test's PATH. It ends by a
+# signal, so Vespiary reports the CLI as one that is not installed.
+kill -KILL $$

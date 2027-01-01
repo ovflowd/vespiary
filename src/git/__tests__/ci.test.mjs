@@ -19,8 +19,9 @@ import { appKey } from '#test/app-key.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { excerpt } from '../ci/client.mjs';
+import { connect, excerpt } from '../ci/client.mjs';
 import { poll } from '../ci/observer.mjs';
+import { stepReaders } from '../ci/step-reads.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { createGitModule } from '../index.mjs';
 
@@ -186,6 +187,42 @@ it('observes a pushed job by SHA, backs off on 304 and stops on success', async 
   assert.equal(state.runs, 4);
   const notices = await inbox(s);
   assert.deepEqual(notices, []);
+});
+
+it('keeps no answer about one run, which pushes out none that is asked again', async () => {
+  await using t = await createTestServices();
+  const s = t.services;
+  const p = await setup(s);
+  /** @type {string[]} */
+  const conditional = [];
+  /** @type {FetchLike} */
+  const fetch = async (url, init) => {
+    if (init?.headers?.['if-none-match']) {
+      conditional.push(url);
+      return new Response(null, { status: 304 });
+    }
+    const body = url.includes('/jobs?') ? { jobs: [] } : { name: 'Build' };
+    return Response.json(body, { headers: { etag: '"one"' } });
+  };
+  const ctx = { services: s, host: hostDeps(t, { fetch }) };
+  const client = await connect(ctx, p);
+  const host = /** @type {any} */ ({ client, recent: async () => [] });
+  const readers = stepReaders(host);
+  const run = /** @type {Parameters<typeof readers.jobs>[0]} */ ({
+    id: 7,
+    workflowId: 3,
+  });
+
+  await readers.workflow(run);
+  for (let id = 100; id < 300; id++) {
+    await readers.jobs({ ...run, id });
+  }
+  await readers.workflow(run);
+
+  assert.deepEqual(
+    conditional.map(url => url.split('/actions/')[1]),
+    ['workflows/3']
+  );
 });
 
 it('shows a published job even when its stored CI result is corrupt', async () => {

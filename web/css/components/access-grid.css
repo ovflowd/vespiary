@@ -1,0 +1,64 @@
+/* The switches of a token: a name and what it opens, then Read and Write. */
+
+.access-grid {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.access-owner,
+.access-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, 3rem);
+  align-items: center;
+  column-gap: 0.25rem;
+}
+.access-owner {
+  grid-template-columns: minmax(0, 1fr) 3rem;
+  padding-block-end: 0.45rem;
+}
+.access-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 1.25;
+}
+.access-help {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+.access-cell {
+  display: flex;
+  justify-content: center;
+}
+.access-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 1.75rem;
+  align-items: start;
+}
+@container (width >= 40rem) {
+  .access-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.access-group {
+  border-top: 1px solid var(--border);
+  padding-block: 0.35rem 0.2rem;
+}
+.access-group .access-line + .access-line {
+  margin-block-start: 0.1rem;
+}
+.access-head {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.access-head h3 {
+  margin: 0;
+  font-size: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.access-grid > p {
+  margin-block: 0.25rem 0;
+}

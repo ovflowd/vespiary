@@ -1,5 +1,5 @@
 /** @import { AgentEndpoint } from './types.d.ts' */
-/** @import { Invocation,BuildOptions,ProviderAdapter } from '#providers/types.d.ts' */
+/** @import { Invocation } from '#providers/types.d.ts' */
 
 import { mkdir } from 'node:fs/promises';
 
@@ -15,12 +15,12 @@ import { pushesBranches } from '#services/project-model.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
+import { acpBridge } from './acp.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
 import { deliver } from './catalog.mjs';
 import {
   comparisonFor,
-  continuesWork,
-  gateFor,
+  continuations,
   invocationPermissions,
   requirements,
 } from './completion-gate.mjs';
@@ -325,7 +325,7 @@ const writableRootsOf = (job, scratch, workspace) => {
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob & {required:ReturnType<typeof requirements>}} resolved - Checkout, project and what the work must pass
  * @param {Settings} all - Instance settings
- * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; resume: string[]; completionGate: LaunchSpec["gate"]; fixInvocation?: Invocation }>}
+ * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; bridge: Awaited<ReturnType<typeof acpBridge>>; resume: string[]; completionGate: LaunchSpec["gate"]; fixInvocation?: Invocation }>}
  * Launch inputs including the selected endpoint and any check or review setup.
  */
 const prepareInvocation = async (runtime, item, resolved, all) => {
@@ -369,12 +369,13 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     detected,
   };
 
+  const bridge = await acpBridge(runtime, item, detected, all);
   const invocation = adapter.buildExec(options);
   const { resume, completionGate } = continuations(
     runtime,
     job,
     { required, workspace, options, reviewExport },
-    adapter
+    opts => bridge.through(adapter.buildExec(opts))
   );
   const input = { options, resolved, gate: completionGate, endpoint };
   const fixInvocation = await prepareFix(runtime, item, all, input);
@@ -384,37 +385,11 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     endpoint,
     gate,
     invocation,
+    bridge,
     resume,
     completionGate,
   };
 };
-
-/**
- * Keep the author's original continuation for the gate and moving bases.
- * @param {ExecutorRuntime} runtime - Worker
- * @param {TrackedJob['state']['job']} job - Author
- * @param {{required:ReturnType<typeof requirements>,workspace:Workspace,options:BuildOptions,reviewExport:boolean}} input - Launch
- * @param {ProviderAdapter} adapter - Author provider
- * @returns {{resume:string[],completionGate:LaunchSpec['gate']}} Session template and checks */
-function continuations(
-  runtime,
-  job,
-  { required, workspace, options, reviewExport },
-  adapter
-) {
-  const checked = required.commands.length + required.prePush.length > 0;
-  const continues = continuesWork(job, workspace);
-  const resume =
-    checked || continues || reviewExport
-      ? adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
-          .args
-      : [];
-  /** @type {LaunchSpec["gate"]} */
-  const completionGate = checked
-    ? gateFor(required, resume, runtime.baseEnv, workspace.root)
-    : undefined;
-  return { resume: continues || reviewExport ? resume : [], completionGate };
-}
 
 /** The project's setup command, which jobs of the queue that only replay or
  * check a change do without, as do hunk jobs.
@@ -460,7 +435,8 @@ export const prepare = async (runtime, item) => {
     all
   );
   const { gpu, scratch, reviewExport, endpoint } = launch;
-  const { gate, invocation, resume, completionGate, fixInvocation } = launch;
+  const { gate, invocation, bridge, resume } = launch;
+  const { completionGate, fixInvocation } = launch;
   const signing = await agentSigning(
     runtime,
     item,
@@ -476,7 +452,8 @@ export const prepare = async (runtime, item) => {
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   const spec = await writeLaunchSpec(runtime, item, {
     comparison: comparisonFor({ ...resolved, job }, required.commands, all),
-    invocation,
+    // Only now: `deliver` above adds flags to the CLI's own invocation.
+    invocation: bridge.through(invocation),
     gate: completionGate,
     reviewResume: reviewExport ? resume : undefined,
     prePush: required.prePush,
@@ -500,5 +477,5 @@ export const prepare = async (runtime, item) => {
   if (!reviewExport && resume.length) {
     item.continuation = { env, spec, args: resume };
   }
-  return { env, account, workspace };
+  return { env, account, workspace, ...(bridge.acp && { acp: bridge.acp }) };
 };

@@ -1,5 +1,6 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
+import { mayHoldOutside } from '#services/issues/outside-session.mjs';
 
 import { blameTurn } from './account.mjs';
 import { RESUME_REASONS } from './constants.mjs';
@@ -188,6 +189,32 @@ export const failTurn = async (
 
   const login = { provider: adapter.id, accountId: account?.id ?? null };
   return limit && { ...limit, login };
+};
+
+/**
+ * A saved conversation that may hold outside issue text is dropped when a
+ * session starts, so its first turn begins a new one.
+ *
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {string} key - Where it is saved
+ * @param {SavedSession | undefined} saved - The saved session
+ * @returns {Promise<boolean>} Whether the session continues one
+ */
+export const keepSaved = async (runtime, key, saved) => {
+  if (!saved) {
+    return false;
+  }
+
+  const held = await mayHoldOutside(
+    runtime.services.kv.get,
+    runtime.id,
+    saved.since
+  );
+  if (held) {
+    await runtime.kvDelete(key);
+  }
+
+  return !held;
 };
 
 /**

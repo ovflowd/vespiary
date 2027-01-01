@@ -6,6 +6,7 @@ import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 import { MAX_PRIORITY } from '#services/constants.mjs';
 import { openStore } from '#store/index.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { expectJson, signIn, startTestDaemon } from '#test/daemon.mjs';
 import { call as callTool, connect, toolNames } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
@@ -81,6 +82,7 @@ const tokenOf = async (person, permissions, label = 'phone') => {
     permissions,
   });
   assert.equal(status, 201, JSON.stringify(body));
+  await withStore(d, store => allowToken(store, body.id));
 
   return {
     ...body,
@@ -96,6 +98,7 @@ const tokenOf = async (person, permissions, label = 'phone') => {
  */
 const machine = async input => {
   const created = await d.services.tokens.create(input);
+  await withStore(d, store => allowToken(store, created.id));
 
   return {
     ...created,

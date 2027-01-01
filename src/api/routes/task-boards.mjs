@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 import { TASK_SORTS } from '#services/constants.mjs';
-import { boardCandidates } from '#services/tasks/board-tasks.mjs';
+import { boardCandidates, boardPlace } from '#services/tasks/board-tasks.mjs';
 import {
   assertUnchanged,
   boardInput,
@@ -226,6 +226,15 @@ const getBoard = async (ctx, request) => {
 };
 
 /**
+ * Only a shared board is named in the audit log: a private one is its maker's
+ * alone, also towards owners.
+ *
+ * @param {Pick<Board, 'shared' | 'name'>} board - The board
+ * @returns {{ name?: string }} Its name, if the log may keep it
+ */
+const logged = ({ shared, name }) => (shared ? { name } : {});
+
+/**
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
  * @param {FastifyReply} reply - For the 201
@@ -244,7 +253,7 @@ const addBoard = async (ctx, request, reply) => {
   await audit(ctx.services, request, {
     action: 'task.board-add',
     target: board.id,
-    data: { shared: board.shared },
+    data: { ...logged(board), shared: board.shared },
   });
   reply.code(201);
 
@@ -274,7 +283,11 @@ const updateBoard = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'task.board-update',
     target: board.id,
-    data: { fields: Object.keys(body), shared: changed.shared },
+    data: {
+      ...logged(changed),
+      fields: Object.keys(body),
+      shared: changed.shared,
+    },
   });
 
   return shownBoard(ctx, auth, changed);
@@ -293,7 +306,7 @@ const removeBoard = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'task.board-remove',
     target: board.id,
-    data: { shared: board.shared },
+    data: { ...logged(board), shared: board.shared },
   });
 
   return { removed: true };
@@ -366,10 +379,11 @@ const putTask = async (ctx, request) => {
   const task = validate(boardCard, request.body, 'body').task;
   await projectOfTask(ctx, auth, task);
   await ctx.services.tasks.putOnBoard(board, task);
+  const { title } = await ctx.services.tasks.find(task);
   await audit(ctx.services, request, {
     action: 'task.card-add',
     target: board.id,
-    data: { taskId: task },
+    data: { ...logged(board), task: title, taskId: task },
   });
 
   return { added: true };
@@ -385,13 +399,35 @@ const takeTask = async (ctx, request) => {
   const { auth, board } = await writing(ctx, authOf(request), id);
   await projectOfTask(ctx, auth, taskId);
   await ctx.services.tasks.takeOffBoard(board, taskId);
+  const { title } = await ctx.services.tasks.find(taskId);
   await audit(ctx.services, request, {
     action: 'task.card-remove',
     target: board.id,
-    data: { taskId },
+    data: { ...logged(board), task: title, taskId },
   });
 
   return { removed: true };
+};
+
+/**
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} Whether the card is in the column
+ */
+const moveCard = async (ctx, request) => {
+  const { id, taskId } = validate(boardCardParams, request.params, 'params');
+  const { auth, viewer, board } = await writing(ctx, authOf(request), id);
+  const column = validate(boardPlace, request.body, 'body').column;
+  await projectOfTask(ctx, auth, taskId);
+  await ctx.services.tasks.placeCard({ board, viewer }, { taskId, column });
+  const { title } = await ctx.services.tasks.find(taskId);
+  await audit(ctx.services, request, {
+    action: 'task.card-move',
+    target: board.id,
+    data: { ...logged(board), task: title, taskId, column },
+  });
+
+  return { moved: true };
 };
 
 /**
@@ -445,6 +481,12 @@ export const registerTaskBoardRoutes = async (app, ctx) => {
       url: `${board}/tasks/:taskId`,
       preHandler: writes,
       handler: takeTask,
+    },
+    {
+      method: 'POST',
+      url: `${board}/tasks/:taskId/move`,
+      preHandler: writes,
+      handler: moveCard,
     },
   ]);
 };

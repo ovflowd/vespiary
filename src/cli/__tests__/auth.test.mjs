@@ -64,7 +64,7 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     const neither = await fails(['tokens', 'create', '--label', 'x']);
 
     for (const text of [both, neither]) {
-      assert.match(text, /say what it may do with --allow/);
+      assert.match(text, /say what it may do with --access/);
     }
 
     for (const mixed of [

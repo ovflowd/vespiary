@@ -14,7 +14,10 @@ import {
   requireWholeRead,
 } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
-import { visibleProject } from '#api/auth/scope/visibility.mjs';
+import {
+  isProjectLimited,
+  visibleProject,
+} from '#api/auth/scope/visibility.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { validate } from '#api/validation.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
@@ -87,10 +90,14 @@ const overview = async ctx => {
  * The git checks `vespiary doctor` shows.
  *
  * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The checks
  */
-const doctor = async ctx => {
-  const checks = await doctorChecks(ctx.services, ctx.clock.now());
+const doctor = async (ctx, request) => {
+  const everyProject = !isProjectLimited(authOf(request));
+  const checks = await doctorChecks(ctx.services, ctx.clock.now(), {
+    everyProject,
+  });
 
   return { checks };
 };

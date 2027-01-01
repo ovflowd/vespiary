@@ -217,10 +217,6 @@ export type Entry = {
     /** Whether the check jobs left something out or ran another command. */
     followed?: boolean;
     off?: boolean;
-    sure: number | null;
-    /** Earlier choices with a result, and how many of them held. */
-    held: number;
-    tried: number;
     /** Left-out checks that failed. */
     wrong?: string[];
   };

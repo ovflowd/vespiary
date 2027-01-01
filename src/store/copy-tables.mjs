@@ -42,14 +42,19 @@ export const TABLES = [
   ),
   table(
     'api_tokens',
-    'id label role token_hash scope created_at last_used_at expires_at revoked owner_id memory_access person_id permissions retired plain_digest converted_at',
-    { json: ['permissions'], strict: ['token_hash', 'scope', 'permissions'] }
+    'id label role token_hash scope created_at last_used_at expires_at revoked owner_id memory_access person_id permissions retired plain_digest converted_at areas',
+    {
+      json: ['permissions', 'areas'],
+      strict: ['token_hash', 'scope', 'permissions', 'areas'],
+    }
   ),
   table(
     'token_sources',
-    'token_id address client relayed first_seen last_seen requests allowed_by'
+    'token_id address client relayed first_seen last_seen requests allowed_by allowed_at'
   ),
   table('token_activity', 'token_id hour kind requests'),
+  table('token_holds', 'token_id address line rule client tried at'),
+  table('token_marks', 'token_id reason at'),
   table(
     'approvals',
     'id ref kind summary detail requested_by session_id job_id state decided_by decided_via created_at expires_at decided_at requester_id decider_person_id escalated_by decision_key reminded_at decision_woken_at review_series_id decision_recipient project_id answered server_filed',
@@ -69,16 +74,21 @@ export const TABLES = [
     { json: ['labels', 'provider_overrides', 'sync'] }
   ),
   table(
+    'task_goals',
+    'id project_id title body stage reason writers task_count started_by started_token started_at created_by revision created_at updated_at',
+    { json: ['writers'] }
+  ),
+  table(
     'tasks',
-    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue state state_reason work_id startable state_at',
-    { json: ['issue', 'writers'] }
+    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue state state_reason work_id startable state_at goal_id needs tries vouched issue_seen',
+    { json: ['issue', 'writers', 'needs'] }
   ),
   table(
     'boards',
     'id name owner_id shared membership projects filter columns layout revision created_at updated_at',
     { json: ['projects', 'filter', 'columns'] }
   ),
-  table('board_cards', 'board_id task_id column_id'),
+  table('board_cards', 'board_id task_id column_id added'),
   table(
     'check_history',
     'project_id item run test kind name folder job_id node sha branch event landed at duration_ms result failures'
@@ -105,7 +115,7 @@ export const TABLES = [
   ),
   table(
     'git_accounts',
-    'id label host host_type api_url method username secret_ref app_id client_id public_key is_default expires_at last_check created_at updated_at connection connection_revision person_id person_default emails',
+    'id label host host_type api_url method username secret_ref app_id client_id public_key is_default expires_at last_check created_at updated_at connection connection_revision person_id person_default emails project_id',
     {
       json: ['last_check', 'connection', 'emails'],
       strict: ['secret_ref', 'public_key'],
@@ -115,7 +125,10 @@ export const TABLES = [
     'git_links',
     'id person_id host host_type host_account_id server login linked_at'
   ),
-  table('git_mappings', 'project_id account_id profile_id tools updated_at'),
+  table(
+    'git_mappings',
+    'project_id account_id profile_id tools updated_at projects_account_id'
+  ),
   table(
     'git_profiles',
     'id name user_name user_email signing public_key key_id secret_ref signer_socket account_id hosts is_default last_check created_at updated_at github_user person_id person_default',

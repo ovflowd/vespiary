@@ -520,8 +520,8 @@ reminders off. Delayed items expire after three days.
 The orchestrator leaves lists and counts of pending approvals out of chat, board and briefs unless
 the owner asks. When something new affects a choice, it reports only what changed.
 
-Only answers to what you wrote, `vespiary messaging brief --send` and channel tests ignore these
-rules. Personal inbox subscriptions choose what you get, and the rules still decide when: a category
+Only answers to what you wrote, `vespiary messaging brief --send`, channel tests and the alerts of
+the [token guard](security.md#the-token-guard) ignore these rules. Personal inbox subscriptions choose what you get, and the rules still decide when: a category
 on `never` is left out, intervals and daily delivery hold entries back and nothing goes out in quiet
 hours. A subscription is how you turn chat on for yourself, so with no rule it gets what you chose
 at once, except that `attention` sends warnings as a 60-minute digest. A new subscription starts

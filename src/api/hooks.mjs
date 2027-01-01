@@ -12,6 +12,7 @@ import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
 import { accessUnchanged } from './auth/scope/stream-access.mjs';
 import { readScope } from './auth/scope/visibility.mjs';
 import { dashboardSessionTtlMs } from './auth/session-lifetime.mjs';
+import { callerOnRoute } from './auth/token-boxes.mjs';
 import {
   CACHED_GETS,
   CONTENT_SECURITY_POLICY,
@@ -158,9 +159,31 @@ const registerCallerCheck = (app, services) => {
 };
 
 /**
+ * Counts a token's visits, then gives a narrowed one the permissions of the
+ * switches its route is tagged with, and refuses it a route none of them opens,
+ * before the route's guard. In this order, so that a refusal is a visit.
+ *
+ * @param {FastifyInstance} app - The Fastify instance
+ * @param {ModuleContext['services']} services - The service layer
+ * @returns {void}
+ */
+const registerTokenBoxes = (app, services) => {
+  registerTokenVisits(app, services);
+  app.addHook('onRequest', async request => {
+    if (request.auth?.boxes) {
+      request.auth = callerOnRoute(
+        request.auth,
+        request.method,
+        request.routeOptions.url
+      );
+    }
+  });
+};
+
+/**
  * Registers the hooks every request goes through: who is calling, the
- * same-origin check for dashboard sessions, the cap on what a caller has under
- * way, the check that a change's caller
+ * same-origin check for dashboard sessions, a narrowed token's switches, the
+ * cap on what a caller has under way, the check that a change's caller
  * still has that access once the body is read, and the access log.
  *
  * @param {FastifyInstance} app - The Fastify instance
@@ -226,7 +249,7 @@ export const registerRequestHooks = (app, services) => {
 
   // Before the caller check, which reads the database.
   registerInProgress(app);
-  registerTokenVisits(app, services);
+  registerTokenBoxes(app, services);
   registerCallerCheck(app, services);
 
   app.addHook('onResponse', async (request, reply) => {

@@ -74,15 +74,24 @@ export const registerOverviewRoute = (app, ctx, live) => {
     });
     const jobs = await visibleJobItems(ctx.services, auth, live.processes.jobs);
 
+    /**
+     * @param {string} box - A Read switch
+     * @returns {boolean} Whether the caller counts what it covers
+     */
+    const reads = box => !auth.boxes || auth.boxes.includes(box);
+
     return {
       nodeId: ctx.nodeId,
       host: live.host,
       eventLoop: live.eventLoop,
-      processes: { ...live.processes, jobs },
-      jobs: counts,
+      processes: {
+        ...live.processes,
+        jobs: reads('jobs:read') ? jobs : [],
+      },
+      ...(reads('jobs:read') && { jobs: counts }),
       usage,
-      approvalsPending,
-      requestsOpen,
+      ...(reads('approvals:read') && { approvalsPending }),
+      ...(reads('requests:read') && { requestsOpen }),
     };
   });
 };

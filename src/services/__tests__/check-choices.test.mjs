@@ -12,6 +12,14 @@ const changed = ['npm', 'run', 'test:changed'];
 /** @param {unknown} [plans] - What the queue noted
  * @returns {any} Just what the two functions read */
 const services = plans => ({
+  jobs: {
+    get: async (/** @type {string} */ id) => {
+      if (id === 'gone') {
+        throw new Error('No such job');
+      }
+      return { id };
+    },
+  },
   settings: {
     get: async (/** @type {string} */ name) =>
       name === 'swarm' ? { review: { enabled: true, maxRounds: 3 } } : {},
@@ -62,10 +70,21 @@ it('says of an upgraded project that every check runs, as before', async () => {
       [localItem(unit), 'npm test', 'always', false],
     ]
   );
-  const same = await chosenOverrides(services(), project(), {
-    mode: 'everything',
+  // Kept, though nothing was left out: no check is tried after it.
+  const all = await chosen(project(), { mode: 'everything' });
+  assert.deepEqual(all.providerOverrides.checkSteps, {
+    everything: [],
+    checkAll: true,
+    steps: [],
   });
-  assert.equal(same, undefined);
+  const again = await chosenOverrides(services(), all, { mode: 'everything' });
+  assert.equal(again, undefined);
+  // A time for one check then needs no other choice first.
+  const one = await chosen(all, {
+    runs: { [localItem(unit)]: 'after-landing' },
+  });
+  assert.equal('checkAll' in one.providerOverrides.checkSteps, false);
+  assert.deepEqual(runs(one), ['always', 'after-landing']);
 });
 
 it('lets every check go when it matters, never without a person', async () => {
@@ -258,4 +277,39 @@ it('allows leaving a check out unseen one by one, and takes it back', async () =
     }),
     { code: 'E_INVALID' }
   );
+});
+
+/** @param {object} extra - What differs
+ * @returns {object} A left-out check that failed, with a secret in its name */
+const wrong = extra => ({
+  name: `token=ghp_${'a'.repeat(36)}`,
+  items: [localItem(lint)],
+  end: 'wrong',
+  ...extra,
+});
+
+it('lists the newest wrong choices, with names scrubbed', async () => {
+  const list = Array.from({ length: 25 }, (_, i) => ({
+    entry: i === 24 ? 'gone' : `j_${i}`,
+    sha: `${i}`,
+    at: i,
+    ...(i === 23 && { landedAt: 100 }),
+    left: [wrong(i === 23 ? { red: 'r', fix: { end: 'told' } } : {})],
+  }));
+
+  const { wrongs } = await checkChoices(services({ list }), project());
+
+  assert.equal(wrongs.length, 20);
+  const [first, second] = wrongs;
+  assert.deepEqual(
+    [first.commit, first.at, first.landed, first.red, first.repair],
+    ['23', 100, true, 'r', 'person']
+  );
+  assert.deepEqual(
+    [second.commit, second.entry, second.landed],
+    ['24', undefined, false]
+  );
+  assert.doesNotMatch(first.check, /ghp_a/);
+  const none = await checkChoices(services(), project());
+  assert.deepEqual(none.wrongs, []);
 });

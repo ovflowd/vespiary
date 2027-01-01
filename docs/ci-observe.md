@@ -141,7 +141,8 @@ or stopping observation also cancels reviews and rounds. Work waiting in the mer
 you to decide.
 
 **Pause all reviews**, and a [merge queue](merge-queue.md) of the branch that somebody paused, stop
-new jobs and hold those in the queue, and red steps are reported as without repairs. A queue that
+new jobs and hold those in the queue, what the agent of a repair queued included, and red steps are
+reported as without repairs. A queue that
 stopped itself, as over a red branch, does not stop the repair.
 
 Repairs also wait while a cluster member that can lead runs another release: an older one does not
@@ -208,7 +209,8 @@ them: it needs a passing line too. The names decide nothing, exit code and outpu
 them to people, not to a token without a person, and only jobs are told the flaky ones. Vespiary
 says nothing about a run's tests if exit code, totals and failed list do not agree, for example if:
 
-- the check prints something after its tests, such as a table of the coverage, or has two test runners
+- the check prints something after its tests, such as a report of another tool, or has two test
+  runners. Vitest's own table and summary of the coverage are read past
 - a test was cancelled, a file could not load, or the run stopped early, as with `--bail`
 - a test of Node failed because of a test inside it, or a hook of a suite in Vitest failed
 - the runner reports an error beside the tests, such as a missed limit of the coverage
@@ -285,3 +287,13 @@ the whole override map, so keep existing entries.
 ```
 
 Repairs are a key of their own beside it, for owners only: `{ "ciRepair": { "enabled": true } }`.
+
+With repairs on, a check of the merge queue that was left out and then fails after landing is
+repaired too. One job runs the check, fixes the code and goes through review and the merge queue
+like any repair, so with a standing or automatic approval it can land without a person. There is no
+job for a check that names a GitHub check (`ci`), for a failure only a satellite saw, or when the
+change that broke it was itself a repair. A check gets at most three such repairs in a week, and
+they count in the 16 jobs a day. If the job does not start within three days, ends without landing or
+leaves the check red, Vespiary asks you to fix it by hand, once. If the check passes and then
+breaks again while an older repair of it is at work, the new failure waits for that work to end,
+three days at most.

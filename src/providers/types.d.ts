@@ -77,7 +77,9 @@ export type ProviderEventType =
   | 'result'
   | 'error'
   | 'notice'
-  | 'session';
+  | 'session'
+  /** The ACP bridge ran the CLI in the adapter's place, `message` says why */
+  | 'fallback';
 
 /**
  * One parsed line of a provider's JSON stream. Any event may also carry the

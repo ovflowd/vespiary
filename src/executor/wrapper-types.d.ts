@@ -70,6 +70,8 @@ export interface JobStatus {
   usage: GateUsage[];
   /** The account's usage windows the run reported, if any. */
   windows?: ObservedWindow[];
+  /** Why the ACP bridge ran the CLI instead of its adapter. */
+  adapterFallback?: string;
   startedAt: number;
   finishedAt: number;
 }
@@ -172,6 +174,8 @@ export interface CollectedOutput {
   /** The usage is the whole session's, from the CLI's own log. */
   sessionTotal?: boolean;
   windows: ObservedWindow[];
+  /** Why the ACP bridge ran the CLI instead of its adapter. */
+  adapterFallback?: string;
 }
 
 export interface OutputCollector {
@@ -220,6 +224,8 @@ export interface WrapperRun {
   mergeReport?: string[];
   checkProblems?: string[];
   checkDirs?: Record<string, string>;
+  /** How long the job waited for check slots so far. */
+  checkWaitedMs?: number;
   spec: LaunchSpec;
   files: JobFiles;
   /** What the wrapper's files get: group-readable when it runs as the agent user. */

@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { PROJECT_TOKENS } from '#services/git-project.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { signInExpiry } from './credentials.mjs';
@@ -224,7 +225,15 @@ export const assertMappingAccount = async (services, project, mapping) => {
     project.sourceKind === 'git' ? parseRemote(project.source) : null;
   let account;
   if (mapping.account) {
-    account = await services.git.getAccount(mapping.account);
+    account = await services.git.getAccount(mapping.account, {
+      projectId: project.id,
+    });
+    const { label } = PROJECT_TOKENS['github-projects'];
+    if (account.projectId && account.label === label) {
+      throw invalid(
+        'This token is for GitHub Projects only: the project cannot clone or push with it'
+      );
+    }
   } else {
     const fallback = await resolveAccount(services, null, repo);
     account = fallback.account;

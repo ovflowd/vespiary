@@ -151,24 +151,22 @@ const underCurrent = (lanes, { terms, basis }, now) =>
     return { ...next, grantEnded: settled(next.grantEnded, basis, now) };
   });
 
-/** Bring back the queues that earlier releases left behind when somebody
- * changed the settings. Only the holder of the worker lease may do this.
- * @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {string} target - Target branch */
-export async function adoptQueues(ctx, p, target) {
-  const { kv, eventsLog } = ctx.services;
-  const { key, terms, formerKey, base, basis } = await laneFor(ctx, p, target);
-  const rows = await leftBehind(ctx, p, { base, formerKey });
-  if (!rows.length) {
-    return;
-  }
-  /** @type {Lane|undefined} */
-  const stored = await kv.get(QUEUE_NAMESPACE, key);
+/** Project what adoption will keep so a read sees the same entries and pause.
+ * @param {Awaited<ReturnType<typeof laneFor>>} identity - Current queue and terms
+ * @param {Lane | undefined} stored - Current queue as stored
+ * @param {Lane[]} rows - At least one adoptable legacy queue, newest first
+ * @param {number} now - Server time
+ * @returns {{lanes: Lane[], next: Lane}} The lanes under current terms and the combined queue */
+export function projectAdoption(
+  { key, terms, formerKey, base, basis },
+  stored,
+  rows,
+  now
+) {
   const lanes = underCurrent(
     [...(stored ? [stored] : []), ...rows.map(r => ({ ...r, terms: r.key }))],
     { terms, basis },
-    ctx.clock.now()
+    now
   );
   const [first] = lanes;
   // The queue in use keeps its pause and its choices. Its grant and its open
@@ -195,6 +193,30 @@ export async function adoptQueues(ctx, p, target) {
     // The stored records must stay as read until they are replaced.
     entries: structuredClone(combine(lanes)),
   };
+  return { lanes, next };
+}
+
+/** Bring back the queues that earlier releases left behind when somebody
+ * changed the settings. Only the holder of the worker lease may do this.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {string} target - Target branch */
+export async function adoptQueues(ctx, p, target) {
+  const { kv, eventsLog } = ctx.services;
+  const identity = await laneFor(ctx, p, target);
+  const { key } = identity;
+  const rows = await leftBehind(ctx, p, identity);
+  if (!rows.length) {
+    return;
+  }
+  /** @type {Lane|undefined} */
+  const stored = await kv.get(QUEUE_NAMESPACE, key);
+  const { lanes, next } = projectAdoption(
+    identity,
+    stored,
+    rows,
+    ctx.clock.now()
+  );
   await kv.transaction(async () => {
     await settleAlerts(ctx, lanes, next.entries);
     const prior = [

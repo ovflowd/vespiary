@@ -1,3 +1,4 @@
+import { registerAcpRoutes } from './acp/routes.mjs';
 import { registerConformRoute } from './conformance/routes.mjs';
 import { createDetector, registerDetector } from './detector.mjs';
 import { serverUserProblem } from './local/local-fetch.mjs';
@@ -226,6 +227,7 @@ export const createProvidersModule = (options = {}) => {
       registerLoginTools(app, ctx, detector, options.env);
       registerProviderRoutes(app, ctx, detector, loginsFor(ctx));
       registerModelRoutes(app, ctx);
+      registerAcpRoutes(app, ctx);
       cleanups.push(registerConformRoute(app, ctx, detector, options.env));
     },
   };

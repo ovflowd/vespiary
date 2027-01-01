@@ -59,8 +59,12 @@ in other steps still fail the gate.
 
 The tests need no provider account, chat platform or network. They use a fake agent CLI
 (`src/__tests__/fixtures/fake-agent.mjs`), an in-memory chat platform and a daemon in a temporary
-folder. `src/__tests__/e2e/live-browser.test.mjs` opens the dashboard in Chromium or Chrome and is
-skipped where neither is installed.
+folder. The agent CLIs on your machine are not run: for each one it has,
+`src/__tests__/fixtures/machine.mjs` puts a stand-in first on the test's `PATH`, so add a new CLI
+to its list. A test that builds a `PATH` of its own takes the system's folders from `SYSTEM_PATH`
+of `#test/constants.mjs`, which has the stand-ins too.
+`src/__tests__/e2e/live-browser.test.mjs` opens the dashboard in Chromium or Chrome and is skipped
+where neither is installed.
 
 To run the store tests against PostgreSQL as well, set `VESPIARY_TEST_PG_URL`. Each run uses a
 throwaway schema, so any database you can write to works:

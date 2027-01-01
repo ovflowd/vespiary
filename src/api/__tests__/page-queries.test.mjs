@@ -28,6 +28,9 @@ const PAGES = [
   `${JOB}/samples`,
   `${JOB}/comments`,
   '/tasks',
+  '/tasks/planned?goal=none',
+  '/tasks/goals',
+  '/tasks/goals/go_page',
   '/tasks/boards',
   '/tasks/boards/bd_page/tasks',
   '/tasks/boards/bd_page/tasks?view=board',
@@ -77,16 +80,6 @@ const GROWS = [
     pages: /^\/(?:events|logs)/,
     sql: /FROM approvals/,
     why: 'the project of each approval, for somebody who sees some projects only',
-  },
-  {
-    pages: /^\/(?:status|queue)/,
-    sql: /^SELECT \* FROM jobs WHERE id=\?$/,
-    why: 'whether the series of each waiting review is paused',
-  },
-  {
-    pages: /^\/queue/,
-    sql: /review_series_id|review_extensions/,
-    why: 'the rounds left of each waiting review',
   },
   {
     pages: /^\/followups/,

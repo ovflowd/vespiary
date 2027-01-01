@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { after, beforeEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { skipUnless } from '#test/host.mjs';
 import { ROOT } from '#test/repo.mjs';
 import { fakeSigstore } from '#test/sigstore.mjs';
@@ -27,7 +28,7 @@ import { commandAvailable } from './command-available.mjs';
 const execFileAsync = promisify(execFile);
 const hasTerminal = await commandAvailable(() =>
   execFileAsync('script', ['-qec', 'test -t 0 </dev/tty', '/dev/null'], {
-    env: { SHELL: '/bin/sh', PATH: '/usr/bin:/bin' },
+    env: { SHELL: '/bin/sh', PATH: SYSTEM_PATH },
     timeout: 5000,
   })
 );
@@ -192,7 +193,7 @@ cp "$file" "$out"
    */
   const run = async (args, { terminal = false } = {}) => {
     const env = {
-      PATH: `${bin}:/usr/bin:/bin`,
+      PATH: `${bin}:${SYSTEM_PATH}`,
       HOME: home,
       SHELL: '/bin/sh',
       TMPDIR: tmp,

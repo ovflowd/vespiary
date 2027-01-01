@@ -85,3 +85,33 @@ export const Narrow = {
     await expect(Math.abs(button.width - field.width)).toBeLessThan(1);
   },
 };
+
+/**
+ * A long label and hint take the whole row, not only the room above and below
+ * the control that the button leaves.
+ *
+ * @type {StoryObj<typeof FieldRow>}
+ */
+export const LongLabelAndHint = {
+  render: () =>
+    html`<div class=${styles.phone}>
+      <${FieldRow}>
+        <${TextField}
+          label="Token for GitHub Projects only"
+          hint="Sealed, and used by this project alone. For github.com."
+          value=""
+          onInput=${() => {}}
+        />
+        <button>Save token</button>
+      <//>
+    </div>`,
+  play: async ({ canvasElement, canvas }) => {
+    const row = canvas.getByRole('button').parentElement;
+    const { width } = /** @type {Element} */ (row).getBoundingClientRect();
+    for (const text of [/^Token for/, /^Sealed/]) {
+      const box = canvas.getByText(text).getBoundingClientRect();
+      await expect(box.width).toBeCloseTo(width, 0);
+    }
+    await aligned({ canvasElement });
+  },
+};

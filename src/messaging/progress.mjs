@@ -4,7 +4,7 @@ import { publicEventData } from '#services/logs/redaction.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 
-import { alertBody } from './alert-body.mjs';
+import { alertBody, isOfToken } from './alert-body.mjs';
 import { announceApproval, announceOutcome } from './approval-notices.mjs';
 import { lineExcerpt } from './approval-text.mjs';
 import {
@@ -28,6 +28,7 @@ import { humanRequest } from './request-notices.mjs';
 import { wanted } from './schedule.mjs';
 import { marked, oneLine } from './style.mjs';
 import { createLane } from './task-runners.mjs';
+import { tellOfToken } from './token-notices.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -197,7 +198,9 @@ const handle = async (deps, state, event) => {
     case 'request.reopened':
       return humanRequest(deps, event);
     case 'alert':
-      return onAlert(deps, event);
+      return isOfToken(event.data)
+        ? tellOfToken(deps, event)
+        : onAlert(deps, event);
     default:
       break;
   }

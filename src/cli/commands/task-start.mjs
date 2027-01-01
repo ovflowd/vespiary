@@ -26,7 +26,7 @@ const startPath = id => `/tasks/planned/${enc(id)}/start`;
  * @param {string} text - Text somebody wrote
  * @returns {void}
  */
-const quote = (ctx, text) => {
+export const quote = (ctx, text) => {
   const lines = text.replaceAll('\r\n', '\n').replaceAll('\t', '    ');
 
   for (const line of lines.split('\n')) {
@@ -39,10 +39,17 @@ const quote = (ctx, text) => {
  * @param {any} preview - What Start would queue
  * @returns {void}
  */
-const showWords = (ctx, { title, body, issue, written }) => {
+const showWords = (ctx, { title, body, issue, written, linked }) => {
   tell(ctx, `Title: ${title}`);
   tell(ctx, 'Text:');
   quote(ctx, body || 'This task has no text.');
+
+  if (linked) {
+    tell(
+      ctx,
+      `Linked issue #${linked.key} (${linked.url}). Where you are an owner, the job may comment on it and close it, as the project is set up.`
+    );
+  }
 
   if (!issue) {
     return;
@@ -57,6 +64,13 @@ const showWords = (ctx, { title, body, issue, written }) => {
     tell(ctx, 'The issue could not be read, so it is not shown.');
 
     return;
+  }
+
+  if (written.outside) {
+    tell(
+      ctx,
+      "Somebody who is not on Vespiary may have written or changed it. The work will wait for a person's approval before it lands."
+    );
   }
 
   tell(ctx, `Issue title: ${written.title}`);

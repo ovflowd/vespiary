@@ -23,13 +23,15 @@ export const filterBy = key => value => setQuery({ [key]: value, page: null });
 /**
  * The project filter and the search of a tab.
  *
- * @param {{ filters: TaskFilters, projects: any[], board: any }} props - The
- * filters, the projects, and the board shown, if one somebody made
+ * @param {{ filters: TaskFilters, projects: any[], board: any, goals?: any[] }}
+ * props - The filters, the projects, the board shown, if one somebody made, and
+ * the goals
  * @returns {Markup} The filter row
  */
-export const TaskFilterBar = ({ filters, projects, board }) =>
+export const TaskFilterBar = ({ filters, projects, board, goals }) =>
   html`<${FilterBar}
-    active=${[filters.project, ...['show', 'column', 'sort'].map(name => location.value.query.get(name))].filter(Boolean).length}
+    folds=${filters.state === 'planned'}
+    active=${[filters.project, ...['goal', 'show', 'column', 'sort'].map(name => location.value.query.get(name))].filter(Boolean).length}
   >
     <${SelectField}
       label="Project"
@@ -54,5 +56,5 @@ export const TaskFilterBar = ({ filters, projects, board }) =>
       }
       maxLength=${MAX_SEARCH}
     />
-    ${filters.state === 'planned' && (board ? boardFields(board) : plannedFields())}
+    ${filters.state === 'planned' && (board ? boardFields(board) : plannedFields(goals))}
   <//>`;

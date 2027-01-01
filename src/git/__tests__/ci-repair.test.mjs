@@ -614,6 +614,22 @@ for (const driver of DRIVERS) {
       assert.equal(runs?.createdBy, by);
     });
 
+    it('a pause of all reviews holds what the agent of a repair queues', async () => {
+      await broken(1);
+      const [, repair] = await started();
+      const sub = await s.queue.enqueue(
+        { project, title: 'x', prompt: 'p', parent: repair.id },
+        { by: `job:${repair.id}` }
+      );
+      await s.queue.cancel(repair.id, { by: 'person:ada' });
+      await s.settings.update('swarm', { review: { paused: true } });
+      const held = await s.queue.lease({ nodeId: 'node' });
+      assert.equal(held, null);
+      await s.settings.update('swarm', { review: { paused: false } });
+      const runs = await s.queue.lease({ nodeId: 'node' });
+      assert.equal(runs?.id, sub.id);
+    });
+
     it('waits while a member that may lead runs another release', async () => {
       /** @param {'member'|'satellite'} role @param {string} version */
       const member = async (role, version) => {

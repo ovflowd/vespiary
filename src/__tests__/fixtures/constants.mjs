@@ -1,3 +1,15 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+/**
+ * Where `machine.mjs` puts the stand-ins for the agent CLIs of the machine, in
+ * the temp folder it gives the test.
+ */
+export const AGENT_CLIS = join(tmpdir(), 'agent-clis');
+
+/** For a test that builds a PATH of its own: the system's, without them. */
+export const SYSTEM_PATH = `${AGENT_CLIS}:/usr/bin:/bin`;
+
 /**
  * How long a test waits on another process before it gives up, whether it
  * polls with `waitUntil` or waits for the process to say it is ready.

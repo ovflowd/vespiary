@@ -137,8 +137,11 @@ for (const driver of /** @type {StoreDriver[]} */ (DRIVERS)) {
         role: 'node',
       });
 
+      /** @type {string[]} */
+      const answers = [];
       /**
-       * @returns {Promise<string[]>} The rules reported of one more action
+       * @returns {Promise<string[]>} The rules noted after one more action,
+       * which resolves or rejects as the guard answered it
        */
       const acted = async () => {
         const request = guard.arrive(caller(id), {
@@ -151,7 +154,9 @@ for (const driver of /** @type {StoreDriver[]} */ (DRIVERS)) {
         guard.within(request, () =>
           resolve(guard.sensitive(caller(id), { line: 'updates' }))
         );
-        await promise;
+        const answer = await Promise.allSettled([promise]);
+
+        answers.push(answer[0].status);
         guard.leave(request, 200);
         await guard.flush();
 
@@ -168,11 +173,69 @@ for (const driver of /** @type {StoreDriver[]} */ (DRIVERS)) {
 
       const early = await acted();
       assert.deepEqual(early, ['new-address']);
+      assert.deepEqual(answers, ['rejected']);
 
       await clock.advance(DAY_MS);
 
       const later = await acted();
       assert.deepEqual(later, ['new-address']);
+      assert.deepEqual(answers, ['rejected', 'fulfilled']);
+    });
+
+    it('lists what it refused, tells once and forgets it once allowed', async t => {
+      const made = await createTestServices({ driver });
+      t.after(made.cleanup);
+
+      const { services, clock, store } = made;
+      const guard = services.tokenGuard;
+      const box = await services.tokens.create({ label: 'box', role: 'node' });
+      const id = box.id;
+
+      /**
+       * @param {string} sentence - What is tried
+       * @returns {Promise<void>} Once the guard answered
+       */
+      const act = async sentence => {
+        const request = guard.arrive(caller(id), {
+          address: '192.0.2.1',
+          client: 'script',
+          kind: 'change',
+        });
+        const { promise, resolve } = Promise.withResolvers();
+
+        guard.within(request, () =>
+          resolve(guard.sensitive(caller(id), { line: 'updates', sentence }))
+        );
+        await assert.rejects(Promise.resolve(promise), /Held by the guard/);
+      };
+
+      for (let i = 0; i < 25; i += 1) {
+        await clock.advance(1000);
+        await act(`Update ${i}`);
+        await guard.flush();
+      }
+
+      const held = await guard.usedFrom();
+      const [hold, ...others] = held.get(id)?.held ?? [];
+      assert.deepEqual([hold?.tried, others], ['Update 24', []]);
+
+      const alerts = await services.eventsLog.list({ types: ['alert'] });
+      assert.deepEqual(
+        alerts.map(alert => alert.data.kind),
+        ['token.address', 'token.guard']
+      );
+
+      await guard.allow({ tokenId: id, address: '192.0.2.1', by: 'cli' });
+
+      const after = await guard.usedFrom();
+      assert.deepEqual(after.get(id)?.held, []);
+      assert.equal(after.get(id)?.sources[0]?.allowedBy, 'cli');
+
+      await clock.advance(8 * DAY_MS);
+      await guard.prune();
+
+      const marks = await store.all('SELECT reason FROM token_marks');
+      assert.deepEqual(marks, []);
     });
   });
 }
@@ -183,6 +246,13 @@ describe('token guard while nothing can be saved', () => {
     t.after(made.cleanup);
 
     const { store, clock, events, nodeId } = made;
+
+    // Just upgraded: an unknown address is only reported, so reports wait.
+    await store.run(
+      "INSERT INTO token_marks (token_id, reason, at) VALUES ('', 'upgraded', ?)",
+      [clock.now()]
+    );
+
     const tx = createTransactor({ store, events, nodeId, clock });
     /** @type {(() => Promise<void>) | null} What happens during a failed save */
     let outage = null;

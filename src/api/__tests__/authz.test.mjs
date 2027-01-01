@@ -5,8 +5,10 @@ import { after, before, describe, it } from 'node:test';
 
 import { SENSITIVE } from '#access/sensitive.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
+import { allowToken } from '#test/allow-token.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
+import { withStore } from '#test/sessions.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
 import { SECRET_LIMIT } from '../auth/schemas.mjs';
@@ -174,6 +176,7 @@ const READS = new Set([
   'GET /api/v1/providers',
   'GET /api/v1/providers/:id',
   'GET /api/v1/providers/:id/models',
+  'GET /api/v1/providers/:id/acp',
   'GET /api/v1/queue',
   'GET /api/v1/requests',
   'GET /api/v1/requests/:id',
@@ -194,6 +197,8 @@ const READS = new Set([
   'GET /api/v1/tasks/boards',
   'GET /api/v1/tasks/boards/:id',
   'GET /api/v1/tasks/boards/:id/tasks',
+  'GET /api/v1/tasks/goals',
+  'GET /api/v1/tasks/goals/:id',
   'GET /api/v1/capacity',
   'GET /api/v1/updates',
   'GET /api/v1/updates/releases/:component',
@@ -246,6 +251,10 @@ const ACTIONS = {
   'GET /api/v1/tasks/boards/:id/candidates': 'request',
   'POST /api/v1/tasks/boards/:id/tasks': 'request',
   'DELETE /api/v1/tasks/boards/:id/tasks/:taskId': 'request',
+  'POST /api/v1/tasks/boards/:id/tasks/:taskId/move': 'request',
+  'POST /api/v1/tasks/goals': 'request',
+  'PATCH /api/v1/tasks/goals/:id': 'request',
+  'DELETE /api/v1/tasks/goals/:id': 'request',
   // The dashboard chat: a session's own thread, refused to every token.
   'GET /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/messages': 'ask',
@@ -267,6 +276,9 @@ const OWN_TOKENS = {
   'GET /api/v1/tokens': 'lists their tokens',
   'POST /api/v1/tokens': 'makes one, which may no more than they',
   'DELETE /api/v1/tokens/:id': 'ends one',
+  'POST /api/v1/tokens/:id/allow': 'lets one act from an address it held',
+  'PATCH /api/v1/tokens/:id': 'changes one of theirs, to no more than they may',
+  'GET /api/v1/tokens/access': 'lists the switches they can turn on',
 };
 
 /**
@@ -372,6 +384,7 @@ const NOT_SENSITIVE = {
     'DELETE /api/v1/git/device/:id',
     'DELETE /api/v1/git/profiles/:id',
     'DELETE /api/v1/git/mappings/:project',
+    'POST /api/v1/git/mappings/:project/tokens/:use/test',
     'DELETE /api/v1/runners/:pool',
     'DELETE /api/v1/updates/requests/:id',
     'DELETE /api/v1/sources/remotes/:id',
@@ -399,6 +412,9 @@ const NOT_SENSITIVE = {
     'GET /api/v1/tasks/planned/:id/jobs',
     'POST /api/v1/tasks/planned/:id/jobs',
     'DELETE /api/v1/tasks/planned/:id/jobs/:jobId',
+    'GET /api/v1/tasks/goals/:id/start',
+    'POST /api/v1/tasks/goals/:id/start',
+    'POST /api/v1/tasks/goals/:id/pause',
     'POST /api/v1/followups/clean-up',
     'POST /api/v1/followups/:id/dismiss',
     'POST /api/v1/followups/:id/export',
@@ -1115,6 +1131,8 @@ describe('the API tokens of someone who is no longer an owner', () => {
     for (const [name, change] of changes) {
       const session = await sessionOf(`token-${name}`, { roles: ['owner'] });
       const own = await mint(session);
+      const minted = await d.services.tokens.verify(own);
+      await withStore(d, store => allowToken(store, String(minted?.id)));
       const machine = await d.daemon.server.app.inject({
         method: 'POST',
         url: '/api/v1/nodes/join-tokens',

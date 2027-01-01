@@ -44,17 +44,23 @@ const executorChecks = executor => {
 
   const { ready, launcher, probe, diskProblem } = executor;
   const notReady = diskProblem || executor.notReady;
+  const leases = ready && !diskProblem;
+  // Not a failure: some of these still let jobs start.
+  const doubt = probe?.problems.length ? ', but see job start' : '';
+  let status = 'fail';
+  if (leases) {
+    status = doubt ? 'warn' : 'ok';
+  }
 
   return [
     ...startChecks(probe),
     {
       id: 'executor',
       label: 'executor',
-      status: ready && !diskProblem ? 'ok' : 'fail',
-      detail:
-        ready && !diskProblem
-          ? `ready${launcher ? `, jobs start ${launcher}` : ''}`
-          : `not ready, no jobs are leased: ${notReady ?? 'still starting'}`,
+      status: /** @type {Check['status']} */ (status),
+      detail: leases
+        ? `ready${launcher ? `, jobs start ${launcher}` : ''}${doubt}`
+        : `not ready, no jobs are leased: ${notReady ?? 'still starting'}`,
     },
   ];
 };

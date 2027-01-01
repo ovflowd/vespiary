@@ -46,7 +46,25 @@ export const KV = Object.freeze({
   codes: 'oauth.codes',
   refresh: 'oauth.refresh',
   used: 'oauth.used',
+  /**
+   * The sign-in each access token came from, by token id: a token replaced
+   * since is in no refresh token's record. Pruned along with its token.
+   */
+  access: 'oauth.access',
+  // What a grant with switches is kept in. Versions before switches never read
+  // these, so one answers "page expired" or `invalid_grant` instead of issuing
+  // a token that reads all its person reads.
+  narrowedRequests: 'oauth.requests.2',
+  narrowedCodes: 'oauth.codes.2',
+  narrowedRefresh: 'oauth.refresh.2',
 });
+
+/**
+ * Beside each refresh token with switches, a mark in `KV.refresh` under this
+ * and its key. A restore by an older version empties that namespace and not the
+ * new one, so a refresh token without its mark has ended.
+ */
+export const TWIN_PREFIX = 'narrowed:';
 
 /** An access token lives an hour; the client refreshes it. */
 export const ACCESS_TTL_MS = HOUR_MS;

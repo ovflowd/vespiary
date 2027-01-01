@@ -1,4 +1,7 @@
-import { assertNoTokenSignIn } from '#access/no-token.mjs';
+import {
+  assertNoTokenCutsChat,
+  assertNoTokenSignIn,
+} from '#access/no-token.mjs';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
@@ -17,6 +20,7 @@ import { channelsWithWeb } from '../web-chat.mjs';
 import {
   describeChannel,
   findChannel,
+  keepFromTokens,
   removeChannel,
   updateChannels,
 } from './channel-store.mjs';
@@ -229,6 +233,7 @@ const patchChannel = async (ctx, request) => {
       actorOf(request).by,
       async changes => {
         assertNoTokenSignIn(authOf(request), changes);
+        assertNoTokenCutsChat(authOf(request), changes);
         await assertConfirmed(ctx, authOf(request), settingsAction(changes));
       }
     );
@@ -257,6 +262,8 @@ const patchChannel = async (ctx, request) => {
  */
 const deleteChannel = async (ctx, request, reply) => {
   const { id } = validate(channelParams, request.params, 'params');
+
+  await keepFromTokens(ctx, authOf(request), id);
 
   return ctx.services.kv.transaction(async () => {
     await removeChannel(ctx, id, actorOf(request).by);

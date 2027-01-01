@@ -140,26 +140,6 @@
 .settings-foot[open] > summary {
   margin-bottom: 0.75rem;
 }
-.settings-card button.policy-toggle {
-  border: 1px solid transparent;
-  background: var(--muted);
-  border-radius: 2rem;
-  padding: 2px;
-  width: 2.25rem;
-  min-height: 1.3rem;
-  justify-content: flex-start;
-}
-.policy-toggle::before {
-  content: '';
-  width: 0.95rem;
-  height: 0.95rem;
-  border-radius: 50%;
-  background: var(--surface);
-}
-.settings-card .policy-toggle[aria-checked='true'] {
-  background: var(--accent);
-  justify-content: flex-end;
-}
 .setting-editor > input.policy-quantity {
   width: 7rem;
 }

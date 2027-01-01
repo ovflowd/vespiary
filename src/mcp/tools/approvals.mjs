@@ -2,9 +2,9 @@ import { z } from 'zod';
 
 import { askerOf } from '#access/principal.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { isPerson } from '#api/auth/rights.mjs';
+import { deciderOf, isPerson } from '#api/auth/rights.mjs';
 import { readScope, visibleApproval } from '#api/auth/scope/visibility.mjs';
-import { assertMayWithdraw, deciderOf } from '#api/routes/approval-batch.mjs';
+import { assertMayWithdraw } from '#api/routes/approval-batch.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 import { idCursor } from '#services/input-schemas.mjs';

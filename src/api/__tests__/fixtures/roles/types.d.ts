@@ -10,6 +10,8 @@ export interface Things {
   task?: string;
   /** Made only for a call to a board. */
   board?: string;
+  /** Made only for a call to a goal. */
+  goal?: string;
 }
 
 /**

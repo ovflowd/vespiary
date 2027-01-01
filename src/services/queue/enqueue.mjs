@@ -31,7 +31,7 @@ import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
 import { keepTask } from '../tasks/lineage.mjs';
-import { keepIssueWork } from '../tasks/words.mjs';
+import { keepIssueWork, withIssueWriters } from '../tasks/words.mjs';
 import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
@@ -205,6 +205,7 @@ export const enqueue = async (deps, input, actor, within) => {
   applyCpu(data, project, actor.by, mode);
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
+  const writer = await withIssueWriters(deps, actor, links, project);
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
   const rerunId = input[rerunSource];
   const { defaultBranch } = project;
@@ -212,7 +213,7 @@ export const enqueue = async (deps, input, actor, within) => {
   return tx.run(async () => {
     await assertStillRuns(deps, actor.worker);
     const linked = await linkWork(deps, project.id, data, origin);
-    await inherit(deps, project.id, data, actor);
+    await inherit(deps, project.id, data, writer);
     const target = await jobTarget(deps, data, actor, { ...route, id, linked });
     await keepTarget(deps, project, data, origin);
     await keepLandingBase(deps, project, data);
@@ -243,7 +244,7 @@ export const enqueue = async (deps, input, actor, within) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, actor, linked.kept, input),
+      jobMetadata(data, writer, linked.kept, input),
       requesterOf(actor),
       linked.reviewSeries,
       links,

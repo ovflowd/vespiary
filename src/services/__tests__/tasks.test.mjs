@@ -192,6 +192,50 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('moves a task beside another of its project', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const other = await repository(t, 'other');
+      const tasks = t.services.tasks;
+      const first = await add(t, project, 'first');
+      const second = await add(t, project, 'second');
+      const third = await add(t, project, 'third');
+      const elsewhere = await add(t, other, 'elsewhere');
+
+      /** @returns {Promise<string[]>} The titles of the project as listed */
+      const titles = async () => {
+        const page = await tasks.list({ scope: null, project: project.id });
+
+        return page.tasks.map(task => task.title);
+      };
+
+      await tasks.move(third.id, { before: second.id });
+      const before = await titles();
+      await tasks.move(first.id, { after: second.id });
+      const after = await titles();
+      assert.deepEqual(before, ['first', 'third', 'second']);
+      assert.deepEqual(after, ['third', 'second', 'first']);
+
+      for (const where of [
+        { before: elsewhere.id },
+        { after: first.id },
+        { before: 'tk_none' },
+      ]) {
+        await assert.rejects(tasks.move(first.id, where), {
+          code: 'E_CONFLICT',
+        });
+      }
+
+      for (const where of [{}, { to: 'top', before: second.id }]) {
+        await assert.rejects(tasks.move(first.id, /** @type {any} */ (where)), {
+          code: 'E_INVALID',
+        });
+      }
+
+      const kept = await titles();
+      assert.deepEqual(kept, ['third', 'second', 'first']);
+    });
+
     it('puts a task that is opened again at the end of the list', async () => {
       await using t = await open(driver);
       const project = await repository(t, 'demo');
@@ -360,6 +404,24 @@ for (const driver of DRIVERS) {
         }
       );
       await assert.rejects(start(t, task), { code: 'E_CONFLICT' });
+    });
+
+    it('shows the issue linked to a written task before Start', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const { id } = await tasks.add(
+        { project: project.id, title: 'mine', issue: '#1' },
+        cli
+      );
+
+      const preview = await tasks.startPreview(id);
+
+      assert.deepEqual(preview.linked, {
+        key: '1',
+        url: 'https://github.com/acme/demo/issues/1',
+      });
+      assert.equal(preview.issue, null);
     });
 
     it('queues one job for two starts at once', async () => {
@@ -805,7 +867,7 @@ for (const driver of DRIVERS) {
       );
     });
 
-    it('finds landings and changed jobs by an index', async test => {
+    it('finds landings, reviews and changed jobs by an index', async test => {
       if (driver !== 'sqlite') {
         test.skip('PostgreSQL walks a table this small');
         return;
@@ -841,9 +903,11 @@ for (const driver of DRIVERS) {
       };
 
       const landings = await plan('FROM audit');
+      const reviews = await plan('SELECT parent_id, metadata FROM jobs');
       const changed = await plan('updated_at >= ?');
 
       assert.match(landings, /INDEX audit_landings /);
+      assert.match(reviews, /INDEX jobs_parent /);
       assert.match(changed, /INDEX jobs_task_changed /);
     });
 

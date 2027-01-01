@@ -4,6 +4,8 @@ import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
+
 import {
   assertLogin,
   assertUsable,
@@ -81,7 +83,7 @@ describe('vespiary install postgres', () => {
       `#!/bin/sh\n[ -e '${answer}' ] && echo 1\n`
     );
     await chmod(join(bin, 'runuser'), 0o755);
-    const env = { PATH: `${bin}:/usr/bin:/bin` };
+    const env = { PATH: `${bin}:${SYSTEM_PATH}` };
     let count = 0;
 
     /**
@@ -237,7 +239,7 @@ describe('vespiary install postgres', () => {
     it('prints the steps for a user that exists', async t => {
       const result = await cli(
         ['install', 'postgres', '--print', '--user', userInfo().username],
-        { env: { HOME: temp.dir, PATH: '/usr/bin:/bin' }, cwd: temp.dir }
+        { env: { HOME: temp.dir, PATH: SYSTEM_PATH }, cwd: temp.dir }
       );
 
       if (/Arch only|does not answer|cannot have/.test(result.stderr)) {

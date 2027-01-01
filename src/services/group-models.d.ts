@@ -13,6 +13,8 @@ export interface Membership {
    * A deleted one keeps its id. Rights never go by it.
    */
   projectNames?: string[];
+  /** False for a narrowed token without the switch for server approvals. */
+  server?: boolean;
 }
 
 /** A name and what it allows; memberships say for whom and where. */

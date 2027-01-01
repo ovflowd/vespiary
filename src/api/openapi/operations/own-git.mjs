@@ -145,7 +145,7 @@ export const OWN_GIT_OPERATIONS = /** @type {const} */ ([
     noToken: true,
     summary: 'Sign in at a host to link your account there',
     description:
-      'Proves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes, whose `accountId` is the link once done. A `redirect` host answers the `url` to open.',
+      'Proves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes; once done, its `accountId` is the link and `login` the account. Its code ends after 5 minutes. A `redirect` host answers the `url` to open.',
     body: linkBody,
     status: 201,
   },
@@ -155,7 +155,8 @@ export const OWN_GIT_OPERATIONS = /** @type {const} */ ([
     id: 'finishOwnGitLink',
     noToken: true,
     summary: 'Finish the sign-in a host sent you back from',
-    description: 'With the `code` and `state` of the address it sent you to.',
+    description:
+      'With the `code` and `state` of the address it sent you to. Answers your links, with the new one named in `linked`.',
     body: linkFinishBody,
     status: 201,
   },

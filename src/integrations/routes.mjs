@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { assertTokenKeepsChat } from '#access/no-token.mjs';
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
 import {
@@ -11,6 +12,7 @@ import { mountRoutes } from '#api/mount-routes.mjs';
 import { queryFlag } from '#api/query-schemas.mjs';
 import { validate } from '#api/validation.mjs';
 import { notFound } from '#core/errors.mjs';
+import { termsKind } from '#git/project-accounts.mjs';
 import { standaloneReviewVersion } from '#services/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
@@ -116,6 +118,11 @@ const test = async (ctx, request) => {
 const remove = async (ctx, request) => {
   const { id } = validate(integrationIdParams, request.params, 'params');
   const { force } = validate(removeQuery, request.query, 'query');
+
+  if (id.startsWith('chat:')) {
+    assertTokenKeepsChat(authOf(request));
+  }
+
   return ctx.services.kv.transaction(async () => {
     const { removed, action, detached } = await removeIntegration(
       ctx.services,
@@ -243,6 +250,14 @@ const termsTarget = async (ctx, id) => {
     );
     if (standaloneReviewVersion(versions, kind) || pending?.used) {
       return { kind, ref: 'install' };
+    }
+  }
+  if (id.startsWith('git:')) {
+    // A project's own token is no integration, but is reviewed like one.
+    const own = await ctx.services.git.listProjectAccounts();
+    const held = own.find(account => `git:${account.id}` === id);
+    if (held) {
+      return { kind: termsKind(held), ref: held.id };
     }
   }
   if (id.startsWith('runner:')) {

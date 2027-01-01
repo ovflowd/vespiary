@@ -10,6 +10,7 @@ import { hash } from 'node:crypto';
 
 import { invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { LINK_SIGN_IN_TIMEOUT_MS } from '#git/constants.mjs';
 import { whoami } from '#git/hosts.mjs';
 import { hostRequest } from '#git/http.mjs';
 import { saveLink } from '#git/link-save.mjs';
@@ -26,8 +27,6 @@ import { ensureScopedOAuth } from './browser-oauth.mjs';
 
 /** @type {WeakMap<GitRouteContext['services'], Map<string, Pending>>} */
 const pendingLinks = new WeakMap();
-const DURATION_MS = 10 * 60 * 1000;
-
 /**
  * @param {GitRouteContext} ctx - Services and clock
  * @returns {Map<string, Pending>} The sign-ins that still wait, by state
@@ -86,7 +85,7 @@ export const startLinkOAuth = async (ctx, app, owner) => {
     app: { ...app, baseUrl },
     verifier,
     redirectUri,
-    deadline: ctx.clock.now() + DURATION_MS,
+    deadline: ctx.clock.now() + LINK_SIGN_IN_TIMEOUT_MS,
   });
   const params = new URLSearchParams({
     client_id: app.clientId,

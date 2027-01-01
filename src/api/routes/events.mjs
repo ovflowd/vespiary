@@ -511,6 +511,32 @@ const closable = async (services, request, ids) => {
 };
 
 /**
+ * Whoever holds a token must not close what tells the owners of it. A repeat
+ * closes only with one of its own kind, so the ids named are enough.
+ *
+ * @param {RouteContext['services']} services - Events
+ * @param {Auth} auth - Who asks
+ * @param {number[]} ids - The alerts named
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_FORBIDDEN` for a token that names one of the guard
+ */
+const keepGuardAlerts = async (services, auth, ids) => {
+  if (auth.via !== 'token') {
+    return;
+  }
+
+  for (const id of ids) {
+    const [event] = await services.eventsLog.list({ after: id - 1, limit: 1 });
+
+    if (event?.id === id && String(event.data?.kind).startsWith('token.')) {
+      throw forbidden(
+        'no token can dismiss an alert of the token guard: do it on the dashboard, or with the `vespiary` command on the server'
+      );
+    }
+  }
+};
+
+/**
  * Closes alerts, and the earlier repeats of each, for everyone.
  *
  * @param {RouteContext} ctx - The route context
@@ -519,6 +545,7 @@ const closable = async (services, request, ids) => {
  */
 const dismissAlerts = async ({ services }, request) => {
   const body = validate(dismissBody, request.body, 'body');
+  await keepGuardAlerts(services, authOf(request), body.ids);
   const ids = await closable(services, request, body.ids);
   if (!ids.length) {
     return { dismissed: 0 };

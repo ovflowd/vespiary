@@ -91,17 +91,17 @@ const forgeRequest =
   ({ deps, host, account, cache, api, base, path }) =>
   async (suffix, options = {}) => {
     const writable = options.method !== undefined;
-    const permissions = permissionsFor(suffix, writable);
+    const permissions =
+      options.permissions ?? permissionsFor(suffix, writable && !options.reads);
     const credential = await httpsToken(
       { services: deps.services, host },
       account,
       { repo: path, permissions }
     );
-    const endpoint = suffix.startsWith('/../')
-      ? api + suffix.slice(3)
-      : base + suffix;
+    const endpoint = endpointOf(api, base, suffix);
     const key = JSON.stringify([account.id, account.updatedAt, endpoint]);
-    const prior = writable ? undefined : cache.get(key);
+    // A count comes with a fresh answer, not with a revalidated one.
+    const prior = writable || options.counted ? undefined : cache.get(key);
     try {
       const response = await hostRequest(credential.apiHost.fetch, endpoint, {
         ...options,
@@ -109,6 +109,8 @@ const forgeRequest =
         etag: prior?.etag,
         verifyEndpoint: true,
       });
+      const total = response.headers.get('x-total') ?? '';
+      options.counted?.(Number.parseInt(total, 10));
       // Awaited before the token is revoked: nobody handles a failure
       // meanwhile, and Node ends the process on one that nobody handles.
       const data = await rememberResponse({
@@ -135,6 +137,21 @@ const forgeRequest =
       }
     }
   };
+
+/**
+ * @param {string} api - The API base
+ * @param {string} base - The repository's address in it
+ * @param {string} suffix - Path under the repository, under the API after
+ * `/..`, or `/../graphql`, which GitHub Enterprise keeps beside its REST API
+ * @returns {string} The address to ask
+ */
+const endpointOf = (api, base, suffix) => {
+  if (suffix === '/../graphql') {
+    return `${api.replace(/\/api\/v3$/, '/api')}/graphql`;
+  }
+
+  return suffix.startsWith('/../') ? api + suffix.slice(3) : base + suffix;
+};
 
 /**
  * Cache successfully revalidated bodies under connection and revision.

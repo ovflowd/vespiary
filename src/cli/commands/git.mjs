@@ -1,5 +1,11 @@
+import { Option } from 'commander';
+
+import { invalid, notFound } from '#core/errors.mjs';
+
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { readSecret } from '../input.mjs';
+import { askTerms } from '../terms.mjs';
 import {
   ACCOUNT_COLUMNS,
   registerGitAccountCommands,
@@ -12,7 +18,7 @@ import {
 } from './git-profiles.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Column, Io } from '../types.d.ts' */
+/** @import { Column, CommandContext, Io } from '../types.d.ts' */
 
 /**
  * A project's repository.
@@ -53,14 +59,142 @@ const toolsCell = row => {
   return 'gh/glab off';
 };
 
+/**
+ * The account a project's GitHub Projects are read with, when one was chosen.
+ *
+ * @param {any} row - The project row
+ * @returns {string} The cell
+ */
+const projectsCell = row => row.projectsAccountId ?? '';
+
 /** @type {Column[]} */
 const PROJECT_COLUMNS = [
   { key: 'project' },
   { key: 'repo', get: repoCell },
   { key: 'account', get: accountCell },
   { key: 'profile', get: profileCell },
+  { key: 'github-projects', get: projectsCell },
   { key: 'tools', get: toolsCell },
 ];
+
+/**
+ * Where a project's own token would go.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} ref - The project's id or name
+ * @param {string} use - `git` or `github-projects`
+ * @returns {Promise<{ host: string, kind: string }>} The host and the terms it
+ * is connected under
+ */
+const tokenTargetOf = async (ctx, ref, use) => {
+  const client = await ctx.client();
+  const { projects } = await client.get('/git/mappings');
+  const row = projects.find(
+    (/** @type {any} */ item) => item.projectId === ref || item.project === ref
+  );
+  if (!row) {
+    throw notFound(`project ${ref} not found`);
+  }
+  const target = row.tokenTargets[use];
+  if (!target) {
+    throw invalid(
+      `Vespiary cannot tell which host a token for ${row.project} would be for: it needs a git repository, and for a server of your own a Git account on that host first`
+    );
+  }
+
+  return target;
+};
+
+/**
+ * Stores, tests or removes a project's own token.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} project - The project's id or name
+ * @returns {Promise<void>}
+ */
+const projectToken = async (ctx, project) => {
+  const { opts } = ctx;
+  const use = opts.githubProjects ? 'github-projects' : 'git';
+  const path = `/git/mappings/${enc(project)}/tokens/${use}`;
+  const client = await ctx.client();
+  if (opts.test) {
+    const check = await client.post(`${path}/test`);
+    ctx.out.result(check, data => {
+      ctx.out.line(`${data.status}: ${data.detail}`);
+    });
+
+    return;
+  }
+  if (opts.remove) {
+    await client.delete(path);
+    ctx.out.result({ project, use, deleted: true }, () =>
+      ctx.out.success(`removed the token of ${project}`)
+    );
+
+    return;
+  }
+
+  const target = await tokenTargetOf(ctx, project, use);
+  const secret = await readSecret({
+    io: ctx.io,
+    out: ctx.out,
+    flag: '--secret',
+    value: opts.secret ?? true,
+    label: `Token for ${target.host}`,
+  });
+  const receipt = await askTerms(ctx, target.kind);
+  const account = await client.put(path, { ...receipt, secret });
+  ctx.out.result(account, data => {
+    ctx.out.success(`stored a token on ${data.host} for ${project} only`);
+    ctx.out.line(
+      `${data.lastCheck?.status ?? 'unchecked'}: ${data.lastCheck?.detail ?? ''}`
+    );
+  });
+};
+
+/**
+ * Registers `git map token` and `git map projects-account`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} map - The `git map` command
+ * @returns {void}
+ */
+const registerProjectAccounts = (io, map) => {
+  const token = map
+    .command('token')
+    .argument('<project>', 'project id or name')
+    .option(
+      '--secret <value>',
+      'the token: - (stdin or prompt, default), @file or env:NAME'
+    )
+    .option('--github-projects', 'a token for its GitHub Projects only')
+    .addOption(
+      new Option('--test', 'test the stored token again').conflicts('remove')
+    )
+    .option('--remove', "remove the project's token")
+    .option('--accept-terms', 'accept service terms and usage policies')
+    .description('store a token for one project only');
+  bind(io, clientOptions(token), projectToken);
+
+  const chosen = map
+    .command('projects-account')
+    .argument('<project>', 'project id or name')
+    .argument('[account]', "account id or label (none: the project's account)")
+    .description("set the account a project's GitHub Projects are read with");
+  bind(io, clientOptions(chosen), async (ctx, project, account) => {
+    const client = await ctx.client();
+    const saved = await client.put(
+      `/git/mappings/${enc(project)}/projects-account`,
+      { account: account ?? null }
+    );
+    ctx.out.result(saved, data => {
+      ctx.out.success(`saved for ${project}`);
+      if (data.projectsNote) {
+        ctx.out.warn(data.projectsNote);
+      }
+    });
+  });
+};
 
 /**
  * Registers `git map`.
@@ -108,6 +242,8 @@ const registerMap = (io, git) => {
     });
     ctx.out.result(mapping, () => ctx.out.success(`mapped ${project}`));
   });
+
+  registerProjectAccounts(io, map);
 
   const rm = map
     .command('rm')

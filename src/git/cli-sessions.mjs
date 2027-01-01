@@ -176,6 +176,7 @@ const storeLink = async (
     { host: input.host, hostType, server, user }
   );
   run.stored = true;
+  run.login = user.login;
 
   return id;
 };
@@ -232,7 +233,7 @@ const storeCliLogin = async (
 };
 
 /**
- * @typedef {{ state: 'waiting' } | { state: 'failed', detail: string } | { state: 'done', accountId: string }} CliOutcome
+ * @typedef {{ state: 'waiting' } | { state: 'failed', detail: string } | { state: 'done', accountId: string, login?: string }} CliOutcome
  */
 
 /**
@@ -294,6 +295,7 @@ const settleCliLogin = async (deps, input, run, guard) => {
       host: input.host,
       dir: run.dir,
       bin: deps.host[run.cli],
+      isolated: input.link,
     });
     const store = input.link ? storeLink : storeCliLogin;
     const accountId = await store(deps, input, run, {
@@ -304,7 +306,7 @@ const settleCliLogin = async (deps, input, run, guard) => {
       return { state: 'waiting' };
     }
 
-    return { state: 'done', accountId };
+    return { state: 'done', accountId, login: run.login };
   } catch (error) {
     return {
       state: 'failed',

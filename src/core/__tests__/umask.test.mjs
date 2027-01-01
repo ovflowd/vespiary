@@ -3,6 +3,7 @@ import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { SYSTEM_PATH } from '#test/constants.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { execFileAsync, runCommand } from '../process.mjs';
@@ -63,7 +64,7 @@ describe('programs that a daemon with an agent user starts', limits, () => {
     }
     await mkdir(join(temp.path, 'bin/folder'));
     env = {
-      PATH: `${join(temp.path, 'bin')}:/usr/bin:/bin`,
+      PATH: `${join(temp.path, 'bin')}:${SYSTEM_PATH}`,
       HOME: temp.path,
     };
   });

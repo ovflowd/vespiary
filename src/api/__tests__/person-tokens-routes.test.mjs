@@ -50,6 +50,8 @@ const SESSION_ONLY = {
   ...reasons('tokens are managed in person: a stolen one finds no others', [
     'GET /api/v1/tokens',
     'DELETE /api/v1/tokens/:id',
+    'GET /api/v1/tokens/access',
+    'PATCH /api/v1/tokens/:id',
   ]),
   ...reasons('marks and mutes notices: a token may not silence its person', [
     'POST /api/v1/notifications',

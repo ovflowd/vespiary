@@ -65,6 +65,9 @@ export const tokenStands = async (ctx, lane, parts, { by, passkey }) => {
     if (!roles.includes('owner')) {
       return false;
     }
+  } else if (token.access && !token.access.includes('landings:write')) {
+    // Its switches were changed since it approved.
+    return false;
   }
   const why = await tokenRefusal(ctx, lane, parts, by);
   return !why;

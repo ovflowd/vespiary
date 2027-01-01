@@ -11,7 +11,6 @@ import { authOf } from './auth/caller.mjs';
  *   RouteHandlerMethod,
  * } from 'fastify'
  */
-/** @import { SensitiveLine } from '#access/sensitive.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RouteSpec } from './types.d.ts' */
 
@@ -31,25 +30,33 @@ const bindContext = (handler, ctx) =>
   };
 
 /**
- * Tells the token guard that a full-power token, which nothing asks, takes a
- * sensitive action. By the route's lines alone: working out the action would
- * check the request's body before its handler does.
+ * Has the token guard judge what a full-power token does on a route nothing
+ * else asks about. What the request does is worked out only for one the guard
+ * would refuse: working it out checks the body before the handler does. A
+ * route without an `action` checks its own, in its handler.
  *
  * @template C
  * @param {C} ctx - Holds the services
- * @param {FastifyRequest['auth']} auth - The caller, if any
- * @param {readonly SensitiveLine[]} lines - The lines the route names
+ * @param {FastifyRequest} request - The request
+ * @param {NonNullable<RouteSpec<C>['sensitive']>} sensitive - Its lines and
+ * what a request would do
  * @returns {Promise<void>}
  */
-const watch = async (ctx, auth, lines) => {
-  if (auth?.via !== 'token') {
+const guard = async (ctx, request, { lines, action }) => {
+  const auth = request.auth;
+
+  if (auth?.via !== 'token' || !action) {
     return;
   }
 
   const context = /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx));
 
   for (const line of lines) {
-    await context.services.tokenGuard.sensitive(auth, { line });
+    await context.services.tokenGuard.sensitive(auth, {
+      line,
+      /** @returns {ReturnType<typeof action>} What the request does */
+      precise: () => action(ctx, request),
+    });
   }
 };
 
@@ -67,25 +74,25 @@ const watch = async (ctx, auth, lines) => {
  * @returns {PreHandler} Asks for a fresh passkey when the request does
  * something on the list
  */
-const confirmation =
-  ({ lines, action }, ctx) =>
-  async request => {
-    // A route anybody may call, such as registering a passkey, has no caller.
-    if (request.auth && !isAsked(request.auth, lines)) {
-      await watch(ctx, request.auth, lines);
-      return;
-    }
+const confirmation = (sensitive, ctx) => async request => {
+  const { lines, action } = sensitive;
 
-    const wanted = await action?.(ctx, request);
+  // A route anybody may call, such as registering a passkey, has no caller.
+  if (request.auth && !isAsked(request.auth, lines)) {
+    await guard(ctx, request, sensitive);
+    return;
+  }
 
-    if (wanted) {
-      await assertConfirmed(
-        /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx)),
-        authOf(request),
-        wanted
-      );
-    }
-  };
+  const wanted = await action?.(ctx, request);
+
+  if (wanted) {
+    await assertConfirmed(
+      /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx)),
+      authOf(request),
+      wanted
+    );
+  }
+};
 
 /**
  * A route no token may call, whatever it asks for. The refusal comes before

@@ -21,6 +21,8 @@ export interface TokenIdentity {
   person?: Person;
   /** What it may do of what its person may. */
   permissions?: TokenPermission[];
+  /** The switches of a narrowed token; its list is then empty, or `owner`. */
+  access?: string[];
 }
 
 export interface ApiToken {
@@ -36,6 +38,8 @@ export interface ApiToken {
   role: TokenRole | null;
   /** What it may do of what its person may; null for one with a role. */
   permissions: TokenPermission[] | null;
+  /** The switches of a narrowed token; null for any other. */
+  access: string[] | null;
   /** For example `job:<id>` for per-job agent tokens. */
   scope: string | null;
   createdAt: number;
@@ -59,6 +63,42 @@ export interface SourceSeen {
   firstSeen: number;
   lastSeen: number;
   count: number;
+  /** For a token whose use from a new address a person is told of. */
+  news?: { label: string; personId?: string };
+}
+
+/** A token used from an address it had not been seen at. */
+export interface NewAddress {
+  subject: string;
+  label: string;
+  personId?: string;
+  address: string;
+  client: string;
+  at: number;
+}
+
+/** A request the guard refused. */
+export interface TokenHold {
+  address: string;
+  client: string;
+  line: string;
+  rules: GuardRule[];
+  /** What was tried, as the refusal of a person would say it. */
+  tried: string;
+  at: number;
+}
+
+/** An action a token is about to take, as the guard judges it. */
+export interface GuardAction {
+  line: string;
+  /** Whether it turns the confirmation gate off. */
+  weakensGuard?: boolean;
+  sentence?: string;
+  /**
+   * For a route whose action was not worked out: asked only once a rule would
+   * refuse it, null for a request that does nothing on the list.
+   */
+  precise?: () => Promise<GuardAction | null> | GuardAction | null;
 }
 
 /** A kind of request, or one the guard would have held. */
@@ -88,6 +128,8 @@ export interface TokenUse {
     relayed?: boolean;
     allowedBy?: string;
   }[];
+  /** What was refused lately and not allowed since, latest first. */
+  held: TokenHold[];
   activity: {
     read: number;
     change: number;
@@ -111,9 +153,42 @@ export interface TokenVisit {
   kind: 'read' | 'change';
   /** The lines of the sensitive actions it took. */
   lines: Set<string>;
+  /** What the rules let through, so one request is judged once. */
+  passed: Set<string>;
+  label: string;
+  personId?: string;
   refused: boolean;
   wouldHold: boolean;
   left: boolean;
+}
+
+/** What the guard keeps in memory. */
+export interface GuardState {
+  /** Not yet saved, by subject and address. */
+  sources: Map<string, Map<string, SourceSeen>>;
+  /** Not yet saved. */
+  activity: Map<string, ActivityCount>;
+  /** Not yet saved. */
+  reports: GuardReport[];
+  /** Of each subject, what was reported lately and when. */
+  reported: Map<string, Map<string, number>>;
+  /** When a subject's latest sensitive and refused requests ended. */
+  strain: Map<string, number[]>;
+  /**
+   * Of a subject held for too many, when the first of them was and until when.
+   */
+  bursts: Map<string, { since: number; until: number }>;
+  /** Refused and not yet saved, the latest by token, address and line. */
+  holds: Map<
+    string,
+    TokenHold & { subject: string; label: string; personId?: string }
+  >;
+  /** Cleaned names, by what was sent. */
+  clients: Map<string, string>;
+  /** The save under way. */
+  saving: Promise<unknown>;
+  /** Saves without being waited for. */
+  flushNow(): Promise<void>;
 }
 
 /** An action a rule would have held. */
@@ -126,6 +201,8 @@ export interface GuardReport {
   rule: GuardRule;
   line: string;
   at: number;
+  /** Whether it was refused, not only noted. */
+  held: boolean;
 }
 
 export interface TokenGuardService {
@@ -141,10 +218,11 @@ export interface TokenGuardService {
   within(visit: TokenVisit, next: () => void): void;
   leave(visit: TokenVisit, status: number): void;
   mark(kind: 'change' | 'refused'): void;
-  sensitive(
-    auth: Auth,
-    action: { line: string; weakensGuard?: boolean }
-  ): Promise<void>;
+  sensitive(auth: Auth, action: GuardAction): Promise<void>;
+  allow(given: { tokenId: string; address: string; by: string }): Promise<void>;
+  reportsUntil(): Promise<number | null>;
+  signedIn(scope: string, personId?: string | null): Promise<void>;
+  signedOut(scope: string, personId?: string | null): Promise<void>;
   flush(): Promise<void>;
   usedFrom(): Promise<Map<string, TokenUse>>;
   prune(): Promise<void>;

@@ -383,6 +383,26 @@ it('finds the fix that a waiting job continues by its id at each lease', async (
   assert.doesNotMatch(plan, /jobs_project/);
 });
 
+it('finds the manual reviews of a stuck review alert by their parent', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  const { id } = await enqueue(t);
+  await t.services.eventsLog.append('alert', {
+    subject: { kind: 'job', id },
+    data: {
+      kind: 'review.autopilot',
+      status: 'stuck',
+      reason: 'Review declined',
+      level: 'warn',
+      text: 'Review declined',
+    },
+  });
+  const sweep = () => t.services.eventsLog.sweepAlerts();
+  const plan = await planOf(t, sweep, /review_root IS NULL AND created_at/);
+  // Any other index would read every succeeded job, or every job outside a loop.
+  assert.match(plan, /SEARCH jobs USING INDEX jobs_parent \(parent_id=\?\)/);
+});
+
 it('pages the jobs of a state in index order and counts them there', async () => {
   await using t = await createTestServices();
   await createProject(t.services);

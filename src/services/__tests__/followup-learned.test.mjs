@@ -319,6 +319,75 @@ for (const driver of DRIVERS) {
       assert.deepEqual(again.metadata.repairedTests, [NAME.replace('\n', ' ')]);
     });
 
+    it('holds what the agent of its own repair queues while paused', async () => {
+      await using t = await createTestServices({ driver });
+      const { id } = await setup(t);
+      await byHand(t);
+      await flaky(t, id);
+      await pass(t);
+      const { followups, queue, settings } = t.services;
+      const { jobId } = await followups.cleanUp(all, 'demo', keeper);
+      const deps = /** @type {any} */ ({ ...t, ...t.services });
+      /** @param {string} job - Job
+       * @returns {Promise<string|null>} Why it waits */
+      const held = async job => {
+        const found = await t.store.get('SELECT * FROM jobs WHERE id=?', [job]);
+        return repairHold(deps, /** @type {any} */ (found));
+      };
+      /** @param {string} parent - Job whose agent asks
+       * @returns {Promise<{id:string}>} What it queued */
+      const ask = parent =>
+        queue.enqueue(
+          { project: 'demo', title: 't', prompt: 'p', parent },
+          { by: `job:${parent}` }
+        );
+      const own = await ask(jobId);
+      const person = await queue.enqueue(
+        { project: 'demo', title: 't', prompt: 'p', parentId: jobId },
+        ada
+      );
+      const persons = await queue.enqueue(
+        {
+          project: 'demo',
+          title: 't',
+          prompt: 'p',
+          metadata: { testRepair: true },
+        },
+        ada
+      );
+      const theirs = await ask(persons.id);
+      await settings.update('swarm', { review: { paused: true } });
+      const found = [];
+      for (const job of [own.id, theirs.id, person.id]) {
+        const why = await held(job);
+        found.push(why);
+      }
+      assert.deepEqual(found, ['review autopilot is paused', null, null]);
+    });
+
+    it('queues no repair of tests for a person beside an older member', async () => {
+      await using t = await createTestServices({ driver });
+      const { id } = await setup(t);
+      await byHand(t);
+      await flaky(t, id);
+      await pass(t);
+      const { followups, nodes } = t.services;
+      const old = { id: 'n_old', name: 'old', capacity: 1, version: '0.2.2' };
+      await nodes.register({ ...old, role: 'satellite' });
+      await nodes.register({ ...old, role: 'member' });
+      const { items } = await followups.list(all, { limit: 10 });
+      const ids = items.map(item => item.id);
+      const why =
+        /Repairs of tests wait: old runs Vespiary 0\.2\.2\. Update it/;
+
+      await assert.rejects(followups.cleanUp(all, 'demo', ada), why);
+      await assert.rejects(followups.queueJob(all, ids, ada), why);
+      // A satellite never leads.
+      await nodes.register({ ...old, role: 'satellite' });
+      const queued = await followups.cleanUp(all, 'demo', ada);
+      assert.equal(queued.count, 1);
+    });
+
     it('lets no held back test delay an ordinary clean-up', async () => {
       await using t = await createTestServices({ driver });
       const project = await setup(t);

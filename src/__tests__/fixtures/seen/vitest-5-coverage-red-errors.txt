@@ -1,0 +1,22 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  red/cart.test.mjs > cart > shows the discount
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ red/cart.test.mjs:4:53
+      2| import { total } from '../src/cart.js';
+      3| describe('cart', () => {
+      4|   test('shows the discount', () => expect(total(1)).toBe(3));
+       |                                                     ^
+      5|   test('is known', () => expect(total(2)).toBe(4));
+      6| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

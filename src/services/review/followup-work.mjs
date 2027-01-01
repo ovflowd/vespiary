@@ -1,6 +1,8 @@
 import { fromJson } from '#store/columns.mjs';
 import { readInSteps, sqlList } from '#store/sql.mjs';
 
+import { indexedBy } from '../check-runs.mjs';
+
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,ran:boolean,nothing:boolean,dismissed:boolean,updatedAt:number}} Work */
@@ -119,8 +121,9 @@ export async function loopQueue(deps, ids) {
 async function approvedOutside({ store }, ids) {
   const reviews = await readInSteps(ids, part =>
     store.all(
-      `SELECT parent_id, metadata FROM jobs WHERE kind='review' AND state='succeeded'
-       AND review_root IS NULL AND parent_id IN ${sqlList(part)}`,
+      `SELECT parent_id, metadata FROM jobs${indexedBy(store, 'jobs_parent')}
+       WHERE kind='review' AND state='succeeded' AND review_root IS NULL
+       AND parent_id IN ${sqlList(part)}`,
       part
     )
   );

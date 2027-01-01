@@ -3,6 +3,7 @@ import {
   readScope,
   withVisibleParents,
 } from '#api/auth/scope/visibility.mjs';
+import { callerOfTool } from '#api/auth/token-boxes.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
 import { clusterView } from '#cluster/health.mjs';
 
@@ -52,6 +53,44 @@ const resourceText = (uri, mimeType, text) => ({
  * @returns {void}
  */
 const registerPeopleResources = (server, ctx, auth, counted) => {
+  // A narrowed token reads each resource under the switches of its tool.
+  const reader = callerOfTool(auth, 'get_live_status');
+
+  if (reader) {
+    registerStatusResource(server, ctx, reader, counted);
+  }
+
+  if (!callerOfTool(auth, 'nodes_list')) {
+    return;
+  }
+
+  server.registerResource(
+    'nodes',
+    RESOURCES.nodes,
+    {
+      title: 'Nodes',
+      description:
+        "The cluster's nodes with role, health, capabilities, capacity, running jobs and the leader (JSON)",
+      mimeType: 'application/json',
+    },
+    async uri => {
+      const view = await clusterView(ctx);
+
+      return resourceText(uri, 'application/json', JSON.stringify(view));
+    }
+  );
+};
+
+/**
+ * Registers the live status.
+ *
+ * @param {McpServer} server - The MCP server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Auth} auth - Who reads it
+ * @param {Counted} counted - Counts the calls of a read that takes much
+ * @returns {void}
+ */
+const registerStatusResource = (server, ctx, auth, counted) => {
   server.registerResource(
     'status',
     RESOURCES.status,
@@ -82,22 +121,6 @@ const registerPeopleResources = (server, ctx, auth, counted) => {
       );
     })
   );
-
-  server.registerResource(
-    'nodes',
-    RESOURCES.nodes,
-    {
-      title: 'Nodes',
-      description:
-        "The cluster's nodes with role, health, capabilities, capacity, running jobs and the leader (JSON)",
-      mimeType: 'application/json',
-    },
-    async uri => {
-      const view = await clusterView(ctx);
-
-      return resourceText(uri, 'application/json', JSON.stringify(view));
-    }
-  );
 };
 
 /**
@@ -117,7 +140,7 @@ export const registerResources = (server, ctx, auth, counted) => {
     return;
   }
 
-  if (!isProjectLimited(auth)) {
+  if (!isProjectLimited(auth) && callerOfTool(auth, 'get_status')) {
     server.registerResource(
       'board',
       RESOURCES.board,
@@ -142,6 +165,27 @@ export const registerResources = (server, ctx, auth, counted) => {
     return;
   }
 
+  const queueReader = callerOfTool(auth, 'queue_list');
+
+  if (queueReader) {
+    registerQueueResource(server, ctx, queueReader, counted);
+  }
+
+  if (PEOPLE_ROLES.includes(auth.role)) {
+    registerPeopleResources(server, ctx, auth, counted);
+  }
+};
+
+/**
+ * Registers the queue.
+ *
+ * @param {McpServer} server - The MCP server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Auth} auth - Who reads it
+ * @param {Counted} counted - Counts the calls of a read that takes much
+ * @returns {void}
+ */
+const registerQueueResource = (server, ctx, auth, counted) => {
   server.registerResource(
     'queue',
     RESOURCES.queue,
@@ -163,8 +207,4 @@ export const registerResources = (server, ctx, auth, counted) => {
       );
     })
   );
-
-  if (PEOPLE_ROLES.includes(auth.role)) {
-    registerPeopleResources(server, ctx, auth, counted);
-  }
 };

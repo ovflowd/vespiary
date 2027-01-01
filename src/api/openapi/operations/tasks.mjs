@@ -6,7 +6,7 @@ import {
 } from '#api/routes/task-boards.mjs';
 import { taskJobParams } from '#api/routes/task-links.mjs';
 import { idParams } from '#api/validation.mjs';
-import { boardCandidates } from '#services/tasks/board-tasks.mjs';
+import { boardCandidates, boardPlace } from '#services/tasks/board-tasks.mjs';
 import { boardInput, boardPatch } from '#services/tasks/boards.mjs';
 import { issueSearch, taskImport } from '#services/tasks/import.mjs';
 import { jobCandidates, taskJob } from '#services/tasks/links.mjs';
@@ -35,7 +35,7 @@ export const TASK_OPERATIONS = [
     tag: 'Tasks',
     summary: 'List the tasks written down',
     description:
-      'The open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.',
+      'The open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `goal` narrows to the tasks of one goal, or with `none` to those of no goal. `goalId` is the goal of a task, and `needs` the tasks it waits for. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.',
     roles: READ,
     projects: 'scoped',
     query: plannedTasksQuery,
@@ -58,7 +58,7 @@ export const TASK_OPERATIONS = [
     id: 'addTask',
     tag: 'Tasks',
     summary: 'Write a task down',
-    description: `It goes to the end of its project's list, and nothing runs until somebody starts it. \`issue\` takes a number such as \`#12\` or the address of an issue of the project, and a project has each issue once. \`person\` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.`,
+    description: `It goes to the end of its project's list, and nothing runs until somebody starts it, or its goal. \`goal\` puts it in a goal of the project, and \`needs\` names up to 10 tasks of that goal it waits for. A started goal takes the right to steer work. \`issue\` takes a number such as \`#12\` or the address of an issue of the project, and a project has each issue once. \`person\` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.`,
     roles: ADMIN,
     action: 'request',
     personOnly: true,
@@ -72,7 +72,7 @@ export const TASK_OPERATIONS = [
     id: 'updateTask',
     tag: 'Tasks',
     summary: 'Change a task, or close or reopen it',
-    description: `\`revision\` is the one you read: a task that changed since is a 409. \`stage\` marks it \`done\`, leaves it out as \`dropped\`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. Whoever may steer work changes every task; whoever added one changes and leaves it out until it is started; whoever it is assigned to marks it done.`,
+    description: `\`revision\` is the one you read: a task that changed since is a 409. \`stage\` marks it \`done\`, leaves it out as \`dropped\`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. \`goal\` moves it to another goal, or with null out of its goal, which drops what it waited for; \`needs\` sets that. A started goal does not start a task moved into it until it is paused and started again. In a started goal every change takes the right to steer work, other than marking a task of your own done. Whoever may steer work changes every task; whoever added one changes and leaves it out until it or its goal is started; whoever it is assigned to marks it done.`,
     roles: ADMIN,
     action: 'request',
     personOnly: true,
@@ -86,7 +86,7 @@ export const TASK_OPERATIONS = [
     id: 'moveTask',
     tag: 'Tasks',
     summary: 'Move a task in its project’s list',
-    description: `\`to\` is \`top\`, \`up\` or \`down\`. It takes the right to steer work in the project.`,
+    description: `Names one of \`to\` (\`top\`, \`up\` or \`down\`), \`before\` or \`after\`, the last two the id of another open task of the same project. It takes the right to steer work in the project.`,
     roles: ADMIN,
     person: 'may `steer` in the project',
     personOnly: true,
@@ -100,7 +100,7 @@ export const TASK_OPERATIONS = [
     id: 'previewTaskStart',
     tag: 'Tasks',
     summary: 'Read what Start would queue',
-    description: `The task's \`revision\`, \`title\` and \`body\` for whoever is about to start it, who vouches for them. For a task added from an issue, \`issue\` names it and \`written\` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. Characters nobody would see are written out as \`\\uXXXX\`. It takes what Start takes.`,
+    description: `The task's \`revision\`, \`title\` and \`body\` for whoever is about to start it, who vouches for them. For a task added from an issue, \`issue\` names it and \`written\` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. For another task with a linked issue, \`linked\` names it: a job an owner starts may comment on it and close it. Characters nobody would see are written out as \`\\uXXXX\`. It takes what Start takes.`,
     roles: ADMIN,
     person: 'may `steer` in the project',
     personOnly: true,
@@ -113,7 +113,7 @@ export const TASK_OPERATIONS = [
     id: 'startTask',
     tag: 'Tasks',
     summary: 'Start a task',
-    description: `Queues one job with the task's text, so a second start is a 409. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.`,
+    description: `Queues one job with the task's text, so a second start is a 409, as is a start of a task that waits for another one. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.`,
     roles: ADMIN,
     person: 'may `steer` in the project',
     personOnly: true,
@@ -181,7 +181,7 @@ export const TASK_OPERATIONS = [
     id: 'addIssueTask',
     tag: 'Tasks',
     summary: 'Add an open issue as a task',
-    description: `\`issue\` is a number such as \`#12\` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data, and the orchestrator never approves the landing of its work. It takes the right to post requests in the project.`,
+    description: `\`issue\` is a number such as \`#12\` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data. Unless everyone who wrote and changed it is on Vespiary, a person approves the landing of its work. It takes the right to post requests in the project.`,
     roles: ADMIN,
     action: 'request',
     personOnly: true,
@@ -305,5 +305,20 @@ export const TASK_OPERATIONS = [
     personOnly: true,
     projects: 'scoped',
     params: boardCardParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/tasks/boards/:id/tasks/:taskId/move`,
+    id: 'moveTaskBoardCard',
+    tag: 'Tasks',
+    summary: 'Put a card in a column',
+    description:
+      'Puts a task of the board that nobody started in a column that holds no state; work places the others. It starts and closes nothing. It takes what changing the board takes.',
+    roles: ADMIN,
+    action: 'request',
+    personOnly: true,
+    projects: 'scoped',
+    params: boardCardParams,
+    body: boardPlace,
   },
 ];

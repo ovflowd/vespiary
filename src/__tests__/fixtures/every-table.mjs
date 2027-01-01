@@ -425,6 +425,18 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
   token_activity: [
     { token_id: 't_seeded', hour: 3_600_000, kind: 'read', requests: 3 },
   ],
+  token_holds: [
+    {
+      token_id: 't_seeded',
+      address: '203.0.113.7',
+      line: 'backups',
+      rule: 'new-address new-token',
+      client: 'curl é 😀',
+      tried: 'Download a backup with all data',
+      at: 2,
+    },
+  ],
+  token_marks: [{ token_id: 't_seeded', reason: 'address', at: 2 }],
   tunnel_sessions: [
     {
       id: 'ts_1',
@@ -450,9 +462,27 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       task_id: 't_1',
     },
   ],
+  task_goals: [
+    {
+      id: 'go_1',
+      project_id: projectId,
+      title: 'a goal é 😀',
+      stage: 'open',
+      writers: '["p1"]',
+      started_by: 'cli',
+      started_at: 2,
+      created_by: 'test',
+      created_at: 1,
+      updated_at: 1,
+    },
+  ],
   tasks: [
     {
       id: 't_1',
+      goal_id: 'go_1',
+      needs: '["t_0"]',
+      vouched: 'digest',
+      issue_seen: 'https://example.org/issues/1',
       project_id: projectId,
       title: 'a task é 😀',
       rank: 1,

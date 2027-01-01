@@ -20,6 +20,7 @@ import {
   changes,
 } from '#test/review.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 
 import { createServices } from '../index.mjs';
@@ -207,6 +208,45 @@ it('requires a reserved owner decision at the cap', async () => {
   const [fix] = await queue.list();
   assert.equal(fix.metadata.fixOf, work.id);
 });
+
+for (const driver of DRIVERS) {
+  it(`leaves a series that only waits for its owner alone for a minute (${driver})`, async context => {
+    await using t = await createTestServices({ driver });
+    const work = await setup(t, { maxRounds: 1 });
+    const { reviews, jobs } = t.services;
+    await reviews.tick();
+    await finish(t, changes);
+    await reviews.tick();
+    const asked = await jobs.get(work.id);
+    assert.equal(asked.autopilot?.status, 'needs owner');
+    await reviews.tick();
+    const reads = /** @type {const} */ (['get', 'all', 'run']).map(name =>
+      context.mock.method(t.store, name)
+    );
+    /** Runs a pass and counts what it asks the store.
+     * @returns {Promise<number>} The statements */
+    const pass = async () => {
+      for (const read of reads) {
+        read.mock.resetCalls();
+      }
+      await reviews.tick();
+      return reads.reduce((sum, read) => sum + read.mock.callCount(), 0);
+    };
+
+    // The series, its approval and the jobs of its work.
+    const quiet = await pass();
+    assert.equal(quiet, 3);
+    // A clock set back must not postpone the next look.
+    t.clock.advance(-3_600_000);
+    const back = await pass();
+    assert.ok(back > 3, `${back} statements`);
+    const again = await pass();
+    assert.equal(again, 3);
+    t.clock.advance(60_000);
+    const looked = await pass();
+    assert.ok(looked > 3, `${looked} statements`);
+  });
+}
 
 it('respects disabled projects, pauses, stops and manual fixes', async () => {
   await using t = await createTestServices();

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { mayPrompt } from '#api/auth/token-boxes.mjs';
+
 import { PEOPLE_ROLES } from './resources.mjs';
 
 /** @import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js' */
 /** @import { GetPromptResult } from '@modelcontextprotocol/sdk/types.js' */
-/** @import { Role } from '#api/types.d.ts' */
+/** @import { Auth, Role } from '#api/types.d.ts' */
 
 /**
  * A prompt answer of one user message.
@@ -51,17 +53,34 @@ const decideLine = role => {
 
 /**
  * Registers the prompts people's clients get: triaging the queue, and what
- * waits for their decision.
+ * waits for their decision. A narrowed token gets those its switches open.
  *
  * @param {McpServer} server - The MCP server
- * @param {Role} role - The caller's role
+ * @param {Auth} auth - The caller
  * @returns {void}
  */
-export const registerPrompts = (server, role) => {
+export const registerPrompts = (server, auth) => {
+  const role = auth.role;
+
   if (!PEOPLE_ROLES.includes(role)) {
     return;
   }
 
+  if (mayPrompt(auth, 'triage_queue')) {
+    registerTriage(server, role);
+  }
+
+  if (mayPrompt(auth, 'pending_approvals')) {
+    registerPending(server, role);
+  }
+};
+
+/**
+ * @param {McpServer} server - The MCP server
+ * @param {Role} role - The caller's role
+ * @returns {void}
+ */
+const registerTriage = (server, role) => {
   server.registerPrompt(
     'triage_queue',
     {
@@ -93,7 +112,14 @@ export const registerPrompts = (server, role) => {
         ].join('\n')
       )
   );
+};
 
+/**
+ * @param {McpServer} server - The MCP server
+ * @param {Role} role - The caller's role
+ * @returns {void}
+ */
+const registerPending = (server, role) => {
   server.registerPrompt(
     'pending_approvals',
     {

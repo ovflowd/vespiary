@@ -1,0 +1,178 @@
+/* A date input with a calendar of our own (components/fields/date-field.mjs).
+   What can be told from the input's own state is told here, not in script. */
+
+.date-field-row {
+  --control-height: var(--control-md);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.date-field-row > input {
+  flex: 1;
+}
+.date-field-row > button.icon.date-field-toggle {
+  --icon-height: var(--control-height);
+  /* The icon of a button this tall, not that of a small one. */
+  font-size: 1rem;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .date-field-row {
+    --control-height: var(--control-touch);
+  }
+}
+
+.date-field input:user-invalid {
+  border-color: var(--danger);
+}
+/* No height until a message shows, so the field is spaced as any other. */
+.date-field-problems {
+  display: block;
+}
+.date-field-problems > span {
+  display: none;
+  padding-block-start: 0.3rem;
+}
+.date-field:has(input:user-invalid:out-of-range) .date-field-range,
+.date-field:has(input:user-invalid:not(:out-of-range)) .date-field-incomplete {
+  display: block;
+}
+
+/* One way to open a calendar: ours where it works, and the browser's own where
+   no script draws ours. */
+@media (scripting: enabled) {
+  .date-field input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+@media (scripting: none) {
+  .date-field-row > button.icon.date-field-toggle {
+    display: none;
+  }
+}
+
+.date-picker {
+  position: fixed;
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
+  padding: 0.75rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.date-picker:popover-open {
+  display: grid;
+  gap: 0.5rem;
+}
+@supports (position-area: block-end) {
+  .date-picker {
+    margin: 0.35rem 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+.date-picker-header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.date-picker-title {
+  flex: 1;
+  font-weight: 600;
+  text-align: center;
+}
+.date-picker table {
+  width: calc(7 * (2.25rem + 2px));
+  margin-inline: auto;
+  table-layout: fixed;
+  font-size: inherit;
+}
+/* A grid of days, not a table of records: no lines, no row under the pointer. */
+.date-picker table tr > :is(th, td) {
+  padding: 1px;
+  border: 0;
+  background: transparent;
+  text-align: center;
+}
+.date-picker table th {
+  padding-block: 0.25rem;
+  letter-spacing: normal;
+  font-size: 0.75rem;
+}
+.date-picker tbody tr:hover {
+  background: transparent;
+}
+/* A week without days keeps its height. */
+.date-picker td {
+  height: calc(2.25rem + 2px);
+}
+.date-picker .date-picker-day {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.date-picker .date-picker-day:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.date-picker .date-picker-day[aria-current='date'] {
+  border-color: var(--accent);
+}
+.date-picker [aria-selected='true'] > .date-picker-day {
+  color: var(--main-button-text);
+  background: var(--main-button);
+  border-color: var(--main-button-border);
+}
+.date-picker [aria-selected='true'] > .date-picker-day:hover:not(:disabled) {
+  background: var(--main-button-hover);
+}
+.date-picker-close {
+  justify-self: end;
+}
+@media (forced-colors: active) {
+  .date-picker [aria-selected='true'] > .date-picker-day {
+    border: 3px double Highlight;
+  }
+}
+/* A finger needs larger days, and a phone has no room beside the field: the
+   calendar is a sheet at the bottom there. */
+@media (max-width: 36rem), (pointer: coarse) {
+  .date-picker table {
+    width: calc(7 * (var(--control-touch) + 2px));
+  }
+  .date-picker td {
+    height: calc(var(--control-touch) + 2px);
+  }
+  .date-picker .date-picker-day {
+    width: var(--control-touch);
+    height: var(--control-touch);
+  }
+  .date-picker button.date-picker-close {
+    min-height: var(--control-touch);
+  }
+}
+@media (max-width: 36rem) {
+  .date-picker {
+    position-area: none;
+    position-try-fallbacks: none;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .date-picker::backdrop {
+    background: var(--backdrop);
+  }
+  .date-picker table {
+    width: 100%;
+  }
+  .date-picker .date-picker-day {
+    width: 100%;
+  }
+}

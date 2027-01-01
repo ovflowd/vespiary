@@ -1,5 +1,5 @@
-/** What a change can probably do without: the reviewer's block, the floor that
- * no agent can go below, and how sure Vespiary can be. */
+/** What a change can probably do without: the reviewer's block and the floor
+ * that no agent can go below. */
 
 import { scrubText } from '#core/scrub.mjs';
 import { onOneLine, truncate } from '#core/text.mjs';
@@ -8,9 +8,12 @@ import { onOneLine, truncate } from '#core/text.mjs';
 /** `sure` is the reviewer's number, that nothing left out would fail.
  * @typedef {{how:'skip'|'only',sure:number,text:string}} Proposal */
 /** What code knows about one step for one change.
- * @typedef {{when:boolean,editsTests:string[],deletesTest:boolean,files?:string[],required:boolean,red?:boolean,failedHere:boolean,wrongHere:boolean,runs:number,unclear:boolean,waiting:boolean,usualMs:number|null,failed:number,stopped:number}} StepFacts */
+ * @typedef {{when:boolean,editsTests:string[],deletesTest:boolean,files?:string[],required:boolean,red?:boolean,failedHere:boolean,wrongHere:boolean,runs:number,unclear:boolean,waiting:boolean,usualMs:number|null,failed:number,stopped:number,proof?:Proof}} StepFacts */
+/** On how many of the commits that left a check out it held, of those with a
+ * result.
+ * @typedef {{held:number,tried:number}} Proof */
 /** `later` is left to after landing by the project's own setting.
- * @typedef {{name:string,how:'skip'|'only'|'later',sure:number|null,text:string,files?:string[],stopped:number}} Left */
+ * @typedef {{name:string,how:'skip'|'only'|'later',sure:number|null,text:string,files?:string[],stopped:number,proof?:Proof}} Left */
 /** @typedef {{left:Left[],kept:{name:string,why:string}[],of:number}} Choice */
 
 const OPEN = '```vespiary-plan';
@@ -22,11 +25,9 @@ const LINE = /^([^:]{1,60}): (skip|only) (\d{1,3})(?: (.*))?$/;
 /** Commits with a result below which nothing is left out. */
 export const RUNS_MIN = 10;
 /** A faster step is not worth a risk. */
-const QUICK_MS = 60_000;
+export const QUICK_MS = 60_000;
 /** What the risks of all that is left out may add up to, in percent. */
 const RISK_MAX = 10;
-/** Earlier choices with a result before they limit what is shown. */
-export const TRIED_MIN = 10;
 
 /** @param {string[]} lines - A report
  * @returns {[number,number]|undefined} Where its one plan block begins and ends */
@@ -262,6 +263,7 @@ function judged(step, facts, proposal, { all, alone }) {
         files: [...new Set([...(facts.files ?? []), ...facts.editsTests])],
       }),
       stopped: facts.stopped,
+      proof: facts.proof,
     },
   };
 }
@@ -320,23 +322,6 @@ export function choose(steps, facts, { proposals, all, alone }) {
     keep(quickest, 'something has to run');
   }
   return { left, kept, of: steps.length };
-}
-
-/** Never more than the reviewer's number, and, once there is enough to go by,
- * never more than earlier choices held. A number about checks that nobody
- * judged would claim something nobody knows.
- * @param {Left[]} left - What would be left out
- * @param {{held:number,tried:number}} record - Earlier choices with a result
- * @returns {number|null} In percent, or nothing unless all of it was estimated */
-export function sureness(left, { held, tried }) {
-  if (!left.length || left.some(item => item.sure === null)) {
-    return null;
-  }
-  const risk = left.reduce((sum, item) => sum + riskOf(item), 0);
-  const estimate = Math.max(0, 100 - risk);
-  return tried < TRIED_MIN
-    ? estimate
-    : Math.min(estimate, Math.floor((100 * held) / tried));
 }
 
 /** @param {number|null} ms - A usual time

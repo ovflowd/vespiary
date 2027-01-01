@@ -82,8 +82,9 @@ export const gitHostNotices = async (services, now, rows) => {
 
 /**
  * What concerns only the person whose Git accounts they are: a token that ends
- * within a week, and a passkey somebody else gave them, which cost them their
- * accounts. A gh or glab sign-in renews itself.
+ * within a week, an account linked to them within the last one, and a passkey
+ * somebody else gave them, which cost them their accounts. A gh or glab sign-in
+ * renews itself.
  * @param {Services} services - Git accounts
  * @param {string} personId - Whose inbox it is
  * @param {number} now - Clock
@@ -103,6 +104,19 @@ export const ownGitNotices = async (services, personId, now, rows) => {
           expiresAt - week,
           path,
           over ? 'critical' : 'warning',
+        ])
+      );
+    }
+  }
+  const links = await services.git.of(personId).gitLinks();
+  for (const { id, host, login, linkedAt } of links) {
+    if (now - linkedAt <= week) {
+      rows.push(
+        item('security', `${personId}:link:${id}:${linkedAt}`, [
+          `${login} on ${host} is linked to you`,
+          'What that account writes there counts as yours. If you did not link it, unlink it on your Profile.',
+          linkedAt,
+          '/profile',
         ])
       );
     }

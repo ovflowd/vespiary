@@ -125,7 +125,7 @@ const Action = ({ group, bulk, wake }) => {
       Wake
     </button>`;
   }
-  let destination = '/logs?category=alerts';
+  let destination = event.data.page ?? '/logs?category=alerts';
   let label = action;
   if (event.subject?.kind === 'job') {
     destination = jobPath(event.data.workId ?? event.subject.id);
