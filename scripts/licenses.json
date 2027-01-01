@@ -20,6 +20,10 @@
       "source": "https://nodejs.org/dist/v26.15.1/SHASUMS256.txt.sig",
       "license": "MIT"
     },
+    "src/updates/__tests__/fixtures/attestation-v0.3.0.json.sn": {
+      "source": "Vespiary: build provenance bundle of its published release 0.3.0, as GitHub serves it",
+      "license": "BUSL-1.1"
+    },
     "docs/assets/logo.svg": {
       "source": "Vespiary project artwork",
       "license": "BUSL-1.1"

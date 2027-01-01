@@ -211,14 +211,17 @@ export class MergeConflictError extends VespiaryError {
   }
 }
 
+/** Git also exits 1 for a file it cannot read, and then says so as an error. */
+const ERRORS = /^(?:error|fatal):/m;
+
 /** A grep with no matches exits 1. Inspection errors must still propagate.
- * @param {number|null} code - Git exit status
+ * @param {CommandResult} result - How Git ended
  * @param {GitOptions} options - Command options
  * @returns {boolean | undefined}
  * True for status 1 only when the caller permits no matches.
  */
-const succeeded = (code, options) =>
-  code === 0 || (options.allowNoMatch && code === 1);
+const succeeded = ({ code, stderr }, options) =>
+  code === 0 || (options.allowNoMatch && code === 1 && !ERRORS.test(stderr));
 
 /** Reasons why git was not started. They are no answer of git. @type {WeakSet<object>} */
 const notStarted = new WeakSet();
@@ -374,8 +377,12 @@ const failed = (args, options, result) => {
  * non-zero exit, and all of it as `said`
  */
 export const git = async (args, options) => {
-  const result = await runGit(args, options);
-  if (succeeded(result.code, options)) {
+  // Those errors are read, so Git must not translate them.
+  const read = options.allowNoMatch
+    ? { ...options, env: { ...options.env, LC_ALL: 'C' } }
+    : options;
+  const result = await runGit(args, read);
+  if (succeeded(result, options)) {
     return result.stdout;
   }
 

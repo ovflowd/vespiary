@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -59,6 +59,26 @@ it('names the command that failed, not the settings before it', async () => {
       env: gitEnv(process.env),
     }),
     { message: /^git rev-parse failed: / }
+  );
+});
+
+it('does not take a file that Git cannot read for one without a match', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'vespiary-grep-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const env = { ...gitEnv(process.env), LANGUAGE: 'de', LANG: 'de_DE.UTF-8' };
+  const options = { cwd, env };
+  await git(['init', '--quiet'], options);
+  await writeFile(join(cwd, 'file'), 'text\n');
+  await git(['add', 'file'], options);
+  const blob = await git(['rev-parse', ':file'], options);
+  await rm(join(cwd, '.git/objects', blob.slice(0, 2), blob.trim().slice(2)));
+
+  await assert.rejects(
+    git(['grep', '--cached', '-e', 'other'], {
+      ...options,
+      allowNoMatch: true,
+    }),
+    { message: /unable to read/ }
   );
 });
 

@@ -39,7 +39,7 @@ mock.module('../constants.mjs', {
 
 const { openStore } = await import('#store/index.mjs');
 const { startTestDaemon } = await import('#test/daemon.mjs');
-const { createTestSchema, PG_URL } = await import('#test/stores.mjs');
+const { createTestDatabase, PG_URL } = await import('#test/stores.mjs');
 const { createSecurityModule } = await import('#security/index.mjs');
 
 /**
@@ -84,9 +84,11 @@ const restoreAfterATry = async proxy => {
  */
 const startBehindProxy = async (before, params = {}, modules = []) => {
   await using resources = new AsyncDisposableStack();
-  const schema = await createTestSchema(String(PG_URL));
-  resources.use(schema);
-  const proxy = await openPgProxy(schema.url);
+  // Not a schema: the lock on people holds for a whole database, and other test
+  // files can hold it for longer than this daemon waits for an answer.
+  const database = await createTestDatabase(String(PG_URL));
+  resources.use(database);
+  const proxy = await openPgProxy(database.url);
   resources.use(proxy);
   const { log, text } = collectLog();
   before?.(proxy);
@@ -106,7 +108,7 @@ const startBehindProxy = async (before, params = {}, modules = []) => {
     d,
     proxy,
     text,
-    url: schema.url,
+    url: database.url,
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
 };

@@ -241,14 +241,19 @@ describe('requests in progress', () => {
       f.d.httpFetch('/api/v1/events', { token, signal });
     const abort = new AbortController();
     const kept = new AbortController();
+    // Node hangs up on an unread answer it collects as garbage.
+    /** @type {Response[]} */
+    const open = [];
     t.after(() => {
       abort.abort();
       kept.abort();
+      open.length = 0;
     });
 
     for (let i = 0; i < MAX_OPEN_STREAMS; i++) {
       const stream = await follow(f.one, i ? kept.signal : abort.signal);
       assert.equal(stream.status, 200);
+      open.push(stream);
     }
     const refused = await follow(f.one, kept.signal);
     assert.equal(refused.status, 429);

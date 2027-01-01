@@ -89,6 +89,9 @@ const SESSION_ONLY = {
     'PATCH /api/v1/auth/profile/git/profiles/:id',
     'DELETE /api/v1/auth/profile/git/profiles/:id',
   ]),
+  ...reasons('a person links their own accounts, in their own session', [
+    'GET /api/v1/auth/profile/git/links',
+  ]),
   ...reasons('sends commits to an address typed in this session', [
     'POST /api/v1/jobs/:id/recover-push',
   ]),

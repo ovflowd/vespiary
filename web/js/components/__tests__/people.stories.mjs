@@ -8,7 +8,7 @@ import { ConfirmHost } from '../dialog.mjs';
 import { Roles } from '../forms/person-roles.mjs';
 import { RolePicker } from '../forms/role-picker.mjs';
 import { PersonActions } from '../people/actions.mjs';
-import { GitAccountList, PersonGit } from '../people/git.mjs';
+import { GitAccountList, PersonGit, PersonLinks } from '../people/git.mjs';
 import { GroupList } from '../people/groups.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
@@ -67,6 +67,7 @@ export default {
     ProfileIdentities,
     PersonActions,
     PersonGit,
+    PersonLinks,
     GitAccountList,
     GroupList,
     Roles,

@@ -460,12 +460,24 @@ for (const change of [
       'keep active target': {},
     }[change];
     assert.ok(override);
-    await t.services.projects.update(repo.p.id, {
-      pushBranches: change !== 'disable branch pushes',
-      source:
-        change === 'replace repository' ? `${repo.p.source}-new` : undefined,
-      providerOverrides: { ...repo.p.providerOverrides, mergeQueue: override },
-    });
+    // Another source starts the queue empty, which an owner confirms.
+    const owner =
+      change === 'replace repository'
+        ? { confirmLoosening: async () => {} }
+        : {};
+    await t.services.projects.update(
+      repo.p.id,
+      {
+        pushBranches: change !== 'disable branch pushes',
+        source:
+          change === 'replace repository' ? `${repo.p.source}-new` : undefined,
+        providerOverrides: {
+          ...repo.p.providerOverrides,
+          mergeQueue: override,
+        },
+      },
+      owner
+    );
     await tick(repo.ctx);
     await t.services.eventsLog.sweepAlerts();
     const after = await t.services.eventsLog.recent({ alerts: 'open' });
@@ -494,11 +506,15 @@ for (const change of [
     assert.deepEqual(visited, expected);
 
     if (change !== 'keep active target') {
-      await t.services.projects.update(repo.p.id, {
-        pushBranches: true,
-        source: repo.p.source,
-        providerOverrides: { ...repo.p.providerOverrides, mergeQueue: {} },
-      });
+      await t.services.projects.update(
+        repo.p.id,
+        {
+          pushBranches: true,
+          source: repo.p.source,
+          providerOverrides: { ...repo.p.providerOverrides, mergeQueue: {} },
+        },
+        owner
+      );
       t.clock.advance(MINUTE_MS);
       await tick(repo.ctx);
       const restored = await t.services.eventsLog.recent({ alerts: 'open' });
