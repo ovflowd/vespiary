@@ -140,6 +140,7 @@ const keys = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
  * @property {string} [workflow] - The workflow that signed
  * @property {string} [ref] - The ref it ran for
  * @property {string} [source] - The ref the certificate names as the source
+ * @property {string} [repository] - The repository it names as the source
  * @property {string} [issuer] - Who vouched for the workflow
  * @property {string} [predicateType] - What the statement says of the file
  * @property {string} [subject] - The digest the statement names
@@ -198,14 +199,24 @@ export const fakeSigstore = () => {
 
     attest: (digest, version, forgery = {}) => {
       const {
-        workflow = '.github/workflows/release.yml',
-        ref = `refs/tags/v${version}`,
+        workflow,
+        ref,
         source = ref,
-        issuer = 'https://token.actions.githubusercontent.com',
-        predicateType = 'https://slsa.dev/provenance/v1',
-        subject = digest,
-        loggedAfter = 1000,
-      } = forgery;
+        repository,
+        issuer,
+        predicateType,
+        subject,
+        loggedAfter,
+      } = {
+        workflow: '.github/workflows/release.yml',
+        ref: `refs/tags/v${version}`,
+        repository: 'https://github.com/ovflowd/vespiary',
+        issuer: 'https://token.actions.githubusercontent.com',
+        predicateType: 'https://slsa.dev/provenance/v1',
+        subject: digest,
+        loggedAfter: 1000,
+        ...forgery,
+      };
       const own = keys();
       const leaf = certificate({
         key: own.publicKey,
@@ -221,6 +232,7 @@ export const fakeSigstore = () => {
             )
           ),
           fulcio(8, issuer),
+          fulcio(12, repository),
           fulcio(14, source),
         ],
       });

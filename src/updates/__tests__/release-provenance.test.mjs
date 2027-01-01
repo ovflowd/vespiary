@@ -118,6 +118,10 @@ describe('the build provenance of a release', () => {
       [{ workflow: '.github/workflows/ci.yml' }, /did not sign it/],
       [{ source: 'refs/heads/main' }, /did not sign it/],
       [{ issuer: 'https://example.com' }, /did not sign it/],
+      [
+        { repository: 'https://github.com/someone/vespiary' },
+        /did not sign it/,
+      ],
       [{ predicateType: 'https://spdx.dev/Document/v2.3' }, /provenance of/],
       [{ subject: 'b'.repeat(64) }, /provenance of this file/],
       [{ signedBy: other.privateKey }, /signature does not match/],

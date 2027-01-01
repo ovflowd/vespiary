@@ -314,6 +314,7 @@ const checkBundle = (bundle, { version, digest }, trust) => {
   if (
     leaf.subjectAltName !== `URI:${WORKFLOW}@${ref}` ||
     !leaf.raw.includes(extension(8, ISSUER)) ||
+    !leaf.raw.includes(extension(12, `https://github.com/${REPOSITORY}`)) ||
     !leaf.raw.includes(extension(14, ref))
   ) {
     throw new Error(`release.yml at tag v${version} did not sign it`);
