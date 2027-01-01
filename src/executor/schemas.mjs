@@ -9,6 +9,7 @@ import { checkRunsSchema, seenRunsSchema } from './check-report.mjs';
 import {
   DEFAULT_CANCEL_GRACE_MS,
   GPU_PROBE_OUTPUT_MAX,
+  LAUNCHER_NAMES_MAX,
   SANDBOX_PROBE_STDERR_MAX,
   STATUS_ERROR_MAX,
 } from './constants.mjs';
@@ -233,6 +234,8 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
   // `vespiary doctor`: runs a GPU container as the agent user, with the Docker
   // that user's jobs reach.
   z.strictObject({ op: z.literal('gpu') }),
+  // `vespiary doctor`: what the unit leaves its user of groups and files.
+  z.strictObject({ op: z.literal('identity') }),
   // Tries the daemon's address, on whose port the unit lets no job listen.
   z.strictObject({
     op: z.literal('port'),
@@ -276,6 +279,14 @@ export const agentReplySchema = z.strictObject({
     })
     .optional(),
   refused: z.boolean().nullable().optional(),
+  identity: z
+    .strictObject({
+      gid: z.number().int().nullable(),
+      groups: z.array(z.number().int()),
+      shown: z.array(z.string()).max(LAUNCHER_NAMES_MAX).nullable(),
+      writable: z.array(z.string()).max(LAUNCHER_NAMES_MAX),
+    })
+    .optional(),
   // Why no wrapper can start the job asked for.
   problem: z.string().max(SANDBOX_PROBE_STDERR_MAX).optional(),
   check: z

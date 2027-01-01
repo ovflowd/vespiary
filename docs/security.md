@@ -1573,8 +1573,9 @@ Beyond the gate:
 - **Reviews** run under Bubblewrap in [an export of the reviewed commit](providers.md). Code of that
   commit, run by its setup or by the reviewer's checks, cannot signal or debug a process outside,
   connect to the sockets of the system bus, a user's service manager, tmux, the signer or Vespiary,
-  or write files outside the review's folder, which is deleted afterwards. Setup cannot reach the
-  reviewer's CLI, its home, its settings or its instructions. After setup, Vespiary removes
+  or write files outside the review's folder, which is deleted afterwards. Setup cannot change the
+  reviewer's CLI, its home, its settings or its instructions, but it runs as the same user and can
+  read what the review's job folder holds. After setup, Vespiary removes
   repositories from the reviewer's Git search path and supplies a private, read-only Git
   directory for checks. It reads objects from the same checkout without copying its Git
   settings or hooks. A review is evidence and not a border:
@@ -1880,6 +1881,58 @@ read `master.key` and the store, which is the whole instance. Turn `agents` on o
 holds nothing else those jobs must not reach, and give the projects its local models work on git
 accounts limited to them.
 
+### Review user
+
+This is a first step towards reviews that no other job can reach. **No review runs as this user
+yet**, so setting it up changes nothing about what a job can do to a review, and lets no work land
+that could not before. What it gives is the launcher and a check of it on your own machine.
+
+The step needs the [agent user](#agent-user). As root, make the user with a group of its own, then
+[install the service](deployment/bare-metal.md#the-service) again with the same options:
+
+```sh
+useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin vespiary-review
+vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary
+```
+
+Where that user exists, the install also writes
+[vespiary-review.socket](../deploy/systemd/vespiary-review.socket) and
+[vespiary-review@.service](../deploy/systemd/vespiary-review@.service), enables the socket, and
+keeps the user from cron, `at`, the cloud metadata addresses and the daemon's port, as it does for
+the agent user. Where it does not exist, the install writes and changes nothing for it.
+
+The install writes no units for the user and says why where:
+
+- its primary group is not `vespiary-review`, or it shares a uid with the daemon or the agent user
+- the agent user is in the group `vespiary-review`
+- Node.js or Vespiary is in the data directory, outside `.local`, `.opencode` and `bin`, so the unit
+  could not start it
+
+Units of an earlier install then stay as they are. The hint says how to disable them.
+
+The unit runs as `vespiary-review` in its own group, with the daemon's group only for the way through
+the folders above the data directory. In the unit, the data directory is an empty one that shows
+`.local`, `.opencode` and `bin` read-only, and nothing else of it: no job folder, clone, worktree,
+key or database. The first two hold the agent CLIs, and whatever else the daemon's user keeps in them
+where the data directory is its home. `bin` holds Vespiary's signing and hook programs.
+
+Run `vespiary doctor` as the daemon's user. Under `review user` it asks the launcher from inside the
+unit which user and groups it got, what it sees of the data directory, whether it can write the data
+directory or the folders on its `PATH`, and whether it can listen on the daemon's port. It looks one
+level deep, and only at that moment. `cloud metadata` covers the unit's address filter too.
+
+To remove it again, run this as root:
+
+```sh
+systemctl disable --now vespiary-review.socket
+rm /etc/systemd/system/vespiary-review.socket /etc/systemd/system/vespiary-review@.service
+rm /etc/systemd/system/user-"$(id -u vespiary-review)".slice.d/vespiary.conf
+systemctl daemon-reload
+userdel vespiary-review
+```
+
+Also delete the line `vespiary-review` from `/etc/cron.deny` and `/etc/at.deny`, where it is there.
+
 ### Git on the work of jobs
 
 The daemon uses Git in clones and checkouts that jobs can write: it makes checkouts, commits what a
@@ -2065,11 +2118,12 @@ identity, and the credentials that come with it, to any process on it. Agents do
 Vespiary can prevent it, nor anywhere else in `169.254.0.0/16`:
 
 - **System units.** `IPAddressDeny=` is in `vespiary.service`, where the orchestrator runs, in
-  `vespiary-agent@.service`, where jobs run, and in every [runner](#remote-runners-are-untrusted)
-  unit. `vespiary install service --systemd-system` puts it on the agent user's `user-<uid>.slice`
-  too, where its rootless Docker and its own service manager run, and keeps that user from cron and
-  `at`. systemd enforces the line with eBPF on cgroup v2; on a kernel without that, it has no
-  effect.
+  `vespiary-agent@.service`, where jobs run, in `vespiary-review@.service` of the
+  [review user](#review-user), and in every [runner](#remote-runners-are-untrusted) unit.
+  `vespiary install service --systemd-system` puts it on the agent user's `user-<uid>.slice` too,
+  where its rootless Docker and its own service manager run, and keeps that user from cron and `at`.
+  It does the same for the review user where there is one. systemd enforces the line with eBPF on
+  cgroup v2; on a kernel without that, it has no effect.
 - **The Coder Azure template** also has a [firewall rule](deployment/coder.md#azure-vm-template) for
   every user but the system's and the workspace owner's.
 - **The [node script](deployment/cloud.md)** also adds a firewall rule for `vespiary`,

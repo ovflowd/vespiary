@@ -61,7 +61,10 @@ export const UNIT_DENIED = Object.freeze(
  */
 export const METADATA_DENY = `IPAddressDeny=${METADATA_ADDRESSES.join(' ')}`;
 
-/** The line of the daemon's unit, where the orchestrator runs, and the jobs'. */
+/**
+ * The line of the daemon's unit, where the orchestrator runs, and of the units
+ * of jobs and of reviews.
+ */
 export const UNIT_METADATA_DENY = `IPAddressDeny=${UNIT_DENIED.join(' ')}`;
 
 export const ERROR_STATUS = Object.freeze({

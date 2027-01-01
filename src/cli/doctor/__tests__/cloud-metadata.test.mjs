@@ -130,6 +130,22 @@ describe('cloud metadata on this machine', () => {
     }
   });
 
+  it("asks the review user's unit too, where there is one", async () => {
+    const dir = join(temp.dir, 'review');
+    const bin = await fakeBin(dir, {
+      systemctl: `for unit in "$@"; do case "$unit" in
+vespiary.service | vespiary-agent@*) printf 'LoadState=loaded\\n%s\\n\\n' '${UNIT_METADATA_DENY}' ;;
+vespiary-review@*) printf 'LoadState=loaded\\nIPAddressDeny=\\n\\n' ;;
+esac; done`,
+    });
+    const resolvConf = join(dir, 'resolv.conf');
+    await writeFile(resolvConf, 'nameserver 127.0.0.53\n');
+    const env = { PATH: `${bin}:/usr/bin:/bin` };
+    const check = await cloudMetadataCheck({ env, resolvConf });
+    assert.equal(check.status, 'warn');
+    assert.match(check.detail, /169\.254\.0\.0\/16/);
+  });
+
   it("takes a router's link-local nameserver, which the units do reach", async () => {
     const router = await machine(both, ['fe80::1%eth0']);
     const check = await cloudMetadataCheck(router);

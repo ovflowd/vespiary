@@ -9,8 +9,12 @@ import { UNIT_NAME } from '../constants.mjs';
 
 const CHECK = { id: 'cloud-metadata', label: 'cloud metadata' };
 
-/** The daemon's unit, and any instance of the jobs' one. */
-const UNITS = [UNIT_NAME, 'vespiary-agent@doctor.service'];
+/** The daemon's unit, and any instance of the jobs' and the reviews' ones. */
+const UNITS = [
+  UNIT_NAME,
+  'vespiary-agent@doctor.service',
+  'vespiary-review@doctor.service',
+];
 
 /** The address nearly every cloud uses, in the middle of its range. */
 const COMMON_ADDRESS = '169.254.169.254';

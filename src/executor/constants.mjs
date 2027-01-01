@@ -186,6 +186,10 @@ export const DEFAULT_CANCEL_GRACE_MS = 10_000;
 
 export const DEFAULT_AGENT_SOCKET = '/run/vespiary-agent/launch.sock';
 export const AGENT_LINE_MAX_BYTES = 1024 * 1024;
+/** Beside the agent launcher's socket, in the folder no job's unit sees. */
+export const REVIEW_SOCKET_NAME = 'review.sock';
+/** How many paths a launcher names when asked what its user sees. */
+export const LAUNCHER_NAMES_MAX = 64;
 export const AGENT_REQUEST_TIMEOUT_MS = 30_000;
 
 /**

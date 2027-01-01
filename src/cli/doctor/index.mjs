@@ -23,6 +23,7 @@ import { gitChecks } from './git.mjs';
 import { gpuCheck } from './gpu.mjs';
 import { homeEntriesCheck } from './home-entries.mjs';
 import { limitsCheck } from './limits.mjs';
+import { reviewUserCheck } from './review-user.mjs';
 import { runtimeChecks } from './runtime.mjs';
 import { sandboxCheck } from './sandbox.mjs';
 import { systemUpdatesCheck } from './system-updates.mjs';
@@ -110,6 +111,7 @@ const jobChecks = async (daemon, environment) => {
   const gpu = await gpuCheck({ config, env });
   const metadata = await cloudMetadataCheck({ env });
   const port = await agentPortCheck(config);
+  const review = await reviewUserCheck({ config, env });
 
   const checks = [
     ...agents,
@@ -117,6 +119,7 @@ const jobChecks = async (daemon, environment) => {
     gpu,
     metadata,
     port,
+    ...(review ? [review] : []),
     homeEntriesCheck(daemon.environment),
   ];
   if (daemon.settings?.executor?.limits) {

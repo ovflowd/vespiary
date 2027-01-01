@@ -24,7 +24,7 @@ const PATH = '/usr/local/bin:/usr/bin:/bin';
 const SYSTEM_PATH = '/usr/sbin:/usr/bin:/sbin:/bin';
 const UNIT_DIR = '/etc/systemd/system';
 
-/** Every unit `vespiary install service --systemd-system` writes. */
+/** Every unit `vespiary install service --systemd-system` can write. */
 export const SERVICE_UNITS = Object.freeze([
   'vespiary.service',
   'vespiary.socket',
@@ -34,6 +34,8 @@ export const SERVICE_UNITS = Object.freeze([
   'vespiary.slice',
   'vespiary-memory@.service',
   'vespiary-memory.socket',
+  'vespiary-review@.service',
+  'vespiary-review.socket',
 ]);
 
 /**

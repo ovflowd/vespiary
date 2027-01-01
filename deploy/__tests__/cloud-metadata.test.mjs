@@ -15,7 +15,11 @@ import { describe, it } from 'node:test';
 
 import { parse } from 'yaml';
 
-import { renderAgentUnits, renderUnit } from '#cli/systemd.mjs';
+import {
+  renderAgentUnits,
+  renderReviewUnits,
+  renderUnit,
+} from '#cli/systemd.mjs';
 import {
   METADATA_ADDRESSES,
   METADATA_DENY,
@@ -29,11 +33,12 @@ import { directives, listFiles, readText, readYaml } from '#test/repo.mjs';
 /** @import { InstallStep } from '#runners/types.d.ts' */
 
 /**
- * @param {string} name - A unit; the daemon's and the jobs' have their own line
+ * @param {string} name - A unit; the daemon's, the jobs' and reviews' have
+ * their own line
  * @returns {string}
  */
 const deniedBy = name =>
-  (/^vespiary(?:-agent@)?\.service/.test(name)
+  (/^vespiary(?:-agent@|-review@)?\.service/.test(name)
     ? UNIT_METADATA_DENY
     : METADATA_DENY
   ).replace('IPAddressDeny=', '');
@@ -150,9 +155,10 @@ describe('the cloud metadata service', async () => {
         `vespiary.service, agent user ${agentUser}`,
         renderUnit({ scope: 'system', ...account, agentUser }),
       ]),
-      ...Object.entries(
-        renderAgentUnits({ ...account, group: 'vespiary', port: 7700 })
-      ).filter(([name]) => name.endsWith('.service')),
+      ...Object.entries({
+        ...renderAgentUnits({ ...account, group: 'vespiary', port: 7700 }),
+        ...renderReviewUnits({ ...account, group: 'vespiary', port: 7700 }),
+      }).filter(([name]) => name.endsWith('.service')),
     ];
     assert.ok(units.some(([name]) => name === 'vespiary-agent@.service'));
     for (const [kind, plan] of Object.entries({

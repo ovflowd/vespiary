@@ -130,6 +130,8 @@ export interface LaunchResult {
 
 export type AgentRequest = z.input<typeof agentRequestSchema>;
 export type AgentReply = z.output<typeof agentReplySchema>;
+/** What a launcher's unit leaves its user, for `vespiary doctor`. */
+export type LauncherIdentity = NonNullable<AgentReply['identity']>;
 /** How bubblewrap ran for the sandbox probe (`vespiary doctor`). */
 export type SandboxProbe = NonNullable<AgentReply['sandbox']>;
 /** How a GPU container ran for the GPU probe (`vespiary doctor`). */

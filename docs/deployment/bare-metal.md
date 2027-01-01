@@ -262,7 +262,8 @@ Add `--print` to see the unit first, and `--print socket` for its socket. Withou
 the installed unit's account, or takes the owner of the data directory, and never root. The unit
 runs the daemon with systemd's sandboxing and enables `vespiary-agent.socket`, which starts each job
 as a `vespiary-agent@.service` unit. [`deploy/systemd`](../../deploy/systemd) has the same units for
-configuration management.
+configuration management. Where a `vespiary-review` user exists, it also installs that user's launcher. No review runs there yet
+([review user](../security.md#review-user)).
 
 These settings in them matter:
 
