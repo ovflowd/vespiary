@@ -551,6 +551,63 @@ describe('daemon', () => {
     }
   });
 
+  it('goes on with a started goal after a restart', async () => {
+    await using home = await tempDaemonHome();
+    const options = {
+      env: {
+        VESPIARY_HOME: home.path,
+        VESPIARY_LISTEN_PORT: '0',
+        VESPIARY_SOCKET: home.socket,
+      },
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    };
+    const writer = { by: 'cli', personId: null, steer: true };
+    const first = await startDaemon({
+      ...options,
+      intervals: { settleTasksMs: DAY_MS },
+    });
+    let goal;
+
+    try {
+      const { projects, tasks } = first.ctx.services;
+      const project = await projects.create({
+        name: 'p',
+        sourceKind: 'git',
+        source: 'https://github.com/acme/p.git',
+        defaultBranch: 'main',
+        pushBranches: true,
+        providerOverrides: { gitPolicy: { delivery: 'pull-request' } },
+      });
+      goal = await tasks.addGoal({ project: project.id, title: 'g' }, writer);
+      await tasks.add(
+        { project: project.id, title: 'only', goal: goal.id },
+        writer
+      );
+      const { plan } = await tasks.goalPreview(goal.id);
+      await tasks.startGoal({ id: goal.id, input: { plan } }, { by: 'cli' });
+    } finally {
+      await first.stop();
+    }
+
+    const second = await startDaemon({
+      ...options,
+      intervals: { settleTasksMs: 20 },
+    });
+
+    try {
+      const { tasks } = second.ctx.services;
+      await waitUntil(async () => {
+        const view = await tasks.goalView(goal.id);
+
+        return view.tasks[0]?.jobId !== null;
+      });
+    } finally {
+      await second.stop();
+    }
+  });
+
   it('gives one node the turns to settle, and looks at all now and then', async () => {
     await using t = await createTestServices();
     /** @type {[string, unknown][]} */

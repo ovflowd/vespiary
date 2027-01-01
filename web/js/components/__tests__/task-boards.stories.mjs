@@ -371,6 +371,16 @@ const open =
         return Response.json({ projects: PROJECTS });
       }
 
+      if (url.pathname.endsWith('/tasks/goals')) {
+        return Response.json({
+          goals: [],
+          total: 0,
+          offset: 0,
+          finished: 0,
+          grouped: { open: 0, done: 0, leftOut: 0 },
+        });
+      }
+
       if (url.pathname.endsWith('/people')) {
         return Response.json({ people: [] });
       }

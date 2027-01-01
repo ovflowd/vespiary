@@ -164,6 +164,7 @@ export const ID_PREFIX = Object.freeze({
   task: 'tk',
   board: 'bd',
   boardColumn: 'bc',
+  goal: 'go',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

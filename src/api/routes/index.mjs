@@ -30,6 +30,7 @@ import { registerSecretRoutes } from './secrets.mjs';
 import { registerSettingsRoutes } from './settings.mjs';
 import { registerStatusRoutes } from './status.mjs';
 import { registerTaskBoardRoutes } from './task-boards.mjs';
+import { registerTaskGoalRoutes } from './task-goals.mjs';
 import { registerTaskLinkRoutes } from './task-links.mjs';
 import { registerTaskRoutes } from './tasks.mjs';
 import { registerTermsRoutes } from './terms.mjs';
@@ -62,6 +63,7 @@ const REGISTRARS = [
   registerPlannedTaskRoutes,
   registerTaskLinkRoutes,
   registerTaskBoardRoutes,
+  registerTaskGoalRoutes,
   registerRequestRoutes,
   registerBoardRoutes,
   registerMemoryRoutes,

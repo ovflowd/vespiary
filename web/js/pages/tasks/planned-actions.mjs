@@ -24,6 +24,7 @@ const change = async (request, reload) => {
 };
 
 /** @typedef {[boolean, string, string, () => unknown]} Entry */
+/** @typedef {{ up?: string, down?: string }} Beside */
 
 /**
  * @param {Entry} entry - Whether it applies, its icon, words and action
@@ -39,22 +40,27 @@ const entryButton = ([shown, icon, words, onClick]) =>
   />`;
 
 /**
- * @param {{ task: any, rights: ReturnType<typeof taskRights>, ordered: boolean | 'top', set: (stage: string) => unknown, move: (to: string) => unknown, take?: () => unknown }}
+ * @param {{ task: any, rights: ReturnType<typeof taskRights>, ordered: boolean | 'top', beside: Beside, set: (stage: string) => unknown, move: (where: Record<string, string>) => unknown, take?: () => unknown }}
  * props - The task, what the viewer may do with it, whether the list is in
- * project order (`top` where a step up or down would not show), how to do it,
- * and how to take it off a board filled by hand
+ * project order (`top` where a step up or down would not show), the tasks of
+ * its goal it can change places with, how to do it, and how to take it off a
+ * board filled by hand
  * @returns {Entry[]} The entries of its menu that apply, without editing
  */
-const entries = ({ task, rights, ordered, set, move, take }) => {
+const entries = ({ task, rights, ordered, beside, set, move, take }) => {
   const open = task.stage === 'open';
   const order = open && ordered && rights.steer;
   const step = order && ordered !== 'top';
+  const up = rights.steer && beside.up;
+  const down = rights.steer && beside.down;
 
   return /** @type {Entry[]} */ ([
     [open && rights.finish, 'check', 'Mark as done', () => set('done')],
-    [order && !task.first, 'top', 'Move to top', () => move('top')],
-    [step && !task.first, 'up', 'Move up', () => move('up')],
-    [step && !task.last, 'down', 'Move down', () => move('down')],
+    [order && !task.first, 'top', 'Move to top', () => move({ to: 'top' })],
+    [step && !task.first, 'up', 'Move up', () => move({ to: 'up' })],
+    [step && !task.last, 'down', 'Move down', () => move({ to: 'down' })],
+    [Boolean(up), 'up', 'Move up', () => move({ before: String(up) })],
+    [Boolean(down), 'down', 'Move down', () => move({ after: String(down) })],
     [open && rights.edit, 'close', 'Leave out', () => set('dropped')],
     [!open && rights.steer, 'refresh', 'Open again', () => set('open')],
     [Boolean(take), 'close', 'Take off this board', take],
@@ -103,16 +109,18 @@ const TaskMenu = ({ task, rights, entries: rest, onEdit, onJobs }) => {
 /**
  * Start, and a menu with the rest of what the viewer may do with a task.
  *
- * @param {{ task: any, project: any, ordered?: boolean | 'top', compact?: boolean, onEdit: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
- * props - The task, its project, how it can be moved, whether Start is an
- * icon only, how to edit it and list its jobs, how to read the list again,
- * and how to take it off a board filled by hand
+ * @param {{ task: any, project: any, ordered?: boolean | 'top', beside?: Beside, compact?: boolean, onEdit: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * props - The task, its project, how it can be moved, what it can change places
+ * with in its goal, whether Start is an icon only, how to edit it and list its
+ * jobs, how to read the list again, and how to take it off a board filled by
+ * hand
  * @returns {Markup} The buttons
  */
 export const TaskActions = ({
   task,
   project,
   ordered = false,
+  beside = {},
   compact = false,
   onEdit,
   onJobs,
@@ -134,11 +142,11 @@ export const TaskActions = ({
       reload
     );
   /**
-   * @param {string} to - Where in the list
+   * @param {Record<string, string>} where - Where in the list
    * @returns {Promise<void>} Once it moved
    */
-  const move = to =>
-    change(() => api.post(`/tasks/planned/${task.id}/move`, { to }), reload);
+  const move = where =>
+    change(() => api.post(`/tasks/planned/${task.id}/move`, where), reload);
   /**
    * Shows what the task says and queues its job.
    *
@@ -167,7 +175,7 @@ export const TaskActions = ({
     <${TaskMenu}
       task=${task}
       rights=${rights}
-      entries=${entries({ task, rights, ordered, set, move, take })}
+      entries=${entries({ task, rights, ordered, beside, set, move, take })}
       onEdit=${onEdit}
       onJobs=${onJobs}
     />`;

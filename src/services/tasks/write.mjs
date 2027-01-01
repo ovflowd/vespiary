@@ -11,10 +11,16 @@ import { assignments } from '#store/sql.mjs';
 
 import { ACTIVE_STATES } from '../constants.mjs';
 import { lockProject } from '../queue/rows.mjs';
+import { NEEDS_MAX } from '../task-goal-constants.mjs';
+import { changedColumns, seenBy } from './changed-columns.mjs';
+import { findGoal } from './goal-rows.mjs';
+import { checkedNeeds, isStarted, joinGoal, regroup } from './goal-write.mjs';
 import { findTask } from './rows.mjs';
 import { refresh } from './saved.mjs';
+import { wordsDigest } from './vouch.mjs';
 
 /** @import { Project } from '../types.d.ts' */
+/** @import { StoredGoal } from './goal-rows.mjs' */
 /** @import { PlannedTask, TaskDeps, TaskIssue, TaskWriter } from './types.d.ts' */
 
 /** The open tasks one project can have. */
@@ -26,6 +32,8 @@ const body = z.string().max(20_000);
 const issue = z.string().trim().min(1).max(500);
 const person = z.string().min(1).max(64);
 const revision = z.number().int().min(1);
+const goal = z.string().min(1).max(64);
+const needs = z.array(z.string().min(1).max(64)).max(NEEDS_MAX);
 
 export const taskInput = z.strictObject({
   project: z.string().min(1),
@@ -33,6 +41,8 @@ export const taskInput = z.strictObject({
   body: body.default(''),
   issue: issue.optional(),
   person: person.optional(),
+  goal: goal.optional(),
+  needs: needs.default([]),
 });
 
 export const taskPatch = z
@@ -42,6 +52,8 @@ export const taskPatch = z
     body: body.optional(),
     issue: issue.nullable().optional(),
     person: person.nullable().optional(),
+    goal: goal.nullable().optional(),
+    needs: needs.optional(),
     stage: z.enum(['open', 'done', 'dropped']).optional(),
   })
   .refine(patch => Object.keys(patch).length > 1, 'Nothing to change');
@@ -182,13 +194,22 @@ const nextRank = async ({ store }, project) => {
  * Stores a new task at the end of its project's list.
  *
  * @param {TaskDeps} deps - The store
- * @param {{ project: string, title: string, body: string, person?: string | null, issue: TaskIssue | null, fromIssue?: boolean }} task
+ * @param {{ project: string, title: string, body: string, person?: string | null, issue: TaskIssue | null, fromIssue?: boolean, goal?: string, needs?: string[] }} task
  * - What it says
  * @param {TaskWriter} writer - Who adds it
  * @returns {Promise<PlannedTask>} The stored task
  */
 export const insert = async (deps, task, writer) => {
   const { project, title: name, body: text, person: who, issue: linked } = task;
+  const { goal: goalId = null, needs: wanted = [] } = task;
+  const writers = writer.personId ? [writer.personId] : [];
+  const words = {
+    title: name,
+    body: text,
+    issue: linked,
+    fromIssue: Boolean(task.fromIssue),
+    writers,
+  };
   const id = newId(ID_PREFIX.task);
   const now = deps.clock.now();
 
@@ -196,11 +217,26 @@ export const insert = async (deps, task, writer) => {
     await lockProject(deps, project);
     const rank = await nextRank(deps, project);
     await assertIssueFree(deps, project, linked);
+    let into = null;
+
+    if (goalId) {
+      into = await joinGoal(
+        deps,
+        { id: goalId, projectId: project, title: name },
+        writer
+      );
+    }
+
+    const after = await checkedNeeds(deps, {
+      id: null,
+      goalId,
+      needs: wanted,
+    });
     await deps.store.run(
       `INSERT INTO tasks (id, project_id, title, body, rank, person_id, issue,
          issue_url, writers, created_by, created_at, updated_at, from_issue,
-         startable, state_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         startable, state_at, goal_id, needs, vouched, issue_seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         project,
@@ -210,13 +246,17 @@ export const insert = async (deps, task, writer) => {
         who ?? null,
         linked && toJson(linked),
         linked?.url ?? null,
-        toJson(writer.personId ? [writer.personId] : []),
+        toJson(writers),
         writer.by,
         now,
         now,
         task.fromIssue ? 1 : 0,
         who ? 0 : 1,
         now,
+        goalId,
+        toJson(after),
+        into && isStarted(into) ? wordsDigest(words) : null,
+        seenBy(linked?.url ?? null, into, writer),
       ]
     );
 
@@ -246,6 +286,8 @@ export const add = async (deps, input, writer) => {
       body: data.body,
       person: who,
       issue: linked,
+      goal: data.goal,
+      needs: data.needs,
     },
     writer
   );
@@ -253,15 +295,17 @@ export const add = async (deps, input, writer) => {
 
 /**
  * Whoever may steer work changes every task. Others change and leave out their
- * own until it is started, and whoever a task is assigned to says it is done.
+ * own until it or its goal is started, and whoever a task is assigned to says
+ * it is done.
  *
  * @param {PlannedTask} task - The task
  * @param {Record<string, unknown>} patch - What changes
- * @param {TaskWriter} writer - Who changes it
+ * @param {{ writer: TaskWriter, goal: StoredGoal | null }} context - Who
+ * changes it, and the goal it is in
  * @returns {void}
  * @throws `E_FORBIDDEN`
  */
-const assertMayChange = (task, patch, writer) => {
+const assertMayChange = (task, patch, { writer, goal: into }) => {
   const marksOwnWork =
     task.personId !== null &&
     task.personId === writer.personId &&
@@ -269,6 +313,7 @@ const assertMayChange = (task, patch, writer) => {
     Object.keys(patch).length === 1;
   const ownUnstarted =
     task.createdBy === writer.by &&
+    !isStarted(into) &&
     !task.jobId &&
     task.stage !== 'done' &&
     patch.stage !== 'done';
@@ -301,22 +346,6 @@ const assertMayClose = async ({ store }, task, stage) => {
       'A job still works on this task. Cancel or unlink it first.'
     );
   }
-};
-
-/**
- * @param {PlannedTask & { writers: string[] }} task - The stored task
- * @param {boolean} wrote - Whether their words are now in it
- * @param {TaskWriter} writer - Who changes it
- * @returns {string} Everybody whose words it has, as stored
- */
-const writersAfter = (task, wrote, writer) => {
-  const writers = new Set(task.writers);
-
-  if (wrote && writer.personId) {
-    writers.add(writer.personId);
-  }
-
-  return toJson([...writers]);
 };
 
 /**
@@ -358,8 +387,8 @@ const unlinkToReopen = async ({ store }, id, stage, writer) => {
  * @param {TaskDeps} deps - The transaction, with the project locked
  * @param {PlannedTask} task - The stored task
  * @param {PlannedTask['stage'] | undefined} stage - Where it goes
- * @returns {Promise<{ job_id: null, rank: number } | null>} What opening it
- * again sets besides the stage
+ * @returns {Promise<{ job_id: null, rank: number, tries: number } | null>} What
+ * opening it again sets besides the stage
  * @throws `E_CONFLICT` when the project has its most open tasks
  */
 const startOver = async (deps, task, stage) => {
@@ -369,47 +398,7 @@ const startOver = async (deps, task, stage) => {
 
   const rank = await nextRank(deps, task.projectId);
 
-  return { job_id: null, rank };
-};
-
-/**
- * @param {PlannedTask['stage']} stage - Where it goes
- * @param {TaskWriter} writer - Who sends it there
- * @returns {Record<string, string | null>} The columns to set
- */
-const stageColumns = (stage, writer) => ({
-  stage,
-  done_by: stage === 'done' ? writer.by : null,
-});
-
-/**
- * @param {PlannedTask & { writers: string[] }} task - The stored task
- * @param {{ title?: string, body?: string, person?: string | null, stage?: PlannedTask['stage'] }} patch
- * - What changes
- * @param {{ linked: TaskIssue | null | undefined, writer: TaskWriter }} context
- * - The new issue, if it changes, and who changes it
- * @returns {Record<string, string | null>} The columns to set
- */
-const changedColumns = (task, patch, { linked, writer }) => {
-  const { title: name, body: text, person: who, stage } = patch;
-  // Saving a form that changed no words makes nobody a writer of them.
-  const wrote = [
-    [name, task.title],
-    [text, task.body],
-    [linked && linked.url, task.issue?.url ?? null],
-  ].some(([next, known]) => next !== undefined && next !== known);
-
-  return {
-    ...(name !== undefined && { title: name }),
-    ...(text !== undefined && { body: text }),
-    ...(who !== undefined && { person_id: who }),
-    ...(linked !== undefined && {
-      issue: linked && toJson(linked),
-      issue_url: linked?.url ?? null,
-    }),
-    ...(stage && stageColumns(stage, writer)),
-    writers: writersAfter(task, wrote, writer),
-  };
+  return { job_id: null, rank, tries: 0 };
 };
 
 /**
@@ -446,7 +435,13 @@ export const update = async (deps, { id, input }, writer) => {
     await lockProject(deps, project.id);
     const task = await findTask(deps, id, { lock: true });
     assertFresh(task, seen);
-    assertMayChange(task, resolved, writer);
+    let from = null;
+
+    if (task.goalId) {
+      from = await findGoal(deps, task.goalId);
+    }
+
+    assertMayChange(task, resolved, { writer, goal: from });
     assertKeepsIssue(task, linked);
 
     if (patch.stage) {
@@ -458,8 +453,16 @@ export const update = async (deps, { id, input }, writer) => {
     }
 
     const again = await startOver(deps, task, patch.stage);
+    const { into, needs: after } = await regroup(deps, task, {
+      patch: resolved,
+      writer,
+    });
     const { set, params } = assignments({
-      ...changedColumns(task, resolved, { linked, writer }),
+      ...changedColumns(
+        task,
+        { ...resolved, ...(after && { needs: after }) },
+        { linked, writer, into }
+      ),
       ...again,
     });
     await deps.store.run(

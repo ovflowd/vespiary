@@ -1,8 +1,9 @@
 # Tasks
 
-Write down what you want done, and let Vespiary work on one task when you are ready. Tasks are on the
-[Tasks page](dashboard.md#tasks), under **Planned**, and on the command line. You can also
-[add open issues as tasks](#tasks-from-issues) and [link jobs you already have](#jobs-of-a-task).
+Write down what you want done, and let Vespiary work on a task when you are ready, or on a
+[goal](#goals) of several, one after another. Tasks are on the [Tasks page](dashboard.md#tasks), under
+**Planned**, and on the command line. You can also [add open issues as tasks](#tasks-from-issues) and
+[link jobs you already have](#jobs-of-a-task).
 
 ```sh
 vespiary tasks add 'Add a sitemap' --project web --text 'Search engines should find every page.'
@@ -12,7 +13,8 @@ vespiary tasks start <id>
 
 A task has a project and a title, and optionally a text, an issue of the project and a person who
 does it. Vespiary does not start a task that a person does. Open tasks have an order per project,
-which you can change. A task opened again goes to its end. Nothing starts by itself.
+which you can change. A task opened again goes to its end. Nothing starts until somebody starts the
+task or its goal.
 
 ## States
 
@@ -102,6 +104,78 @@ A task added from an issue keeps that issue. Leave the task out if you do not wa
 
 An issue you only attach to a task you wrote gives the job your words, and the issue's title as
 untrusted data. Where that issue is outside, its work is held in the same way.
+
+## Goals
+
+A goal is a group of tasks of one project, such as "Website for the bakery". **New goal** writes
+one. Add tasks to it from its menu, or choose the goal in a task's dialog, where **Waits for** names
+the tasks of the goal that have to be done first. The Tasks page shows each goal with how far it is,
+such as "3 of 7 done", its tasks in order, and under them the tasks of no goal. The **Goal** filter
+narrows the table and the board to one goal, and a [board of your own](#boards-of-your-own) can be
+narrowed to one too.
+
+```sh
+vespiary tasks goals add 'Website for the bakery' --project web --text 'Four pages.'
+vespiary tasks add 'Set up the project' --project web --goal <goal>
+vespiary tasks add 'Home page' --project web --goal <goal> --waits-for <task>
+vespiary tasks goals show <goal>
+vespiary tasks goals start <goal>
+```
+
+### Starting a goal
+
+**Start** shows the goal and every open task with its text, linked issue, and what each waits for.
+You vouch for all of it, and if any of it changed meanwhile, nothing starts. Starting takes what
+[starting a task](#starting-a-task) takes, and a goal needs work to be able to land.
+
+Vespiary then works through the goal:
+
+- It starts a task once every task it waits for is done. For work that writes, done means it
+  **landed**, not only that a job succeeded, so the next job starts from code that has it. Vespiary
+  notices a landing within about a minute.
+- Tasks that wait for nothing can run side by side. Vespiary starts them in their order, and starts
+  the next only once no started task of the project still waits for a place in the queue. Set
+  **Waits for** where two tasks change the same files.
+- Each job is told the task, the goal, the titles of the other tasks with the note not to do them,
+  and what the jobs of the tasks it waited for reported, marked as untrusted data.
+- Its jobs have priority -1, so a job queued by hand goes first.
+- A task is started twice at most. After a failed job Vespiary tries once more by itself, and counts
+  your own Starts, reruns and [linked jobs](#jobs-of-a-task) too. A cancelled job is not tried
+  again. A task that failed says why, and waits for you. Vespiary queues nothing beside a linked
+  job that runs or whose work has yet to land.
+- A job may comment on the [linked issue](#tasks-from-issues) of its task, or close it, only when an
+  owner started the goal and either saw the link at **Start** or linked it themselves since. A link
+  that somebody else adds or changes later counts after the owner pauses and resumes the goal.
+- A task still waits for another one that was taken out of the goal. Its dialog lists that one under
+  **Waits for**, where you can uncheck it.
+- It pauses after 3 tasks in a row failed, and starts at most 100 tasks of a project a day (UTC).
+- The goal is done once every task is done or left out. A task added to a done goal, or opened
+  again, makes it wait for another **Start**.
+
+Vespiary never starts a task that a person does, or a
+[task added from an issue](#tasks-from-issues): the goal says so, and you start that one yourself.
+It also leaves a task whose title, text or issue changed without somebody who may steer vouching
+for it, such as through an older member of a cluster. Who may steer and opens a task again in a
+started goal vouches for it as it is.
+
+**Pause** stops it from starting more tasks. Jobs at work go on. **Resume** shows the goal again, as
+it now is, and asks. Vespiary also pauses a goal, and says why, when whoever started it may no longer
+steer work and change the queue there, when the token they used ends, or when nothing would land the
+work any more. The state is kept in the database, so a restart carries on where it was.
+
+### Rules of a goal
+
+- A goal has at most 30 tasks over its whole life. Leaving one out or taking it out of the goal
+  makes no room. A title counts once per goal.
+- A project has at most 100 goals that are not done.
+- Once a goal is started, also while it is paused, changing, adding, moving or leaving out its tasks
+  takes the permission to steer, also for your own. Marking a task assigned to you as done does not.
+- Deleting a goal deletes no task: they stay, in no goal.
+- Everybody who can read the project can read its goals. An orchestrator reads them without their
+  titles and texts, and cannot write or start one.
+
+Goals live on the primary. In a cluster they are there, and worked through, once the members that
+serve the dashboard and keep the store run this version.
 
 ## Table and board
 
@@ -205,6 +279,9 @@ Whoever starts a task vouches for its text, which somebody else may have written
 meanwhile, nothing starts and you see the new text. Characters that nobody would see are written
 out, as `\u202e`.
 
+**Start** names the issue linked to the task. The job of an owner's Start may comment on it and
+close it, as the project is set up.
+
 For a task added from an issue, **Start** also shows the issue's title and text, marked as
 untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
 they can change after you start it. Where the Git host does not give them, Start says so. It
@@ -236,9 +313,12 @@ landing](merge-queue.md), the task shows **Needs you** until somebody approves.
 
 | Action                                      | Permission in the project  |
 | ------------------------------------------- | -------------------------- |
-| Read tasks                                  | Read                       |
-| Add a task                                  | Post requests              |
+| Read tasks and goals                        | Read                       |
+| Add a task or a goal                        | Post requests              |
 | Change or leave out your own unstarted task | Post requests              |
+| Change or delete your own unstarted goal    | Post requests              |
+| Change or delete any goal, pause one        | Steer                      |
+| Start or resume a goal                      | Steer and change the queue |
 | Mark a task assigned to you as done         | Post requests              |
 | List open issues and add one as a task      | Post requests              |
 | Change, order, assign, close or reopen any  | Steer                      |

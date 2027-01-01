@@ -368,6 +368,14 @@ Work somebody wrote down: a list per project, in order, that a person starts one
 | `POST /tasks/boards/:id/tasks`              | may request | Add a task to a board                       |
 | `DELETE /tasks/boards/:id/tasks/:taskId`    | may request | Take a task off a board                     |
 | `POST /tasks/boards/:id/tasks/:taskId/move` | may request | Put a card in a column                      |
+| `GET /tasks/goals`                          | read        | List the goals                              |
+| `GET /tasks/goals/:id`                      | read        | Read one goal with its tasks                |
+| `POST /tasks/goals`                         | may request | Write a goal down                           |
+| `PATCH /tasks/goals/:id`                    | may request | Change the words of a goal                  |
+| `DELETE /tasks/goals/:id`                   | may request | Delete a goal                               |
+| `GET /tasks/goals/:id/start`                | admin       | Read what starting a goal agrees to         |
+| `POST /tasks/goals/:id/start`               | admin       | Start or resume a goal                      |
+| `POST /tasks/goals/:id/pause`               | admin       | Pause a goal                                |
 
 ### Requests
 

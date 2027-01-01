@@ -1,7 +1,7 @@
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
 import { html } from '../../lib/html.mjs';
-import { setQuery } from '../../lib/router.mjs';
+import { location, setQuery } from '../../lib/router.mjs';
 import { SHOWN, SORTS } from './states.mjs';
 import { plannedView, saveView } from './use-planned.mjs';
 
@@ -45,12 +45,27 @@ const change = (name, options) => value =>
 /**
  * What narrows and sorts the written tasks, beside project and search.
  *
+ * @param {any[]} [goals] - The goals, once one was made
  * @returns {Markup} The fields
  */
-export const plannedFields = () => {
+export const plannedFields = (goals = []) => {
   const { board, show, sort } = plannedView();
+  const goal = location.value.query.get('goal') ?? '';
 
   return html`${
+      (goals.length > 0 || goal) &&
+      html`<${SelectField}
+        label="Goal"
+        value=${goal}
+        onChange=${(/** @type {string} */ value) => setQuery({ goal: value || null, page: null })}
+        options=${[
+          { value: '', label: 'All goals' },
+          { value: 'none', label: 'No goal' },
+          ...goals.map(item => ({ value: item.id, label: item.title })),
+        ]}
+      />`
+    }
+    ${
       !board &&
       html`<${SelectField}
         label="Show"

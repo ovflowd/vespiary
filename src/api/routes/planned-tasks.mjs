@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { TASKS_SHOWN, TASK_SORTS } from '#services/constants.mjs';
 import { seesProject } from '#services/read-scope.mjs';
+import { FAILED } from '#services/tasks/standing.mjs';
 import {
   taskInput,
   taskMove,
@@ -29,6 +30,7 @@ import { enqueueActor } from './queue-links.mjs';
 
 export const plannedTasksQuery = z.strictObject({
   project: z.string().min(1).optional(),
+  goal: z.string().min(1).max(64).optional(),
   q: jobSearchQuery,
   state: z.enum(TASKS_SHOWN).optional(),
   sort: z.enum(TASK_SORTS).optional(),
@@ -78,6 +80,7 @@ export const writerOf = (auth, project) => ({
   by: auth.personId ? `person:${auth.personId}` : auth.actor,
   personId: auth.personId ?? null,
   steer: holds(auth, project, 'steer'),
+  delivers: auth.role === 'admin',
 });
 
 /**
@@ -119,7 +122,7 @@ export const shown = async (ctx, id) => {
  * @param {Record<string, any>} task - A task
  * @returns {Record<string, any>} It, without its words for an orchestrator
  */
-const withheld = ({ role }, task) => {
+export const withheld = ({ role }, task) => {
   if (role !== 'orchestrator') {
     return task;
   }
@@ -130,7 +133,10 @@ const withheld = ({ role }, task) => {
     title: '',
   }));
 
-  return { ...task, title: '', body: '', ...(jobs && { jobs }) };
+  // What a job said went wrong can quote what it was told.
+  const reason = task.reason?.startsWith(FAILED) ? `${FAILED}.` : task.reason;
+
+  return { ...task, title: '', body: '', reason, ...(jobs && { jobs }) };
 };
 
 /**

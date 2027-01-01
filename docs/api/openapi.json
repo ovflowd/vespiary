@@ -5469,7 +5469,7 @@
           "Tasks"
         ],
         "summary": "List the tasks written down",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe open tasks by project, in their order, then those done or left out, the latest first. `state` says how far each is, worked out from its jobs: `todo`, `queued`, `running`, `review`, `landing`, `needs-you`, `done` or `left-out`; `reason` says why one needs you, and `workId` is the job the state comes from. `startable` is true when nothing about the task itself keeps it from being started. `goal` narrows to the tasks of one goal, or with `none` to those of no goal. `goalId` is the goal of a task, and `needs` the tasks it waits for. `open`, `done` and `leftOut` count the tasks under the filters, and `total` those that match `state` too. The `state` parameter narrows to `open`, `todo`, `active` (queued, running, in review or landing), `needs-you`, `done` or `left-out`. `sort` is `order`, the default, `updated` or `title`. `view=board` gives the first `limit` tasks of `todo`, `active` and `needs-you` each, without their texts, and `columns` counts them. A task whose work just landed stays in `active`, with the state `done`, until it is marked done, within a minute. `job` gives the task a job counts for. `q` looks in titles and texts. `fromIssue` marks a task added from an issue. An orchestrator gets no titles or texts, and cannot search or sort by them.",
         "parameters": [
           {
             "name": "project",
@@ -5478,6 +5478,16 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "goal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             }
           },
           {
@@ -5588,7 +5598,7 @@
           "Tasks"
         ],
         "summary": "Write a task down",
-        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nIt goes to the end of its project's list, and nothing runs until somebody starts it. `issue` takes a number such as `#12` or the address of an issue of the project, and a project has each issue once. `person` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nIt goes to the end of its project's list, and nothing runs until somebody starts it, or its goal. `goal` puts it in a goal of the project, and `needs` names up to 10 tasks of that goal it waits for. A started goal takes the right to steer work. `issue` takes a number such as `#12` or the address of an issue of the project, and a project has each issue once. `person` names who does it, which takes the right to steer work; Vespiary never starts such a task. Writing takes the right to post requests in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5619,6 +5629,21 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "needs": {
+                    "default": [],
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
                   }
                 },
                 "required": [
@@ -5697,7 +5722,7 @@
           "Tasks"
         ],
         "summary": "Change a task, or close or reopen it",
-        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a task that changed since is a 409. `stage` marks it `done`, leaves it out as `dropped`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. Whoever may steer work changes every task; whoever added one changes and leaves it out until it is started; whoever it is assigned to marks it done.",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a task that changed since is a 409. `stage` marks it `done`, leaves it out as `dropped`, or opens it again, which lets it be started again. A task with a job still at work cannot be closed. `goal` moves it to another goal, or with null out of its goal, which drops what it waited for; `needs` sets that. In a started goal every change takes the right to steer work, other than marking a task of your own done. Whoever may steer work changes every task; whoever added one changes and leaves it out until it or its goal is started; whoever it is assigned to marks it done.",
         "parameters": [
           {
             "name": "id",
@@ -5754,6 +5779,27 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "needs": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
                   },
                   "stage": {
                     "type": "string",
@@ -5869,7 +5915,7 @@
           "Tasks"
         ],
         "summary": "Read what Start would queue",
-        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe task's `revision`, `title` and `body` for whoever is about to start it, who vouches for them. For a task added from an issue, `issue` names it and `written` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe task's `revision`, `title` and `body` for whoever is about to start it, who vouches for them. For a task added from an issue, `issue` names it and `written` has the title and text a job would get, which anybody may have written, or null when the Git host does not give them. For another task with a linked issue, `linked` names it: a job an owner starts may comment on it and close it. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
         "parameters": [
           {
             "name": "id",
@@ -5906,7 +5952,7 @@
           "Tasks"
         ],
         "summary": "Start a task",
-        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nQueues one job with the task's text, so a second start is a 409. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nQueues one job with the task's text, so a second start is a 409, as is a start of a task that waits for another one. It takes the right to steer work and to change the queue in the project. The job counts as asked for by whoever starts it and by everybody who wrote the task: the orchestrator approves its landing only when each of them may. A project where nothing would land the work answers 409 with what to turn on.",
         "parameters": [
           {
             "name": "id",
@@ -6328,6 +6374,11 @@
                       "q": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "goal": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
                       }
                     },
                     "additionalProperties": false
@@ -6524,6 +6575,11 @@
                       "q": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "goal": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
                       }
                     },
                     "additionalProperties": false
@@ -6994,6 +7050,421 @@
           "admin"
         ],
         "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals": {
+      "get": {
+        "operationId": "listTaskGoals",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List the goals",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA page of the goals that are not done, running ones first, or with `state=done` those done. Each has its `stage`: `draft` until somebody starts it, `open` while Vespiary works through it, `paused` or `done`, and a `reason` when it is paused or nothing of it starts. `total` counts its tasks without those left out, then `done`, `running`, `needsYou` and `leftOut`. `grouped` counts the tasks of all goals by stage, and `finished` the goals done. An orchestrator gets no titles, texts or reasons.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "addTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Write a goal down",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nA goal groups tasks of one project, and nothing runs until somebody starts it. Tasks are added with `goal` on the task. Its `body` is told to each job of the goal. It takes the right to post requests in the project, which has at most 100 goals that are not done.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "project",
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals/{id}": {
+      "get": {
+        "operationId": "getTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read one goal with its tasks",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe goal and its `tasks` in their order, each with `waits`, which says why Vespiary does not start it yet, if something besides its state does. `elsewhere` has the tasks they wait for that have left the goal.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "patch": {
+        "operationId": "updateTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Change the words of a goal",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`revision` is the one you read: a goal that changed since is a 409. Whoever may steer work changes every goal, others their own until it is started.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      },
+      "delete": {
+        "operationId": "removeTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Delete a goal",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nDeletes no task: its tasks stay, in no goal, and jobs at work go on. Whoever may steer work deletes every goal, others their own until it is started.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals/{id}/start": {
+      "get": {
+        "operationId": "previewTaskGoalStart",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Read what starting a goal agrees to",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nThe goal's words and its open tasks with theirs, in order, each with its linked `issue`, the titles it waits for in `after` and a `note` when Vespiary will not start it. `refusal` says why it cannot be started, and `plan` stands for all that is shown. Characters nobody would see are written out as `\\uXXXX`. It takes what Start takes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "startTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Start or resume a goal",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`plan` is the one you read: anything that changed since is a 409. It takes the right to steer work and to change the queue in the project. Vespiary then starts the open tasks in their order, one job each, as the caller, whose rights it checks again before each one. A task starts once the tasks it needs are done, which for work that writes means landed, and no other started task of the project still waits for a place in the queue. Tasks added from issues or assigned to a person are never started this way. A task whose job failed is started once more, and Vespiary starts at most 100 tasks of a project a day. A job counts as asked for by the caller and by everybody whose words it is told. It may comment on and close a linked issue only when the caller is an owner and saw that link when they started the goal, or linked it themselves since.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "plan"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/tasks/goals/{id}/pause": {
+      "post": {
+        "operationId": "pauseTaskGoal",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Pause a goal",
+        "description": "A person who may `steer` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\nNothing more of it starts until it is started again. Jobs at work go on. It takes the right to steer work in the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
         "x-vespiary-projects": "scoped"
       }
     },

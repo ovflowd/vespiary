@@ -8,7 +8,7 @@ import { inProjects, sqlList, textSearch, whereClause } from '#store/sql.mjs';
 
 import { BOARD_STATES } from '../constants.mjs';
 import { findBoard } from './boards.mjs';
-import { ORDERS, findTask, headsOf, toTask } from './rows.mjs';
+import { ORDERS, findTask, goalCondition, headsOf, toTask } from './rows.mjs';
 import { listed } from './views.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -204,6 +204,7 @@ const conditionsOf = (board, { scope, personId, blind }, query) => {
           board.id,
         ],
     personCondition(filter.person, personId),
+    goalCondition(filter.goal),
     textSearch(texts, blind ? undefined : filter.q),
     textSearch(texts, blind ? undefined : query.q),
     stagesOf(board.columns),

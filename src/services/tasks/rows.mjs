@@ -27,6 +27,8 @@ export const toTask = row => ({
   issue: fromJson(row.issue, null),
   jobId: row.job_id === null ? null : String(row.job_id),
   fromIssue: Boolean(row.from_issue),
+  goalId: row.goal_id === null ? null : String(row.goal_id),
+  needs: fromJson(row.needs, []),
   createdBy: String(row.created_by),
   doneBy: row.done_by === null ? null : String(row.done_by),
   createdAt: Number(row.created_at),
@@ -66,12 +68,25 @@ export const ORDERS = {
 };
 
 /**
+ * @param {string | undefined} goal - A goal, or `none` for the tasks of none
+ * @returns {SqlCondition} The tasks that keeps
+ */
+export const goalCondition = goal => {
+  if (!goal) {
+    return null;
+  }
+
+  return goal === 'none' ? ['goal_id IS NULL'] : ['goal_id = ?', goal];
+};
+
+/**
  * @param {TaskQuery} query - Readable projects and filters
  * @returns {SqlCondition[]} The tasks they keep
  */
-const filtersOf = ({ scope, project, q }) => [
+const filtersOf = ({ scope, project, goal, q }) => [
   inProjects('project_id', scope),
   project ? ['project_id = ?', project] : null,
+  goalCondition(goal),
   textSearch(['title', 'body'], q),
 ];
 

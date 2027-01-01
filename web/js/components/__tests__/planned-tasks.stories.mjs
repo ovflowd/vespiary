@@ -173,6 +173,7 @@ const preview = ({ revision, startable, title, body, fromIssue, issue }) =>
       title,
       body,
       issue: fromIssue ? issue : null,
+      linked: fromIssue ? null : issue,
       written: fromIssue ? daemon.written : null,
     },
   });
@@ -282,6 +283,16 @@ const open =
           total: 0,
           offset: 0,
           counts: { 'in-progress': 0, 'needs-attention': 0, finished: 0 },
+        });
+      }
+
+      if (url.pathname.endsWith('/tasks/goals')) {
+        return Response.json({
+          goals: [],
+          total: 0,
+          offset: 0,
+          finished: 0,
+          grouped: { open: 0, done: 0, leftOut: 0 },
         });
       }
 
@@ -415,6 +426,10 @@ export const Start = {
     await expect(dialog).toHaveTextContent(TASKS[0].title);
     await expect(dialog).toHaveTextContent('you vouch for this text');
     await expect(dialog).not.toHaveTextContent('untrusted');
+    await expect(
+      within(dialog).getByRole('link', { name: `Issue #${TASKS[0].issue.key}` })
+    ).toBeVisible();
+    await expect(dialog).toHaveTextContent('may comment on it and close it');
     await expect(daemon.sent).toEqual([]);
     await answerWith(dialog, 'Start');
     await expectStarted([1]);

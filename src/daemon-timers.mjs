@@ -21,6 +21,9 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 const SETTLE_LEASE = 'settle-tasks';
 const SETTLE_LEASE_MS = 30_000;
 
+/** One of its own too: a member from before goals starts none. */
+const GOALS_LEASE = 'advance-goals';
+
 /**
  * Saves how far tasks are, and marks those done whose work landed while the jobs
  * that say so are still there. Most turns look only at the tasks whose jobs
@@ -63,6 +66,26 @@ export const createSettleTurn = ({ services, nodeId, clock }, intervals) => {
 };
 
 /**
+ * Starts the next tasks of running goals. One node has the turns; if two had,
+ * each task would still get one job.
+ *
+ * @param {Pick<ModuleContext, 'services' | 'nodeId'>} ctx - The services and
+ * this node
+ * @returns {Promise<void>} Once the turn is over, or at once without the lease
+ */
+export const goalTurn = async ({ services, nodeId }) => {
+  const { acquired } = await services.leases.acquire(
+    GOALS_LEASE,
+    nodeId,
+    SETTLE_LEASE_MS
+  );
+
+  if (acquired) {
+    await services.tasks.advanceGoals();
+  }
+};
+
+/**
  * Starts the tasks of a node that keeps the store: a satellite does not.
  *
  * @param {ModuleContext} ctx - The module context
@@ -78,6 +101,7 @@ const startPrimaryTimers = (ctx, intervals, periodic) => {
     intervals.settleTasksMs,
     createSettleTurn(ctx, intervals)
   );
+  periodic('task-goals', intervals.settleTasksMs, () => goalTurn(ctx));
   periodic('landing-waits', intervals.landingWaitsMs, async () => {
     if (!ctx.isLeader()) {
       return;

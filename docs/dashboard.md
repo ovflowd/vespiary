@@ -313,6 +313,9 @@ Switch between [**Table** and **Board**](tasks.md#table-and-board), which the br
 filter by project, search titles and texts, and sort. A job's page names its task. **New board**
 makes [a board of your own](tasks.md#boards-of-your-own), shown as a tab beside **All tasks**.
 
+**New goal** groups tasks. Each [goal](tasks.md#goals) has a card above the table with how far it
+is, **Start**, **Pause** or **Resume**, and its tasks in order when unfolded.
+
 The other tabs, **In progress**, **Needs attention**, **Finished** and **All**, show the [issues
 that at least one job was given](issues.md#tasks), each with a count. A row has the issue's number
 and whether it is open, a job and where it stands, the project and the last activity. The job is the

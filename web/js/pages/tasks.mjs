@@ -1,8 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 
 import { loopStatus } from '../components/autopilot.mjs';
-import { ActionButton } from '../components/buttons/action-button.mjs';
-import { Icon } from '../components/icons.mjs';
 import { safeHref } from '../components/markdown/urls.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { SkeletonText } from '../components/skeleton.mjs';
@@ -14,28 +12,20 @@ import { Badge } from '../components/ui/badge.mjs';
 import { Card } from '../components/ui/card.mjs';
 import { DataTable } from '../components/ui/data-table.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
-import { PageHeader } from '../components/ui/page-header.mjs';
 import { Time } from '../components/ui/time.mjs';
 import { api } from '../lib/api.mjs';
 import { plural, sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { deniedReason } from '../lib/rights.mjs';
-import { href, jobPath, location, navigate } from '../lib/router.mjs';
+import { href, jobPath, location } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { MAX_SEARCH } from './queue/query.mjs';
-import { issuesOnto } from './tasks/board-add.mjs';
-import {
-  BoardDialogs,
-  ViewRow,
-  WithBoards,
-  projectsOf,
-  useWritten,
-} from './tasks/boards.mjs';
+import { ViewRow, WithBoards, useWritten } from './tasks/boards.mjs';
 import { LeftOut, NoTasks } from './tasks/empty.mjs';
 import { TaskFilterBar, filterBy } from './tasks/filter-bar.mjs';
-import { IssueDialog } from './tasks/issue-dialog.mjs';
+import { TasksHeader, WrittenDialogs } from './tasks/header.mjs';
 import { ViewSwitch } from './tasks/planned-filters.mjs';
 import { PlannedTasks } from './tasks/planned.mjs';
+import { groupsShown } from './tasks/use-planned.mjs';
 import { taskKey, useTasks } from './tasks/use-tasks.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -74,6 +64,7 @@ const readFilters = () => {
     state: TABS.find(tab => tab.id === state)?.id ?? 'planned',
     project: query.get('project') ?? '',
     q: (query.get('q') ?? '').trim().slice(0, MAX_SEARCH),
+    goal: query.get('goal') ?? '',
   };
 };
 
@@ -212,22 +203,6 @@ const TaskRow = ({ task, project, mixed }) => {
 };
 
 /**
- * Opens the queue form, on the Queue page, which needs a project.
- *
- * @param {{ projects: any[] }} props - The projects
- * @returns {Markup} The button
- */
-const QueueJob = ({ projects }) =>
-  html`<${ActionButton}
-    class="primary"
-    disabled=${!projects.some(project => !deniedReason('queue', project))}
-    denied=${deniedReason('queue')}
-    onClick=${() => navigate('/queue?enqueue=1')}
-  >
-    <${Icon} name="plus" />Queue job
-  <//>`;
-
-/**
  * The tasks of a tab, or why there are none.
  *
  * @param
@@ -277,96 +252,14 @@ const TaskTable = ({ filters, tasks, projects }) => {
 };
 
 /**
- * What the tab shown adds: tasks, or a job for an issue.
- *
- * @param {{ planned: boolean, projects: any[], onAdd: () => void, onImport: () => void }}
- * props - The tab, the projects, and how to add a task or some from issues
- * @returns {Markup} The buttons
- */
-const AddButtons = ({ planned, projects, onAdd, onImport }) => {
-  if (!planned) {
-    return html`<${QueueJob} projects=${projects} />`;
-  }
-
-  const denied = !projects.some(project => !deniedReason('request', project));
-
-  return html`<${ActionButton}
-      opensDialog=${true}
-      disabled=${denied}
-      denied=${deniedReason('request')}
-      onClick=${onImport}
-    >
-      From issues
-    <//>
-    <${ActionButton}
-      class="primary"
-      opensDialog=${true}
-      disabled=${denied}
-      denied=${deniedReason('request')}
-      onClick=${onAdd}
-    >
-      <${Icon} name="plus" />Add task
-    <//>`;
-};
-
-/**
- * The title of the page and what the tab shown adds, with the dialog of the
- * open issues.
- *
- * @param {{ written: boolean, projects: any[], chosen: string, board: any, onAdd: () => void, onImported: () => unknown }}
- * props - Whether the written tasks show, the projects, the one the list
- * shows, the board shown, how to add a task, and what follows adding some from
- * issues
- * @returns {Markup} The header
- */
-const TasksHeader = ({
-  written,
-  projects,
-  chosen,
-  board,
-  onAdd,
-  onImported,
-}) => {
-  const [importing, setImporting] = useState(false);
-  /** Closes the dialog and reads what it added. */
-  const close = () => {
-    setImporting(false);
-    void onImported();
-  };
-
-  // On a board filled by hand, what is added goes on it.
-  const onto = board?.membership === 'added' && board.editable ? board : null;
-
-  return html`<${PageHeader}
-      title="Tasks"
-      description="What you want done, and the issues that jobs work on."
-    >
-      <${AddButtons}
-        planned=${written}
-        projects=${projects}
-        onAdd=${onAdd}
-        onImport=${() => setImporting(true)}
-      />
-    <//>
-    ${
-      importing &&
-      html`<${IssueDialog}
-        projects=${projectsOf(onto, projects)}
-        chosen=${chosen}
-        ...${onto && issuesOnto(onto)}
-        onClose=${close}
-      />`
-    }`;
-};
-
-/**
  * The counts of the tabs, kept while another tab loads, or the tabs would jump.
  *
  * @param {any} tasks - The page of the issues' tab
  * @param {any} planned - The page of the written tasks
+ * @param {number} grouped - The open tasks of goals, which that page leaves out
  * @returns {Record<string, number>} How many each tab has
  */
-const useTabCounts = (tasks, planned) => {
+const useTabCounts = (tasks, planned, grouped) => {
   const counts = useRef(/** @type {Record<string, number>} */ ({}));
 
   if (tasks) {
@@ -376,10 +269,65 @@ const useTabCounts = (tasks, planned) => {
   }
 
   if (planned) {
-    counts.current = { ...counts.current, planned: planned.open };
+    counts.current = { ...counts.current, planned: planned.open + grouped };
   }
 
   return counts.current;
+};
+
+/**
+ * @param {ReturnType<typeof useWritten>} written - The written tasks
+ * @param {TaskFilters} filters - The tab and the filters
+ * @returns {number} How many open tasks of goals the list of the written ones
+ * leaves out
+ */
+const groupedOpen = (written, filters) =>
+  groupsShown(filters) ? (written.goals.data?.grouped.open ?? 0) : 0;
+
+/**
+ * The filters and the list of the tab shown.
+ *
+ * @param {{ written: ReturnType<typeof useWritten>, tasks: ReturnType<typeof useTasks> | null, projects?: any[], adding: any, setAdding: (adding: any) => void }}
+ * props - The written tasks and boards, the tasks of issues when their tab
+ * shows, the projects once loaded, and what the add dialog is open for
+ * @returns {Markup} The content of the tab
+ */
+const TabContent = ({ written, tasks, projects, adding, setAdding }) => {
+  const filters = written.filters;
+  const shown = tasks ?? written.page;
+  const listed = html`${
+      !tasks && html`<${ViewRow} written=${written}><${ViewSwitch} /><//>`
+    }
+    ${shown.anchor}<${TaskFilterBar}
+      filters=${filters}
+      projects=${projects ?? []}
+      board=${written.board}
+      goals=${written.goals.data?.goals}
+    />
+    <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
+    ${
+      tasks
+        ? html`<${TaskTable}
+              filters=${filters}
+              tasks=${tasks}
+              projects=${projects}
+            />
+            <${LeftOut} data=${tasks.data} />`
+        : html`<${ErrorNotice}
+              error=${written.error}
+              retry=${written.reloadBoards}
+            />
+            <${PlannedTasks}
+              filters=${filters}
+              written=${written}
+              projects=${projects}
+              adding=${adding}
+              onAdded=${() => setAdding(false)}
+              onAddTask=${setAdding}
+            />`
+    }`;
+
+  return tasks ? listed : html`<${WithBoards} written=${written}>${listed}<//>`;
 };
 
 /**
@@ -392,51 +340,26 @@ export const TasksPage = () => {
   const asked = readFilters();
   const isWritten = asked.state === 'planned';
   const tasks = useTasks(asked);
-  const [adding, setAdding] = useState(false);
+  // A goal, when the new task is to go into it.
+  const [adding, setAdding] = useState(/** @type {any} */ (false));
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   const written = useWritten(asked, projects.data?.projects);
   // A board may leave the project filter of the address out.
   const filters = written.filters;
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
-  const counts = useTabCounts(tasks.data, written.planned.data);
-  const shown = isWritten ? written.page : tasks;
-  const listed = html`${
-      isWritten && html`<${ViewRow} written=${written}><${ViewSwitch} /><//>`
-    }
-    ${shown.anchor}<${TaskFilterBar}
-      filters=${filters}
-      projects=${projectList}
-      board=${written.board}
-    />
-    <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
-    ${
-      isWritten
-        ? html`<${ErrorNotice}
-              error=${written.error}
-              retry=${written.reloadBoards}
-            />
-            <${PlannedTasks}
-              filters=${filters}
-              written=${written}
-              projects=${projects.data?.projects}
-              adding=${adding}
-              onAdded=${() => setAdding(false)}
-            />`
-        : html`<${TaskTable}
-              filters=${filters}
-              tasks=${tasks}
-              projects=${projects.data?.projects}
-            />
-            <${LeftOut} data=${tasks.data} />`
-    }`;
-
+  const counts = useTabCounts(
+    tasks.data,
+    written.planned.data,
+    groupedOpen(written, filters)
+  );
   return html`<${TasksHeader}
       written=${isWritten}
       projects=${projectList}
       chosen=${filters.project}
       board=${written.board}
       onAdd=${() => setAdding(true)}
+      onGoal=${() => written.setGoalDialog({})}
       onImported=${written.reload}
     />
     <${TabBar}
@@ -446,7 +369,20 @@ export const TasksPage = () => {
       tabs=${TABS.map(tab => ({ ...tab, count: counts[tab.id] }))}
     />
     <${TabPanel} id=${filters.state} class="stack">
-      ${isWritten ? html`<${WithBoards} written=${written}>${listed}<//>` : listed}
+      <${TabContent}
+        written=${written}
+        tasks=${isWritten ? null : tasks}
+        projects=${projects.data?.projects}
+        adding=${adding}
+        setAdding=${setAdding}
+      />
     <//>
-    ${isWritten && html`<${BoardDialogs} written=${written} projects=${projectList} />`}`;
+    ${
+      isWritten &&
+      html`<${WrittenDialogs}
+        written=${written}
+        projects=${projectList}
+        chosen=${filters.project}
+      />`
+    }`;
 };

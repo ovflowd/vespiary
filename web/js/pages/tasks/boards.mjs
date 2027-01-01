@@ -28,6 +28,7 @@ import {
 import { BoardDialog } from './board-dialog.mjs';
 import { PlannedTable } from './planned-table.mjs';
 import { SORTS } from './states.mjs';
+import { useGoals } from './use-goals.mjs';
 import { usePlanned } from './use-planned.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -81,7 +82,7 @@ const openBoard = (board, projects) => {
  *
  * @param {TaskFilters} asked - The tab and the filters of the address
  * @param {any[] | undefined} projects - The projects, once loaded
- * @returns {{ boards: any[], error: Error | null, loaded: boolean, reloadBoards: () => Promise<void>, board: any, filters: TaskFilters, open: (board: any) => void, planned: any, page: any, dialog: string, setDialog: (dialog: string) => void, reload: () => Promise<unknown> }}
+ * @returns {{ boards: any[], error: Error | null, loaded: boolean, reloadBoards: () => Promise<void>, board: any, filters: TaskFilters, open: (board: any) => void, planned: any, page: any, goals: ReturnType<typeof useGoals>, dialog: string, setDialog: (dialog: string) => void, goalDialog: { goal?: any } | null, setGoalDialog: (dialog: { goal?: any } | null) => void, reload: () => Promise<unknown> }}
  * What the tab of the written tasks shows
  */
 export const useWritten = (asked, projects) => {
@@ -99,7 +100,11 @@ export const useWritten = (asked, projects) => {
       : asked;
   const planned = usePlanned(filters, Boolean(board) || waiting);
   const onBoard = useBoardTasks(board, filters);
+  const goals = useGoals(wanted, filters.project);
   const [dialog, setDialog] = useState('');
+  const [goalDialog, setGoalDialog] = useState(
+    /** @type {{ goal?: any } | null} */ (null)
+  );
 
   return {
     boards: list,
@@ -115,10 +120,14 @@ export const useWritten = (asked, projects) => {
     open: next => openBoard(next, projects ?? []),
     planned,
     page: board ? onBoard : planned,
+    goals,
     dialog,
     setDialog,
+    goalDialog,
+    setGoalDialog,
     /** @returns {Promise<unknown>} Once what shows is read again */
-    reload: () => Promise.all([planned.reload(), onBoard.reload()]),
+    reload: () =>
+      Promise.all([planned.reload(), onBoard.reload(), goals.reload()]),
   };
 };
 

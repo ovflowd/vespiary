@@ -176,6 +176,7 @@ describe('tasks somebody writes down', () => {
       startable: true,
       title: 'Read me first',
       body: '',
+      linked: null,
       issue: null,
       written: null,
     });

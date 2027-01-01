@@ -462,9 +462,27 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
       task_id: 't_1',
     },
   ],
+  task_goals: [
+    {
+      id: 'go_1',
+      project_id: projectId,
+      title: 'a goal é 😀',
+      stage: 'open',
+      writers: '["p1"]',
+      started_by: 'cli',
+      started_at: 2,
+      created_by: 'test',
+      created_at: 1,
+      updated_at: 1,
+    },
+  ],
   tasks: [
     {
       id: 't_1',
+      goal_id: 'go_1',
+      needs: '["t_0"]',
+      vouched: 'digest',
+      issue_seen: 'https://example.org/issues/1',
       project_id: projectId,
       title: 'a task é 😀',
       rank: 1,

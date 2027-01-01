@@ -406,6 +406,24 @@ for (const driver of DRIVERS) {
       await assert.rejects(start(t, task), { code: 'E_CONFLICT' });
     });
 
+    it('shows the issue linked to a written task before Start', async () => {
+      await using t = await open(driver);
+      const project = await repository(t, 'demo');
+      const { tasks } = t.services;
+      const { id } = await tasks.add(
+        { project: project.id, title: 'mine', issue: '#1' },
+        cli
+      );
+
+      const preview = await tasks.startPreview(id);
+
+      assert.deepEqual(preview.linked, {
+        key: '1',
+        url: 'https://github.com/acme/demo/issues/1',
+      });
+      assert.equal(preview.issue, null);
+    });
+
     it('queues one job for two starts at once', async () => {
       await using t = await open(driver);
       const project = await repository(t, 'demo');

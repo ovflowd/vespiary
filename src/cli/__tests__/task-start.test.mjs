@@ -117,6 +117,14 @@ describe('tasks start', () => {
     assert.deepEqual(daemon.started, [3]);
   });
 
+  it('names the issue linked to a written task', async () => {
+    daemon.preview = { ...PREVIEW, linked: ISSUE };
+    const result = await run([], { answer: 'n' });
+
+    assert.match(result.stdout, /Linked issue #12 \(https:.+\/issues\/12\)/);
+    assert.doesNotMatch(result.stdout, /untrusted/);
+  });
+
   it('starts nothing when the answer is no', async () => {
     const result = await run([], { answer: 'n' });
 

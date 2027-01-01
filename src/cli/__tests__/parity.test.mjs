@@ -807,6 +807,47 @@ async function plannedTaskRoutes() {
   }
 
   await taskBoardRoutes(id);
+  await taskGoalRoutes(id);
+}
+
+/**
+ * Makes a goal, looks at it and deletes it, as the Tasks page does. A folder
+ * project lands nothing, so its Start is refused.
+ *
+ * @param {string} id - A task of the project `demo`
+ */
+async function taskGoalRoutes(id) {
+  const made = await json([
+    'tasks',
+    'goals',
+    'add',
+    'Site',
+    '--project',
+    'demo',
+  ]);
+  const goal = made.goal.id;
+  await run(['tasks', 'set', id, '--goal', goal], { check: true });
+  await run(['tasks', 'planned', '--goal', goal], { check: true });
+
+  for (const args of [
+    ['ls'],
+    ['show', goal],
+    ['set', goal, '--title', 'A site'],
+    ['plan', goal],
+  ]) {
+    await run(['tasks', 'goals', ...args], { check: true });
+  }
+
+  for (const args of [
+    ['start', goal, '--plan', 'stale'],
+    ['pause', goal],
+  ]) {
+    const answer = await run(['tasks', 'goals', ...args]);
+    assert.notEqual(answer.code, 0, args.join(' '));
+  }
+
+  await run(['tasks', 'goals', 'start', goal], { interactive: true });
+  await run(['tasks', 'goals', 'rm', goal, '--yes'], { check: true });
 }
 
 /**

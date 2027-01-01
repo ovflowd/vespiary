@@ -71,9 +71,14 @@ export const TABLES = [
     { json: ['labels', 'provider_overrides', 'sync'] }
   ),
   table(
+    'task_goals',
+    'id project_id title body stage reason writers task_count started_by started_token started_at created_by revision created_at updated_at',
+    { json: ['writers'] }
+  ),
+  table(
     'tasks',
-    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue state state_reason work_id startable state_at',
-    { json: ['issue', 'writers'] }
+    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue state state_reason work_id startable state_at goal_id needs tries vouched issue_seen',
+    { json: ['issue', 'writers', 'needs'] }
   ),
   table(
     'boards',

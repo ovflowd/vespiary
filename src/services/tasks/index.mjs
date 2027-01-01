@@ -16,6 +16,18 @@ import {
   removeBoard,
   updateBoard,
 } from './boards.mjs';
+import { findGoal } from './goal-rows.mjs';
+import { advanceGoals } from './goal-run.mjs';
+import {
+  addGoal,
+  listGoals,
+  pauseGoal,
+  previewGoal,
+  removeGoal,
+  startGoal,
+  updateGoal,
+  viewGoal,
+} from './goals.mjs';
 import { addIssue, openIssues } from './import.mjs';
 import { candidates, link, unlink } from './links.mjs';
 import { startPreview } from './preview.mjs';
@@ -38,7 +50,11 @@ import { add, move, update } from './write.mjs';
  * addBoard: typeof addBoard, updateBoard: typeof updateBoard, removeBoard:
  * typeof removeBoard, boardTasks: typeof boardTasks, boardCandidates: typeof
  * candidatesFor, putOnBoard: typeof putOnBoard, takeOffBoard: typeof
- * takeOffBoard, placeCard: typeof placeCard }>} The service
+ * takeOffBoard, placeCard: typeof placeCard, goal: typeof findGoal, goals:
+ * typeof listGoals, goalView: typeof viewGoal, goalPreview: typeof previewGoal,
+ * addGoal: typeof addGoal, updateGoal: typeof updateGoal, removeGoal: typeof
+ * removeGoal, startGoal: typeof startGoal, pauseGoal: typeof pauseGoal,
+ * advanceGoals: typeof advanceGoals }>} The service
  */
 export const createTasksService = deps =>
   bindOperations(deps, {
@@ -67,4 +83,14 @@ export const createTasksService = deps =>
     putOnBoard,
     takeOffBoard,
     placeCard,
+    goal: findGoal,
+    goals: listGoals,
+    goalView: viewGoal,
+    goalPreview: previewGoal,
+    addGoal,
+    updateGoal,
+    removeGoal,
+    startGoal,
+    pauseGoal,
+    advanceGoals,
   });

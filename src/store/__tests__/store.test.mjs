@@ -104,6 +104,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '119_task_boards',
   '121_project_git_accounts',
   '122_board_card_added',
+  '123_task_goals',
   '124_token_holds',
 ]);
 
@@ -135,6 +136,7 @@ const TABLES = [
   'tasks',
   'boards',
   'board_cards',
+  'task_goals',
   'webauthn_credentials',
   'web_sessions',
   'push_devices',
@@ -742,6 +744,7 @@ for (const driver of DRIVERS) {
         '119_task_boards',
         '121_project_git_accounts',
         '122_board_card_added',
+        '123_task_goals',
         '124_token_holds',
       ]);
       const repeated = await migrate(store);

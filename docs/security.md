@@ -1321,6 +1321,20 @@ review loops. Landing tested candidates requires a fresh dashboard passkey
 and checks each candidate separately. The API returns
 `decided` references and `skipped` entries with an ID and reason.
 
+### Goals start jobs by themselves
+
+A [started goal](tasks.md#goals) queues the jobs of its tasks with nobody looking, so:
+
+- Only a person starts one, with the permission to steer work and to change the queue, after being
+  shown every task's text. That permission is read again before each job, as is the token used.
+- It starts only tasks whose title, text and issue are as that person, or somebody who may steer
+  since, last saw or wrote them. Nothing from an issue or a Git host starts by itself.
+- A job may comment on and close its task's linked issue only when an owner started the goal and saw
+  that link at Start, or linked it themselves since.
+- Each job counts as asked for by everybody whose words it is told, so the orchestrator approves its
+  landing only if each of them may approve landings.
+- It approves nothing. Work lands as other queued work does.
+
 ## Secrets
 
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with

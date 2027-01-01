@@ -239,3 +239,177 @@ button.link-button:is(:hover, :focus-visible) {
     display: contents;
   }
 }
+
+/* Goals: a card each, with its tasks in their order when unfolded. */
+.goal-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goal.card {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 1rem;
+}
+.goal > p,
+.goal-body > p {
+  margin: 0;
+}
+.goal-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+}
+.goal-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.goal-head > .row-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.goal-head button.goal-toggle {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.goal-head button.goal-toggle > .icon {
+  flex: none;
+}
+.goal-head button.goal-toggle[aria-expanded='false'] > .icon {
+  transform: rotate(-90deg);
+}
+.goal-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  min-width: 0;
+}
+.goal-facts > .truncate {
+  min-width: 0;
+}
+.goal-needs {
+  color: var(--warn);
+  font-weight: 600;
+}
+.goal-note {
+  margin: 0;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+/* Waiting for another task is the order at work, not a problem. */
+.goal-task .goal-note {
+  color: var(--muted);
+}
+.goal-tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goal-task {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding-block: 0.4rem;
+  border-top: 1px solid var(--border);
+}
+.goal-task.over .goal-task-title {
+  color: var(--muted);
+}
+.goal-number {
+  text-align: end;
+}
+.goal-task-words {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.goal-task-words button.goal-task-title {
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.goal-task-words button.goal-task-title:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+}
+.goal-task-words .queue-job-meta {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.goal-task-words .queue-job-meta > span:not([hidden]) {
+  flex: 0 1 auto;
+  overflow-wrap: anywhere;
+}
+.goal-task-words .queue-job-meta:empty {
+  display: none;
+}
+.goals-rest {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.goal-plan {
+  display: grid;
+  gap: 0.75rem;
+  padding-inline-start: 1.25rem;
+}
+.goal-plan li > p {
+  margin: 0;
+}
+/* On a phone a task is its number and words, and under them how far it is and
+   what can be done. */
+@container (width < 40rem) {
+  .goal.card {
+    padding-inline: 0.75rem;
+  }
+  .goal-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goal-head > .row-actions {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-end;
+  }
+  .goal-task {
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  }
+  .goal-number {
+    align-self: start;
+  }
+  .goal-task-words {
+    grid-column: 2 / -1;
+  }
+  .goal-task-state {
+    grid-column: 2;
+  }
+  .goal-task > .row-actions {
+    grid-column: 3;
+    justify-content: flex-end;
+  }
+}

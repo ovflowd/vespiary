@@ -19,6 +19,7 @@ import {
   MAX_JOB_SEARCH,
 } from '../constants.mjs';
 import { seesProject } from '../read-scope.mjs';
+import { findGoal } from './goal-rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Board, BoardColumn, BoardViewer, TaskDeps } from './types.d.ts' */
@@ -56,6 +57,7 @@ const fields = {
   filter: z.strictObject({
     person: z.string().min(1).max(64).optional(),
     q: z.string().trim().max(MAX_JOB_SEARCH).optional(),
+    goal: z.string().min(1).max(64).optional(),
   }),
   columns,
   layout: z.enum(BOARD_LAYOUTS),
@@ -175,20 +177,34 @@ const assertNamesProjects = ({ shared, projects }) => {
 };
 
 /**
- * @param {TaskDeps} deps - The people
+ * @param {TaskDeps} deps - The people and the goals
  * @param {Board['filter']} filter - What was asked
+ * @param {BoardViewer} viewer - Who asks, who has to read the goal's project
  * @returns {Promise<Board['filter']>} It, with a person by their id and without
  * what narrows nothing
  */
-const filterOf = async ({ people }, { person, q }) => {
+const filterOf = async (deps, { person, q, goal }, viewer) => {
+  const { people } = deps;
   let who = person;
+
+  if (goal) {
+    const found = await findGoal(deps, goal);
+
+    if (!seesProject(viewer.scope, found.projectId)) {
+      throw notFound(`goal ${goal} not found`);
+    }
+  }
 
   if (person && person !== 'me' && person !== 'nobody') {
     const known = await people.get(person);
     who = known.id;
   }
 
-  return { ...(who && { person: who }), ...(q && { q }) };
+  return {
+    ...(who && { person: who }),
+    ...(q && { q }),
+    ...(goal && { goal }),
+  };
 };
 
 /**
@@ -217,7 +233,7 @@ const identified = (asked, known) => {
 export const addBoard = async (deps, input, viewer) => {
   const data = parseInput(boardInput, input, 'board');
   assertNamesProjects(data);
-  const filter = await filterOf(deps, data.filter);
+  const filter = await filterOf(deps, data.filter, viewer);
   const list = identified(data.columns ?? columns.parse(FIRST_COLUMNS), []);
   const id = newId(ID_PREFIX.board);
   const now = deps.clock.now();
@@ -256,17 +272,25 @@ export const addBoard = async (deps, input, viewer) => {
 };
 
 /**
- * @param {TaskDeps} deps - The people
+ * @param {TaskDeps} deps - The people and the goals
  * @param {Board} board - The stored board
- * @param {Omit<z.output<typeof boardPatch>, 'revision'>} patch - What changes
+ * @param {{ patch: Omit<z.output<typeof boardPatch>, 'revision'>, viewer: BoardViewer }}
+ * change - What changes, and who changes it
  * @returns {Promise<Record<string, string | number | null>>} The columns to set
  */
-const changedColumns = async (deps, board, patch) => {
+const changedColumns = async (deps, board, { patch, viewer }) => {
   const { name, shared, membership, projects, filter, layout } = patch;
   let asked;
 
   if (filter) {
-    asked = await filterOf(deps, filter);
+    // A goal the board has already needs no second look, and may be gone.
+    const { goal, ...rest } = filter;
+    const kept = goal !== undefined && goal === board.filter.goal;
+    asked = await filterOf(deps, kept ? rest : filter, viewer);
+
+    if (kept) {
+      asked.goal = goal;
+    }
   }
 
   return {
@@ -319,7 +343,7 @@ export const updateBoard = async (deps, { id, input }, viewer) => {
     }
 
     assertNamesProjects({ ...board, ...patch });
-    const changed = await changedColumns(deps, board, patch);
+    const changed = await changedColumns(deps, board, { patch, viewer });
     const { set, params } = assignments(changed);
     await deps.store.run(
       `UPDATE boards SET ${set}, revision = revision + 1, updated_at = ? WHERE id = ?`,

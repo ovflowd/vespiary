@@ -214,6 +214,26 @@ export const REST_ROUTES = {
       `/api/v1/tasks/boards/${ids.board}/tasks/${ids.task}/move`,
     body: () => ({ column: 'x0' }),
   },
+  'GET /api/v1/tasks/goals': 'read',
+  'POST /api/v1/tasks/goals': {
+    needs: 'request@P',
+    body: place => ({ project: place, title: 'Goal' }),
+  },
+  'GET /api/v1/tasks/goals/:id': 'read@P',
+  // Somebody else wrote the goal of the test. Who may only post requests
+  // changes their own, which task-goals.test.mjs shows.
+  'PATCH /api/v1/tasks/goals/:id': {
+    needs: 'steer@P',
+    body: () => ({ revision: 1, title: 'Changed' }),
+  },
+  'DELETE /api/v1/tasks/goals/:id': 'steer@P',
+  // These take `queue` too, which every group that holds `steer` has.
+  'GET /api/v1/tasks/goals/:id/start': 'steer@P',
+  'POST /api/v1/tasks/goals/:id/start': {
+    needs: 'steer@P',
+    body: () => ({ plan: 'stale' }),
+  },
+  'POST /api/v1/tasks/goals/:id/pause': 'steer@P',
   'GET /api/v1/tasks/planned': 'read',
   'POST /api/v1/tasks/planned': {
     needs: 'request@P',
