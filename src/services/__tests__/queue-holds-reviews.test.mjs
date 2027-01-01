@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { NodeInfo, Project } from '../types.d.ts' */
@@ -215,4 +216,99 @@ describe('the holds of many picked reviews', () => {
       'OpenAI Codex is signed out': 1,
     });
   });
+
+  for (const driver of DRIVERS) {
+    it(`read their series and stops together on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const nodes = await fleet(t);
+      const project = await createProject(t.services);
+      const { queue } = t.services;
+      /** Two reviews of one series: one names its first job, one only its work. */
+      const series = async (/** @type {number} */ n) => {
+        const first = await queue.enqueue(
+          { project: project.id, title: `first ${n}`, prompt: 'work' },
+          { by: 'me' }
+        );
+        const work = await queue.enqueue(
+          { project: project.id, title: `fix ${n}`, prompt: 'work' },
+          { by: 'me' }
+        );
+        await review(t, project, `named ${n}`, { parentId: first.id });
+        await review(t, project, `unnamed ${n}`, { parentId: work.id });
+        await t.store.run('UPDATE jobs SET review_root = ? WHERE title = ?', [
+          first.id,
+          `named ${n}`,
+        ]);
+        await t.store.run('UPDATE jobs SET review_root = ? WHERE id = ?', [
+          first.id,
+          work.id,
+        ]);
+        await t.store.run(
+          `UPDATE jobs SET state = 'succeeded', review_status = 'paused',
+            review_data = ?, metadata = ? WHERE id = ?`,
+          [JSON.stringify({ workId: work.id }), JSON.stringify({}), first.id]
+        );
+        const head = 'a'.repeat(40);
+        await t.store.run(
+          "UPDATE jobs SET state = 'succeeded', metadata = ? WHERE id = ?",
+          [JSON.stringify({ commit: head }), work.id]
+        );
+        await t.store.run('UPDATE jobs SET metadata = ? WHERE title = ?', [
+          JSON.stringify({ reviewCommit: head }),
+          `unnamed ${n}`,
+        ]);
+      };
+      const read = async (/** @type {number} */ count) => {
+        const sent = await statementsOf(t, async () => {
+          const held = await queue.holds(nodes);
+          assert.deepEqual(held.reasons, { 'review series is paused': count });
+          const page = await queue.page();
+          const stopped = page.jobs.filter(job => job.reviewStopped);
+          assert.equal(stopped.length, 1);
+        });
+        return sent.length;
+      };
+      await series(0);
+      const [stopped] = await queue.list({ q: 'named 0' });
+      await t.store.run(
+        `INSERT INTO review_extensions (job_id, rounds, cancelled_at)
+          SELECT COALESCE(review_series_id, id), 0, 1 FROM jobs WHERE id = ?`,
+        [stopped.id]
+      );
+      const few = await read(2);
+      for (let n = 1; n < 8; n++) {
+        await series(n);
+      }
+      const many = await read(16);
+      assert.equal(many, few);
+    });
+
+    it(`keep the stop of a review that leaves the queue on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const project = await createProject(t.services);
+      const { queue } = t.services;
+      await review(t, project, 'stopped');
+      const [{ id }] = await queue.list();
+      await t.store.run(
+        `INSERT INTO review_extensions (job_id, rounds, cancelled_at)
+          SELECT COALESCE(review_series_id, id), 0, 1 FROM jobs WHERE id = ?`,
+        [id]
+      );
+      const { all } = t.store;
+      // The review leaves the queue after the page was read.
+      t.store.all = async (sql, params) => {
+        if (sql.includes('LEFT JOIN review_extensions own')) {
+          await t.store.run(
+            "UPDATE jobs SET state = 'cancelled' WHERE id = ?",
+            [id]
+          );
+        }
+        return all(sql, params);
+      };
+      const { jobs } = await queue.page();
+      t.store.all = all;
+      assert.equal(jobs[0].state, 'queued');
+      assert.equal(jobs[0].reviewStopped, true);
+    });
+  }
 });

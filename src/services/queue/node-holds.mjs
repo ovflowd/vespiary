@@ -89,12 +89,11 @@ export const recordOffer = async (deps, request) => {
 /**
  * Share node offers across all jobs in a queue snapshot.
  * @param {QueueDeps} deps - Queue store
+ * @param {Map<string, LeaseOffer | undefined>} [cache] - Offers already read
  * @returns {(nodeId: string) => Promise<LeaseOffer | undefined>} A cached
  * reader of node offers.
  */
-export const offerReader = deps => {
-  /** @type {Map<string, LeaseOffer | undefined>} */
-  const cache = new Map();
+export const offerReader = (deps, cache = new Map()) => {
   /**
    * @param {string} nodeId - Node
    * @returns {Promise<LeaseOffer | undefined>} The node's last offer, if it

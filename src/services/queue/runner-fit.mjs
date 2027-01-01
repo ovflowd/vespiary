@@ -27,7 +27,8 @@ const USAGE_LIMIT = /limits?$/;
  * it on a provider
  */
 export async function runnerFit(deps, { project, labels, affinity, offered }) {
-  const registered = await listNodes(deps);
+  const { shared } = deps;
+  const registered = await (shared ? shared.nodes() : listNodes(deps));
   if (!registered.length) {
     return async () => 'now';
   }
@@ -39,8 +40,8 @@ export async function runnerFit(deps, { project, labels, affinity, offered }) {
   );
   const accounts = await deps.accounts.list();
   const policy = {
-    offerOf: offerReader(deps),
-    hookedOn: hookReader(deps),
+    offerOf: shared?.offerOf ?? offerReader(deps),
+    hookedOn: shared?.hookedOn ?? hookReader(deps),
     accounts,
     // A fallback would answer for another provider than the one asked about.
     fallbacks: [],

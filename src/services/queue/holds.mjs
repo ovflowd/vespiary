@@ -22,6 +22,7 @@ import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { hasSlotFor, hasSlots, matching, unmatched } from './node-match.mjs';
 import { possibleTarget } from './node-target.mjs';
 import { runsReader } from './runner-fit.mjs';
+import { sharedReads, snapshotOf } from './snapshot.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
@@ -30,38 +31,6 @@ import { runsReader } from './runner-fit.mjs';
 
 const USAGE_LIMIT = 'usage limit';
 const NO_ROOM = 'every node disk is almost full';
-
-/**
- * @template {unknown[]} A
- * @template R
- * @param {(...args: A) => Promise<R>} read - A read of the store
- * @returns {(...args: A) => Promise<R>} It, run once for each set of arguments
- */
-const once = read => {
-  /** @type {Map<string, R>} */
-  const found = new Map();
-  return async (...args) => {
-    const key = JSON.stringify(args);
-    if (!found.has(key)) {
-      const value = await read(...args);
-      found.set(key, value);
-    }
-    return /** @type {R} */ (found.get(key));
-  };
-};
-
-/**
- * One read-only answer asks for the accounts and each job's project again for
- * every node that refuses it, so read each of them only once.
- *
- * @param {QueueDeps} deps - Queue services
- * @returns {QueueDeps} The services for that answer
- */
-const sharedReads = deps => ({
-  ...deps,
-  accounts: { ...deps.accounts, list: once(deps.accounts.list) },
-  projects: { ...deps.projects, get: once(deps.projects.get) },
-});
 
 /**
  * @param {QueueDeps} deps - Queue store
@@ -304,7 +273,7 @@ export async function holds(deps, nodes, query = {}) {
   const now = deps.clock.now();
   const fleet = { nodes, live: liveNodes(nodes, now) };
   const { review, fallbacks } = await deps.settings.get('swarm');
-  const snapshot = sharedReads(deps);
+  const snapshot = await snapshotOf(deps, nodes, rows);
   const limits = await providerLimits(snapshot, now);
   const runs = runsReader(snapshot);
   const policy = { ...limits, now, fallbacks, runs };
@@ -396,7 +365,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
 }
 
 /** Distinguish recent errors from account and usage-window resets.
- * @param {QueueDeps} deps - Account picker
+ * @param {Awaited<ReturnType<typeof snapshotOf>>} deps - Account picker
  * @param {number} now - Snapshot time
  * @returns {Promise<{ limited: Set<string>, reasons: Map<any, any>, resets:
  * Map<any, any>, accounts: Account[], accountHold: ReturnType<typeof
@@ -405,6 +374,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
  * account limits of this snapshot.
  */
 async function providerLimits(deps, now) {
+  const { offerOf, hookedOn } = deps.shared;
   const accounts = await deps.accounts.list();
   const limited = new Set(
     accounts.filter(a => limitedNow(a, now)).map(a => a.id)
@@ -432,8 +402,8 @@ async function providerLimits(deps, now) {
     resets,
     accounts,
     accountHold: accountHolds(deps),
-    offerOf: offerReader(deps),
-    hookedOn: hookReader(deps),
+    offerOf,
+    hookedOn,
   };
 }
 
