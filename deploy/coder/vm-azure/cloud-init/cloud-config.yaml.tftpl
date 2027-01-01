@@ -46,6 +46,11 @@ mounts:
   # The whole of /home is the managed disk, so both users' homes survive a rebuild without bind mounts.
   - ["LABEL=vespiary_home", "/home"]
 write_files:
+  # Checks a release's build provenance before npm installs it: a copy of src/updates/release-provenance.mjs.
+  - path: /usr/local/lib/vespiary-release-provenance.mjs
+    permissions: "0644"
+    encoding: gz+b64
+    content: ${provenance}
   - path: /opt/coder/init
     permissions: "0755"
     encoding: b64
@@ -334,7 +339,8 @@ runcmd:
     tar -xJf "$work/$tarball" -C /usr/local --strip-components=1 --no-same-owner
     rm -rf "$work"
   # Vespiary is not on npm: the tarball of its GitHub release, checked against the release's SHA256SUMS, whose line
-  # names the version, so latest gets both files from one release. main is packed from a clone instead.
+  # names the version, so latest gets both files from one release, and against its build provenance. main is packed
+  # from a clone instead.
   - |
     set -eu
     export NODE_DISABLE_COMPILE_CACHE=1
@@ -354,6 +360,16 @@ runcmd:
       [ "$version" = latest ] || [ "$release" = "$version" ] || { echo "$sums lists $tarball, not vespiary-$version.tgz"; exit 1; }
       curl -fsSL -o "$work/$tarball" "$releases/download/v$release/$tarball"
       (cd "$work" && awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict)
+      # Only release.yml, run for the release's tag, may have built it. The proof is kept on the /home disk: this disk
+      # is new on each start, and GitHub limits how often one address may ask. It is checked on each use all the same.
+      digest=$(sha256sum "$work/$tarball" | cut -d ' ' -f 1)
+      kept=/home/.vespiary-provenance.json
+      provenance() { node --use-env-proxy /usr/local/lib/vespiary-release-provenance.mjs "$work/$tarball" "$release" "$1"; }
+      if ! provenance "$kept" 2>/dev/null; then
+        curl -fsSL --retry 3 -o "$work/attestations.json" "https://api.github.com/repos/ovflowd/vespiary/attestations/sha256:$digest?predicate_type=provenance"
+        provenance "$work/attestations.json"
+        install -m 0644 "$work/attestations.json" "$kept"
+      fi
     fi
     (
       umask go-w

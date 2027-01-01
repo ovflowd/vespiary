@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { z } from 'zod';
@@ -8,18 +9,23 @@ import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { conflict } from '#core/errors.mjs';
 import { pathExistsSync } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
-import { runCommand } from '#core/process.mjs';
+import { currentUserName, runCommand } from '#core/process.mjs';
 import { cutText } from '#core/text.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import {
   KV_NAMESPACE,
+  SUPERVISOR,
   SYSTEM_UPDATE_FILES,
   SYSTEM_UPDATE_UNIT,
 } from '../constants.mjs';
 import { RELEASE } from '../package-release.mjs';
 import { HELPER_PROTOCOL } from '../system-helper.mjs';
-import { requestPath } from '../system-updates.mjs';
+import {
+  helperChecksProvenance,
+  installCommand,
+  requestPath,
+} from '../system-updates.mjs';
 
 /** @import {rolloutReport} from '../schemas.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -32,9 +38,10 @@ const command = z.strictObject({
 /** @typedef {z.infer<typeof rolloutReport>} ReleaseReport */
 
 /** Identifies the deployment before accepting work.
+ * @param {string} [helper] - The root helper's package module
  * @returns {ReleaseReport['channel']} Supported installer
  */
-export const channel = () => {
+export const channel = (helper = SYSTEM_UPDATE_FILES.packageRelease) => {
   if (
     process.env.CODER_AGENT_TOKEN ||
     process.env.CODER_WORKSPACE_NAME ||
@@ -45,9 +52,38 @@ export const channel = () => {
   if (process.env.VESPIARY_SUPERVISED && process.send) {
     return 'docker';
   }
-  return pathExistsSync(SYSTEM_UPDATE_FILES.packageRelease)
-    ? 'systemd'
-    : 'unavailable';
+  return pathExistsSync(helper) ? 'systemd' : 'unavailable';
+};
+
+/**
+ * @param {string} path - A file
+ * @returns {Promise<string>} Its text
+ */
+const readText = path => readFile(path, 'utf8');
+
+/**
+ * Refuses an installer that would not check the release's build provenance.
+ * An update leaves the root helper and the container image as they were.
+ * @param {ModuleContext} ctx - Node
+ * @param {ReleaseReport['channel']} kind - Installer
+ * @param {string} [helper] - The root helper's package module
+ */
+const assertChecksProvenance = async (ctx, kind, helper) => {
+  if (kind === 'docker') {
+    if (process.env.VESPIARY_SUPERVISED !== SUPERVISOR) {
+      throw conflict(
+        'This image does not check build provenance: pull a newer image'
+      );
+    }
+    return;
+  }
+  const checks = await helperChecksProvenance({ readText }, helper);
+  if (!checks) {
+    const install = installCommand(currentUserName(), ctx.paths.home);
+    throw conflict(
+      `The system update helper does not check build provenance: run \`${install}\` on this node, then update again`
+    );
+  }
 };
 
 /**
@@ -90,15 +126,17 @@ const health = async ctx => {
  * @param {ModuleContext} ctx - Node
  * @param {ReleaseCommand} task - Bound command
  * @param {string} path - Request
+ * @param {string} [helper] - The root helper's package module
  */
-const dispatch = async (ctx, task, path) => {
+const dispatch = async (ctx, task, path, helper) => {
   if (task.from !== VERSION) {
     throw conflict('Running version changed since preview');
   }
-  const kind = channel();
+  const kind = channel(helper);
   if (kind === 'coder' || kind === 'unavailable') {
     throw conflict('No local release channel');
   }
+  await assertChecksProvenance(ctx, kind, helper);
   const request = {
     id: task.id,
     vespiary: task.version,
@@ -134,15 +172,16 @@ const supervisorResult = async (file, changing) =>
  * Reports success only after the watchdog has committed the installation.
  * @param {ModuleContext} ctx - Node
  * @param {ReleaseCommand} task - Current attempt
+ * @param {string} [helper] - The root helper's package module
  * @returns {Promise<ReleaseReport>} Progress
  */
-const perform = async (ctx, task) => {
-  const base = { channel: channel(), version: VERSION, id: task.id };
+const perform = async (ctx, task, helper) => {
+  const base = { channel: channel(helper), version: VERSION, id: task.id };
   const path = requestPath(ctx.paths.home);
   const sent = await ctx.services.kv.get(KV_NAMESPACE, 'dispatched');
   const changing = task.version !== task.from;
   if (changing && sent !== task.id) {
-    await dispatch(ctx, task, path);
+    await dispatch(ctx, task, path, helper);
     return { ...base, state: 'installing' };
   }
   const file =
@@ -185,15 +224,16 @@ const perform = async (ctx, task) => {
  * Converts local failures into terminal reports for the primary.
  * @param {ModuleContext} ctx - Node
  * @param {unknown} input - Command from the primary
+ * @param {string} [helper] - The root helper's package module
  * @returns {Promise<ReleaseReport>} Status
  */
-export const runRelease = async (ctx, input) => {
+export const runRelease = async (ctx, input, helper) => {
   const task = command.parse(input);
   try {
-    return await perform(ctx, task);
+    return await perform(ctx, task, helper);
   } catch (error) {
     return {
-      channel: channel(),
+      channel: channel(helper),
       version: VERSION,
       id: task.id,
       state: 'failed',

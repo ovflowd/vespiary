@@ -7,6 +7,7 @@ import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { cutText } from '#core/text.mjs';
 import { VERSION } from '#core/version.mjs';
 
+import { SUPERVISOR } from './constants.mjs';
 import { stageRelease, awaitHealth } from './package-release.mjs';
 import { requestPath } from './system-updates.mjs';
 import { compareVersions } from './versions.mjs';
@@ -67,7 +68,7 @@ export const supervise = async () => {
    */
   const start = root => {
     const daemon = fork(join(root, 'bin/vespiary.mjs'), process.argv.slice(2), {
-      env: { ...process.env, VESPIARY_SUPERVISED: '1' },
+      env: { ...process.env, VESPIARY_SUPERVISED: SUPERVISOR },
     });
     daemon.once('exit', code => {
       if (!switching || stopping) {

@@ -2284,8 +2284,9 @@ user's files:
 [Cluster updates](updates.md#cluster-update) let primary admins authorize a release across
 nodes. The local system helper can now replace a root-owned Vespiary package with a newer
 official release. It constructs the download URL itself, verifies the release checksum and
-runs npm with lifecycle scripts disabled. The release's service installer runs as root.
-This trusts the release publisher and package dependencies. npm and the installer run with the
+[build provenance](#release-verification) and runs npm with lifecycle scripts disabled. The
+release's service installer runs as root.
+This trusts the release workflow and package dependencies. npm and the installer run with the
 Node.js the helper's install checked, and the npm that came with it, both checked again to be root's
 alone. The helper keeps a rollback copy until the daemon reports health. A rollback puts the
 previous package and units back without running the previous release's installer. Docker performs
@@ -2929,13 +2930,56 @@ What CI enforces on every change, from the workflows in `.github/workflows` (the
 Secret scanning with push protection, Dependabot alerts and private vulnerability reporting are on
 for the repository ([SECURITY.md](../SECURITY.md)).
 
+### Release verification
+
+A release's files and its `SHA256SUMS` can be changed by whoever may edit the release. So these
+install a release only with proof that `release.yml`, run for that release's tag, built the exact
+tarball:
+
+- [Cluster updates](updates.md#cluster-update), through the system update helper or the Docker
+  image's supervisor;
+- `scripts/install.sh` and `scripts/install.ps1`;
+- the setup script of `vespiary nodes add --script`;
+- the Coder template for Azure VMs.
+
+The proof is the build provenance attestation of the release. They ask `api.github.com` for it
+without a login and check it themselves, with no GitHub CLI: Sigstore issued the certificate, it
+names the workflow and the tag, its key signed the tarball's SHA-256, and Sigstore's transparency
+log recorded that signature while the certificate was valid. Should GitHub's answer give only the
+address of the proof, as its REST API does from version `2026-03-10` on, they fetch it from there,
+today a host under `blob.core.windows.net`.
+
+Where that cannot be checked, nothing is installed and the version that runs stays:
+
+- **`api.github.com` is unreachable or refuses.** Open it next to `github.com` in an egress
+  firewall, and the host of the proof's address. GitHub allows 60 anonymous requests an hour from
+  one address, which machines behind one NAT share: try again later. A workspace of the Azure VM
+  template starts on a new OS disk, so there Vespiary is then missing until a later start. It keeps
+  the proof on its `/home` disk, checks it on each start, and asks GitHub only for a new release.
+- **A release without provenance** is refused, however old. Every release up to now has one.
+- **A fork.** The check names `ovflowd/vespiary`. A public fork that changes where releases come
+  from has to change it in `src/updates/release-provenance.mjs` too. A private repository's
+  releases cannot be checked this way.
+- **Sigstore or GitHub moves to other keys or another log.** Every check fails until Vespiary
+  carries the new ones. Then update by hand, after checking with `gh attestation verify`.
+
+Not checked this way: the container images you pull, `install.sh --package`, a build of `main`,
+the commands you run by hand unless you add `gh attestation verify`, and the dependencies npm
+fetches from the registry. The proof says where a tarball was built, not that it is the newest
+release, and it does not protect against someone who can push a version tag.
+
+An update changes neither the installed update helper nor a container's image. A node with one from
+before this check takes no cluster update until you run `sudo vespiary install system-updates`
+again, or pull a newer image. Doctor's `system updates` check warns about such a helper.
+
 What Scorecard's Pinned-Dependencies check still flags, on purpose:
 
 - **`scripts/install.sh` runs `npm install --global` on the release tarball.** The script checks
-  the tarball it downloads against the release's `SHA256SUMS` before npm sees it, and npm installs
-  that local file. `--package <spec>` installs what the user names instead, unchecked. Its
-  dependencies come from the registry, the direct ones at the exact versions `package.json` pins and
-  the rest within their ranges, since a tarball from `npm pack` carries no lock file.
+  the tarball it downloads against the release's `SHA256SUMS` and its
+  [build provenance](#release-verification) before npm sees it, and npm installs that local file.
+  `--package <spec>` installs what the user names instead, unchecked. Its dependencies come from the
+  registry, the direct ones at the exact versions `package.json` pins and the rest within their
+  ranges, since a tarball from `npm pack` carries no lock file.
 - **The Dockerfile's optional agent CLIs** are installed with `npm install --global` at the exact
   versions passed as build arguments. Left empty, as in the published image, nothing is installed.
 - **`vespiary install agents --method native` and `vespiary install runtime ollama`** run the

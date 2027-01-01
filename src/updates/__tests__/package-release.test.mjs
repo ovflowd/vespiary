@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { useFixtureUmask } from '#test/host.mjs';
+import { fakeSigstore, snappy } from '#test/sigstore.mjs';
 
 import {
   activatePackage,
@@ -23,15 +24,19 @@ import {
   saveService,
   stageRelease,
 } from '../package-release.mjs';
+import { attestationsUrl } from '../release-provenance.mjs';
 import { checkedNode } from '../system-helper-node.mjs';
 
 /** @import { TestContext } from 'node:test' */
 
 const UID = process.getuid?.() ?? 1000;
 const NPM = 'lib/node_modules/npm/bin/npm-cli.js';
+const BUNDLE = 'https://storage.example.com/bundle.json.sn';
 
 describe('a Vespiary release through the root helper', () => {
   useFixtureUmask();
+  const sigstore = fakeSigstore();
+  const trust = sigstore.trust;
   /** @type {string} */
   let root;
   /** @type {string} */
@@ -132,9 +137,15 @@ describe('a Vespiary release through the root helper', () => {
    *
    * @param {TestContext} t - The test
    * @param {object} manifest - The release's package.json
+   * @param {(digest: string, url: string) => Response} [provenance] - What
+   * GitHub answers, by default that release.yml built the tarball for its tag
    * @returns {Promise<string>} That npm
    */
-  const publish = async (t, manifest) => {
+  const publish = async (
+    t,
+    manifest,
+    provenance = digest => Response.json(sigstore.attest(digest, '9.9.9'))
+  ) => {
     const npm = join(root, 'trusted');
     await writeFile(
       npm,
@@ -143,13 +154,12 @@ describe('a Vespiary release through the root helper', () => {
     await chmod(npm, 0o755);
     const data = Buffer.from('release');
     const sum = createHash('sha256').update(data).digest('hex');
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (/** @type {string} */ url) =>
-        new Response(
-          url.endsWith('SHA256SUMS') ? `${sum}  vespiary-9.9.9.tgz\n` : data
-        )
+    t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) =>
+      url === attestationsUrl(sum) || url === BUNDLE
+        ? provenance(sum, url)
+        : new Response(
+            url.endsWith('SHA256SUMS') ? `${sum}  vespiary-9.9.9.tgz\n` : data
+          )
     );
     return npm;
   };
@@ -167,6 +177,7 @@ describe('a Vespiary release through the root helper', () => {
     await stageRelease(root, '9.9.9', {
       npm: [trusted],
       path: `${join(root, 'bin')}:/usr/bin:/bin`,
+      trust,
     });
     const entries = await readdir(root);
     assert.ok(!entries.includes('marker'));
@@ -178,9 +189,72 @@ describe('a Vespiary release through the root helper', () => {
       engines: { node: '>=99.1.0' },
     });
     await assert.rejects(
-      stageRelease(root, '9.9.9', { npm: [trusted], path: '/usr/bin:/bin' }),
+      stageRelease(root, '9.9.9', {
+        npm: [trusted],
+        path: '/usr/bin:/bin',
+        trust,
+      }),
       /Vespiary 9\.9\.9 needs Node\.js 99\.1\.0 or later.* Nothing was changed/
     );
+  });
+
+  it('takes a release whose proof GitHub lists by its address only', async t => {
+    let digest = '';
+    const npm = await publish(t, { version: '9.9.9' }, (sum, url) => {
+      if (url !== BUNDLE) {
+        digest = sum;
+        return Response.json({ attestations: [{ bundle_url: BUNDLE }] });
+      }
+      const [attestation] = sigstore.attest(digest, '9.9.9').attestations;
+      return new Response(snappy(JSON.stringify(attestation.bundle)));
+    });
+
+    const staged = await stageRelease(root, '9.9.9', {
+      npm: [npm],
+      path: `${join(root, 'bin')}:/usr/bin:/bin`,
+      trust,
+    });
+    assert.equal(staged, join(root, 'lib/node_modules/vespiary'));
+  });
+
+  it('installs nothing of a release without proof that release.yml built it', async t => {
+    /** @type {[(digest: string) => Response, RegExp][]} */
+    const answers = [
+      [
+        () => Response.json({ attestations: [] }),
+        /no valid build provenance: GitHub lists none/,
+      ],
+      [
+        digest =>
+          Response.json(
+            sigstore.attest(digest, '9.9.9', { ref: 'refs/heads/main' })
+          ),
+        /release\.yml at tag v9\.9\.9 did not sign it/,
+      ],
+      [
+        () => new Response('rate limited', { status: 403 }),
+        /Cannot fetch the build provenance from api\.github\.com \(HTTP 403\)/,
+      ],
+    ];
+
+    for (const [provenance, reason] of answers) {
+      const npm = await publish(t, { version: '9.9.9' }, provenance);
+
+      await assert.rejects(
+        stageRelease(root, '9.9.9', {
+          npm: [npm],
+          path: '/usr/bin:/bin',
+          trust,
+        }),
+        reason
+      );
+      const entries = await readdir(root);
+      assert.deepEqual(
+        entries.toSorted(),
+        ['trusted', 'units'],
+        'neither the tarball nor what npm would install is there'
+      );
+    }
   });
 
   it('says that the old release still runs when it stops before the switch', async () => {

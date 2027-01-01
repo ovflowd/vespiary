@@ -22,7 +22,9 @@ import { VERSION } from '#core/version.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 import { readText } from '#test/repo.mjs';
+import { fakeSigstore } from '#test/sigstore.mjs';
 import { tempDirectory } from '#test/temp.mjs';
+import { attestationsUrl } from '#updates/release-provenance.mjs';
 
 import { mergedConfig } from '../init/config-file.mjs';
 import { nodeSetupScript } from '../node-setup.mjs';
@@ -278,8 +280,9 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
  * that records how it was called. `init` keeps what it read on standard
  * input.
  *
- * @param {{ sums?: string, nodeSums?: string }} [options] - Other
- * checksums than the right ones
+ * @param {{ sums?: string, nodeSums?: string,
+ * provenance?: (sigstore: ReturnType<typeof fakeSigstore>, digest: string)
+ * => unknown }} [options] - Other checksums or provenance than the right ones
  * @returns {Promise<{ bin: string; code: string; root: string; run: (shell?: string, env?: Record<string, string>) => SpawnSyncReturns<string>; calls: () => Promise<string[]>; stdin: () => Promise<string[]>; path: string; [Symbol.asyncDispose]: () => Promise<void>; }>} The machine's folders and script runner.
  */
 const machine = async (options = {}) => {
@@ -288,7 +291,14 @@ const machine = async (options = {}) => {
   const calls = join(temp.path, 'calls.log');
   const assets = join(temp.path, 'assets');
 
+  const sigstore = fakeSigstore();
+  const digest = sha256('vespiary');
   const files = {
+    [attestationsUrl(digest).slice('https://'.length)]: JSON.stringify(
+      options.provenance
+        ? options.provenance(sigstore, digest)
+        : sigstore.attest(digest, VERSION)
+    ),
     'nodejs.org/dist/latest-v26.x/SHASUMS256.txt':
       options.nodeSums ??
       [
@@ -346,6 +356,7 @@ const machine = async (options = {}) => {
   echo 'E: Could not get lock /var/lib/apt/lists/lock' >&2; exit 100
 }`,
     sleep: ':',
+    node: `exec "${process.execPath}" "$@"`,
     curl: `while [ "$#" -gt 0 ]; do
   case "$1" in
     -o) out=$2; shift 2 ;;
@@ -390,10 +401,10 @@ chmod +x "${root}/usr/local/bin/vespiary"`,
     version: VERSION,
     options: ['--node-name', 'cloud-1', '--capabilities', 'agents'],
   });
-  const script = text.replaceAll(
-    /(?<![\w.])\/(usr\/local|opt|etc|var\/lib)\b/g,
-    `${root}/$1`
-  );
+  // It checks the release against the keys of the tests' own Sigstore.
+  const script = sigstore
+    .pin(text)
+    .replaceAll(/(?<![\w.])\/(usr\/local|opt|etc|var\/lib)\b/g, `${root}/$1`);
 
   /**
    * Runs the script, as cloud-init does: with nothing on standard input
@@ -468,6 +479,7 @@ describe('the setup script', { skip: process.platform !== 'linux' }, () => {
           `tar -xJf <work>/${NODE}.tar.xz -C /opt --no-same-owner`,
           `curl https://github.com/ovflowd/vespiary/releases/download/v${VERSION}/SHA256SUMS`,
           `curl https://github.com/ovflowd/vespiary/releases/download/v${VERSION}/${RELEASE}`,
+          `curl ${attestationsUrl(sha256('vespiary'))}`,
           `npm install --global --prefix /usr/local --ignore-scripts --no-fund --no-audit <work>/${RELEASE}`,
           'vespiary nodes add --help',
           'useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary',
@@ -526,6 +538,16 @@ describe('the setup script', { skip: process.platform !== 'linux' }, () => {
     ],
     ['Vespiary', { sums: `${'0'.repeat(64)}  ${RELEASE}\n` }, /^npm /],
     ['Vespiary without a checksum', { sums: '' }, /^npm /],
+    [
+      'Vespiary that release.yml did not build',
+      {
+        provenance: (
+          /** @type {ReturnType<typeof fakeSigstore>} */ sigstore,
+          /** @type {string} */ digest
+        ) => sigstore.attest(digest, VERSION, { ref: 'refs/heads/main' }),
+      },
+      /^npm /,
+    ],
   ])) {
     it(`stops before it installs a download that does not match: ${what}`, async () => {
       await using box = await machine(options);

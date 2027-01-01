@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { parse } from 'yaml';
 
 import { SYSTEM_HARDENING } from '#cli/constants.mjs';
 import { directives, readText } from '#test/repo.mjs';
+import { fakeSigstore } from '#test/sigstore.mjs';
+
+/** @import { SpawnSyncReturns } from 'node:child_process' */
 
 /**
  * An AppArmor profile's rules: its lines without comments and blanks.
@@ -391,9 +399,92 @@ describe('Coder template for Azure VMs', async () => {
       /npm pack --ignore-scripts --pack-destination "\$work"/
     );
     assert.match(block, /--no-audit "\$work"\/vespiary-\*\.tgz$/m);
+    // Only a release has build provenance, and nothing of one installs
+    // without it. The proof kept on the /home disk is checked like a new one.
+    assert.match(
+      block,
+      /provenance\(\) \{ node --use-env-proxy \/usr\/local\/lib\/vespiary-release-provenance\.mjs "\$work\/\$tarball" "\$release" "\$1"; \}\n\s*if ! provenance "\$kept" 2>\/dev\/null; then\n\s*curl [^\n]*attestations\/sha256:\$digest\?predicate_type=provenance"\n\s*provenance "\$work\/attestations\.json"\n\s*install -m 0644 "\$work\/attestations\.json" "\$kept"\n\s*fi\n\s*fi\n/
+    );
+    assert.match(block, /^\s*kept=\/home\/\.vespiary-provenance\.json$/m);
+    const check = config.write_files.find(
+      (/** @type {any} */ file) =>
+        file.path === '/usr/local/lib/vespiary-release-provenance.mjs'
+    );
+    assert.equal(check?.encoding, 'gz+b64');
+    assert.match(
+      main,
+      /provenance\s+= base64gzip\(file\("\$\{path\.module\}\/cloud-init\/release-provenance\.mjs"\)\)/
+    );
     // An npm spec would install from the registry, where Vespiary is not.
     assert.doesNotMatch(template, /vespiary@|vespiary_package/);
   });
+
+  it(
+    'asks GitHub for the provenance of a release once, then checks the proof it kept',
+    { skip: process.platform !== 'linux' },
+    async () => {
+      const block = config.runcmd.find((/** @type {string} */ line) =>
+        /npm install --global --prefix \/usr\/local/.test(line)
+      );
+      const [step = ''] =
+        /^ *digest=\$\(sha256sum [\s\S]*?^ *fi$/m.exec(block) ?? [];
+      await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-azure-'));
+      const at = (/** @type {string} */ name) => join(dir.path, name);
+      const sigstore = fakeSigstore();
+      const digest = createHash('sha256').update('release').digest('hex');
+      const module = await readText(
+        'deploy/coder/vm-azure/cloud-init/release-provenance.mjs'
+      );
+      await writeFile(at('check.mjs'), sigstore.pin(module));
+      await writeFile(at('vespiary-9.9.9.tgz'), 'release');
+      await writeFile(
+        at('listed.json'),
+        JSON.stringify(sigstore.attest(digest, '9.9.9'))
+      );
+      const script = [
+        'set -eu',
+        `curl() { echo asked >> '${at('asked')}'; [ -z "$LIMITED" ] || return 22; while [ "$1" != -o ]; do shift; done; cp '${at('listed.json')}' "$2"; }`,
+        `work='${dir.path}' tarball=vespiary-9.9.9.tgz release=9.9.9`,
+        step
+          .replace('/usr/local/lib/vespiary-release-provenance.mjs', () =>
+            at('check.mjs')
+          )
+          .replace('/home/.vespiary-provenance.json', () => at('kept.json')),
+      ].join('\n');
+      /**
+       * @param {string} limited - Set when GitHub refuses
+       * @returns {SpawnSyncReturns<string>} One workspace start's check
+       */
+      const start = limited =>
+        spawnSync('sh', ['-c', script], {
+          encoding: 'utf8',
+          env: {
+            PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+            LIMITED: limited,
+          },
+          timeout: 30_000,
+        });
+      const asked = async () => {
+        const calls = await readFile(at('asked'), 'utf8');
+
+        return calls.split('\n').length - 1;
+      };
+
+      const first = start('');
+      assert.equal(first.status, 0, first.stderr);
+      const later = start('1');
+      assert.equal(later.status, 0, later.stderr);
+      let count = await asked();
+      assert.equal(count, 1);
+
+      // A kept file is no proof by itself.
+      await writeFile(at('kept.json'), '{"attestations":[]}');
+      const spoiled = start('1');
+      assert.notEqual(spoiled.status, 0);
+      count = await asked();
+      assert.equal(count, 2);
+    }
+  );
 
   it('sets up the GPU only with the gpu parameter, after Vespiary is installed and before the units load', () => {
     assert.match(

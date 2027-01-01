@@ -179,8 +179,9 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
     or the git credentials ([security.md](../security.md#agent-user)).
 - Installs git, tmux, `bubblewrap` (Codex's sandbox), `libatomic1` (for Node.js 26) and other
   packages from apt, Node.js from nodejs.org, checked against its checksums, and Vespiary from
-  its GitHub release tarball, checked against the release's `SHA256SUMS` (`main` is packed from a
-  clone instead).
+  its GitHub release tarball, checked against the release's `SHA256SUMS` and its
+  [build provenance](../security.md#release-verification) (`main` is packed from a clone instead,
+  unchecked).
 - Closes the [cloud metadata service](../security.md#cloud-metadata) to every user but the system's
   and `coder`, with a firewall rule (`vespiary-metadata.service`) that holds for containers and
   processes outside the units too. The VM's identity is what signs the Coder agent in, so neither

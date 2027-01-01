@@ -27,6 +27,7 @@ const SOURCES = Object.freeze({
   helperRequest: join(import.meta.dirname, 'system-helper-request.mjs'),
   packageRelease: join(import.meta.dirname, 'package-release.mjs'),
   helperRelease: join(import.meta.dirname, 'system-helper-release.mjs'),
+  provenance: join(import.meta.dirname, 'release-provenance.mjs'),
   keyring: join(import.meta.dirname, 'node-release-keys.asc'),
 });
 
@@ -266,6 +267,7 @@ export const SYSTEM_UPDATE_INSTALLED_FILES = Object.freeze([
   SYSTEM_UPDATE_FILES.helperRequest,
   SYSTEM_UPDATE_FILES.packageRelease,
   SYSTEM_UPDATE_FILES.helperRelease,
+  SYSTEM_UPDATE_FILES.provenance,
   SYSTEM_UPDATE_FILES.keyring,
   SYSTEM_UPDATE_FILES.result,
 ]);

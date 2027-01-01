@@ -348,6 +348,7 @@ It writes these root-owned files, and no sudoers entry or setuid binary:
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `/usr/local/libexec/vespiary/system-update.mjs`         | The entry point. Its imports come from the same root-owned folder.                               |
 | `/usr/local/libexec/vespiary/package-release.mjs`       | Vespiary package installation, health watchdog and rollback                                      |
+| `/usr/local/libexec/vespiary/release-provenance.mjs`    | The [release check](security.md#release-verification) of that installation                       |
 | `/usr/local/libexec/vespiary/system-helper-*.mjs`       | Request validation, downloads and [Node.js updates](#nodejs)                                     |
 | `/usr/local/libexec/vespiary/node-release-keys.asc`     | The release keys a Node.js update checks against                                                 |
 | `/etc/vespiary/system-update.json`                      | The daemon's user and uid, the request and result files, the keys and the Node.js binary         |
@@ -357,6 +358,8 @@ It writes these root-owned files, and no sudoers entry or setuid binary:
 It also makes `/var/lib/vespiary-system-update`, where only root writes the result. It needs polkit
 0.106 or later (`polkitd`). Upgrading Vespiary does not change the installed helper: run the install
 again. Doctor's `system updates` check says whether it is installed and how its last run went.
+[Cluster updates](#cluster-update) refuse a helper that does not check a release's
+[build provenance](security.md#release-verification), until you install it again.
 
 A node offers the installed packages with a newer candidate in apt's lists among `bubblewrap`,
 `ca-certificates`, `gh`, `git`, `glab`, `libatomic1`, `nodejs`, `openssh-client`, `polkitd`, `tmux`
@@ -454,7 +457,8 @@ fails with the key's id: refresh the keys, upgrade Vespiary and install the help
 | Vespiary in Compose                               | Persist and verify the new `VESPIARY_IMAGE` pin using the deployment's Compose environment. See [Docker upgrades](deployment/docker.md#upgrades).                                                                                      |
 | Vespiary on Kubernetes                            | Upgrade the Helm release using [the deployment's image pin](#upgrade-a-helm-deployment).                                                                                                                                               |
 
-The tarball command checks the exact download against the release's `SHA256SUMS`. With
+The tarball command checks the exact download against the release's `SHA256SUMS`, not its
+[build provenance](security.md#release-verification). With
 `--engine-strict`, npm changes nothing if your Node.js is too old. If you run npm yourself, run
 `umask go-w` first so Vespiary trusts the installed hooks.
 
@@ -514,8 +518,9 @@ For each node:
 
 1. The primary drains it and waits up to 15 minutes for its jobs and runner slots. A timeout stops
    the plan without killing work.
-2. The node downloads the release tarball, checks it against `SHA256SUMS`, installs it with npm
-   scripts off and keeps the old tree.
+2. The node downloads the release tarball, checks it against `SHA256SUMS` and its
+   [build provenance](security.md#release-verification), which needs `api.github.com`, installs it
+   with npm scripts off and keeps the old tree.
 3. The restarted daemon checks its version, runs `vespiary doctor`, checks its connection and takes
    and releases a test lease. No user job is used. Then it returns to its previous drain state.
 4. A failed check, or no healthy restart within five minutes, rolls it back and stops the rollout.
@@ -585,8 +590,9 @@ content. Read a command before you copy it from a satellite you do not trust as 
   authorized by the primary.
 - An agent CLI update runs the package's install scripts as the daemon's user, from the registry its
   npm is configured for. That is the trust `vespiary install agents` already takes.
-- Vespiary's releases are checked against `SHA256SUMS`. For build provenance or the SBOM, run
-  `gh attestation verify` ([security.md](security.md#supply-chain)).
+- A cluster update and the install scripts check a release's `SHA256SUMS` and
+  [build provenance](security.md#release-verification). For the SBOM, or to check a download of
+  your own, run `gh attestation verify` ([security.md](security.md#supply-chain)).
 - Update commands and probes get the daemon's environment without secrets, never provider
   credentials.
 - With an [agent user](security.md#agent-user), jobs see the CLIs under `~/.local` read-only.

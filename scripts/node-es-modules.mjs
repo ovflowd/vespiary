@@ -22,6 +22,7 @@ const SCANS = {
     'deploy/__tests__/cloud-metadata.test.mjs',
     'deploy/__tests__/coder.test.mjs',
     'docs/__tests__/docs.test.mjs',
+    'scripts/__tests__/sync-release-provenance.test.mjs',
     'src/__tests__/activation.test.mjs',
     'src/__tests__/daemon.test.mjs',
     'src/__tests__/own-programs.test.mjs',

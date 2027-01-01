@@ -2,8 +2,9 @@
 // Ubuntu 24.04 cloud image runs the script on its first boot in QEMU, joins a
 // throwaway primary of this checkout, runs jobs, is updated and reboots. Unlike
 // in a cloud, the machine gets Vespiary from this checkout and not from a GitHub
-// release, reaches the primary through a forward and not at an https address,
-// and runs a fake Claude Code.
+// release, with build provenance from the tests' own Sigstore, whose keys it is
+// given, reaches the primary through a forward and not at an https address, and
+// runs a fake Claude Code.
 //
 //   TMPDIR=/var/tmp node scripts/try-node-vm.mjs
 //
@@ -22,6 +23,7 @@ import { stringify } from 'yaml';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { VERSION } from '#core/version.mjs';
 import { claudeStream } from '#test/executor.mjs';
+import { trialProvenance } from '#test/sigstore.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /**
@@ -203,6 +205,7 @@ const serve = async (dir, { script, primaryPort }) => {
   const sums = await run('sha256sum', [TARBALL], { cwd: dir });
   const port = await freePort();
   const url = `http://${HOST}:${port}`;
+  const proofs = await trialProvenance(tarball, url);
   // Runs before the setup script. It stands in for a primary's real address.
   const forward = `#!/bin/sh
 cd /etc/systemd/system
@@ -225,7 +228,8 @@ systemctl enable --now primary.socket
       'public-keys': [key.trim()],
     }),
     '/vendor-data': forward,
-    '/user-data': script.replace(`${RELEASES}/v$version`, url),
+    ...proofs.files,
+    '/user-data': proofs.script(script).replace(`${RELEASES}/v$version`, url),
     '/SHA256SUMS': sums,
     [`/${TARBALL}`]: tarball,
   };
@@ -409,6 +413,7 @@ const checkJob = async ({ vespiary }, id) => {
 const checkUpdate = async ({ vespiary, ssh }, { id, seed }) => {
   await ssh(`
     sudo sed -i 's|${RELEASES}/v[^/]*|${seed}|' /usr/local/libexec/vespiary/package-release.mjs
+    sudo curl -fsS -o /usr/local/libexec/vespiary/release-provenance.mjs ${seed}/release-provenance.mjs
     sudo sed -i 's|"version": "${VERSION}"|"version": "0.0.1"|' /usr/local/lib/node_modules/vespiary/package.json
     sudo systemctl restart vespiary`);
   const cluster = ['updates', 'cluster'];

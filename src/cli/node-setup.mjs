@@ -42,6 +42,25 @@ export const setupOptions = (name, capabilities = ['agents']) => [
 ];
 
 /**
+ * The provenance check the script carries, without comments, empty lines and
+ * indentation: user data is small.
+ *
+ * @returns {Promise<string>} Its source
+ */
+const provenanceCheck = async () => {
+  const source = await readFile(
+    join(import.meta.dirname, '../updates/release-provenance.mjs'),
+    'utf8'
+  );
+
+  return source
+    .replaceAll(/^ *\/\*\*[\s\S]*?\*\/\n/gm, '')
+    .replaceAll(/^ *(\/\/( .*)?)?\n/gm, '')
+    .replaceAll(/^ +/gm, '')
+    .trimEnd();
+};
+
+/**
  * The script that turns a new machine into a node, for its first boot or a
  * root shell. One script for every cloud: each runs such a script, and AWS
  * takes at most 16 KB.
@@ -56,8 +75,10 @@ export const nodeSetupScript = async ({ url, code, version, options }) => {
     join(import.meta.dirname, 'node-setup.sh'),
     'utf8'
   );
+  const provenance = await provenanceCheck();
   /** @type {Record<string, string>} */
   const values = {
+    PROVENANCE: provenance,
     URL: shellQuote(url),
     CODE: shellQuote(code),
     VERSION: shellQuote(version),

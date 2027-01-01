@@ -36,6 +36,7 @@ const OPTIONS = {
     helperRequest: '// request\n',
     packageRelease: '// package\n',
     helperRelease: '// its downloads\n',
+    provenance: '// its proof\n',
     keyring: '-----BEGIN PGP PUBLIC KEY BLOCK-----\n',
   },
 };
@@ -143,6 +144,7 @@ describe('system update install', () => {
         SYSTEM_UPDATE_FILES.packageRelease,
         SYSTEM_UPDATE_FILES.helperNode,
         SYSTEM_UPDATE_FILES.helperRelease,
+        SYSTEM_UPDATE_FILES.provenance,
       ].map(path => `./${path.split('/').at(-1)}`)
     );
 
@@ -152,6 +154,7 @@ describe('system update install', () => {
       'helperRequest',
       'packageRelease',
       'helperRelease',
+      'provenance',
     ])) {
       const specifiers = [
         ...sources[key].matchAll(
@@ -220,6 +223,7 @@ describe('system update install', () => {
         'helperRequest',
         'packageRelease',
         'helperRelease',
+        'provenance',
         'keyring',
       ])) {
         const copy = await readFile(
@@ -324,6 +328,7 @@ describe('system update install', () => {
         SYSTEM_UPDATE_FILES.packageRelease,
         SYSTEM_UPDATE_FILES.helperNode,
         SYSTEM_UPDATE_FILES.helperRelease,
+        SYSTEM_UPDATE_FILES.provenance,
         SYSTEM_UPDATE_FILES.keyring,
         SYSTEM_UPDATE_FILES.resultDir,
         '/usr/local/libexec/vespiary',

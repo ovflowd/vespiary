@@ -3,6 +3,7 @@ import { userInfo } from 'node:os';
 
 import { pathExists } from '#core/file-entry.mjs';
 import {
+  helperChecksProvenance,
   helperState,
   installCommand,
   INSTALL_HELPER,
@@ -107,6 +108,23 @@ const lastRunCheck = run => {
 };
 
 /**
+ * A warning that ends in the command which installs the helper again.
+ *
+ * @param {SystemUpdatesCheckOptions} options - The daemon's user and folder
+ * @param {string} why - What is wrong with the installed one
+ * @returns {Check} The warning
+ */
+const reinstallCheck = (options, why) => {
+  const user = options.user === undefined ? currentUser() : options.user;
+
+  return {
+    ...CHECK,
+    status: 'warn',
+    detail: `${why} run ${installCommand(user, options.home ?? '')}`,
+  };
+};
+
+/**
  * Whether Vespiary may upgrade this machine's system packages through the
  * root helper, and how its last run went. Off until root installs it, and
  * only on apt systems outside a container.
@@ -153,13 +171,19 @@ export const systemUpdatesCheck = async options => {
   }
 
   if (state === 'mismatch' && home) {
-    const user = options.user === undefined ? currentUser() : options.user;
+    return reinstallCheck(
+      options,
+      'the helper was installed for another user or data folder, or by an older Vespiary:'
+    );
+  }
 
-    return {
-      ...CHECK,
-      status: 'warn',
-      detail: `the helper was installed for another user or data folder, or by an older Vespiary: run ${installCommand(user, home)}`,
-    };
+  const checks = await helperChecksProvenance({ readText });
+
+  if (!checks && home) {
+    return reinstallCheck(
+      options,
+      'the helper installs a Vespiary release without checking its build provenance, so cluster updates do not use it:'
+    );
   }
 
   const run = await readLastRun({ readText });

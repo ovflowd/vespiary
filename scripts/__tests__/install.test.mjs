@@ -19,6 +19,8 @@ import { promisify } from 'node:util';
 
 import { skipUnless } from '#test/host.mjs';
 import { ROOT } from '#test/repo.mjs';
+import { fakeSigstore } from '#test/sigstore.mjs';
+import { attestationsUrl } from '#updates/release-provenance.mjs';
 
 import { commandAvailable } from './command-available.mjs';
 
@@ -31,6 +33,7 @@ const hasTerminal = await commandAvailable(() =>
 );
 const SCRIPT = join(ROOT, 'scripts', 'install.sh');
 const RELEASES = 'https://github.com/ovflowd/vespiary/releases';
+const sigstore = fakeSigstore();
 
 /**
  * @typedef {object} SandboxOptions
@@ -46,6 +49,8 @@ const RELEASES = 'https://github.com/ovflowd/vespiary/releases';
  * @property {string} tmp - TMPDIR of the script
  * @property {(tag: string, files: Record<string, string>) => Promise<void>}
  * publish - Serves files as a release's assets, `latest` for the latest one
+ * @property {(content: string, listed: unknown) => Promise<void>} attest -
+ * Serves what GitHub lists as the provenance of a file
  * @property
  * {(args: string[], options?: { terminal?: boolean }) => Promise<RunResult>}
  * run - Runs the script
@@ -72,7 +77,8 @@ after(async () => {
  * records its arguments, answers `prefix --global` with the sandbox's global
  * prefix, and on install writes a fake `vespiary` into the prefix that records
  * its own arguments. The fake curl records the URL and serves release assets
- * from the sandbox, failing as `curl -f` does on anything it does not have.
+ * and provenance from the sandbox, failing as `curl -f` does on anything it
+ * does not have. The script runs as a copy that trusts the tests' own Sigstore.
  *
  * @param {SandboxOptions} [options] - The version the fake node reports, and
  *   whether the global prefix is read-only
@@ -89,9 +95,13 @@ const sandbox = async ({
   const home = join(dir, 'home');
   const tmp = join(dir, 'tmp');
   const assets = join(dir, 'assets');
-  for (const folder of [bin, home, tmp, assets]) {
+  const proofs = join(dir, 'proofs');
+  for (const folder of [bin, home, tmp, assets, proofs]) {
     await mkdir(folder);
   }
+  const script = join(dir, 'install.sh');
+  const source = await readFile(SCRIPT, 'utf8');
+  await writeFile(script, sigstore.pin(source));
   const log = join(dir, 'calls.log');
   const prefix = join(dir, 'global');
   await mkdir(join(prefix, 'lib'), { recursive: true });
@@ -135,6 +145,7 @@ echo "curl $url" >> "${log}"
 case "$url" in
   ${RELEASES}/latest/download/*) file="${assets}/latest/\${url##*/}" ;;
   ${RELEASES}/download/*) file="${assets}/\${url#${RELEASES}/download/}" ;;
+  https://api.github.com/*) file="${proofs}/\${url##*/}" ;;
   *) exit 22 ;;
 esac
 [ -f "$file" ] || exit 22
@@ -159,6 +170,18 @@ cp "$file" "$out"
   };
 
   /**
+   * Serves what GitHub's API answers for a file's digest.
+   *
+   * @param {string} content - The file
+   * @param {unknown} listed - The answer
+   */
+  const attest = async (content, listed) => {
+    const digest = createHash('sha256').update(content).digest('hex');
+    const name = attestationsUrl(digest).split('/').at(-1) ?? '';
+    await writeFile(join(proofs, name), JSON.stringify(listed));
+  };
+
+  /**
    * Runs the script with its input piped, as `curl ... | sh` does: under setsid
    * there is no terminal at all, and with `terminal` it runs inside a
    * pseudo-terminal of its own, as in a person's shell.
@@ -178,9 +201,9 @@ cp "$file" "$out"
     const [file, argv] = terminal
       ? [
           'script',
-          ['-qec', `printf '' | sh '${SCRIPT}' ${args.join(' ')}`, '/dev/null'],
+          ['-qec', `printf '' | sh '${script}' ${args.join(' ')}`, '/dev/null'],
         ]
-      : ['setsid', ['-w', 'sh', SCRIPT, ...args]];
+      : ['setsid', ['-w', 'sh', script, ...args]];
     try {
       const { stdout, stderr } = await execFileAsync(file, argv, {
         env,
@@ -215,7 +238,7 @@ cp "$file" "$out"
       return [];
     }
   };
-  return { dir, home, prefix, tmp, publish, run, calls };
+  return { dir, home, prefix, tmp, publish, attest, run, calls };
 };
 
 /**
@@ -233,6 +256,7 @@ const release = async (box, tag, version) => {
     [tarball]: content,
     SHA256SUMS: `${hash}  ${tarball}\n`,
   });
+  await box.attest(content, sigstore.attest(hash, version));
 };
 
 /**
@@ -247,6 +271,17 @@ const released = async options => {
   await release(box, 'v0.1.0', '0.1.0');
   return box;
 };
+
+/**
+ * Where the script asks for the provenance of a release's tarball.
+ *
+ * @param {string} version - The release
+ * @returns {string} The address
+ */
+const proofOf = version =>
+  attestationsUrl(
+    createHash('sha256').update(`tarball of ${version}`).digest('hex')
+  );
 
 /**
  * Tells whether npm was ever called.
@@ -369,10 +404,12 @@ describe('scripts/install.sh', () => {
     assert.deepEqual(calls, [
       `curl ${RELEASES}/download/v0.1.0/SHA256SUMS`,
       `curl ${RELEASES}/download/v0.1.0/vespiary-0.1.0.tgz`,
+      `curl ${proofOf('0.1.0')}`,
       `npm install --global --prefix ${box.prefix} --no-fund --no-audit <work>/vespiary-0.1.0.tgz`,
       'vespiary init --orchestrator claude --non-interactive',
     ]);
     assert.match(result.stdout, /Checked vespiary-0\.1\.0\.tgz/);
+    assert.match(result.stdout, /Checked the build provenance/);
     const left = await readdir(box.tmp);
     assert.deepEqual(left, [], 'the download folder is left behind');
   });
@@ -386,6 +423,7 @@ describe('scripts/install.sh', () => {
     assert.deepEqual(calls, [
       `curl ${RELEASES}/latest/download/SHA256SUMS`,
       `curl ${RELEASES}/download/v0.3.0/vespiary-0.3.0.tgz`,
+      `curl ${proofOf('0.3.0')}`,
       `npm install --global --prefix ${box.prefix} --no-fund --no-audit <work>/vespiary-0.3.0.tgz`,
     ]);
   });
@@ -395,6 +433,33 @@ describe('scripts/install.sh', () => {
     const result = await box.run(['--version', '0.1.0']);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /does not match SHA256SUMS/);
+    const calls = await box.calls();
+    assert.equal(installed(calls), false);
+    const left = await readdir(box.tmp);
+    assert.deepEqual(left, [], 'the download folder is left behind');
+  });
+
+  it('installs nothing of a tarball that release.yml did not build for its tag', async () => {
+    const content = 'replaced in the release';
+    const hash = createHash('sha256').update(content).digest('hex');
+    await box.publish('v0.1.0', {
+      'vespiary-0.1.0.tgz': content,
+      SHA256SUMS: `${hash}  vespiary-0.1.0.tgz\n`,
+    });
+    const unlisted = await box.run(['--version', '0.1.0']);
+    assert.equal(unlisted.code, 1);
+    assert.match(
+      unlisted.stderr,
+      /cannot fetch the build provenance of vespiary-0\.1\.0\.tgz/
+    );
+    await box.attest(
+      content,
+      sigstore.attest(hash, '0.1.0', { ref: 'refs/heads/main' })
+    );
+    const forged = await box.run(['--version', '0.1.0']);
+    assert.equal(forged.code, 1);
+    assert.match(forged.stderr, /release\.yml at tag v0\.1\.0 did not sign it/);
+    assert.match(forged.stderr, /vespiary-0\.1\.0\.tgz was not installed/);
     const calls = await box.calls();
     assert.equal(installed(calls), false);
     const left = await readdir(box.tmp);
@@ -428,7 +493,7 @@ describe('scripts/install.sh', () => {
       const result = await box.run([], { terminal: true });
       assert.equal(result.code, 0, result.stderr);
       const calls = await box.calls();
-      assert.deepEqual(calls.slice(3), ['vespiary init', 'on a terminal']);
+      assert.deepEqual(calls.slice(4), ['vespiary init', 'on a terminal']);
     }
   );
 
@@ -436,7 +501,7 @@ describe('scripts/install.sh', () => {
     const result = await box.run([]);
     assert.equal(result.code, 0, result.stderr);
     const calls = await box.calls();
-    assert.deepEqual(calls.slice(3), ['vespiary init']);
+    assert.deepEqual(calls.slice(4), ['vespiary init']);
     assert.match(result.stdout, /No terminal to ask on/);
   });
 
@@ -444,7 +509,7 @@ describe('scripts/install.sh', () => {
     const result = await box.run(['--no-init']);
     assert.equal(result.code, 0, result.stderr);
     const calls = await box.calls();
-    assert.deepEqual(calls.slice(2), [
+    assert.deepEqual(calls.slice(3), [
       `npm install --global --prefix ${box.prefix} --no-fund --no-audit <work>/vespiary-0.1.0.tgz`,
     ]);
     assert.match(result.stdout, /init/);
@@ -461,7 +526,7 @@ describe('scripts/install.sh', () => {
       const result = await locked.run(['--no-init']);
       assert.equal(result.code, 0, result.stderr);
       const calls = await locked.calls();
-      assert.deepEqual(calls.slice(2), [
+      assert.deepEqual(calls.slice(3), [
         `npm install --global --prefix ${join(locked.home, '.local')} --no-fund --no-audit <work>/vespiary-0.1.0.tgz`,
       ]);
       assert.match(result.stdout, /is not on your PATH/);

@@ -122,7 +122,8 @@ primary [connects to the machine over SSH](#a-primary-without-an-address).
 
 1. Installs git, tmux, bubblewrap and other packages with apt, Node.js from nodejs.org, and the
    release of Vespiary with your primary's version. Both downloads are checked against their
-   published checksums.
+   published checksums, and the release also against its
+   [build provenance](../security.md#release-verification), so the machine needs `api.github.com`.
 2. Creates the users `vespiary`, for the daemon, and `vespiary-agent`, for the jobs, both without
    `sudo`. Jobs cannot read the node's token or its account folders. A job does get a copy of the
    sign-in it runs with ([security.md](../security.md#agent-user)).

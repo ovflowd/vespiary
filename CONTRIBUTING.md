@@ -305,6 +305,18 @@ To release:
    [setup script for cloud machines](docs/deployment/cloud.md) on a real Ubuntu.
 5. Tag that commit with a signed tag and push the tag:
    `git tag -s v<version> -m v<version> && git push origin v<version>`.
+6. Once the release is out, check it the way installs and updates do, since they refuse a release
+   they cannot prove ([release verification](docs/security.md#release-verification)):
+
+   ```sh
+   dir=$(mktemp -d)
+   file=vespiary-<version>.tgz
+   curl -fsSL -o "$dir/$file" "https://github.com/ovflowd/vespiary/releases/download/v<version>/$file"
+   digest=$(sha256sum "$dir/$file" | cut -d ' ' -f 1)
+   curl -fsSL -o "$dir/attestations.json" \
+     "https://api.github.com/repos/ovflowd/vespiary/attestations/sha256:$digest?predicate_type=provenance"
+   node src/updates/release-provenance.mjs "$dir/$file" <version> "$dir/attestations.json"
+   ```
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`

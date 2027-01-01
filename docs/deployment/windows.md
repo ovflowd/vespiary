@@ -12,7 +12,8 @@ $env:Path = "$env:LOCALAPPDATA\Vespiary-bin;$env:Path"
 vespiary.cmd doctor
 ```
 
-The installer verifies the release tarball against SHA256SUMS, installs with npm and starts a
+The installer verifies the release tarball against SHA256SUMS and its
+[build provenance](../security.md#release-verification), installs with npm and starts a
 hidden per-user Task Scheduler task called `Vespiary-<username>`. It runs at logon and retries
 after failure. Add `%LOCALAPPDATA%\Vespiary-bin` to your user PATH permanently. With the CLI
 already installed you can run `vespiary.cmd init --join https://primary.example.org --code -`
