@@ -21,7 +21,7 @@ import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { hasSlotFor, hasSlots, matching, unmatched } from './node-match.mjs';
 import { possibleTarget } from './node-target.mjs';
-import { runsSomewhere } from './runner-fit.mjs';
+import { runsReader } from './runner-fit.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
@@ -30,6 +30,38 @@ import { runsSomewhere } from './runner-fit.mjs';
 
 const USAGE_LIMIT = 'usage limit';
 const NO_ROOM = 'every node disk is almost full';
+
+/**
+ * @template {unknown[]} A
+ * @template R
+ * @param {(...args: A) => Promise<R>} read - A read of the store
+ * @returns {(...args: A) => Promise<R>} It, run once for each set of arguments
+ */
+const once = read => {
+  /** @type {Map<string, R>} */
+  const found = new Map();
+  return async (...args) => {
+    const key = JSON.stringify(args);
+    if (!found.has(key)) {
+      const value = await read(...args);
+      found.set(key, value);
+    }
+    return /** @type {R} */ (found.get(key));
+  };
+};
+
+/**
+ * One read-only answer asks for the accounts and each job's project again for
+ * every node that refuses it, so read each of them only once.
+ *
+ * @param {QueueDeps} deps - Queue services
+ * @returns {QueueDeps} The services for that answer
+ */
+const sharedReads = deps => ({
+  ...deps,
+  accounts: { ...deps.accounts, list: once(deps.accounts.list) },
+  projects: { ...deps.projects, get: once(deps.projects.get) },
+});
 
 /**
  * @param {QueueDeps} deps - Queue store
@@ -124,9 +156,10 @@ export const jobHold = async (deps, id, nodes, offerOf) => {
   }
   const now = deps.clock.now();
   const { fallbacks } = await deps.settings.get('swarm');
-  const accounts = await deps.accounts.list();
+  const snapshot = sharedReads(deps);
+  const accounts = await snapshot.accounts.list();
   const hold = await waitsForNode(
-    deps,
+    snapshot,
     row,
     { nodes, live: liveNodes(nodes, now) },
     {
@@ -135,7 +168,7 @@ export const jobHold = async (deps, id, nodes, offerOf) => {
       accounts,
       fallbacks,
       now,
-      runs: runsSomewhere.bind(null, deps),
+      runs: runsReader(snapshot),
     }
   );
   return hold?.reason ?? null;
@@ -271,12 +304,13 @@ export async function holds(deps, nodes, query = {}) {
   const now = deps.clock.now();
   const fleet = { nodes, live: liveNodes(nodes, now) };
   const { review, fallbacks } = await deps.settings.get('swarm');
-  const limits = await providerLimits(deps, now);
-  const runs = runsSomewhere.bind(null, deps);
+  const snapshot = sharedReads(deps);
+  const limits = await providerLimits(snapshot, now);
+  const runs = runsReader(snapshot);
   const policy = { ...limits, now, fallbacks, runs };
   const waiting = [];
   for (const row of rows) {
-    const hold = await holdReason(deps, row, fleet, {
+    const hold = await holdReason(snapshot, row, fleet, {
       ...policy,
       paused: review.paused,
     });
@@ -287,7 +321,7 @@ export async function holds(deps, nodes, query = {}) {
     held.total++;
     reasons[reason] = (reasons[reason] ?? 0) + 1;
     if (node && waiting.length < NAMED) {
-      const item = await waitingFor(deps, row, { ...fleet, node }, policy);
+      const item = await waitingFor(snapshot, row, { ...fleet, node }, policy);
       waiting.push(item);
     }
     const reset =
