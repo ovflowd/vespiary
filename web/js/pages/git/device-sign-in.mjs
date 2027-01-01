@@ -122,10 +122,15 @@ const Waiting = ({ session, calls, onDone, onRetry }) => {
     }
   }, onDone);
   if (loginEnded(session)) {
+    const linked = session.login
+      ? `Linked ${session.login} on ${session.host}`
+      : null;
+
     return html`<${DeviceSignInLayout}
       ><${SignInResult}
         session=${session}
-        done=${`Signed in to ${session.host}`}
+        done=${linked ?? `Signed in to ${session.host}`}
+        next=${linked && 'If that is not your account, unlink it.'}
         onClose=${onDone}
         onRetry=${onRetry}
     /><//>`;

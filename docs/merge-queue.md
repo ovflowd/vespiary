@@ -1153,9 +1153,9 @@ an earlier review that cannot be selected. The button counts reviews outside the
 disappears when all are covered. A changed list or a selection that became ineligible takes a fresh
 confirmation. **Renew until** starts a new window for future reviews when saved, and with **Include
 waiting work** also carries the selected reviews into it. Neither grant covers work its giver wrote
-or queued, and a repair can still need an individual decision. Neither ever covers the work of a
-[task added from an issue](tasks.md#tasks-from-issues), or what comes from it, since anybody may
-have written the issue: a person approves it, and the row says why. When an owner replaces a grant,
+or queued, and a repair can still need an individual decision. Neither ever covers work for
+[issue text from outside Vespiary](security.md#issue-text-from-outside-vespiary), or what comes from
+it: a person approves it, and the row says why. When an owner replaces a grant,
 the queue reconsiders landings selected under the earlier one with the new scope.
 
 Vespiary must have queued each review itself. One that somebody queued by hand, or moved to another
@@ -1229,8 +1229,8 @@ leaves an entry to a person, whose request says why, when:
 - somebody who asked for it or wrote it, or did so for work it comes from, may not approve landings in
   the project, or Vespiary cannot tell who asked, such as for a removed job, a cleared token, a
   removed passkey or a token that belongs to nobody other than the orchestrator's,
-- it is the work of a [task added from an issue](tasks.md#tasks-from-issues), or comes from such work,
-  since anybody may have written the issue,
+- it is work for [issue text from outside Vespiary](security.md#issue-text-from-outside-vespiary), or
+  comes from such work,
 - an owner left the commit unticked in a standing or automatic approval, also once that approval is
   gone.
 
@@ -1288,8 +1288,8 @@ The entry and its landing request say "Needs you" and name the first such file. 
 files while it builds the candidate, and asks too where it cannot read them, as for such work built
 before an update brought this rule.
 
-Work for a [task added from an issue](tasks.md#tasks-from-issues) is held further, as anybody may
-have written the issue: no standing or automatic approval lands it, whatever it changes, nor does
+Work for [issue text from outside Vespiary](security.md#issue-text-from-outside-vespiary) is held
+further: no standing or automatic approval lands it, whatever it changes, nor does
 the orchestrator. Its entry and request say that the work is for an issue, and name the first
 protected file or removed test if there is one.
 

@@ -1155,8 +1155,9 @@ integration executor and counts only reviews that Vespiary queued itself
 again. A review that somebody queued by hand or moved to another model or node, also through the
 orchestrator, an MCP client or a person's [token](#tokens), needs an individual landing decision. So does a prior request for changes
 on the same commit or in the same series, even after the review is deleted. So does all work for a
-[task added from an issue](tasks.md#tasks-from-issues) and what comes from it, whatever it changes.
-A new job that only copies the issue's text, with no link to the task or its jobs, is not tracked.
+[outside issue text](#issue-text-from-outside-vespiary) and what comes from it, whatever it changes.
+A new job that only copies the issue's text, with no link to the issue, its task or their jobs, is not
+tracked.
 And so does work that Vespiary started by itself, when it changes
 [agent instructions, pipelines, hooks, ownership or what the checks run](merge-queue.md#work-that-vespiary-started-by-itself).
 The grant ends by itself when a setting changes that decides what it lands: those of the queue, of
@@ -2911,14 +2912,26 @@ account and the login, and no password or token. The login is only for showing. 
 renamed and its old name taken by somebody else, so only the number says whose it is.
 
 - **Only a sign-in at the host makes a link:** with `gh` or `glab` and a code on GitHub and GitLab, and
-  in the browser on Gitea. A typed name or a pasted token links nothing, and connecting an
-  [account of your own](#peoples-own-git-accounts) doesn't either.
+  in the browser on Gitea, which has no sign-in with a code. A typed name or a pasted token links
+  nothing, and connecting an [account of your own](#peoples-own-git-accounts) doesn't either.
+- **The sign-in with a code starts from nothing.** `gh` or `glab` runs in a new, empty home and
+  configuration, without any token, keyring, git setting or login of the server, of Vespiary or of
+  another person. Only a self-managed GitLab's application ID is handed to it. Vespiary asks the
+  host whose token it got, then deletes the token and that folder.
+- **The code ends after 5 minutes,** and so does a sign-in at Gitea.
 - **Only the person can link one,** in their own dashboard session, after
   [their passkey](#sensitive-actions). Owners, API tokens, agents, MCP clients and the CLI on the
-  server can't, and no route takes a person's ID for it. Sign in only with a code that you asked for
-  yourself, on your own screen.
+  server can't, and no route takes a person's ID for it.
+- **A code shows who entered it, not who asked for it.** Whoever enters a code that somebody else
+  asked for links their own account to that person, whose rights then count for what the account
+  writes. Enter only a code you asked for on your own screen, and never send one to anybody.
+- **A link is named.** The dialog shows the login it was made for, the person is told in their
+  notifications for a week, and the audit log records it with the host, the login and the account's
+  number. The last two are shown to owners only.
 - **Owners see the host and the login** on each person's card under People, and can remove a link there.
-- **An account is one person's.** While one has linked it, nobody else can.
+- **An account is one person's.** While one has linked it, nobody else can, also under another host
+  name whose Git account of Vespiary's has the same API address. One server reached at two API
+  addresses, such as under two of its names, counts as two.
 - **The hosts are those Vespiary has a Git account for.** A self-managed GitLab and a Gitea host also
   need [an application to sign in through](#applications-for-linking).
 - **The sign-in token is not kept, and GitHub and GitLab give it more than a name.** The sign-in is
@@ -2949,6 +2962,46 @@ vespiary config set instance.gitLinkApps '{"git.example.com": "<client id>"}'
 - **A self-managed GitLab** needs the client ID of an application `glab` can sign in with, unless one
   of Vespiary's accounts for it already keeps one from a device sign-in. Without either, it is not
   offered. `github.com`, GitHub Enterprise and `gitlab.com` need nothing.
+
+### Issue text from outside Vespiary
+
+Anybody may write an issue, and whoever may edit one may change what somebody else wrote. Vespiary
+counts a title and text as written by people on Vespiary only when every account that wrote or
+changed them is [linked](#linked-git-accounts) to a person, on the very server that answers.
+Everything else is **outside**:
+
+- work from it waits for a person to approve its landing, under every approval mode, and so does what
+  continues it;
+- a job of a [task added from an issue](tasks.md#tasks-from-issues) is given the text marked as
+  untrusted data, as before;
+- no job is given any comment. This release also leaves out the comments of people on Vespiary, and
+  has no way to take a comment over.
+
+Outside text is also everything Vespiary cannot tell about: a host that does not answer, a
+`GraphQL` query the account may not run, an account that is gone or a bot, an issue cloned or moved
+from another repository or imported into GitLab, a note on GitLab that the Git account may not read,
+and more edits than Vespiary reads. The author of a cloned issue is whoever cloned it, not whoever
+wrote what it holds.
+
+| Host   | Who changed a text                                                                        | Can be inside |
+| ------ | ----------------------------------------------------------------------------------------- | ------------- |
+| GitHub | Its record of edits and renames                                                           | Yes           |
+| GitLab | Its system notes. Whoever any of them is by counts, also one that only mentions the issue | Yes           |
+| Gitea  | Not said, nor whether a text was changed at all, so every text is outside                 | No            |
+
+So on Gitea every issue's text is outside, whoever linked their account.
+
+Text by people on Vespiary is not held. Its writers count like the writers of a task: their rights
+decide [what the orchestrator may approve](merge-queue.md#standing-approvals) and who may approve it
+as their own. A standing or automatic approval does not look at who wrote a text or a task.
+
+Vespiary notes all this when the job is queued and again when it is given the text, so an edit in
+between counts. When an orchestrator looks up outside text (`issue_lookup`) or is shown the title of
+an outside issue it linked (`job_link_issue`), every job that an orchestrator queues is held until
+the request it did that for is closed, whichever request the job names, if any: an agent that read
+the text could leave the request out. Vespiary follows the
+text it hands out itself, not text that gets into a job another way, such as one queued after that
+request is closed.
 
 ## Commit signing
 

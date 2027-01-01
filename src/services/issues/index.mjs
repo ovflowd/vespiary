@@ -6,7 +6,8 @@ import { lockJob, reload } from '../queue/rows.mjs';
 import { seesProject } from '../read-scope.mjs';
 import { drainOutcomes, stageOutcome } from './lifecycle.mjs';
 import { open } from './open.mjs';
-import { closingRefs, issueContext, parseRef, urlItem } from './references.mjs';
+import { context, itemWriters, linkedWriters } from './quoting.mjs';
+import { closingRefs, parseRef, urlItem } from './references.mjs';
 import { tasks } from './tasks.mjs';
 import { appliesTo, policyOf, write, writeOutcome } from './writes.mjs';
 
@@ -298,46 +299,6 @@ const add = async (deps, job, items, writer) => {
 };
 
 /**
- * Refresh context in the job's own project only, with the current connection.
- * @param {IssueDeps} deps - Issue services
- * @param {Job} job - Job starting
- * @param {Project} project - Current project
- * @returns {Promise<string>} The context for the prompt, empty when there is
- * none
- */
-const context = async ({ provider }, job, project) => {
-  const links = (job.links?.issues ?? [])
-    .filter(item => item.projectId === project.id && item.kind === 'issue')
-    .slice(0, 5);
-  if (!links.length) {
-    return '';
-  }
-  const adapter = await provider(project);
-  if (!adapter) {
-    return '';
-  }
-  const results = await Promise.allSettled(
-    links
-      .filter(item => appliesTo(adapter.repo, item))
-      .map(item => adapter.read('issue', item.key))
-  );
-  const items = results.flatMap(result =>
-    result.status === 'fulfilled' && result.value?.kind === 'issue'
-      ? [result.value]
-      : []
-  );
-  // A job of a task added from an issue has nothing else that says what to do.
-  const text = job.metadata.issueTask === true;
-  return issueContext(
-    items.map(item => ({
-      ...item,
-      body: text ? item.body : '',
-      comments: [],
-    }))
-  );
-};
-
-/**
  * Attach verified closing references after a successful completion.
  * @param {IssueDeps} deps - Issue services
  * @param {Pick<Job,'id'|'projectId'|'links'|'metadata'>} job - Completed job
@@ -455,7 +416,8 @@ const hasDeliveries = (policy, when) =>
  * typeof visibleJob, lookup: typeof lookup, search: typeof search, open:
  * typeof open, resolve:
  * typeof resolve, add: typeof add, tasks: typeof tasks, context: typeof
- * context, write: typeof write, discover: typeof discover, completed: typeof
+ * context, linkedWriters: typeof linkedWriters, itemWriters: typeof
+ * itemWriters, write: typeof write, discover: typeof discover, completed: typeof
  * completed, stageOutcome: typeof stageOutcome, drain: (services: IssueDeps) =>
  * Promise<void> }>} The
  * bound issue operations
@@ -471,6 +433,8 @@ export const createIssuesService = deps =>
     add,
     tasks,
     context,
+    linkedWriters,
+    itemWriters,
     write,
     discover,
     completed,

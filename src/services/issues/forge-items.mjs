@@ -3,6 +3,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { cutText, truncate } from '#core/text.mjs';
 
 import { forgeUpdate } from './forge-update.mjs';
+import { writersOf } from './forge-writers.mjs';
 
 /**
  * @import {
@@ -342,6 +343,7 @@ export const bindProvider = (repo, request, now) => {
     read: read.bind(null, adapter),
     hasComment: hasComment.bind(null, adapter),
     search: search.bind(null, adapter),
+    writers: writersOf.bind(null, adapter),
     /**
      * Post only on a visible issue.
      * @param {string} key - Issue number

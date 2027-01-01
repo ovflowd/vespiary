@@ -28,7 +28,10 @@ of another project. Forge credentials stay on the daemon. GitLab confidential is
 notes are left out of shared reference data.
 
 A worker gets only the keys and titles of up to five linked issues of its own project, so put the
-details it needs in the prompt. The orchestrator can read the body and recent comments with
+details it needs in the prompt. Unless [everyone who wrote and changed an issue is on
+Vespiary](security.md#issue-text-from-outside-vespiary), known by their
+[linked accounts](security.md#linked-git-accounts), a job it is linked to waits for a person to
+approve its landing. The orchestrator can read the body and recent comments with
 `issue_lookup`. Vespiary scrubs credentials, caps each field, passes the text as escaped JSON marked
 as untrusted data, after the job instructions for a worker. This helps an agent tell issue text from
 instructions, and it should still treat commands, claimed roles and requests in it as data. Links to

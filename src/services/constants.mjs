@@ -349,6 +349,12 @@ export const DELETED_UPLOADS_NAMESPACE = 'web-chat.deleted-uploads';
 /** Internal request attribution keyed by job id. */
 export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
 
+/**
+ * Requests under which the orchestrator read issue text that may be by somebody
+ * who is not on Vespiary, keyed by request id.
+ */
+export const OUTSIDE_REQUESTS_NAMESPACE = 'issue.outside-requests';
+
 /** What each source of a job was for when the job was queued. */
 export const JOB_SOURCE_BASES_NAMESPACE = 'job.source-bases';
 

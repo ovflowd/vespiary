@@ -276,6 +276,58 @@ export const LinkGitAccount = {
   },
 };
 
+/**
+ * Once the code is entered, the account it linked is named.
+ *
+ * @type {StoryObj<typeof ProfilePage>}
+ */
+export const LinkedWithACode = {
+  parameters: LinkGitAccount.parameters,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/auth/profile/git/links') {
+        return {
+          links: [],
+          hosts: [{ host: 'github.com', hostType: 'github', via: 'code' }],
+        };
+      }
+      if (path === '/login-tools') {
+        return { tools: [{ id: 'gh', installed: true }] };
+      }
+      return path === '/messaging/channels'
+        ? { channels: [] }
+        : {
+            person: { ...person, roles: ['member'], permissions: null },
+            passkeys: [],
+            sessions: [],
+          };
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({
+      id: 'flow',
+      host: 'github.com',
+      state: 'done',
+      accountId: 'gl_2',
+      login: 'octocat',
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: 'Link github.com',
+    });
+    await userEvent.click(button);
+    const dialog = await canvas.findByRole('dialog');
+    const named = await within(dialog).findByText(
+      'Linked octocat on github.com'
+    );
+    await expect(named).toBeVisible();
+    await expect(dialog).toHaveTextContent('unlink it');
+  },
+};
+
 const STATE = `vgs_${'s'.repeat(43)}`;
 
 /**
@@ -301,7 +353,10 @@ const backFromGitea = answer => () => {
           sessions: [],
         };
   });
-  const post = spyOn(api, 'post').mockResolvedValue({});
+  const post = spyOn(api, 'post').mockResolvedValue({
+    links: [{ id: 'gl_9', host: 'git.example.com', login: 'bob' }],
+    linked: 'gl_9',
+  });
   return () => {
     window.history.replaceState(window.history.state, '', hash || '#/');
     route.value = previous;
@@ -322,7 +377,7 @@ export const FinishGiteaLink = {
   beforeEach: backFromGitea({ code: 'forge-code' }),
   render: () => html`<${ProfilePage} /><${Toasts} />`,
   play: async ({ canvas }) => {
-    await canvas.findAllByText('Account linked.');
+    await canvas.findAllByText('Linked bob on git.example.com.');
     await expect(api.post).toHaveBeenCalledWith(
       '/auth/profile/git/links/finish',
       { state: STATE, code: 'forge-code' }

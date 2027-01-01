@@ -6191,7 +6191,7 @@
           "Tasks"
         ],
         "summary": "Add an open issue as a task",
-        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`issue` is a number such as `#12` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data, and the orchestrator never approves the landing of its work. It takes the right to post requests in the project.",
+        "description": "A person who may `request` in the project, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.\n\n`issue` is a number such as `#12` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data. Unless everyone who wrote and changed it is on Vespiary, a person approves the landing of its work. It takes the right to post requests in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -32111,7 +32111,7 @@
           "Sign-in"
         ],
         "summary": "Sign in at a host to link your account there",
-        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nProves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes, whose `accountId` is the link once done. A `redirect` host answers the `url` to open.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nProves which account is yours and keeps no credential. A `code` host answers the sign-in to follow with the `device` routes; once done, its `accountId` is the link and `login` the account. Its code ends after 5 minutes. A `redirect` host answers the `url` to open.",
         "requestBody": {
           "required": true,
           "content": {
@@ -32165,7 +32165,7 @@
           "Sign-in"
         ],
         "summary": "Finish the sign-in a host sent you back from",
-        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nWith the `code` and `state` of the address it sent you to.",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nWith the `code` and `state` of the address it sent you to. Answers your links, with the new one named in `linked`.",
         "requestBody": {
           "required": true,
           "content": {

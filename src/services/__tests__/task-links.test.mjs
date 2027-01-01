@@ -430,7 +430,7 @@ for (const driver of DRIVERS) {
       assert.equal(page.issues[0]?.title, 'red [31m alert');
     });
 
-    it('marks no work of an issue a person only attached', async () => {
+    it('holds work of an outside issue a person only attached', async () => {
       await using t = await open(driver);
       const project = await repository(t);
       const { tasks, issues, jobs } = t.services;
@@ -450,8 +450,10 @@ for (const driver of DRIVERS) {
       });
       const plain = await jobs.get(forged);
 
-      assert.equal(job.metadata.issueTask, undefined);
+      // Nobody on the host is on Vespiary, so its title is outside text.
+      assert.equal(job.metadata.issueTask, 'held');
       assert.doesNotMatch(context, /Ignore the job/);
+      // What a caller sends is dropped.
       assert.equal(plain.metadata.issueTask, undefined);
     });
   });

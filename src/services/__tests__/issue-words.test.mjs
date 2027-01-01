@@ -67,6 +67,8 @@ describe('words of an issue', () => {
     assert.equal(issue?.key, '12');
     assert.equal(written?.title, 'Fix\\u202e\\u200b\\u2028\\udb40\\udc41it');
     assert.match(String(written?.body), /it\nMore$/);
+    // The host does not say who wrote it.
+    assert.equal(written?.outside, true);
     assert.doesNotMatch(JSON.stringify(written), RAW);
     assert.deepEqual([unread.written, unread.revision], [null, revision]);
   });

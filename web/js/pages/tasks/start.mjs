@@ -23,6 +23,13 @@ const IssueWords = ({ preview: { issue, written } }) =>
       the job runs.
     <//>
     ${
+      written?.outside &&
+      html`<p>
+        Somebody who is not on Vespiary may have written or changed it. The work
+        will wait for a person's approval before it lands.
+      </p>`
+    }
+    ${
       written
         ? html`<p class="task-start-title">${written.title}</p>
             <p class="task-text">

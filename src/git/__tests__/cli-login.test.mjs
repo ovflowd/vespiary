@@ -967,6 +967,41 @@ const signIn = /** @type {const} */ ({
   hostType: 'github',
   method: 'cli',
 });
+
+it('ends the code of a sign-in that only links after five minutes', async () => {
+  await using t = await createTestServices();
+  const home = await makeHome({ mode: 'hang' });
+  const person = await t.services.people.create({ name: 'Lou' });
+  let now = NOW;
+  const devices = createDeviceFlows({
+    services: t.services,
+    log: { warn() {} },
+    host: {
+      fetch: async () => assert.fail('nobody entered the code'),
+      now: () => now,
+      home,
+      gh: FAKE_CLI,
+    },
+    cliCodeWaitMs: 5000,
+  });
+  try {
+    const started = await devices.start(
+      { key: 'admin', actor: 'admin', personId: person.id },
+      { ...signIn, link: true }
+    );
+    now += 4 * 60_000;
+    const early = await devices.pollNow(started.id, 'admin');
+    now += 60_000;
+    const late = await devices.pollNow(started.id, 'admin');
+
+    assert.equal(started.expiresAt, NOW + 5 * 60_000);
+    assert.deepEqual([early.state, late.state], ['waiting', 'expired']);
+    await cleaned(home);
+  } finally {
+    devices.stop();
+    await rm(home, { recursive: true, force: true });
+  }
+});
 for (const action of ['cancel', 'timeout', 'shutdown']) {
   it(`prevents a commit after ${action} during verification`, async () => {
     await using t = await createTestServices();

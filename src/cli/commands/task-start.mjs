@@ -59,6 +59,13 @@ const showWords = (ctx, { title, body, issue, written }) => {
     return;
   }
 
+  if (written.outside) {
+    tell(
+      ctx,
+      "Somebody who is not on Vespiary may have written or changed it. The work will wait for a person's approval before it lands."
+    );
+  }
+
   tell(ctx, `Issue title: ${written.title}`);
   tell(ctx, 'Issue text:');
   quote(ctx, written.body || 'This issue has no text.');

@@ -75,14 +75,19 @@ vespiary tasks issues --project web --search sitemap
 vespiary tasks add-issue 12 --project web
 ```
 
-The task takes the issue's title, for your list. Anybody may have written that issue, so:
+The task takes the issue's title, for your list. Anybody may have written that issue, and unless
+[everyone who wrote and changed it is on Vespiary](security.md#issue-text-from-outside-vespiary),
+it counts as outside. So:
 
 - The job's title and prompt name only the issue's number. Its title and text reach the agent marked
   as untrusted data. Only the first 3,000 characters of the text do, and no comments. What you write
   under **What should happen** is your instruction.
-- A person approves the landing of its work, whoever added or started the task. No [standing or
-  automatic approval](merge-queue.md#standing-approvals) lands it, and the orchestrator never approves
-  it. The entry and its landing request say "Needs you" and that the work is for an issue.
+- A person approves the landing of work from outside text, whoever added or started the task. No
+  [standing or automatic approval](merge-queue.md#standing-approvals) lands it, and the orchestrator
+  never approves it. The entry and its landing request say "Needs you" and that the work is for an
+  issue.
+- The people on Vespiary who wrote an issue that is not outside count as writers of the task's work,
+  like whoever wrote a task.
 - The same holds for work that continues it: a retry or rerun, a fix or review round, a conflict or
   check repair, a sub-job, a follow-up and a job its agent queues. It also holds for a
   [linked job](#jobs-of-a-task), for a clean-up of what reviews or agents noticed in such work, and
@@ -95,8 +100,8 @@ The table and the board mark it **From issue**, and `vespiary tasks planned` nam
 
 A task added from an issue keeps that issue. Leave the task out if you do not want it.
 
-An issue you only attach to a task you wrote changes none of this: the job gets your words, and the
-issue's title as untrusted data.
+An issue you only attach to a task you wrote gives the job your words, and the issue's title as
+untrusted data. Where that issue is outside, its work is held in the same way.
 
 ## Table and board
 
@@ -202,7 +207,8 @@ out, as `\u202e`.
 
 For a task added from an issue, **Start** also shows the issue's title and text, marked as
 untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
-they can change after you start it. Where the Git host does not give them, Start says so.
+they can change after you start it. Where the Git host does not give them, Start says so. It
+also says when somebody who is not on Vespiary may have written them.
 
 `vespiary tasks start <id>` prints the title and text and asks you. A script, or any run without a
 terminal or with `--json`, names the revision it read, from `vespiary tasks show <id> --json`:

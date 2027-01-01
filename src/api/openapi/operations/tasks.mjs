@@ -181,7 +181,7 @@ export const TASK_OPERATIONS = [
     id: 'addIssueTask',
     tag: 'Tasks',
     summary: 'Add an open issue as a task',
-    description: `\`issue\` is a number such as \`#12\` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data, and the orchestrator never approves the landing of its work. It takes the right to post requests in the project.`,
+    description: `\`issue\` is a number such as \`#12\` or the address. The task gets the issue's title and no text, and nothing is written to the Git host. A project has each issue once. Its job reads the issue as untrusted data. Unless everyone who wrote and changed it is on Vespiary, a person approves the landing of its work. It takes the right to post requests in the project.`,
     roles: ADMIN,
     action: 'request',
     personOnly: true,

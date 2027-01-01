@@ -78,7 +78,7 @@ const askedFor = writers => {
 
 /**
  * What the job of a task is told. A task added from an issue has a title from
- * the Git host, which must not read as anybody's instruction: the job names the
+ * the Git host, which must not read as the instruction of whoever starts it: the job names the
  * number only, and gets the issue's words marked as untrusted data.
  *
  * @param {PlannedTask} task - The task
@@ -101,7 +101,8 @@ const wordsOf = ({ fromIssue, issue, title, body }) => {
  * Queues the job of a task. The orchestrator approves its landing only if
  * everybody who wrote the task, and whoever started it, may approve landings.
  * Standing and automatic approvals treat it like other queued work. None of
- * them lands the work of a task added from an issue.
+ * them lands the work of an issue that somebody who is not on Vespiary may have
+ * written; the people on Vespiary who wrote one count as writers of the task.
  *
  * @param {TaskDeps} deps - The store, projects, settings and the queue
  * @param {{ id: string, input: z.input<typeof taskStart> }} request - The task
@@ -124,7 +125,7 @@ export const start = async (deps, { id, input }, actor) => {
 
   const { writers } = /** @type {ReturnType<typeof toTask>} */ (task);
   /** @type {Starter} */
-  const starter = { ...actor, ...askedFor(writers), issueTask: task.fromIssue };
+  const starter = { ...actor, ...askedFor(writers), issueRead: task.fromIssue };
   await deps.queue.enqueue(
     {
       project: task.projectId,

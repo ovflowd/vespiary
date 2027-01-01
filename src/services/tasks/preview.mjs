@@ -27,8 +27,10 @@ const written = async ({ issues, projects }, projectId, { url }) => {
     }
 
     const { title, body } = quotedWords(item);
+    // Read after the words: an editor of them is on record by now.
+    const { outside } = await issues.itemWriters(item);
 
-    return { title: showUnseen(title), body: showUnseen(body) };
+    return { title: showUnseen(title), body: showUnseen(body), outside };
   } catch {
     // Start goes on: a job that gets no words of its issue changes nothing.
     return null;

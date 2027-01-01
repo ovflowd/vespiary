@@ -41,7 +41,7 @@ export const saveLink = (services, owner, { host, hostType, server, user }) => {
       via: 'web',
       action: 'git.link.add',
       target: link.id,
-      data: { host },
+      data: { host, login, accountId },
     });
 
     return link.id;

@@ -120,7 +120,7 @@ const sessionOf = request => {
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<unknown>} Both
+ * @returns {Promise<{ links: unknown[], hosts: unknown[] }>} Both
  */
 const overview = async (ctx, request) => {
   const links = await ctx.services.git.of(selfOf(request)).gitLinks();
@@ -183,16 +183,16 @@ const start = async (ctx, request, reply) => {
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
  * @param {FastifyReply} reply - The reply
- * @returns {Promise<unknown>} The linked accounts (201)
+ * @returns {Promise<unknown>} The linked accounts, and which is new (201)
  */
 const finish = async (ctx, request, reply) => {
   const body = validate(linkFinishBody, request.body, 'body');
-  await finishLinkOAuth(ctx, body, sessionOf(request));
-  const linked = await overview(ctx, request);
+  const linked = await finishLinkOAuth(ctx, body, sessionOf(request));
+  const own = await overview(ctx, request);
   reply.header('cache-control', 'no-store');
   reply.status(201);
 
-  return linked;
+  return { ...own, linked };
 };
 
 /**

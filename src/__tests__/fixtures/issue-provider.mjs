@@ -53,6 +53,8 @@ export const issueProvider = (project, writes = []) => {
       kind === 'issue' ? item(key, comments) : null,
     hasComment: async (key, body) => writes.includes(`comment:${key}:${body}`),
     search: async () => [item('1', false), item('12', false)],
+    // The host does not say who wrote it.
+    writers: async () => null,
     listOpen: async ({ q, page }) => ({
       issues: ['12', '1']
         .map(key => item(key, false))

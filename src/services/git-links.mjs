@@ -13,7 +13,7 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { KNOWN_HOSTS } from '#git/constants.mjs';
-import { apiBase } from '#git/hosts.mjs';
+import { apiBase, apiIdentity } from '#git/hosts.mjs';
 
 import { changed, hostName, SHARED } from './git-records.mjs';
 import { assertPerson, lockPeople } from './people-checks.mjs';
@@ -93,15 +93,14 @@ const counts = (servers, row) =>
   servers.get(String(row.host)) === String(row.server);
 
 /**
- * Who a Git host account belongs to here. Ask with the number the host gives
- * the author of a text, never with a login.
+ * The link of an account, while its server still counts.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ host: string, accountId: string | number }} account - The host, as
- * Git accounts name it, and the account's number there
- * @returns {Promise<string | null>} The person's id, if one linked it
+ * @param {{ host: string, accountId: string | number }} account - The host and
+ * the account's number there
+ * @returns {Promise<Row | null>} The link of a person who is there
  */
-export const personOfHostAccount = async (deps, { host, accountId }) => {
+const linkOf = async (deps, { host, accountId }) => {
   const row = await deps.store.get(
     `SELECT l.person_id, l.host, l.server FROM git_links l
      JOIN people p ON p.id = l.person_id
@@ -115,7 +114,54 @@ export const personOfHostAccount = async (deps, { host, accountId }) => {
 
   const servers = await serversOf(deps);
 
-  return counts(servers, row) ? String(row.person_id) : null;
+  return counts(servers, row) ? row : null;
+};
+
+/**
+ * Who a Git host account belongs to here.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ host: string, accountId: string | number }} account - The host, as
+ * Git accounts name it, and the account's number there
+ * @returns {Promise<string | null>} The person's id, if one linked it
+ */
+export const personOfHostAccount = async (deps, account) => {
+  const row = await linkOf(deps, account);
+
+  return row ? String(row.person_id) : null;
+};
+
+/**
+ * Who wrote a text that a host shows under an account. Ask with the number the
+ * host gives the author, never with a login.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ host: string, endpoint: string | undefined, accountId: string }} account
+ * - The host, the identity of the API that gave the number, and the number
+ * @returns {Promise<string | null>} The person, if they linked it on that very
+ * server
+ */
+export const writerOfHostAccount = async (deps, account) => {
+  const row = await linkOf(deps, account);
+
+  return row && apiIdentity(String(row.server)) === account.endpoint
+    ? String(row.person_id)
+    : null;
+};
+
+/**
+ * @param {ServiceDeps} deps - The store
+ * @param {string} host - A Git host
+ * @returns {Promise<boolean>} Whether any link there could count for a text.
+ * Without one the host need not be asked who wrote it.
+ */
+export const hasWriterLinks = async ({ store }, host) => {
+  const row = await store.get(
+    'SELECT 1 AS found FROM git_links WHERE host = ? LIMIT 1',
+    [host.toLowerCase()]
+  );
+
+  return Boolean(row);
 };
 
 /**
@@ -182,6 +228,42 @@ export const accountChanged = async (deps, id) => {
 };
 
 /**
+ * @param {string} server - An API address
+ * @returns {string} It as a URL reads it: the case of its host name and a default
+ * port make no other address
+ */
+const sameAs = server => URL.parse(server)?.href ?? server;
+
+/**
+ * An account is one person's, also where two host names have one API address.
+ *
+ * @param {PersonDeps} deps - Who wants it
+ * @param {{ host: string, server: string, accountId: string }} account - The
+ * account they signed in to
+ * @returns {Promise<boolean>} Whether somebody else's link of it counts
+ */
+const linkedByAnother = async (deps, { host, server, accountId }) => {
+  const rows = await deps.store.all(
+    `SELECT l.host, l.server FROM git_links l
+     JOIN people p ON p.id = l.person_id
+     WHERE l.host_account_id = ? AND l.person_id <> ?`,
+    [accountId, deps.personId]
+  );
+  const address = sameAs(server);
+  const theirs = rows.filter(
+    row => row.host === host || sameAs(String(row.server)) === address
+  );
+
+  if (theirs.length === 0) {
+    return false;
+  }
+
+  const servers = await serversOf(deps);
+
+  return theirs.some(row => counts(servers, row));
+};
+
+/**
  * Stores what a sign-in at a host proved. Only the person's own sign-in may
  * come here, after their passkeys were compared. An account is one person's:
  * somebody else's stays theirs until it is removed.
@@ -200,12 +282,13 @@ export const addGitLink = (deps, input) => {
     await assertPerson(deps, personId);
     const key = [data.host, data.accountId];
     const held = await store.get(
-      `SELECT id, person_id FROM git_links WHERE host = ? AND host_account_id = ?`,
+      'SELECT id FROM git_links WHERE host = ? AND host_account_id = ?',
       key
     );
     const owner = await personOfHostAccount(deps, data);
+    const taken = await linkedByAnother(deps, data);
 
-    if (owner && owner !== personId) {
+    if (taken) {
       throw conflict(
         `${data.login} on ${data.host} is linked to somebody else here: an owner has to remove it there first`
       );

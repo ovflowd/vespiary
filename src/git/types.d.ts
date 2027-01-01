@@ -282,6 +282,8 @@ export interface DeviceSessionView {
   verificationUri: string | null;
   expiresAt: number;
   accountId: string | null;
+  /** The login a link was made for, once it is. */
+  login?: string;
   detail: string | null;
 }
 

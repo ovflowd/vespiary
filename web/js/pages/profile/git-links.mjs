@@ -63,8 +63,17 @@ const useLinkReturn = reload => {
         return;
       }
       try {
-        await api.post('/auth/profile/git/links/finish', { state, code });
-        toast('Account linked.', 'ok');
+        const answer = await api.post('/auth/profile/git/links/finish', {
+          state,
+          code,
+        });
+        const link = answer.links?.find(
+          (/** @type {any} */ item) => item.id === answer.linked
+        );
+        toast(
+          link ? `Linked ${link.login} on ${link.host}.` : 'Account linked.',
+          'ok'
+        );
         await reload();
       } catch (failure) {
         toastError(failure);
@@ -153,7 +162,8 @@ const CliAccess = ({ hosts }) =>
         A sign-in with a code is one of GitHub CLI (gh) or GitLab CLI (glab):
         the host asks you to allow it its usual access, far more than saying who
         you are, and lists it until you end it in your settings there, under
-        Applications.
+        Applications. The code ends after 5 minutes. Enter it yourself, and
+        never send it to anybody.
       </p>`
     : undefined;
 
@@ -194,8 +204,9 @@ export const LinkedAccounts = () => {
   return html`<section class="access" aria-labelledby=${titleId}>
     <h3 class="access-title" id=${titleId}>Your accounts on Git hosts</h3>
     <p class="muted small">
-      Sign in at a host to show that an account there is yours. Vespiary keeps
-      no token from it. Owners see the host and your login.
+      Sign in at a host to show that an account there is yours: what that
+      account writes there then counts as yours. Vespiary keeps no token from
+      it. Owners see the host and your login.
     </p>
     <${CliAccess} hosts=${hosts} />
     <${ErrorNotice} error=${error} retry=${reload} />

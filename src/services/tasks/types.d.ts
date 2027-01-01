@@ -178,8 +178,11 @@ export type TaskStartPreview = {
   body: string;
   /** The issue a task was added from. */
   issue: { key: string; url: string } | null;
-  /** That issue's words as a job would get them, or null when unreadable. */
-  written: { title: string; body: string } | null;
+  /**
+   * That issue's words as a job would get them, or null when unreadable, and
+   * whether somebody who is not on Vespiary may have written them.
+   */
+  written: { title: string; body: string; outside: boolean } | null;
 };
 
 export type TaskDeps = ServiceDeps &

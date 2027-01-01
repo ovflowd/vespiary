@@ -868,8 +868,9 @@ owner also sees it on the card of somebody who has no passkey, and can remove an
 
 **Git accounts** are linked by their person too: **Profile** lists the hosts under _Your accounts on
 Git hosts_, and a sign-in there shows that the account is theirs
-([linked Git accounts](security.md#linked-git-accounts)). An owner sees them on each person's card
-and can remove one.
+([linked Git accounts](security.md#linked-git-accounts)). What that account writes in an issue then
+counts as theirs ([issue text](security.md#issue-text-from-outside-vespiary)). An owner sees them on
+each person's card and can remove one.
 
 Each chat identity shows with its platform's mark.
 

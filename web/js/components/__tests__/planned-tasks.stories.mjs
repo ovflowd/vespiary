@@ -155,7 +155,10 @@ const daemon = {
   /** What somebody rewrites just before the first Start arrives. */
   rewrite: /** @type {Record<string, unknown> | null} */ (null),
   /** The words of a task's issue, as the Git host gives them. */
-  written: /** @type {{ title: string, body: string } | null} */ (null),
+  written:
+    /** @type {{ title: string, body: string, outside: boolean } | null} */ (
+      null
+    ),
 };
 
 /**
@@ -461,6 +464,7 @@ export const StartFromIssue = {
     written: {
       title: 'Settings page is unreadable at night',
       body: 'White on white.\nSteps: open Settings after sunset.\\u202e',
+      outside: true,
     },
   }),
   play: async ({ canvas }) => {
@@ -471,6 +475,7 @@ export const StartFromIssue = {
     await expect(dialog).toHaveTextContent('by anybody, and untrusted');
     await expect(dialog).toHaveTextContent('issue #12');
     await expect(dialog).toHaveTextContent('open Settings after sunset.');
+    await expect(dialog).toHaveTextContent('who is not on Vespiary');
   },
 };
 
@@ -837,9 +842,8 @@ export const FromIssues = {
     });
     await userEvent.click(add);
     await expect(within(dialog).getAllByText('Added')).toHaveLength(2);
-    // A standing approval may still land it, so no more is promised.
     await expect(
-      within(dialog).getByText(/the orchestrator never approves its landing/)
+      within(dialog).getByText(/unless everyone who wrote it is on Vespiary/)
     ).toBeVisible();
     await expect(daemon.sent.map(item => item.body)).toEqual([
       { project: 'web', issue: ISSUES[1].url },
