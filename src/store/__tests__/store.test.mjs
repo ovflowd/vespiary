@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
+import { createLogger } from '#core/logger.mjs';
 import {
   createTestSchema,
   createTestStore,
@@ -831,6 +832,31 @@ for (const driver of DRIVERS) {
       } finally {
         await limited.close();
       }
+    });
+
+    it('logs each migration an upgrade applies, with its time', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      /** @type {{ msg: string, migration: string, ms?: number }[]} */
+      const lines = [];
+      const log = createLogger({
+        level: 'info',
+        destination: { write: line => lines.push(JSON.parse(line)) },
+      });
+      await migrate(fresh.store, {
+        migrations: MIGRATIONS.slice(0, -2),
+        log,
+      });
+      assert.equal(lines.length, 0);
+
+      await migrate(fresh.store, { log });
+
+      assert.deepEqual(
+        lines.map(line => [line.msg, line.migration, typeof line.ms]),
+        MIGRATIONS.slice(-2).flatMap(({ id }) => [
+          ['applying migration', id, 'undefined'],
+          ['applied migration', id, 'number'],
+        ])
+      );
     });
 
     it('resumes migrations after 032_git_host_grants', async () => {

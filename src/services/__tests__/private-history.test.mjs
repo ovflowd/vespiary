@@ -6,8 +6,11 @@ import { it } from 'node:test';
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { prepareStore } from '#src/start-store.mjs';
 import { SQLITE_READERS } from '#store/constants.mjs';
 import { openStore } from '#store/index.mjs';
+import { migrate } from '#store/migrate.mjs';
+import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { readForPage } from '#store/page-reads.mjs';
 import {
   everyColumn,
@@ -16,10 +19,12 @@ import {
   privateChat,
 } from '#test/private-chat.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
-import { DRIVERS } from '#test/stores.mjs';
+import { createTestStore, DRIVERS } from '#test/stores.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 
-import { SEALED_MARKER } from '../constants.mjs';
+import { SEALED_MARKER, WIPE_WAIT_MS } from '../constants.mjs';
 import { createServices } from '../index.mjs';
+import { markNewStore } from '../private-history.mjs';
 
 /** @import { Secrets } from '#core/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
@@ -532,4 +537,135 @@ it('empties the log that a failed rewrite of the file leaves', async () => {
   assert.equal(log.size, 0);
   const flag = await wiped(t);
   assert.equal(flag, false);
+});
+
+/**
+ * @param {TestServices} t - Services
+ * @returns {Promise<(state: 'running' | 'succeeded') => Promise<unknown>>}
+ * Moves the one job of the store, which starts as running
+ */
+const oneJob = async t => {
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://github.com/example/demo.git',
+  });
+  /**
+   * @param {'running' | 'succeeded'} state - How the job is now
+   * @returns {Promise<unknown>} Its row, written
+   */
+  const set = state =>
+    t.store.run(
+      `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode,
+         priority, rank, state, max_attempts, created_by, created_at, updated_at)
+       VALUES ('j_one', ?, 'x', 'x', 'agent', 'claude', 'rw', 0, 0, ?, 1, 'test', 1, 1)
+       ON CONFLICT (id) DO UPDATE SET state = excluded.state`,
+      [project.id, state]
+    );
+  await set('running');
+
+  return set;
+};
+
+it('rewrites the file only once no job runs', async () => {
+  await using t = await plainFiles();
+  const job = await oneJob(t);
+
+  const busy = await t.services.privateText.sealHistory();
+  t.clock.advance(WIPE_WAIT_MS - 1);
+  const still = await t.services.privateText.sealHistory();
+
+  assert.deepEqual([busy, still], [false, false]);
+  const kept = await filesHoldWords(t);
+  assert.equal(kept, true);
+
+  await job('succeeded');
+  const done = await t.services.privateText.sealHistory();
+
+  assert.equal(done, true);
+  const left = await filesHoldWords(t);
+  assert.equal(left, false);
+});
+
+it('only tries the rewrite again while it waits for jobs', async () => {
+  await using t = await plainFiles();
+  const job = await oneJob(t);
+  /** @type {string[]} */
+  const said = [];
+  let transactions = 0;
+  const node = startedNode(
+    {
+      ...t,
+      store: {
+        ...t.store,
+        tx: (fn, limits) => {
+          transactions += 1;
+
+          return t.store.tx(fn, limits);
+        },
+      },
+    },
+    {
+      log: createLogger({
+        level: 'info',
+        destination: { write: line => said.push(JSON.parse(line).msg) },
+      }),
+    }
+  );
+  await node.privateText.claim({ keyCreated: false });
+  await node.privateText.sealHistory();
+  transactions = 0;
+
+  const waiting = await node.privateText.sealHistory();
+
+  assert.deepEqual([waiting, transactions], [false, 0]);
+  await job('succeeded');
+  const done = await node.privateText.sealHistory();
+  assert.equal(done, true);
+  // The rewrite holds up far more than writes, and says so.
+  const warned = said.filter(msg => msg.includes('most requests wait'));
+  assert.equal(warned.length, 1);
+});
+
+it('rewrites the file after a day even when jobs never stop', async () => {
+  await using t = await plainFiles();
+  await oneJob(t);
+  const first = await t.services.privateText.sealHistory();
+  assert.equal(first, false);
+
+  t.clock.advance(WIPE_WAIT_MS);
+  const done = await t.services.privateText.sealHistory();
+
+  assert.equal(done, true);
+  const left = await filesHoldWords(t);
+  assert.equal(left, false);
+});
+
+it('marks only a database that was just created as wiped', async () => {
+  await using temp = await tempDirectory('vsp-wiped-');
+  await using fresh = await createTestStore('sqlite', { migrate: false });
+  // As a daemon's start does it.
+  await prepareStore(
+    fresh.store,
+    null,
+    createLogger({ level: 'silent' }),
+    /** @type {Parameters<typeof prepareStore>[3]} */ (
+      /** @type {unknown} */ ({
+        config: { store: { driver: 'sqlite' } },
+        paths: { home: temp.path },
+      })
+    )
+  );
+  await using old = await createTestStore('sqlite', { migrate: false });
+  await migrate(old.store, { migrations: MIGRATIONS.slice(0, -1) });
+  const upgraded = await migrate(old.store);
+  await markNewStore(old.store, upgraded);
+
+  const flags = [];
+  for (const { store } of [fresh, old]) {
+    const row = await store.get("SELECT value FROM kv WHERE key = 'wiped'");
+    flags.push(row?.value);
+  }
+
+  assert.deepEqual(flags, ['true', undefined]);
 });

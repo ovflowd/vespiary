@@ -5,6 +5,7 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { recordTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
+import { markNewStore } from '#services/private-history.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 
@@ -142,6 +143,7 @@ export const seedThroughStore = async context => {
 
   try {
     const migrations = await migrate(store);
+    await markNewStore(store, migrations);
     /** @type {DataOutcome} */
     const outcome = {
       via: 'store',
