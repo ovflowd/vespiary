@@ -8,6 +8,7 @@ import { grokChecks } from '#providers/grok/permissions.mjs';
 import { malformedJson, readBlock } from '#src/review/contract.mjs';
 
 import { readerFor } from './check-report.mjs';
+import { namesAgent } from './commit-message.mjs';
 import { SETUP_ENV } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 
@@ -220,13 +221,13 @@ export function resumeArgs(args, session) {
 }
 
 /**
- * What a provider's own permissions depend on. Grok needs one for each check,
- * also during read-only jobs and reviews.
+ * What a provider's own permissions and settings depend on. Grok needs one for
+ * each check, also during read-only jobs and reviews.
  * @param {ExecJob} job - Job being prepared, with the
  * shorter list of checks if it may run that
  * @param {ResolvedJob} resolved - Checkout and backend
  * @param {Settings} all - Instance defaults
- * @returns {Promise<{ instructionCwd: string; review: boolean; checkCommands: string[] | undefined; }>}
+ * @returns {Promise<{ instructionCwd: string; review: boolean; checkCommands: string[] | undefined; noCoAuthor: boolean; }>}
  * What the launch permissions depend on.
  */
 export async function invocationPermissions(
@@ -249,6 +250,7 @@ export async function invocationPermissions(
     instructionCwd: workspace.cwd,
     review: job.kind === 'review',
     checkCommands,
+    noCoAuthor: namesAgent(project),
   };
 }
 /** Only a fresh Git checkout can give the author evidence of the original base.

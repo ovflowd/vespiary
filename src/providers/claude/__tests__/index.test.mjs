@@ -90,6 +90,16 @@ describe('claude', () => {
     assert.equal(hooks[0].hooks[0].timeout, 960);
   });
 
+  it('turns its co-author line off where commits name the agent', () => {
+    const bare = { settings, mcp: null, filesDir: '/run/job' };
+    const run = adapter.buildExec(
+      buildOptions({ ...bare, noCoAuthor: true, gateCommand: null })
+    );
+    assert.deepEqual(settingsOf(run, '--settings').attribution, { commit: '' });
+    const usual = adapter.buildExec(buildOptions({ settings }));
+    assert.doesNotMatch(JSON.stringify(usual.files), /attribution/);
+  });
+
   it('maps credentials to the documented env vars', () => {
     assert.deepEqual(adapter.credentialEnvFor('api_key', 'sk-ant-x', '/h'), {
       ANTHROPIC_API_KEY: 'sk-ant-x',

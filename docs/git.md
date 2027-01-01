@@ -17,6 +17,50 @@ With a project, `--set` replaces its overrides, and without one it patches the g
 Review the [configuration reference](configuration.md#gitpolicy) before you enable delivery. Policy
 never turns on branch pushing.
 
+## Say which agent assisted
+
+**Say which agent assisted**, under **Commit messages** in a project's **Git policy**, ends the
+commits Vespiary writes with a line like this one, as Node.js does:
+
+```text
+Assisted-by: Claude Opus 5.6 <noreply@anthropic.com>
+```
+
+The switch adds `"Assisted-by": "{agent}"` to the project's `providerOverrides.commitTrailers` and
+keeps the other trailers. An `Assisted-by` trailer that you set by hand turns it on too, as you
+wrote it. From the CLI, include the project's other provider overrides:
+
+```sh
+vespiary projects set demo providerOverrides '{"commitTrailers":{"Assisted-by":"{agent}"}}'
+```
+
+- A listed model has its readable name. An alias or a model Vespiary does not list keeps its id,
+  and a run with no known model names only the agent, such as `OpenAI Codex`.
+- The address is the maker's: `noreply@anthropic.com` for Claude models and Claude Code,
+  `noreply@openai.com` for GPT models and Codex. Others have none.
+- A [merge queue](merge-queue.md) squash or rebase that copies a reviewed commit keeps its line.
+  With [conflict repair](merge-queue.md) off, a squash writes the message anew. Its `{provider}`,
+  `{model}` and `{agent}` are those of the reviewed job only, not of earlier jobs whose work it
+  builds on.
+
+The line takes the place of `Co-Authored-By`. While it is on, jobs are told not to add such lines
+and to leave their changes for Vespiary to commit, and Claude Code's own co-author line is turned
+off ([`attribution.commit`](https://code.claude.com/docs/en/settings-reference#attribution-commit)).
+Codex, GitHub Copilot, Grok and OpenCode get no setting from Vespiary, only the instruction. For
+GitHub Copilot, you can set
+[`includeCoAuthoredBy`](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)
+to `false` in the repository's `.github/copilot/settings.json`.
+
+A commit that an agent makes itself all the same is corrected when Vespiary writes the job's
+[final commits](architecture.md#final-commits), before it signs them. Co-author lines with an
+agent's address (Anthropic, OpenAI or GitHub Copilot) go, lines that name people stay, and the
+`Assisted-by` line is added if the commit has none. Signed commits and those of merge queue jobs
+stay as they are. So does a commit on a satellite, and one of a job without a
+[git profile](cli.md#git) while `executor.signing` is off: nothing writes those again.
+
+A satellite on an older version would commit `{agent}` as it is, so it gets no writing job of a
+project with that trailer. Such a job waits for another node, and says why. Update the satellite.
+
 ## Job branch names
 
 Without `--branch`, a job publishes `vespiary/<job-id>`. To allow names such as `feat/ui-tabs`, an

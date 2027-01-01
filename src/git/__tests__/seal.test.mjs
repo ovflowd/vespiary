@@ -302,3 +302,32 @@ it('says when the signature is what failed', async t => {
     message: 'could not sign the commits: connect ENOENT sign.sock',
   });
 });
+
+/**
+ * @param {string} body - A message
+ * @returns {string} It, marked
+ */
+const reword = body => `${body}reworded\n`;
+
+it('rewords drafts only, never a signed or claimed commit', async t => {
+  const { base, run, commit, bytes, at } = await fixture(t);
+  const own = ['-c', 'user.name=Bot', '-c', 'user.email=bot@example.com'];
+  const claimed = commit('claimed');
+  const draft = commit('draft', own);
+  const written = await run({
+    known: [base],
+    named: [claimed],
+    trusted: false,
+    sign: null,
+    reword,
+  });
+  assert.equal(written.has(claimed), false);
+  const final = String(written.get(draft));
+  assert.match(bytes(final).toString(), /\n\ndraft\nreworded\n$/);
+
+  const signed = await run({ head: at(claimed), reword: undefined });
+  const kept = String(signed.get(claimed));
+  // Signed again as it is, so it comes out as the same commit.
+  const again = await run({ head: kept, reword });
+  assert.deepEqual([...again], [[kept, kept]]);
+});

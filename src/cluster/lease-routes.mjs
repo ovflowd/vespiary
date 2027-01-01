@@ -255,12 +255,15 @@ const rulesReader = async ({ settings }) => {
  * can run.
  *
  * @param {NodeInfo} node - The satellite
- * @param {{ heldProjects?: string[] }} body - What it sent
- * @returns {{ labels: string[], noGitHooks: boolean, heldProjects?: string[] }}
+ * @param {{ heldProjects?: string[], agentTrailer?: boolean }} body - What it
+ * sent
+ * @returns {{ labels: string[], noGitHooks: boolean, noAgentTrailer: boolean,
+ * heldProjects?: string[] }}
  * Its part of the lease
  */
-const nodeAbilities = (node, { heldProjects }) => ({
+const nodeAbilities = (node, { heldProjects, agentTrailer }) => ({
   heldProjects,
+  noAgentTrailer: !agentTrailer,
   labels: node.labels,
   // A satellite of an older version does not say, and leases as before.
   noGitHooks: node.stats.agentUser === false,

@@ -57,6 +57,11 @@ export interface LeaseRequest {
    * jobs of projects that have them stay for a node that can.
    */
   noGitHooks?: boolean;
+  /**
+   * Set for a satellite that would commit `{agent}` as it is: writing jobs of
+   * projects with that trailer stay for a node that fills it in.
+   */
+  noAgentTrailer?: boolean;
 }
 
 export interface JobFailure {

@@ -422,6 +422,39 @@ echo rest > rest.txt`,
     }
   });
 
+  it('corrects the co-author line of a commit the agent made, before it signs it', async t => {
+    const person = 'Co-Authored-By: Ada <ada@example.org>';
+    const own = `echo own > own.txt; git add own.txt
+git commit -qm "agent: own" -m "Body" -m "Co-Authored-By: Claude <noreply@anthropic.com>
+${person}"
+`;
+    const { h, source, executor, signed, enqueue, settled } = await project(t, {
+      script: `${own}${commit('two')}echo rest > rest.txt`,
+    });
+    await h.services.projects.update('demo', {
+      providerOverrides: {
+        review: { enabled: false },
+        commitTrailers: { 'Assisted-by': '{provider}' },
+      },
+    });
+    const { id } = await enqueue();
+    await executor.start();
+    const { metadata } = await settled(id);
+    const range = log(source, `main..${metadata.commit}`);
+    const messages = range.map(sha =>
+      git(source, ['log', '-1', '--format=%B', sha]).trim()
+    );
+    const line = 'Assisted-by: claude';
+    assert.deepEqual(messages, [
+      `agent: own\n\nBody\n\n${person}\n${line}`,
+      `agent: two\n\nBody of two\n\n${line}`,
+      `Leftovers\n\nVespiary-Job: ${id}\n${line}`,
+    ]);
+    for (const sha of range) {
+      assert.ok(signed(source, sha), sha);
+    }
+  });
+
   it('leaves the commits of a job without a profile and signing as they are', async t => {
     const { source, executor, enqueue, settled } = await project(t, {
       profile: null,

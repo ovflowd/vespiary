@@ -63,11 +63,11 @@ const updates = async (deps, nodeId) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The node
- * @param {{ now: number, hooked: string[] }} at - The current time, and the
- * projects whose writing jobs this node cannot run the Git hooks of
+ * @param {{ now: number, barred: string[] }} at - The current time, and the
+ * projects whose writing jobs this node cannot run
  * @returns {Promise<Row | undefined>} The claimed job
  */
-export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
+export const claimSignedCandidate = async (deps, request, { now, barred }) => {
   const { store } = deps;
   const { nodeId } = request;
   const queued = await store.all(
@@ -77,7 +77,7 @@ export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
     [nodeId, now]
   );
   const row = queued.find(
-    job => signsHere(job) && !hooked.includes(String(job.project_id))
+    job => signsHere(job) && !barred.includes(String(job.project_id))
   );
   if (!row || coresOf(row, request.cpu) > (request.cpu?.free ?? Infinity)) {
     return undefined;

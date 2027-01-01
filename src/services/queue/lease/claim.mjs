@@ -132,7 +132,7 @@ async function canParkRoute(deps, row, reason) {
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],never:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, providers skipped whatever the node says, time and whose turn it is
+ * @param {{now:number,skip:string[],never:string[],gpuWaits:boolean,barred:string[],turns:Turns}} filter - Capacity, providers skipped whatever the node says, time and whose turn it is
  * @returns {Promise<Row|undefined>} Claimed job
  */
 export const claimFirst = async (deps, request, filter) => {

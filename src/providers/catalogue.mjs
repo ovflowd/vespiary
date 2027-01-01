@@ -126,6 +126,28 @@ const modelLabel = (target, display) => {
 };
 
 /**
+ * The readable name of a model Vespiary lists, without asking any account. A
+ * dated, prefixed or dotted id is the listed model too.
+ *
+ * @param {string} name - Model id as a CLI gives it
+ * @returns {{ id: string, label: string } | null} Its listed id and name, null
+ * for an alias or a model that is not listed
+ */
+export const catalogueName = name => {
+  const id = name
+    .replace(/^(?:anthropic|openai)\//, '')
+    .replace(/\[1m\]$/i, '')
+    .replace(/-\d{8}$/, '')
+    .replace(/^(claude-\w+-\d+)\.(\d+)$/, '$1-$2');
+  const listed =
+    id !== 'auto' &&
+    !aliases.includes(id) &&
+    Object.values(builtins).some(ids => ids.includes(id));
+
+  return listed ? { id, label: modelLabel(id) } : null;
+};
+
+/**
  * @param {string} provider - Provider id
  * @param {string} name - Selectable id
  * @param {string} target - Resolved id

@@ -260,7 +260,7 @@ const useRowFocus = local => {
  * @param {{label:string,checked:boolean,onChange:(checked:boolean)=>void}} props - Switch of a yes or no setting
  * @returns {Markup} Markup for the policy toggle.
  */
-const Toggle = ({ label, checked, onChange }) =>
+export const Toggle = ({ label, checked, onChange }) =>
   html`<button
     type="button"
     role="switch"

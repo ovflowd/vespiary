@@ -12,7 +12,7 @@ import {
   DraftProvider,
   DraftStatus,
 } from '../draft-status.mjs';
-import { PolicyField, PolicyGroups } from '../policy-fields.mjs';
+import { PolicyField, PolicyGroups, Toggle } from '../policy-fields.mjs';
 import { PolicyList } from '../policy-list.mjs';
 import { InheritedField, SettingRow, SettingsCard } from '../settings-card.mjs';
 
@@ -56,6 +56,7 @@ export default {
     PolicyGroups,
     PolicyList,
     ProjectPolicy,
+    Toggle,
   },
   render: () => html`<${Queue} />`,
 };

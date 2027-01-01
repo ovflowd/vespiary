@@ -41,7 +41,7 @@ import {
   includesCommit,
   landingMethod,
 } from './reviewed-range.mjs';
-import { sourceMessage, subjectsFor } from './subjects.mjs';
+import { agentOf, sourceMessage, subjectsFor } from './subjects.mjs';
 import { unconfirmed } from './summary.mjs';
 import { assertJudged } from './unjudged.mjs';
 
@@ -263,6 +263,7 @@ async function enqueueIntegration(ctx, work, policy, input) {
           mergeMethod,
           mergeHead: e.head,
           reviewedBase: e.reviewedBase,
+          assisted: agentOf(source),
           mergeMessage:
             input.messages?.title ??
             previous?.metadata.mergeMessage ??

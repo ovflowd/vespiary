@@ -501,7 +501,9 @@ to set the overrides on a new project (include any existing overrides you want t
 vespiary projects set demo providerOverrides '{"commitTrailers":{"Assisted-by":"{provider}/{model}"}}'
 ```
 
-The model comes from reported usage, then the selected model, then `default`.
+The model comes from reported usage, then the selected model, then `default`. In a trailer,
+`{provider}` and `{model}` are the ids, and `{agent}` is a readable
+[line about who assisted](git.md#say-which-agent-assisted).
 
 The executor rejects forged approval, sign-off and attribution trailers in agent input.
 An unsafe title falls back to `Job changes`. The final message including trailers is limited
@@ -512,7 +514,8 @@ to 65,536 bytes. Invalid trailer expansions or an oversized result stop the comm
 The commits an agent makes are drafts. When a job on a node with the store has ended, the executor
 commits what is left and writes every commit the job added again: the same files, message, author
 and dates, with the job's profile as committer and its signature. The job's branch then points to
-these commits, so the commit ids an agent names in its report are not the final ones.
+these commits, so the commit ids an agent names in its report are not the final ones. A message
+changes only where [commits say which agent assisted](git.md#say-which-agent-assisted).
 
 What the branch started from stays as it is, and so do the commits of a newer target that an agent
 merged by itself. The executor tells them apart with the branches it has just fetched from the Git

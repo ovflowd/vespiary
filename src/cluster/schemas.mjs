@@ -75,6 +75,7 @@ export const leaseBody = z.strictObject({
     )
     .optional(),
   signedOut: z.array(z.enum(PROVIDER_IDS)).max(PROVIDER_IDS.length).optional(),
+  agentTrailer: z.boolean().optional(),
   providerLimits: z
     .record(z.string().min(1).max(32), z.number().int().min(0).max(1000))
     .optional(),

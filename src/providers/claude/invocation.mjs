@@ -68,7 +68,9 @@ const mcpConfigFile = (opts, name) => {
  * classic renderer (`tui`, https://code.claude.com/docs/en/settings-reference#tui):
  * the guard and the chat view read its pane as the classic renderer draws it,
  * and with the key set Claude Code neither starts in fullscreen nor offers
- * the switch at startup in a dialog that holds every prompt back.
+ * the switch at startup in a dialog that holds every prompt back. An empty
+ * `attribution.commit` hides the co-author line
+ * (https://code.claude.com/docs/en/settings-reference#attribution-commit).
  *
  * @param {BuildOptions} opts - The run's build options
  * @param {string} name - File name inside `filesDir`
@@ -80,7 +82,7 @@ const settingsFile = (opts, name, tui) => {
   const gateCommand = opts.gateCommand?.length ? opts.gateCommand : null;
   if (
     !opts.filesDir ||
-    (!gateCommand && !opts.mcp && !opts.statusLine && !tui)
+    (!gateCommand && !opts.mcp && !opts.statusLine && !tui && !opts.noCoAuthor)
   ) {
     return null;
   }
@@ -112,6 +114,7 @@ const settingsFile = (opts, name, tui) => {
     ...gate,
     ...permissions,
     ...statusLine,
+    ...(opts.noCoAuthor && { attribution: { commit: '' } }),
     ...(tui && {
       tui: CLAUDE_CLASSIC_RENDERER,
       promptSuggestionEnabled: false,

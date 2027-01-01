@@ -25137,6 +25137,9 @@
                       ]
                     }
                   },
+                  "agentTrailer": {
+                    "type": "boolean"
+                  },
                   "providerLimits": {
                     "type": "object",
                     "propertyNames": {

@@ -6,6 +6,7 @@ import { html } from '../lib/html.mjs';
 import { policyIssues } from '../lib/policy-draft.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { CommitHash } from './ci.mjs';
+import { CommitMessages } from './commit-messages.mjs';
 import { Modal } from './dialog.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { Locked } from './fields/form-lock.mjs';
@@ -20,6 +21,7 @@ import { TruncatedText } from './truncated-text.mjs';
 /** @import {DraftForm} from './draft-status.mjs' */
 /** @import {Patch,Issue} from '../lib/policy-draft.mjs' */
 /** @typedef {{value:string,onInput:(text:string)=>void,schema:any,draftForm?:DraftForm}} PolicyEditor */
+/** @import {Trailers} from './commit-messages.mjs' */
 
 /** @typedef {{name:string, sha?:string, commit?:{sha:string}}} CleanupBranch */
 /** @typedef {CleanupBranch & {reason:string}} Decision */
@@ -374,7 +376,7 @@ function usePolicyEditor({ value, onInput, schema, draftForm }) {
 
 /**
  * Edit the sparse JSON draft saved with the rest of the project.
- * @param {PolicyEditor & {project:string,locked?:boolean,defaults:Patch,onInvalid:(invalid:boolean)=>void}} props - Project, draft and global settings, and whether the viewer may only clean up
+ * @param {PolicyEditor & {project:string,locked?:boolean,defaults:Patch,onInvalid:(invalid:boolean)=>void,trailers?:Trailers,onTrailers?:(trailers:Trailers|undefined)=>void}} props - Project, draft and global settings, whether the viewer may only clean up, and the project's commit trailers
  * @returns {Markup} Markup for “Git policy”, or no content when hidden.
  */
 export const GitPolicy = ({
@@ -382,6 +384,8 @@ export const GitPolicy = ({
   defaults,
   onInvalid,
   locked = false,
+  trailers,
+  onTrailers,
   ...editor
 }) => {
   const { value, schema, draftForm } = editor;
@@ -407,8 +411,8 @@ export const GitPolicy = ({
             issues=${jsonIssues} /><//
         ><${Cleanup} project=${project} />`}
     >
-      <${Locked} locked=${locked}
-        ><${PolicyGroups}
+      <${Locked} locked=${locked}>
+        <${PolicyGroups}
           groups=${gitGroups}
           columns=${gitColumns}
           section="gitPolicy"
@@ -417,6 +421,9 @@ export const GitPolicy = ({
           patch=${patch}
           edit=${edit}
           issues=${issues}
-      /><//> <//
-  ><//>`;
+        />
+        ${onTrailers && html`<${CommitMessages} trailers=${trailers} onChange=${onTrailers} />`}
+      <//>
+    <//><//
+  >`;
 };

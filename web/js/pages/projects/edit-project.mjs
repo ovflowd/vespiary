@@ -294,6 +294,15 @@ function useProjectPolicies(project, form) {
   const [queueError, setQueueError] = useState(false);
   const [gitError, setGitError] = useState(false);
   const invalid = queueError || gitError;
+  /** @param {Record<string,string>|undefined} commitTrailers - All of them, or
+   * none */
+  const setTrailers = commitTrailers => {
+    const next = { ...draft.preferences, commitTrailers };
+    if (!commitTrailers) {
+      delete next.commitTrailers;
+    }
+    set('preferences')(next);
+  };
   const panes =
     !isFileProject(project) &&
     html`<${ProjectPolicies}
@@ -304,7 +313,13 @@ function useProjectPolicies(project, form) {
       edit=${set('mergeQueue')}
       ...${ruleProps(form)}
       onInvalid=${setQueueError}
-      git=${{ value: draft.policy, onInput: set('policy'), onInvalid: setGitError }}
+      git=${{
+        value: draft.policy,
+        onInput: set('policy'),
+        onInvalid: setGitError,
+        trailers: draft.preferences.commitTrailers,
+        onTrailers: setTrailers,
+      }}
     />`;
   return { invalid, panes };
 }

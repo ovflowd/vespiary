@@ -23,6 +23,7 @@ import {
 } from '../constants.mjs';
 import { createClusterModule } from '../index.mjs';
 import { prepareJoin } from '../join.mjs';
+import { createPrimaryClient } from '../primary.mjs';
 import { getQueue, getRemoteQueue } from '../queue.mjs';
 import { createRemoteQueueClient } from '../remote-queue.mjs';
 import { createNodeToken } from './node-token.mjs';
@@ -954,6 +955,40 @@ describe('satellite cluster API', () => {
     assert.equal(refused, null);
 
     await client.nodeHeartbeat({ stats: { agentUser: true } });
+    const leased = await client.lease(request);
+    assert.equal(leased?.id, job.id);
+  });
+
+  it('leases no writing job that needs {agent} to a satellite on an older release', async () => {
+    const token = await nodeToken('sat-agent');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    const older = createPrimaryClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_agent',
+      name: 'sat-agent',
+      labels: ['agent'],
+      capacity: 1,
+      version: VERSION,
+    });
+    await primary.services.projects.create({
+      name: 'assisted',
+      sourceKind: 'git',
+      source: 'https://example.com/assisted.git',
+      providerOverrides: { commitTrailers: { 'Assisted-by': '{agent}' } },
+    });
+    const job = await primary.services.queue.enqueue(
+      { project: 'assisted', title: 'commit', prompt: 'p', labels: ['agent'] },
+      { by: 'test' }
+    );
+    const request = { capacity: 1, projects: [job.projectId] };
+
+    // What a satellite of an earlier release asks with.
+    const refused = await older.request('POST', '/cluster/lease', request);
+    assert.equal(refused.job, null);
+    const node = await primary.services.nodes.get('n_agent');
+    const hold = await primary.services.queue.jobHold(job.id, [node]);
+    assert.match(String(hold), /cannot fill in the \{agent\} commit trailer/);
+
     const leased = await client.lease(request);
     assert.equal(leased?.id, job.id);
   });

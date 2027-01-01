@@ -216,6 +216,8 @@ export interface BuildOptions {
   model?: string | null;
   effort?: string | null;
   mode?: JobMode;
+  /** Commits name the agent, so the CLI is to add no co-author line of its own. */
+  noCoAuthor?: boolean;
   promptFile?: string;
   resultFile?: string;
   /** Interactive/headless: text of the first message */

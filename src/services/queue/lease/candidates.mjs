@@ -75,7 +75,7 @@ export const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {{ now: number, skip: string[], gpuWaits: boolean, hooked: string[], routing: boolean, order: string, offset:number }} filter - The
+ * @param {{ now: number, skip: string[], gpuWaits: boolean, barred: string[], routing: boolean, order: string, offset:number }} filter - The
  * current time, providers the node may not take now (its platform never
  * runs them, or they are at their limit), whether GPU jobs must wait, the
  * projects whose writing jobs it cannot run, and what goes before the
@@ -85,7 +85,7 @@ export const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
 export const findCandidates = (
   { store },
   request,
-  { now, skip, gpuWaits, hooked, routing, order, offset }
+  { now, skip, gpuWaits, barred, routing, order, offset }
 ) => {
   /** @type {SqlValue[]} */
   const params = [
@@ -114,10 +114,10 @@ export const findCandidates = (
     params.push(...FILE_REMOTE_KINDS);
   }
 
-  let hookFilter = '';
-  if (hooked.length > 0) {
-    hookFilter = `AND (mode <> 'rw' OR project_id NOT IN ${sqlList(hooked)})`;
-    params.push(...hooked);
+  let barredFilter = '';
+  if (barred.length > 0) {
+    barredFilter = `AND (mode <> 'rw' OR project_id NOT IN ${sqlList(barred)})`;
+    params.push(...barred);
   }
 
   let providerFilter = '';
@@ -146,7 +146,7 @@ export const findCandidates = (
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
        ${fileFilter}
-       ${hookFilter}
+       ${barredFilter}
        ${providerFilter}
        ${routing ? '' : `AND ${NOT_LIMITED}`}
        ${gpuFilter}
