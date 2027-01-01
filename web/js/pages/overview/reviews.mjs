@@ -1,4 +1,5 @@
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
+import { useBulkResults } from '../../components/bulk-results.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
@@ -24,6 +25,7 @@ import { may } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
+/** @import { BulkResult } from '../../components/bulk-results.mjs' */
 /** @import { Markup, Resource, Tone } from '../../types.d.ts' */
 
 /** @type {Record<string,Tone>} */
@@ -45,7 +47,7 @@ const PREVIEWS = 5;
 
 /** @typedef {{id:string,projectId?:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,refusedReviewId?:string,findings:number,round?:number}} ReviewLoop */
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
-/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean,bulk?:boolean}} Selection */
+/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
 
 /**
  * @param {ReviewLoop} item - A review loop
@@ -54,11 +56,26 @@ const PREVIEWS = 5;
 const mayDismiss = item =>
   item.dismissible && may('steer', { id: item.projectId });
 
+/** @param {ReviewLoop[]} items - Confirmed selection
+ * @returns {Promise<Set<string>>} Loops the server could not dismiss */
+async function dismissLoops(items) {
+  if (items.length === 1) {
+    await api.post(`/jobs/${encodeURIComponent(items[0].id)}/review-loop`, {
+      action: 'dismiss',
+    });
+    return new Set();
+  }
+  const { skipped } = await api.post('/review/loops/dismiss', {
+    ids: items.map(item => item.id),
+  });
+  return new Set(skipped);
+}
+
 /**
- * @param {Selection} props - The loops the administrator is confirming
+ * @param {Selection & {report?:(items:BulkResult[])=>void}} props - The loops the administrator is confirming
  * @returns {()=>Promise<void>} Confirm and dismiss these loops
  */
-function dismissal({ items, reload, bulk }) {
+function dismissal({ items, reload, report }) {
   const single = items.length === 1;
   const name = single ? workTitle(items[0].title) : '';
   const effect = single
@@ -70,9 +87,9 @@ function dismissal({ items, reload, bulk }) {
       title: single
         ? 'Dismiss this review loop?'
         : `Dismiss ${plural(items.length, 'review loop')}?`,
-      body: single && !bulk ? effect : undefined,
+      body: single && !report ? effect : undefined,
       bulk:
-        single && !bulk
+        single && !report
           ? undefined
           : {
               description:
@@ -83,7 +100,7 @@ function dismissal({ items, reload, bulk }) {
               })),
             },
       confirmLabel:
-        single && !bulk
+        single && !report
           ? 'Dismiss'
           : `Dismiss ${bulkQuantity(items.length, 'review loop')}`,
       danger: true,
@@ -92,20 +109,17 @@ function dismissal({ items, reload, bulk }) {
       return;
     }
     try {
-      if (single) {
-        await api.post(`/jobs/${encodeURIComponent(items[0].id)}/review-loop`, {
-          action: 'dismiss',
-        });
-        return;
-      }
-      const { skipped } = await api.post('/review/loops/dismiss', {
-        ids: items.map(item => item.id),
-      });
-      if (skipped.length) {
-        throw new Error(
-          `Could not dismiss ${plural(skipped.length, 'review loop')}. Check the updated list.`
-        );
-      }
+      const missed = await dismissLoops(items);
+      report?.(
+        items.map(item => ({
+          job: item.id,
+          title: workTitle(item.title),
+          icon: 'eye',
+          reason: missed.has(item.id)
+            ? 'No reason was returned. Check the updated review loop.'
+            : undefined,
+        }))
+      );
     } finally {
       await reload();
     }
@@ -177,6 +191,7 @@ function LoopStatus({ item, held }) {
  * @returns {Markup} The review loop rows and available bulk controls
  */
 function Chains({ items, reload, all, paused, summary }) {
+  const { report, setResults } = useBulkResults('review loop', 'dismissed');
   const eligible = items.filter(mayDismiss);
   const bulk = useBulk(
     'reviews',
@@ -186,18 +201,18 @@ function Chains({ items, reload, all, paused, summary }) {
   );
   const dismiss = dismissal({
     items: bulk.selected,
-    bulk: true,
+    report: setResults,
     /** End selection and refresh the review list. */
     reload: async () => {
       bulk.clear();
       await reload();
     },
   });
-  const toolbar = bulk.bar(
+  const toolbar = html`${report}${bulk.bar(
     [{ label: 'Dismiss', icon: 'archive', run: dismiss }],
     undefined,
     false
-  );
+  )}`;
   if (all) {
     return html`${toolbar}<${LoopTable}
         ...${{ items, paused, reload, active: bulk.active, check: bulk.check }}

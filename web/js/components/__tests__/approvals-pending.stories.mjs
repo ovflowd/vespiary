@@ -371,7 +371,15 @@ export const RejectSelected = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    const report = await canvas.findByRole('region', {
+      name: '1 approval decided, 1 skipped',
+    });
+    const results = within(report);
+    await expect(results.getByText('Deploy release 0')).toBeVisible();
+    await expect(results.getByText('Already decided')).toBeVisible();
+    await expect(
+      results.getByRole('link', { name: 'Approval request A101' })
+    ).toHaveAttribute('href', '#/approvals?ref=A101');
     await waitFor(() =>
       expect(canvas.queryByLabelText('Select deploy A100')).toBeNull()
     );
@@ -399,7 +407,7 @@ export const DismissSelected = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    await canvas.findByText('Already decided');
   },
 };
 
@@ -493,7 +501,7 @@ export const SharedOption = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    await canvas.findByText('Already decided');
     await waitFor(() =>
       expect(canvas.queryByLabelText(/Select Decision A100/)).toBeNull()
     );

@@ -1764,3 +1764,58 @@ const mixedApprovalBatch = pending => ({
 });
 export const MixedApprovalChecksPending = mixedApprovalBatch(true);
 export const MixedApprovalChecksPassed = mixedApprovalBatch(false);
+
+/** @type {StoryObj} */
+export const WaitingLandingResults = {
+  parameters: {
+    entries: ['4SQX', 'R73B', 'P91F'].map((ref, i) =>
+      entry(`j_waiting_${i}`, 'needs decision', { decisionRef: ref })
+    ),
+  },
+  render: (_, { parameters }) => {
+    const [entries, setEntries] = useState(parameters.entries);
+    return page([lane(entries)], async () => setEntries([]));
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({
+      decided: ['4SQX'],
+      skipped: [
+        { id: 'R73B', reason: 'The tested candidate changed.' },
+        { id: 'P91F', reason: 'This request was already decided.' },
+      ],
+    });
+    try {
+      const approve = await canvas.findByRole('button', {
+        name: 'Approve all waiting landings (3)',
+      });
+      await userEvent.click(approve);
+      const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+        'dialog',
+        { name: 'Approve waiting landings?' }
+      );
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Approve 3 landings' })
+      );
+      const report = await canvas.findByRole('region', {
+        name: '1 landing approved, 2 skipped',
+      });
+      const results = within(report);
+      await expect(
+        results.getByRole('link', { name: 'Refresh the navigation 0' })
+      ).toHaveAttribute('href', '#/jobs/j_waiting_0');
+      await expect(
+        results.getByText(/The tested candidate changed/)
+      ).toBeVisible();
+      await expect(
+        results.getByText(/This request was already decided/)
+      ).toBeVisible();
+      await expect(approve).not.toBeInTheDocument();
+      await userEvent.click(
+        results.getByRole('button', { name: 'Dismiss results' })
+      );
+      await expect(report).not.toBeInTheDocument();
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
