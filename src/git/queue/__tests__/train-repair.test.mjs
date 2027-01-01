@@ -586,6 +586,17 @@ for (const scenario of ['unlanded parent', 'before upgrade']) {
       mergeBranch: 'candidate',
     });
     await step(id);
+    const asked = await step(id);
+    // Nobody approved the parent, so the standing approval leaves it to one.
+    assert.match(String(asked.reason), /no approved work reaches/);
+    const { base: expected, candidate } = asked;
+    const approve = { action: /** @type {const} */ ('approve'), id };
+    await control(
+      ctx,
+      { ...approve, expected, candidate },
+      'person:operator',
+      true
+    );
     const landing = await step(id);
     assert.equal(landing.state, 'landing', landing.reason);
     if (scenario === 'before upgrade') {

@@ -299,7 +299,7 @@ const createWorkers = (
  * check results are scripted.
  * @param {TestServices} t - Scratch home
  * @param {object} policy - Queue settings
- * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>, message?:string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>, message?:string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; approve?: boolean; }) => Promise<{ entry: Entry; reviews: number; asked?: string; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
  */
 export async function lab(t, policy) {
   const repo = await repository(t.paths.home);
@@ -418,20 +418,36 @@ export async function lab(t, policy) {
   const publish = name => work('push', '-qf', 'origin', `${name}:main`);
   /** Drive one entry until it settles.
    * @param {string} id - Queue entry
-   * @param {{answers?:string[][],verdict?:string,authorize?:()=>Promise<void>}} [replies] - Repair workers, lightweight review, and a change during the last check before the push
-   * @returns {Promise<{ entry: Entry; reviews: number; }>}
+   * @param {{answers?:string[][],verdict?:string,authorize?:()=>Promise<void>,approve?:boolean}} [replies] - Repair workers, lightweight review, a change during the last check before the push, and whether the operator approves the landing once asked
+   * @returns {Promise<{ entry: Entry; reviews: number; asked?: string; }>} And
+   * why the operator was asked
    */
   const drain = async (id, replies = {}) => {
-    const { answers = [], verdict = 'BLOCKER' } = replies;
+    const { answers = [], verdict = 'BLOCKER', approve } = replies;
     hooks.authorize = replies.authorize;
     let reviews = 0;
+    /** @type {string|undefined} */
+    let asked;
     for (let i = 0; i < 40; i++) {
       await processProject(ctx, p);
       const lane = await readLane(ctx, p);
       const entry = lane.entries.find(e => e.id === id);
       assert.ok(entry);
       if (['landed', 'failed', 'landed-equivalent'].includes(entry.state)) {
-        return { entry, reviews };
+        return { entry, reviews, asked };
+      }
+      const waits = entry.state === 'needs decision' && entry.decisionRef;
+      if (approve && waits && asked === undefined) {
+        asked = String(entry.reason);
+        const { base: expected, candidate } = entry;
+        const input = { action: /** @type {const} */ ('approve'), id };
+        await control(
+          ctx,
+          { ...input, expected, candidate },
+          'person:operator',
+          true
+        );
+        continue;
       }
       await serve(async job => {
         if (job.title.startsWith('Lightweight review')) {

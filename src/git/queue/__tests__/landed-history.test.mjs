@@ -72,7 +72,9 @@ for (const mergeMethod of methods) {
     await work('switch', '-qC', 'target', start);
     await commit('target', { file: 'top\ntarget\nend\n' });
     await publish('HEAD');
-    const { entry } = await drain(item.id, {
+    // Nobody approved the parent, so a person has to allow what lands alone.
+    const { entry, asked } = await drain(item.id, {
+      approve: true,
       verdict: 'APPROVED',
       answers: [['target\nwanted\nunapproved\n'], ['target\nwanted\n']],
     });
@@ -80,6 +82,7 @@ for (const mergeMethod of methods) {
       assert.equal(entry.state, 'failed');
       assert.match(String(entry.reason), /outside the reviewed range/);
     } else {
+      assert.match(String(asked), /no approved work reaches/);
       assert.equal(entry.state, 'landed', entry.reason);
       assert.equal(entry.repair?.attempts.length, 2);
       const text = await repo.run('show', 'main:file');
@@ -236,7 +239,10 @@ for (const mergeMethod of methods) {
         }
         const next = await submit(old.head, old.id);
         await review(next);
-        const { entry } = await drain(next.id, {
+        const { entry, asked } = await drain(next.id, {
+          // The queue holds what it continues, which has no approval any more,
+          // so a person is asked.
+          approve: lost === 'before',
           async authorize() {
             if (lost === 'during') {
               const { id, metadata } = /** @type {any} */ (
@@ -261,6 +267,7 @@ for (const mergeMethod of methods) {
           );
           return;
         }
+        assert.match(String(asked), /is in the queue and still missing/);
         assert.equal(entry.state, 'landed', entry.reason);
         assert.match(files, /wanted/);
       });

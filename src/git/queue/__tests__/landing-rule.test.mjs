@@ -258,13 +258,16 @@ it('offers another try if only the stored candidate cannot land', async () => {
     baseline: [],
   });
   await saveLane(ctx, old, lane);
-  const refused = await drain(item.id);
+  const refused = await drain(item.id, { approve: true });
+  assert.match(String(refused.asked), /was not compared with main/);
   assert.equal(refused.entry.state, 'failed');
   await processProject(ctx, p);
   const [current] = await lanes(ctx);
   assert.equal(current.entries[0].unchanged, false);
   await control(ctx, { action: 'retry', id: item.id }, 'owner', true);
-  const { entry, reviews } = await drain(item.id);
+  // Built again, it stands on a commit that nobody approved.
+  const { entry, reviews, asked } = await drain(item.id, { approve: true });
+  assert.match(String(asked), /no approved work reaches/);
   assert.equal(entry.state, 'landed', entry.reason);
   assert.equal(reviews, 0);
   const files = await run('ls-tree', '--name-only', 'main');

@@ -62,8 +62,13 @@ for (const by of /** @type {const} */ (['target', 'work'])) {
       const repo = await lab(t, { checks, conflicts });
       const item = await keepsRemovedLine(repo, by);
       await repo.review(item);
-      const { entry, reviews } = await repo.drain(item.id, { verdict });
       const approved = verdict === 'APPROVED';
+      // The target took back what the work starts on, so a person is asked.
+      const replies = { verdict, approve: approved };
+      const { entry, reviews, asked } = await repo.drain(item.id, replies);
+      if (approved) {
+        assert.match(String(asked), /no approved work reaches/);
+      }
       assert.equal(entry.state, approved ? 'landed' : 'failed', entry.reason);
       assert.equal(reviews, Number(conflicts));
       if (conflicts) {

@@ -753,6 +753,24 @@ approval](#standing-approvals) would accept, no standing or automatic approval l
 so a person has to approve it. A review that a job or API token asked for does not count. The same
 holds for what the lower work stands on.
 
+### Work that starts above the target
+
+A job that continues another job's work starts on that work, and a satellite reports where its job
+started. Where the target lacks the changes of that start, the review can read more than lands,
+because only what follows the start lands. A standing, automatic or [orchestrator
+approval](#allow-the-orchestrator-to-approve) lands such work, or a check repair of it, only if
+the work below has an approving review of its own that such an approval would accept and is not in
+the queue for that branch, and so on down to the target. Else a person decides, and the request
+names the commit. Approving it lands only what follows that commit.
+
+Work below that the queue holds does not count, approved or not: its entry failed, was removed,
+still waits, or landed and the target has changed those lines since. Approved work that was never
+in the queue for that branch does count, so the upper work can land without it.
+
+To need no person, review and land the work below before the work on it is queued. An entry that
+already waits for a person keeps waiting. The queue compares the start when it builds a candidate,
+so a candidate that an earlier release built also takes a person.
+
 ### Work without a known range
 
 The queue lands only commits a review covered. The range starts at the commit the reviewer compared

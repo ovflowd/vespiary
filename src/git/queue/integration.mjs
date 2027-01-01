@@ -32,6 +32,7 @@ import {
   noteCandidateChange,
   noteReviewedChange,
 } from './protected-change.mjs';
+import { checkStart } from './range-approval.mjs';
 import { resolved } from './recall.mjs';
 import { inspectReplay, response } from './repair.mjs';
 import { requeue } from './retry.mjs';
@@ -75,6 +76,7 @@ export async function integrate(ctx, p, work, source) {
   }
   await git(['init', '--bare', '--quiet'], options);
   await git(['fetch', '--no-tags', '--', p.source, base, e.head], options);
+  e.startCheck = await checkStart(ctx, options, { p, entry: e });
   const checked = checkedAgain.bind(null, ctx, p, lane.base, policy);
   e.approvals = await carriedApprovals(options, base, e, checked);
   e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
