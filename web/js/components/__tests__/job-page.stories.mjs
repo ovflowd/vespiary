@@ -847,6 +847,7 @@ const addOnBuiltBranch = address => ({
     });
     await expect(picker).toHaveValue(address);
     const button = canvas.getByRole('button', { name: 'Add to merge queue' });
+    await expect(button.querySelectorAll('svg path')).toHaveLength(2);
     const original = window.location.href;
     const originalRoute = location.value;
     try {

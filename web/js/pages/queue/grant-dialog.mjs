@@ -1,4 +1,5 @@
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { calendarDate, plural } from '../../lib/format.mjs';
@@ -197,7 +198,9 @@ export async function activateGrant(lane, includeWaiting, reload) {
         }
       : undefined,
     body: html`<${GrantDetails} ...${{ target, duration, includeWaiting }} />`,
-    confirmLabel: includeWaiting ? 'Save landing grant' : 'Start approval',
+    confirmLabel: html`<${Icon}
+        name="git-merge"
+      />${includeWaiting ? 'Save landing grant' : 'Start approval'}`,
     danger: automatic || target.requiredChecks?.length === 0,
   });
   if (!ok) {

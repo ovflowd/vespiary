@@ -335,6 +335,8 @@ export const Landing = {
       'From the orchestrator'
     );
     await expect(link).toHaveAttribute('href', landingChange.url);
+    const land = canvas.getByText('Land tested commit', { selector: 'strong' });
+    await expect(land.querySelectorAll('svg path')).toHaveLength(2);
     await pick(canvas, 'Land tested commit');
     await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     const box = await canvas.findByRole('dialog');

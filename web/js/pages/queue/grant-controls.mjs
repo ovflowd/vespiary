@@ -137,9 +137,7 @@ function Approve({ lane, active, now, grant }) {
     opensDialog
     class=${`small wrap-label${active ? '' : ' primary'}`}
     onClick=${() => grant(false)}
-    ><${Icon}
-      name=${active ? 'rerun' : 'check'}
-    />${grantLabel(lane, active, now)}<//
+    ><${Icon} name="git-merge" />${grantLabel(lane, active, now)}<//
   >`;
 }
 
@@ -172,7 +170,7 @@ function GrantActions({
       canChange &&
       html`<div class="row control-row" data-size="small">
         ${approves && html`<${Approve} ...${{ lane, active, now, grant }} />`}
-        ${includes && html`<${ActionButton} opensDialog class="small" onClick=${() => grant(true)}><${Icon} name="plus" />Include waiting work (${waiting})<//>`}
+        ${includes && html`<${ActionButton} opensDialog class="small" onClick=${() => grant(true)}><${Icon} name="git-merge" />Include waiting work (${waiting})<//>`}
         ${more}
       </div>`
     }
@@ -338,7 +336,8 @@ export function ApproveWaiting({ lanes, reload, inline }) {
             />`,
         })),
       },
-      confirmLabel: `Approve ${bulkQuantity(pending.length, 'landing')}`,
+      confirmLabel: html`<${Icon} name="git-merge" />Approve
+        ${bulkQuantity(pending.length, 'landing')}`,
     });
     if (!ok) {
       return;
@@ -356,9 +355,11 @@ export function ApproveWaiting({ lanes, reload, inline }) {
   const label = `Approve all waiting landings (${pending.length})`;
   return inline
     ? html`<${ActionButton} class="small ghost" onClick=${approve}
-        ><${Icon} name="check" />${label}<//
+        ><${Icon} name="git-merge" />${label}<//
       >`
     : html`<div class="row control-row">
-        <${ActionButton} onClick=${approve}>${label}<//>
+        <${ActionButton} onClick=${approve}
+          ><${Icon} name="git-merge" />${label}<//
+        >
       </div>`;
 }

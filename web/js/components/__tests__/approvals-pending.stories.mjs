@@ -579,9 +579,9 @@ export const LandOthersOnly = landings(1, async canvas => {
   await expect(
     canvas.queryByRole('menuitem', { name: /Approve selected/ })
   ).toBeNull();
-  await userEvent.click(
-    canvas.getByRole('menuitem', { name: 'Land tested commit 1' })
-  );
+  const land = canvas.getByRole('menuitem', { name: 'Land tested commit 1' });
+  await expect(land.querySelectorAll('svg path')).toHaveLength(2);
+  await userEvent.click(land);
   const dialog = await canvas.findByRole('alertdialog', {
     name: 'Land tested commit?',
   });

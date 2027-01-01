@@ -10,6 +10,7 @@ import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR } from '../lib/landing-change.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { Icon } from './icons.mjs';
 import { SplitButton } from './split-button.mjs';
 import { Badge } from './ui/badge.mjs';
 
@@ -23,7 +24,9 @@ import { Badge } from './ui/badge.mjs';
 const Choice = ({ detail, option, label, id }) =>
   html`<span class="decision-choice-text">
     <span class="row">
-      <strong id=${`${id}-name`}>${label}</strong>
+      <strong id=${`${id}-name`}
+        >${option.action?.type === 'land' && html`<${Icon} name="git-merge" /> `}${label}</strong
+      >
       ${detail.default === option.label && html`<${Badge} plain>Default<//>`}
       ${detail.recommendation === option.label && html`<${Badge} plain>Recommended<//>`}
     </span>

@@ -6,6 +6,7 @@ import { ChecksProposal } from '../../components/checks-proposal.mjs';
 import { confirmDismiss } from '../../components/decide-approval.mjs';
 import { DecisionCard } from '../../components/decision-card.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
@@ -137,7 +138,7 @@ const ChannelDialog = ({ dialog, done }) => {
 };
 
 const confirmLabels = new Map([
-  ['land', 'Land'],
+  ['land', html`<${Icon} name="git-merge" />Land`],
   ['add_checks', 'Add checks'],
 ]);
 
