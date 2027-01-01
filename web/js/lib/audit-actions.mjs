@@ -302,6 +302,7 @@ export const AUDIT_ACTIONS = new Map([
   ['token.convert', 'Converted an old token'],
   ['token.allow', 'Allowed a token from an address'],
   ['token.create', 'Created a token'],
+  ['token.update', 'Changed what a token may do'],
   ['token.guard', 'Held or noted an action with the token guard'],
   ['token.revoke', 'Revoked a token'],
   ['updates.apply', 'Requested an update'],

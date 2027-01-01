@@ -12,7 +12,7 @@ import { personPrincipal, tokenPrincipal } from './audit.mjs';
 import { isDecision } from './decision-input.mjs';
 import { assertLandDecision } from './land-decision.mjs';
 import { personById } from './people-read.mjs';
-import { limitTo } from './person-tokens.mjs';
+import { actingAs } from './person-tokens.mjs';
 import { lookup as liveToken } from './tokens.mjs';
 
 /**
@@ -82,7 +82,7 @@ export const assertMayDecide = async (deps, approval, decision) => {
  * @returns {Promise<Person | undefined>} The person; none for whoever is no
  * person, such as the CLI or a token with a role
  */
-const deciderNow = async (deps, { by, principal }) => {
+const deciderNow = async (deps, { by, principal, lent, reviewChoice }) => {
   const tokenId = tokenPrincipal(principal);
 
   if (tokenId) {
@@ -92,7 +92,19 @@ const deciderNow = async (deps, { by, principal }) => {
       throw forbidden(`${by} has ended`);
     }
 
-    return token.person && limitTo(token.person, token.permissions ?? []);
+    // Accepting a review's open findings lands them.
+    if (
+      reviewChoice === 'land' &&
+      token.access &&
+      !token.permissions?.includes('owner') &&
+      !token.access.includes('landings:write')
+    ) {
+      throw forbidden(
+        `${by} may not accept the open findings: its Landings switch is off`
+      );
+    }
+
+    return token.person && actingAs(token.person, token, lent);
   }
 
   const id = personPrincipal(principal);

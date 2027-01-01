@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { boxesShownFor, boxWords } from '#access/catalogue.mjs';
 import { FILES_QUEUE_NS } from '#cluster/files/constants.mjs';
-import { conflict, forbidden, notFound } from '#core/errors.mjs';
+import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromJson, num, toJson } from '#store/columns.mjs';
@@ -16,12 +17,17 @@ import {
 import { getValue } from './kv.mjs';
 import { lockPeople } from './people-checks.mjs';
 import { personById } from './people-read.mjs';
-import { permissionsFor } from './person-tokens.mjs';
+import {
+  accessFor,
+  accessSchema,
+  narrowedDigest,
+  permissionsFor,
+} from './person-tokens.mjs';
 import { convertibleTo } from './token-convertible.mjs';
 import { revokeAudited } from './tokens.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { BoundOperations, ServiceDeps, TokenPermission } from './types.d.ts' */
+/** @import { BoundOperations, Person, ServiceDeps, TokenPermission } from './types.d.ts' */
 
 const convertSchema = z.strictObject({
   id: z.string().min(1).max(100),
@@ -30,6 +36,7 @@ const convertSchema = z.strictObject({
     .array(z.enum(TOKEN_PERMISSIONS))
     .max(TOKEN_PERMISSIONS.length)
     .optional(),
+  access: accessSchema.optional(),
   ttl: z.number().int().min(1000).nullable().default(PERSON_TOKEN_TTL_MS),
   inPerson: z.boolean().default(false),
 });
@@ -88,14 +95,43 @@ const assertNotAnothers = async (deps, row, personId) => {
 };
 
 /**
- * The list a converted token gets: what was chosen, else all its role had.
+ * The switches a converted token gets, no more than its role's list shows.
+ *
+ * @param {Person} person - Whose it is to be
+ * @param {readonly string[]} wanted - The switches chosen
+ * @param {{ row: Row, ceiling: TokenPermission[] }} old - The token
+ * @returns {{ permissions: TokenPermission[], access: string[] }} What it is
+ * stored with
+ */
+const switchedTo = (person, wanted, { row, ceiling }) => {
+  const next = accessFor(person, wanted);
+
+  if (ceiling.includes('owner')) {
+    return next;
+  }
+
+  const most = boxesShownFor(person, ceiling);
+  const more = next.access.filter(box => !most.includes(box));
+
+  if (next.permissions.includes('owner') || more.length > 0) {
+    throw forbidden(
+      `a token with the role ${row.role} can't get: ${boxWords(more) || 'owner'}`
+    );
+  }
+
+  return next;
+};
+
+/**
+ * The list or switches a converted token gets: what was chosen, else all its
+ * role had.
  *
  * @param {ServiceDeps} deps - The store
  * @param {z.output<typeof convertSchema>} data - Whose it is to be, and with
  * what
  * @param {{ row: Row, ceiling: TokenPermission[] }} old - The token
- * @returns {Promise<{ permissions: TokenPermission[], person: { id: string,
- * name: string } }>} The list and the person
+ * @returns {Promise<{ permissions: TokenPermission[], access?: string[],
+ * person: { id: string, name: string } }>} The list or switches and the person
  */
 const grantedTo = async (deps, data, { row, ceiling }) => {
   const person = await personById(deps, data.personId);
@@ -110,6 +146,17 @@ const grantedTo = async (deps, data, { row, ceiling }) => {
   }
 
   await assertNotAnothers(deps, row, person.id);
+
+  if (data.access) {
+    if (data.permissions) {
+      throw invalid('give access or permissions, not both');
+    }
+
+    return {
+      ...switchedTo(person, data.access, { row, ceiling }),
+      person: { id: person.id, name: person.name },
+    };
+  }
 
   const wanted = data.permissions ?? ceiling;
   const more = ceiling.includes('owner')
@@ -214,8 +261,8 @@ const endOf = (row, end) => {
  * be, its list (unless given, all its role had), how long it lives in ms
  * (null: as long as before) and whether that person converts it themselves
  * @returns {Promise<{ id: string, label: string, role: string, permissions:
- * TokenPermission[], person: { id: string, name: string }, expiresAt: number |
- * null, joinCodes: number, drops: number }>} What it is now, its old role, and
+ * TokenPermission[], access?: string[], person: { id: string, name: string },
+ * expiresAt: number | null, joinCodes: number, drops: number }>} What it is now, its old role, and
  * how much of what waited ended
  */
 export const convert = (deps, input) => {
@@ -225,7 +272,7 @@ export const convert = (deps, input) => {
     await lockPeople(deps);
 
     const old = await convertible(deps, data.id);
-    const { permissions, person } = await grantedTo(deps, data, old);
+    const { permissions, access, person } = await grantedTo(deps, data, old);
     const now = deps.clock.now();
     const expiresAt = endOf(old.row, data.ttl === null ? null : now + data.ttl);
     const codes = await joinCodesOf(deps, data.id);
@@ -235,9 +282,19 @@ export const convert = (deps, input) => {
     await deps.store.run(
       `UPDATE api_tokens SET retired = 0, person_id = ?, permissions = ?,
          owner_id = NULL, role = 'observer',
-         scope = NULL, expires_at = ?, plain_digest = 1, converted_at = ?
+         scope = NULL, expires_at = ?, plain_digest = 1, converted_at = ?,
+         areas = ?, token_hash = ?
        WHERE id = ?`,
-      [person.id, toJson(permissions), expiresAt, now, data.id]
+      [
+        person.id,
+        toJson(permissions),
+        expiresAt,
+        now,
+        access ? toJson(access) : null,
+        // The stored digest is wrapped: its secret is not known here.
+        access ? narrowedDigest(old.row.token_hash) : old.row.token_hash,
+        data.id,
+      ]
     );
 
     const drops = await dropQueued(deps, data.id);
@@ -251,6 +308,7 @@ export const convert = (deps, input) => {
       label: String(old.row.label),
       role: String(old.row.role),
       permissions,
+      ...(access && { access }),
       person,
       expiresAt,
       joinCodes,

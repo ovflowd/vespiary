@@ -181,10 +181,13 @@ export const endAccess = async db => {
     'UPDATE api_tokens SET revoked = 1 WHERE revoked <> 1'
   );
   await db.run('DELETE FROM push_devices');
-  await db.run('DELETE FROM kv WHERE namespace IN (?, ?, ?, ?)', [
+  await db.run('DELETE FROM kv WHERE namespace IN (?, ?, ?, ?, ?, ?, ?)', [
     KV.codes,
     KV.refresh,
     KV.requests,
+    KV.narrowedCodes,
+    KV.narrowedRefresh,
+    KV.narrowedRequests,
     // The keys with which this node reaches others, to carry their tokens.
     FORWARDS,
   ]);

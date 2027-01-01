@@ -21,6 +21,8 @@ export interface TokenIdentity {
   person?: Person;
   /** What it may do of what its person may. */
   permissions?: TokenPermission[];
+  /** The switches of a narrowed token; its list is then empty, or `owner`. */
+  access?: string[];
 }
 
 export interface ApiToken {
@@ -36,6 +38,8 @@ export interface ApiToken {
   role: TokenRole | null;
   /** What it may do of what its person may; null for one with a role. */
   permissions: TokenPermission[] | null;
+  /** The switches of a narrowed token; null for any other. */
+  access: string[] | null;
   /** For example `job:<id>` for per-job agent tokens. */
   scope: string | null;
   createdAt: number;

@@ -966,8 +966,10 @@ Your own [API token](security.md#tokens) approves a landing as you, over the API
 `vespiary approvals choose <ref> 'Land tested commit' --url <dashboard> --token <token>`. It needs no
 passkey, so whoever holds it approves as you. It works where all of these hold:
 
-- You may approve landings in the project, and the token's list has **Decide approvals** with
-  **Answer jobs** or the right to operate or manage, or **Everything an owner can do**. A token with
+- You may approve landings in the project, and the token has the **Landings**
+  [switch](security.md#switches) (which needs Approvals and Jobs Write), or, without switches, its
+  list has **Decide approvals** with **Answer jobs** or the right to operate or manage, or it has
+  **Everything an owner can do**. A token with
   a role, or of an MCP client that signed in, a job or the orchestrator, never approves.
 - You did not queue or ask for the work, or for anything it continues, repairs or follows up,
   yourself, through any token of yours or through the orchestrator. Running a job again counts as

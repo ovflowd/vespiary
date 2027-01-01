@@ -160,9 +160,10 @@
     flex-wrap: wrap;
     gap: 0.25rem 0.5rem;
   }
-  /* Leaves room for the button, or the badge in its place, on the same line. */
+  /* Leaves room for the buttons, or the badge in their place, on the same
+     line. */
   .tokens-table tr > [data-label='Label'] {
-    max-width: calc(100% - 6rem);
+    max-width: calc(100% - 7rem);
   }
   .tokens-table tr > [data-label='Actions'] {
     order: 1;

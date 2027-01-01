@@ -1,10 +1,17 @@
 import { z } from 'zod';
 
-import { listed, quoted, shown } from '#access/sensitive.mjs';
-import { forbidden, invalid, notFound } from '#core/errors.mjs';
+import {
+  BOX_IDS,
+  BOXES,
+  closeOver,
+  defaultBoxes,
+  heldBoxes,
+  ROWS,
+} from '#access/catalogue.mjs';
+import { assertConfirmed, listed, quoted } from '#access/sensitive.mjs';
+import { forbidden, invalid } from '#core/errors.mjs';
 import { HAND_TOKEN_ROLES, TOKEN_PERMISSIONS } from '#services/constants.mjs';
-import { tokenLabelSchema } from '#services/person-tokens.mjs';
-import { TOKEN_ADDRESS_MAX } from '#services/token-guard-constants.mjs';
+import { accessSchema, tokenLabelSchema } from '#services/person-tokens.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf, tokenOwnerOf } from '../auth/caller.mjs';
@@ -15,12 +22,16 @@ import { createOAuthStore } from '../auth/oauth/store.mjs';
 import { ACTION_TEXT } from '../auth/rights.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
+import { ceilingOf, switchesOf } from '../token-shown.mjs';
 import { idParams, validate } from '../validation.mjs';
+import { allowBody, allowToken, lets, ownToken } from './token-allow.mjs';
+
+export { allowBody };
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { TokenPermission } from '#services/types.d.ts' */
+/** @import { ApiToken, Person, TokenPermission } from '#services/types.d.ts' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const createBody = z
   .strictObject({
@@ -31,6 +42,11 @@ export const createBody = z
       .optional()
       .describe(
         'What it may do of what its person may; with none it only reads. `owner` is everything an owner can do.'
+      ),
+    access: accessSchema
+      .optional()
+      .describe(
+        'Instead of `permissions`: the switches that are on, such as `jobs:read` and `queue:write`, and nothing else is open to it. A write turns on the read beside it. `owner` is everything an owner can do. [The switches](security.md#switches).'
       ),
     person: z
       .string()
@@ -66,9 +82,15 @@ export const createBody = z
       .optional(),
   })
   .refine(
-    ({ role, permissions }) =>
-      (role === undefined) !== (permissions === undefined),
+    ({ role, permissions, access }) =>
+      (role === undefined) !==
+      (permissions === undefined && access === undefined),
     { path: ['permissions'], message: 'give either permissions or a role' }
+  )
+  .refine(
+    ({ permissions, access }) =>
+      permissions === undefined || access === undefined,
+    { path: ['access'], message: 'give access or permissions, not both' }
   )
   .refine(
     ({ role, person, scope }) =>
@@ -78,12 +100,10 @@ export const createBody = z
 
 export const listQuery = z.object({ all: queryFlag });
 
-export const allowBody = z.strictObject({
-  address: z
-    .string()
-    .min(1)
-    .max(TOKEN_ADDRESS_MAX)
-    .describe('The address, as the list of tokens shows it.'),
+export const editBody = z.strictObject({
+  access: accessSchema.describe(
+    'The switches that are on from now, all of them. A token from before switches then has these instead of its list.'
+  ),
 });
 
 /**
@@ -104,9 +124,16 @@ const listTokens = async (ctx, request) => {
   });
   const used = await ctx.services.tokenGuard.usedFrom();
   const until = await ctx.services.tokenGuard.reportsUntil();
+  const everyone = await ctx.services.people.list();
+  const people = new Map(everyone.map(person => [person.id, person]));
 
   return {
-    tokens: tokens.map(token => ({ ...token, used: used.get(token.id) })),
+    tokens: tokens.map(token => ({
+      ...token,
+      ...switchesOf(token, people.get(token.person?.id ?? '')),
+      ...ceilingOf(token, people.get(auth.personId ?? '')),
+      used: used.get(token.id),
+    })),
     ...(until && until > ctx.clock.now() && { reportsUntil: until }),
   };
 };
@@ -139,6 +166,38 @@ export const allows = permissions => {
 };
 
 /**
+ * @param {readonly string[]} boxes - Some switches
+ * @param {'read' | 'write'} mode - Which of them
+ * @returns {string[]} The names of their rows
+ */
+const namesOf = (boxes, mode) =>
+  boxes.flatMap(id => {
+    const box = BOXES.get(id);
+
+    return box?.mode === mode ? [box.name] : [];
+  });
+
+/**
+ * What switches allow, for the prompt.
+ *
+ * @param {readonly string[]} wanted - The switches asked for
+ * @returns {string} e.g. `may change Queue; reads Jobs and Queue`
+ */
+export const allowsAccess = wanted => {
+  if (wanted.includes('owner')) {
+    return allows(['owner']);
+  }
+
+  const boxes = closeOver(wanted);
+  const writes = namesOf(boxes, 'write');
+  const reading = `reads ${listed(namesOf(boxes, 'read'))}`;
+
+  return writes.length > 0
+    ? `may change ${listed(writes)}; ${reading}`
+    : `only ${reading}`;
+};
+
+/**
  * Making a token: whoever holds it needs no passkey any more.
  *
  * @param {RouteContext} _ctx - The route context
@@ -150,13 +209,16 @@ const makes = (_ctx, request) => {
     label,
     role,
     permissions = [],
+    access,
   } = validate(createBody, request.body, 'body');
 
   assertRole(request, role);
 
+  const does = access ? allowsAccess(access) : allows(permissions);
+
   return {
     line: 'tokens',
-    sentence: `Make a token for ${quoted(label)} that ${role ? 'joins a machine' : allows(permissions)}`,
+    sentence: `Make a token for ${quoted(label)} that ${role ? 'joins a machine' : does}`,
   };
 };
 
@@ -226,7 +288,7 @@ export const personOf = async ({ services }, request, person) => {
  */
 const createToken = async (ctx, request, reply) => {
   const body = validate(createBody, request.body, 'body');
-  const { label, role, permissions, ttlSec, scope } = body;
+  const { label, role, permissions, access, ttlSec, scope } = body;
   const { tokens } = ctx.services;
   const ttl = ttlSec ? ttlSec * 1000 : ttlSec;
   let created;
@@ -245,7 +307,7 @@ const createToken = async (ctx, request, reply) => {
     created = await tokens.createFor({
       personId,
       label,
-      permissions: permissions ?? [],
+      ...(access ? { access } : { permissions: permissions ?? [] }),
       ttl,
     });
   }
@@ -256,6 +318,10 @@ const createToken = async (ctx, request, reply) => {
     data: {
       label,
       ...(role ? { role } : { permissions }),
+      ...('access' in created && {
+        permissions: created.permissions,
+        access: created.access,
+      }),
       ...('person' in created && { personId: created.person.id }),
       ttlSec,
     },
@@ -268,74 +334,84 @@ const createToken = async (ctx, request, reply) => {
 };
 
 /**
- * A token the caller may act on: an owner any, anybody else their own.
- *
  * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
- * @param {string} id - The token
- * @returns {Promise<{ id: string, label: string }>} The token
+ * @param {Auth} auth - Who changes a token
+ * @returns {NonNullable<Parameters<RouteContext['services']['tokens']['edit']>[0]['confirm']>}
+ * Asks for the passkey when the change lets the token reach more
  */
-const ownToken = async (ctx, request, id) => {
-  const auth = authOf(request);
-  const tokens = await ctx.services.tokens.list({
-    includeRevoked: true,
-    ...(auth.role !== 'admin' && { personId: String(auth.personId) }),
-  });
-  const token = tokens.find(item => item.id === id);
-
-  if (!token) {
-    throw notFound(`token ${id} not found`);
+const confirmWidening = (ctx, auth) => async change => {
+  if (!change.widens) {
+    return;
   }
 
-  return token;
+  const wanted = change.permissions.includes('owner')
+    ? ['owner']
+    : change.access;
+
+  await assertConfirmed(ctx, auth, {
+    line: 'tokens',
+    sentence: `Change the token ${quoted(change.label)} to one that ${allowsAccess(wanted)}`,
+  });
 };
 
 /**
- * Letting a token act from an address: what the guard held there then goes
- * through.
+ * Gives a token of one's own other switches, and audits what it had before. A
+ * change that lets it reach more takes a passkey, asked of the token as it is
+ * inside the write; one that only takes away takes none. The server's command
+ * changes anybody's.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<SensitiveAction>} The action
+ * @returns {Promise<unknown>} What the token is now
  */
-const lets = async (ctx, request) => {
+const editToken = async (ctx, request) => {
   const id = validate(idParams, request.params, 'params').id;
-  const address = validate(allowBody, request.body, 'body').address;
-  const token = await ownToken(ctx, request, id);
+  const access = validate(editBody, request.body, 'body').access;
+  const auth = authOf(request);
+  const { before, widened, ...done } = await ctx.services.tokens.edit({
+    id,
+    access,
+    personId: auth.via === 'socket' ? undefined : (auth.personId ?? ''),
+    confirm: confirmWidening(ctx, auth),
+  });
+
+  await audit(ctx.services, request, {
+    action: 'token.update',
+    target: id,
+    data: {
+      label: done.label,
+      before,
+      after: { permissions: done.permissions, access: done.access },
+      widened,
+    },
+  });
+
+  return done;
+};
+
+/**
+ * The switches there are, with their words, and which of them the caller can
+ * turn on.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ rows: typeof ROWS, defaults: string[], held: readonly string[], owner: boolean }>}
+ * The rows, what a new token starts with, and what they hold
+ */
+const tokenSwitches = async (ctx, request) => {
+  const personId = authOf(request).personId;
+  let person;
+
+  if (personId) {
+    person = await ctx.services.people.get(personId, { idOnly: true });
+  }
 
   return {
-    line: 'tokens',
-    sentence: `Let the token ${quoted(token.label)} act from ${shown(address)}`,
+    rows: ROWS,
+    defaults: defaultBoxes(),
+    held: person ? heldBoxes(person) : BOX_IDS,
+    owner: person ? person.roles.includes('owner') : true,
   };
-};
-
-/**
- * Allows a token from an address and audits it. No token can: a person ends
- * what the guard holds.
- *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
- * @param {FastifyReply} reply - The reply
- * @returns {Promise<void>}
- */
-const allowToken = async (ctx, request, reply) => {
-  const id = validate(idParams, request.params, 'params').id;
-  const address = validate(allowBody, request.body, 'body').address;
-  const auth = authOf(request);
-
-  await ownToken(ctx, request, id);
-  await ctx.services.tokenGuard.allow({
-    tokenId: id,
-    address,
-    by: auth.personId ?? auth.actor,
-  });
-  await audit(ctx.services, request, {
-    action: 'token.allow',
-    target: id,
-    data: { address },
-  });
-
-  reply.status(204);
 };
 
 /**
@@ -381,6 +457,21 @@ const inPerson = requireInPerson();
 /** @type {RouteSpec[]} */
 const ROUTES = [
   { method: 'GET', url: '/tokens', preHandler: inPerson, handler: listTokens },
+  {
+    method: 'GET',
+    url: '/tokens/access',
+    preHandler: inPerson,
+    handler: tokenSwitches,
+  },
+  {
+    method: 'PATCH',
+    url: '/tokens/:id',
+    // Not a token, an owner's neither, and so no MCP client.
+    noToken: true,
+    preHandler: inPerson,
+    sensitive: { lines: ['tokens'] },
+    handler: editToken,
+  },
   {
     method: 'POST',
     url: '/tokens',

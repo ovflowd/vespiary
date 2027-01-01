@@ -886,10 +886,12 @@ MCP client. `vespiary people invite` lets you back in.
 ### Tokens for your programs
 
 **Profile → API tokens** makes a token that lets a program act as you: a phone, a home automation, the
-CLI on another machine. Tick only what the program needs. With nothing ticked, it only reads. It ends
-after 90 days unless you choose otherwise, and a notification tells you a week before. The token is
-shown once. [What a token can and can't do](security.md#tokens) lists the rest. Owners see everybody's
-under **System → API tokens** and can revoke any.
+CLI on another machine. Turn on only what the program needs: the [switches](security.md#switches) are
+a Read and a Write for each kind of thing, and a new token starts with the reads anybody holds. It
+ends after 90 days unless you choose otherwise, and a notification tells you a week before. The token
+is shown once. The pencil beside one of your tokens changes its switches later; it keeps its value,
+and adding anything asks for your passkey. [What a token can and can't do](security.md#tokens) lists
+the rest. Owners see everybody's under **System → API tokens** and can revoke any.
 
 ### When it asks for your passkey
 

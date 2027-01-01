@@ -161,6 +161,19 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
 };
 
 /**
+ * @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {number} now - Clock
+ * @returns {Promise<Item[]>} The inbox, without what a narrowed token does not
+ * read
+ */
+const rowsFor = async (s, scope, now) => {
+  const rows = await derive(s, scope, now);
+
+  return scope.hears ? rows.filter(scope.hears) : rows;
+};
+
+/**
  * Keep dismissals when a source temporarily drops out of the inbox.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
@@ -174,7 +187,7 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  */
 export const notifications = async (s, scope, now, page) => {
   const { change } = page;
-  const rows = await derive(s, scope, now);
+  const rows = await rowsFor(s, scope, now);
   const previous = await s.kv.get(namespace, scope.owner);
   const state = new Map(
     rows

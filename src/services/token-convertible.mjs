@@ -2,7 +2,7 @@ import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { fromFlag, fromJson, num } from '#store/columns.mjs';
 
 import { personPrincipal } from './audit.mjs';
-import { digestOf } from './person-tokens.mjs';
+import { accessOf, digestOf } from './person-tokens.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ServiceDeps, TokenPermission } from './types.d.ts' */
@@ -104,7 +104,8 @@ export const storedAsPerson = row =>
 
 /**
  * Stores the digest of a converted token as a person's, the first time it
- * works: until then it is stored as before it was converted.
+ * works: until then it is stored as before it was converted. A narrowed one
+ * keeps the wrapped digest it was given, which older versions do not know.
  *
  * @param {ServiceDeps} deps - The store
  * @param {Row} row - The token's row
@@ -113,7 +114,7 @@ export const storedAsPerson = row =>
  * @returns {Promise<void>}
  */
 export const seenAs = async ({ store }, row, secret) => {
-  if (secret && fromFlag(row.plain_digest)) {
+  if (secret && fromFlag(row.plain_digest) && !accessOf(row)) {
     await store.run(
       'UPDATE api_tokens SET token_hash = ?, plain_digest = 0 WHERE id = ? AND token_hash = ? AND plain_digest = 1',
       [digestOf(secret, true), row.id, row.token_hash]

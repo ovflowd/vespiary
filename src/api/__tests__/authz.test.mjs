@@ -277,6 +277,8 @@ const OWN_TOKENS = {
   'POST /api/v1/tokens': 'makes one, which may no more than they',
   'DELETE /api/v1/tokens/:id': 'ends one',
   'POST /api/v1/tokens/:id/allow': 'lets one act from an address it held',
+  'PATCH /api/v1/tokens/:id': 'changes one of theirs, to no more than they may',
+  'GET /api/v1/tokens/access': 'lists the switches they can turn on',
 };
 
 /**

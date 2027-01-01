@@ -126,6 +126,7 @@ const ownerOf = auth => {
       auth.tokenId ?? auth.sessionKey,
       auth.personId,
       rightsOf(auth),
+      auth.boxes ?? null,
     ]);
   }
   if (auth.scope?.startsWith(OAUTH_SCOPE_PREFIX)) {

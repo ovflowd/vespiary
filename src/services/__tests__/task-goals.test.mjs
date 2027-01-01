@@ -771,6 +771,29 @@ for (const driver of DRIVERS) {
       assert.match(reason ?? '', /token/);
     });
 
+    it('keeps a narrowed token to its switches at each start', async () => {
+      await using t = await open(driver);
+      const project = await repository(t);
+      const { tokens } = t.services;
+      const ana = await personNamed(t, 'Ana', ['owner']);
+      const narrowed = await tokens.createFor({
+        personId: String(ana.personId),
+        label: 'reader',
+        access: ['jobs:read', 'jobs:write'],
+      });
+      const goal = await goalIn(t, project);
+      await taskIn(t, goal, 'Only');
+      await startGoal(t, goal, { by: ana.by, tokenId: narrowed.id });
+
+      await turn(t);
+
+      const rows = await jobs(t);
+      const [state, reason] = await goalState(t, goal);
+      assert.equal(rows.length, 0);
+      assert.equal(state, 'paused');
+      assert.match(reason ?? '', /may no longer start work/);
+    });
+
     it('asks for its job for everybody whose words it is told', async () => {
       await using t = await open(driver);
       const project = await repository(t);

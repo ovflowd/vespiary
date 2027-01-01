@@ -164,15 +164,17 @@ The limits, which no setting removes:
 can, for anybody. No token makes a token, lists the others or ends one, unless it can do everything
 an owner can; and then it still can't make one.
 
-- **What it may do** is its list and what its person may at this moment, whichever is less. The list
-  is written out when the token is made, and what the person can't do is refused there. A group that
+- **What it may do** is its [switches](#switches), or the list of one made without them, and what
+  its person may at this moment, whichever is less. Both are written out when the token is made, and
+  what the person can't do is refused there. A group that
   gives them more later gives the token nothing. One that takes something away takes it from the
   token at once.
 - **It never changes people or sign-ins,** whatever it may do
   ([what no token changes](#what-no-token-changes)).
-- **What it reads** is what its person reads, in the same projects. The list limits what is done with
-  a token, and an empty one only reads. Left out are the person's private [notes](memories.md), and
-  even their number, and, without "Everything an owner can do", the pages only owners open.
+- **What it reads** is what its person reads, in the same projects, less what its switches leave
+  off. A list limits only what is done with a token, and an empty one only reads. Left out are the
+  person's private [notes](memories.md), and even their number, and, without "Everything an owner
+  can do", the pages only owners open.
 - **"Everything an owner can do"** is for an owner's CLI on another machine. Of the
   [sensitive actions](#sensitive-actions) without a "yes" in the table, it can only do three things:
   approve a new MCP server or an unsigned skill, approve a landing of work its person did not ask
@@ -225,6 +227,61 @@ for jobs, the orchestrator, runners, account checks and MCP clients that signed 
 
 Tokens of MCP clients that signed in through OAuth follow the person by
 [rules of their own](#the-dashboard).
+
+#### Switches
+
+A token made or changed with switches reaches only what is on. Each route and MCP tool names the
+switches that open it; what names none is closed, and a request gets only the permissions those
+switches lend, in the projects where its person holds them.
+
+| Row                  | Read                                                           | Write                                                                                               |
+| -------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Jobs                 | Jobs, their output and changes, follow-ups                     | Answer, push, review, CI, follow-ups (`steer`)                                                      |
+| Queue                | The queue                                                      | Add, run again, cancel, reorder (`queue`)                                                           |
+| Requests and tasks   | Requests, tasks and task boards                                | Post requests, comments, tasks and boards (`request`)                                               |
+| Approvals            | Approvals                                                      | Approve and deny (`approve`)                                                                        |
+| Landings             |                                                                | Approve landings (`land`). Needs Approvals and Jobs Write                                           |
+| Merge queue          | The merge queue (takes `steer`, `operate` or `manage`)         | Change it with Jobs, Machines or Projects Write                                                     |
+| Activity             | Status, events, logs, usage, metrics and notices               |                                                                                                     |
+| Memory               | Memory                                                         |                                                                                                     |
+| Audit log            | The audit and gate logs (`manage`)                             |                                                                                                     |
+| Machines             | Nodes, capacity, cluster and orchestrators                     | Drain, orchestrator, queue control (`operate`)                                                      |
+| Runners              | Runner pools (`operate`)                                       | Start, stop and drain them (`operate`)                                                              |
+| Projects             | Projects, Git and file sources                                 | Create, change, clean up, merge settings, members (`manage`)                                        |
+| Settings             | Settings, accounts, providers, integrations, channels, updates | Change server settings (`manage`)                                                                   |
+| People               | People and groups                                              |                                                                                                     |
+| Clean-up and replies |                                                                | Delete jobs and follow-ups, withdraw requests, answer and close requests, message people (`manage`) |
+| Server approvals     |                                                                | Decide what belongs to no project. Needs Approvals Write                                            |
+| Delete projects      |                                                                | Delete a project (`own`)                                                                            |
+
+- A name in brackets is what the person must hold for the switch, and what it lends.
+- A write turns on the read beside it. A new token starts with the reads anybody holds.
+- "Everything an owner can do" is one switch of its own and opens all of the above.
+- **Activity shows only what the other reads allow.** Job events and notices need Jobs (queue events
+  Queue too), requests Requests and tasks, approvals Approvals, nodes, orchestrator and runners
+  Machines, Git and CI Projects, chat Settings, and audit lines Audit log. Free text, such as alerts,
+  the status board and the daily brief, needs Jobs, Queue, Requests and tasks, Approvals, Machines
+  and Projects together. An answer of one row may still name things of another: a node lists the
+  jobs it runs, and a task board their titles.
+- MCP clients never approve, whatever is on.
+
+**Changing a token.** Its person changes the switches in **Profile → API tokens**, or with
+`vespiary tokens edit` on the server. It keeps its value, and what it had open ends. A change that
+lets it reach anything more takes a passkey; taking away takes none. No token changes a token, and
+the tokens of MCP clients can't be changed: remove the client and let it sign in again.
+
+**Tokens from before switches keep exactly what they could do**, until somebody saves them with
+switches. The one difference then: a token with **Decide approvals** and the right to operate or
+manage, but without **Answer jobs**, no longer approves landings, as Landings needs Jobs Write.
+
+**Older versions refuse a token with switches**, and an MCP sign-in made with them, so rolling back
+never widens one. Left over: a server on an older version answers the revocation of such a sign-in
+without ending it (removing the client does), and a restore run by an older version keeps its
+records, which no longer work.
+
+Queuing a job from follow-ups also takes Queue: Write, and cancelling an approval that belongs to no
+project takes Server approvals. Saving an older token's switches as shown can let it read the merge
+queue of a project where its person may only write, which asks for the passkey.
 
 ### Where a token is used from
 
@@ -317,20 +374,23 @@ value: as somebody else's, it could approve what they ask for themselves. So the
 make a new token and revoke the old. Any owner can take a token that was made on the server, or one
 whose maker nobody recorded.
 
+The dashboard shows what it may get at most as [switches](#switches), all on, for you to turn off
+what the program does not need.
+
 | Old role   | What it may get at most, preselected               |
 | ---------- | -------------------------------------------------- |
 | `observer` | Nothing: it only reads                             |
 | `operator` | `ask`, `request`, `queue`, `steer` and `operate`   |
 | `admin`    | `owner`, everything an owner can do, or any others |
 
-A converted token is a person's token: it may do what its list says and its person may at that
-moment, and [no token changes people or sign-ins](#what-no-token-changes). That is new for its
+A converted token is a person's token: it may do what its switches or list say and its person may at
+that moment, and [no token changes people or sign-ins](#what-no-token-changes). That is new for its
 program in these ways:
 
-- It acts as the person, reads their private chats, and counts as their approval where its list
-  allows, landings included.
+- It acts as the person, reads their private chats, and counts as their approval where it may
+  approve, landings included.
 - An `operator` token only read over the REST API before, and changed things over MCP alone. It now
-  does what its list says over both.
+  does what it was given over both.
 - **Whoever holds its value gets all of this.** Convert only a token whose whereabouts you know.
 
 It ends 90 days later unless you choose otherwise, and never later than it did before. Join codes

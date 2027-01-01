@@ -42,8 +42,11 @@ export const TABLES = [
   ),
   table(
     'api_tokens',
-    'id label role token_hash scope created_at last_used_at expires_at revoked owner_id memory_access person_id permissions retired plain_digest converted_at',
-    { json: ['permissions'], strict: ['token_hash', 'scope', 'permissions'] }
+    'id label role token_hash scope created_at last_used_at expires_at revoked owner_id memory_access person_id permissions retired plain_digest converted_at areas',
+    {
+      json: ['permissions', 'areas'],
+      strict: ['token_hash', 'scope', 'permissions', 'areas'],
+    }
   ),
   table(
     'token_sources',

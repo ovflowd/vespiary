@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { askerOf } from '#access/principal.mjs';
 import { isPersonToken } from '#api/auth/rights.mjs';
+import { callerOfTool } from '#api/auth/token-boxes.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -273,6 +274,8 @@ export const buildMcpServer = (
 
   for (const tool of TOOLS.filter(item => mayUse(item, auth))) {
     const view = toolView(tool, auth);
+    // A narrowed token has each tool's own permissions in it.
+    const caller = callerOfTool(auth, tool.name) ?? auth;
 
     server.registerTool(
       tool.name,
@@ -288,7 +291,7 @@ export const buildMcpServer = (
           {
             ctx,
             services: ctx.services,
-            auth,
+            auth: caller,
             actor: {
               // As over the API, a job's creator is the person.
               by: isPersonToken(auth) ? `person:${auth.personId}` : auth.actor,
@@ -306,7 +309,7 @@ export const buildMcpServer = (
   }
 
   registerResources(server, ctx, auth, handler => countedBy(work, handler));
-  registerPrompts(server, role);
+  registerPrompts(server, auth);
 
   return server;
 };

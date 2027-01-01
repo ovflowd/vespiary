@@ -1298,7 +1298,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.version` is the version of SQLite or of the PostgreSQL server, and `store.backupAt` when the last backup was made (`null` when none was). `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `store.searchIndex` is `false` for a PostgreSQL store without the extension `pg_trgm`, or without the right to use it, where searches of jobs and logs read all text. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.version` is the version of SQLite or of the PostgreSQL server, and `store.backupAt` when the last backup was made (`null` when none was). `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `store.searchIndex` is `false` for a PostgreSQL store without the extension `pg_trgm`, or without the right to use it, where searches of jobs and logs read all text. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it. A token with [switches](security.md#switches) gets only the parts its reads cover, and `hidden` names those left out.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15338,7 +15338,7 @@
           "Tokens"
         ],
         "summary": "List API tokens",
-        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays. `used` is there for a token that was seen: `sources`, the addresses it was used from, latest first, each with the client's name as the caller sent it (`relayed` when the request carried forwarding headers from an address that is not trusted), `activity`, its requests of the last 30 days by kind (`wouldHold` counting those the guard only reported), and `held`, what it refused in the last 7 days and nobody allowed. `reportsUntil` is there while, after an upgrade, an unknown address is only reported. It is saved every few seconds and is no boundary ([security](security.md#the-token-guard)).",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. `access` is its [switches](security.md#switches), null for one from before them; `switches` is what either shows as switches, and `losesLandings` is true where saving them as shown would end its approving of landings. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works, with `convertibleTo` when it can be converted: the most it may then get (`convertibleSwitches` is that as switches for you, left out where every switch you hold is open); `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays. `used` is there for a token that was seen: `sources`, the addresses it was used from, latest first, each with the client's name as the caller sent it (`relayed` when the request carried forwarding headers from an address that is not trusted), `activity`, its requests of the last 30 days by kind (`wouldHold` counting those the guard only reported), and `held`, what it refused in the last 7 days and nobody allowed. `reportsUntil` is there while, after an upgrade, an unknown address is only reported. It is saved every few seconds and is no boundary ([security](security.md#the-token-guard)).",
         "parameters": [
           {
             "name": "all",
@@ -15408,6 +15408,43 @@
                       ]
                     }
                   },
+                  "access": {
+                    "description": "Instead of `permissions`: the switches that are on, such as `jobs:read` and `queue:write`, and nothing else is open to it. A write turns on the read beside it. `owner` is everything an owner can do. [The switches](security.md#switches).",
+                    "minItems": 1,
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "jobs:read",
+                        "jobs:write",
+                        "queue:read",
+                        "queue:write",
+                        "requests:read",
+                        "requests:write",
+                        "approvals:read",
+                        "approvals:write",
+                        "landings:write",
+                        "merge:read",
+                        "activity:read",
+                        "memory:read",
+                        "audit:read",
+                        "machines:read",
+                        "machines:write",
+                        "runners:read",
+                        "runners:write",
+                        "projects:read",
+                        "projects:write",
+                        "settings:read",
+                        "settings:write",
+                        "people:read",
+                        "cleanup:write",
+                        "server-approvals:write",
+                        "delete:write"
+                      ]
+                    }
+                  },
                   "person": {
                     "description": "Whose it is, by id or name. On the server only, where the one owner is meant unless given: everybody makes their own.",
                     "type": "string",
@@ -15466,6 +15503,159 @@
         ]
       }
     },
+    "/api/v1/tokens/access": {
+      "get": {
+        "operationId": "getTokenSwitches",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "List the switches of a token",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nThe rows, each with its words and what its `read` and `write` switch lend (`perms`), where they count and what they `need`. `defaults` are on for a new token, `held` are the ones the caller can turn on, and `owner` says whether they may give everything an owner can do.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/tokens/{id}": {
+      "patch": {
+        "operationId": "editToken",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "Change the switches of a token",
+        "description": "No token may call it. The local socket, or a dashboard session of an owner.\n\nYour own token; the server changes anybody’s. It keeps its value, and what it had open ends. A change that lets it reach more takes your passkey; taking away takes none. No token can, an owner’s neither. Versions from before switches refuse the token from then on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "access": {
+                    "minItems": 1,
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "jobs:read",
+                        "jobs:write",
+                        "queue:read",
+                        "queue:write",
+                        "requests:read",
+                        "requests:write",
+                        "approvals:read",
+                        "approvals:write",
+                        "landings:write",
+                        "merge:read",
+                        "activity:read",
+                        "memory:read",
+                        "audit:read",
+                        "machines:read",
+                        "machines:write",
+                        "runners:read",
+                        "runners:write",
+                        "projects:read",
+                        "projects:write",
+                        "settings:read",
+                        "settings:write",
+                        "people:read",
+                        "cleanup:write",
+                        "server-approvals:write",
+                        "delete:write"
+                      ]
+                    },
+                    "description": "The switches that are on from now, all of them. A token from before switches then has these instead of its list."
+                  }
+                },
+                "required": [
+                  "access"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "revokeToken",
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "Revoke an API token",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/tokens/{id}/convert": {
       "post": {
         "operationId": "convertToken",
@@ -15493,6 +15683,43 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "access": {
+                    "description": "Instead of `permissions`: the switches it gets, no more than its role had.",
+                    "minItems": 1,
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "jobs:read",
+                        "jobs:write",
+                        "queue:read",
+                        "queue:write",
+                        "requests:read",
+                        "requests:write",
+                        "approvals:read",
+                        "approvals:write",
+                        "landings:write",
+                        "merge:read",
+                        "activity:read",
+                        "memory:read",
+                        "audit:read",
+                        "machines:read",
+                        "machines:write",
+                        "runners:read",
+                        "runners:write",
+                        "projects:read",
+                        "projects:write",
+                        "settings:read",
+                        "settings:write",
+                        "people:read",
+                        "cleanup:write",
+                        "server-approvals:write",
+                        "delete:write"
+                      ]
+                    }
+                  },
                   "permissions": {
                     "description": "What it may do as its person, never more than its role had: none for `observer`; `ask`, `request`, `queue`, `steer` and `operate` for `operator`; anything for `admin`. All of that unless given.",
                     "maxItems": 9,
@@ -15615,39 +15842,6 @@
             "passkeySession": []
           }
         ],
-        "x-vespiary-roles": [
-          "admin"
-        ]
-      }
-    },
-    "/api/v1/tokens/{id}": {
-      "delete": {
-        "operationId": "revokeToken",
-        "tags": [
-          "Tokens"
-        ],
-        "summary": "Revoke an API token",
-        "description": "Role `admin`, or anybody's dashboard session for what is their own.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
         "x-vespiary-roles": [
           "admin"
         ]

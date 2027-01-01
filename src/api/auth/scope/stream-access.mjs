@@ -6,7 +6,12 @@ import {
   EVENT_SCOPE_EARLY_MS,
   EVENT_SCOPE_RECHECK_MS,
 } from '../../constants.mjs';
-import { authOfSession, authOfToken, rightsOf } from '../rights.mjs';
+import {
+  authOfSession,
+  authOfToken,
+  rightsOf,
+  taggedAuth,
+} from '../rights.mjs';
 import { readScope } from './visibility.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
@@ -60,7 +65,13 @@ const callerNow = async (services, auth) => {
 
   const token = await services.tokens.lookup(auth.tokenId ?? '');
 
-  return token && authOfToken(token);
+  if (!token) {
+    return null;
+  }
+
+  const now = authOfToken(token);
+
+  return auth.tag ? taggedAuth(now, auth.tag) : now;
 };
 
 /**
@@ -83,7 +94,8 @@ export const accessUnchanged = async (services, auth, scope) => {
   if (
     !now ||
     now.role !== auth.role ||
-    (now.personId ?? null) !== (auth.personId ?? null)
+    (now.personId ?? null) !== (auth.personId ?? null) ||
+    !isDeepStrictEqual(now.boxes, auth.boxes)
   ) {
     return false;
   }

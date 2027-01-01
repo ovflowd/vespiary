@@ -7,14 +7,11 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import {
-  AllowsField,
-  LIFETIMES,
-  offeredToNew,
-  ttlSecOf,
-} from './allows-field.mjs';
+import { offeredBoxes, sentAccess } from '../../lib/token-access.mjs';
+import { LIFETIMES, SwitchesField, ttlSecOf } from './allows-field.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup, Resource } from '../../types.d.ts' */
+/** @import { TokenSwitches } from '../../lib/token-types.d.ts' */
 
 /**
  * Who holds the value of an old token is not known: its maker did once.
@@ -41,7 +38,7 @@ const madeText = createdBy => {
 const Effect = ({ token }) =>
   html`<p class="small">
       The program keeps the value it has, and from then on acts as you: it reads
-      your private chats and, where the list allows, counts as your approval,
+      your private chats and, where its switches allow, counts as your approval,
       landings included. Join codes and file drops it left waiting end.
     </p>
     <p class="small">
@@ -79,22 +76,54 @@ const AnothersToken = ({ token, onClose }) =>
   <//>`;
 
 /**
+ * What an old token may get at most, and starts the dialog with: all its role
+ * had, as switches.
+ *
+ * @param {any} token - The old token
+ * @param {TokenSwitches | undefined} data - The catalogue, once loaded
+ * @returns {{ offered: string[], owner: boolean, start: string[] }} The boxes
+ * there are, whether everything is among them, and those on at first
+ */
+const ceilingOf = (token, data) => {
+  if (!data) {
+    return { offered: [], owner: false, start: [] };
+  }
+
+  if (!token.convertibleTo.includes('owner')) {
+    const most = offeredBoxes(data.rows, token.convertibleSwitches ?? []);
+
+    return { offered: most, owner: false, start: most };
+  }
+
+  return {
+    offered: data.held,
+    owner: data.owner,
+    start: data.owner
+      ? ['owner', ...data.defaults]
+      : offeredBoxes(data.rows, data.held),
+  };
+};
+
+/**
  * Turns an old token into one of the person at the dashboard, with their
  * passkey.
  *
- * @param {{ token: any, onClose: () => void, onConverted: () => Promise<void> }}
- * props - The token, the close handler, and what to do once it is converted
+ * @param {{ token: any, switches: Resource<TokenSwitches>, onClose: () => void, onConverted: () => Promise<void> }}
+ * props - The token, the catalogue, the close handler, and what to do once it
+ * is converted
  * @returns {Markup} The dialog
  */
-const OwnToken = ({ token, onClose, onConverted }) => {
-  const ceiling = /** @type {string[]} */ (token.convertibleTo);
-  const [permissions, setPermissions] = useState(ceiling);
+const OwnToken = ({ token, switches, onClose, onConverted }) => {
+  const [chosen, setChosen] = useState(/** @type {string[] | null} */ (null));
   const [days, setDays] = useState('90');
+  const { offered, owner, start } = ceilingOf(token, switches.data);
+  const value = chosen ?? start;
+  const sent = sentAccess(value);
   /** Converts it, after the passkey the server asks for. */
   const submit = async () => {
     try {
       await api.post(`/tokens/${encodeURIComponent(token.id)}/convert`, {
-        permissions: permissions.includes('owner') ? ['owner'] : permissions,
+        access: sent,
         ttlSec: ttlSecOf(days),
       });
       toast('Token converted. Its program works again.', 'ok');
@@ -112,15 +141,18 @@ const OwnToken = ({ token, onClose, onConverted }) => {
 
   return html`<${Modal}
     open
+    wide
     title=${`Convert “${token.label}”`}
     onClose=${onClose}
     onSubmit=${submit}
   >
     <${Effect} token=${token} />
-    <${AllowsField}
-      offered=${ceiling.includes('owner') ? offeredToNew() : ceiling}
-      value=${permissions}
-      onChange=${setPermissions}
+    <${SwitchesField}
+      switches=${switches}
+      offered=${offered}
+      value=${value}
+      owner=${owner}
+      onChange=${setChosen}
     />
     <${SelectField}
       label="Ends after"
@@ -134,15 +166,20 @@ const OwnToken = ({ token, onClose, onConverted }) => {
         Never later than before: <${Time} at=${token.expiresAt} />.
       </p>`
     }
-    <${DialogActions} onCancel=${onClose} label="Convert" />
+    <${DialogActions}
+      onCancel=${onClose}
+      label="Convert"
+      disabled=${sent.length === 0}
+    />
   <//>`;
 };
 
 /**
  * Converting an old token, which whoever made it alone may do.
  *
- * @param {{ token: any, onClose: () => void, onConverted: () => Promise<void> }}
- * props - The token, the close handler, and what to do once it is converted
+ * @param {{ token: any, switches: Resource<TokenSwitches>, onClose: () => void, onConverted: () => Promise<void> }}
+ * props - The token, the catalogue, the close handler, and what to do once it
+ * is converted
  * @returns {Markup} The dialog
  */
 export const ConvertDialog = props => {

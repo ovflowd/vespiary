@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { jobFor } from '#api/auth/guard.mjs';
 import { assertSeesDm } from '#api/auth/scope/visibility.mjs';
+import { assertSwitch } from '#api/auth/token-boxes.mjs';
 import { followupId, scopeFor } from '#api/routes/followups.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, hasErrorCode } from '#core/errors.mjs';
@@ -284,6 +285,7 @@ export const followupTools = [
      * @returns {Promise<ToolResult>} The recorded follow-up job result.
      */
     async run(args, call) {
+      assertSwitch(call.auth, 'queue:write');
       const actor = await authorizeEnqueue(call, args);
       // The orchestrator's instructions have it queue these by itself, and a
       // request it names need not be what the records came from.

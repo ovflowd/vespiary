@@ -86,8 +86,9 @@ curl -H "Authorization: Bearer $VESPIARY_TOKEN" https://vespiary.example.com/api
 ```
 
 Everybody makes [tokens](security.md#tokens) for themselves on the dashboard, under
-**Profile → API tokens**. On the server, `vespiary tokens create --for <name> --allow <permissions>`
-makes one ([cli.md](cli.md#local-and-remote)). It is shown once. An MCP client can also get one by
+**Profile → API tokens**. On the server, `vespiary tokens create --for <name> --access <switches>`
+makes one ([cli.md](cli.md#local-and-remote)). A token with [switches](security.md#switches) is
+refused, 403, on any route none of its switches opens. It is shown once. An MCP client can also get one by
 signing in with [OAuth](mcp.md#oauth), and that token works on `/mcp` only.
 
 A passkey session is two things a signed-in browser holds: the cookie, and in the `x-vespiary-key`
@@ -549,6 +550,8 @@ API tokens. One acts as its person, with what its list allows; older ones and th
 | -------------------------- | ------------------------------ | -------------------------------------- |
 | `GET /tokens`              | admin, any session for its own | List API tokens                        |
 | `POST /tokens`             | admin, any session for its own | Create an API token                    |
+| `GET /tokens/access`       | admin, any session for its own | List the switches of a token           |
+| `PATCH /tokens/:id`        | admin, any session for its own | Change the switches of a token         |
 | `POST /tokens/:id/convert` | admin                          | Turn an old role token into a person’s |
 | `POST /tokens/:id/allow`   | admin, any session for its own | Let a token act from an address        |
 | `DELETE /tokens/:id`       | admin, any session for its own | Revoke an API token                    |

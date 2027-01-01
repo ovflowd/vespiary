@@ -118,13 +118,22 @@ export const shown = async (ctx, id) => {
  * An orchestrator could copy what somebody wrote into a job of its own, which
  * would then carry nobody who asked for it.
  *
- * @param {{ role: string }} auth - Who reads
+ * @param {{ role: string, boxes?: readonly string[] }} auth - Who reads, with
+ * the switches of a narrowed token
  * @param {Record<string, any>} task - A task
  * @returns {Record<string, any>} It, without its words for an orchestrator
  */
-export const withheld = ({ role }, task) => {
+export const withheld = ({ role, boxes }, task) => {
   if (role !== 'orchestrator') {
-    return task;
+    if (!boxes || boxes.includes('jobs:read')) {
+      return task;
+    }
+
+    // A job's title, state and failure are jobs to read.
+    const { jobs: _jobs, ...rest } = task;
+    const said = task.reason?.startsWith(FAILED) ? `${FAILED}.` : task.reason;
+
+    return { ...rest, reason: said };
   }
 
   // A job that Start queued has the task's words for its title.

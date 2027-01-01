@@ -3,7 +3,7 @@
 import { hasErrorCode } from '#core/errors.mjs';
 
 import { may } from '../permissions.mjs';
-import { limitTo } from '../person-tokens.mjs';
+import { actingAs } from '../person-tokens.mjs';
 import { lookup } from '../tokens.mjs';
 
 /** @import { Actor, Project } from '../types.d.ts' */
@@ -13,6 +13,8 @@ import { lookup } from '../tokens.mjs';
 /** The command on the server, which may do everything. */
 const SOCKET = 'cli';
 const PERSON = /^person:(.+)$/;
+/** The switches that open starting a task, which count for each later start. */
+const START_BOXES = ['jobs:write', 'queue:write'];
 
 /**
  * @param {TaskDeps} deps - The people
@@ -70,7 +72,7 @@ export const starterOf = async (deps, goal, project) => {
       };
     }
 
-    person = limitTo(token.person, token.permissions ?? []);
+    person = actingAs(token.person, token, START_BOXES);
   }
 
   if (!person) {

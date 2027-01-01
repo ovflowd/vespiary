@@ -84,9 +84,11 @@ vespiary status
 
 `--url` and `--token` work on every command that talks to a daemon. `--token` takes a secret like
 any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
-acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
-read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
-`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
+acts as its person. With `--access` it reaches only the [switches](security.md#switches) named, such
+as `jobs:read,queue:write`. With `--allow` instead it reads what its person reads and changes what
+the list names: `request`, `approve` and `queue`, or `none` to only read. `ask` does nothing with a
+token yet, as only the dashboard has [chat](dashboard.md#chat).
+`owner`, in either, can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
 tokens or adding Git accounts, and [no token changes people or sign-ins](security.md#what-no-token-changes):
 `people`, `groups` and `auth` commands that change something are refused. Those need the dashboard, or
 the CLI on the server.
@@ -99,6 +101,13 @@ somebody else made only becomes theirs (`--for <name>`):
 ```sh
 vespiary tokens ls
 vespiary tokens convert t_abc123 --allow queue --ttl 30d
+```
+
+To change what a token may do without changing its value, name all the switches it is to have.
+`vespiary tokens switches` lists them:
+
+```sh
+vespiary tokens edit t_abc123 --access jobs:read,queue:read,queue:write
 ```
 
 ## Conventions
@@ -361,8 +370,10 @@ The rest are groups of subcommands:
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
 - `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`,
   `allow <id> <address>` for what the [token guard](security.md#the-token-guard) held,
-  [`convert`](security.md#converting-an-old-token), and
-  `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
+  [`convert`](security.md#converting-an-old-token), `edit <id> --access <switches>` and `switches`
+  ([switches](security.md#switches)), and
+  `create --for <name> --access <switches>` (or `--allow <permissions>`) with `--label` and
+  `--ttl 30d|never` (90 days unless
   given). `--for` can be left out while there is one owner. `--role node` instead makes one for a
   machine, which belongs to nobody
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another

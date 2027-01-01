@@ -1238,6 +1238,10 @@ describe('CLI parity with the dashboard', () => {
       await run(['tokens', 'convert', old.id, '--for', 'alice'], {
         check: true,
       });
+      await run(['tokens', 'switches'], { check: true });
+      await run(['tokens', 'edit', old.id, '--access', 'jobs:read'], {
+        check: true,
+      });
 
       await run(['auth', 'passkeys'], { check: true });
       await run(['auth', 'rename', 'no-such-passkey', 'phone']);

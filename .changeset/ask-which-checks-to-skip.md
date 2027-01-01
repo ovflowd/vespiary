@@ -1,5 +1,5 @@
 ---
-'vespiary': minor
+"vespiary": minor
 ---
 
 Vespiary now tries which checks your changes could skip while it still runs all of them, and after 10

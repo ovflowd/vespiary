@@ -455,6 +455,38 @@ textarea[aria-invalid='true'] {
   display: contents;
 }
 
+/* A yes or no switch. */
+button.policy-toggle {
+  position: relative;
+  flex: none;
+  border: 1px solid transparent;
+  background: var(--muted);
+  border-radius: 2rem;
+  padding: 2px;
+  width: 2.25rem;
+  min-height: 1.3rem;
+  justify-content: flex-start;
+}
+.policy-toggle::before {
+  content: '';
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--surface);
+}
+button.policy-toggle[aria-checked='true'] {
+  background: var(--accent);
+  justify-content: flex-end;
+}
+/* A finger gets more than the switch is drawn. */
+@media (pointer: coarse) {
+  button.policy-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -0.7rem -0.4rem;
+  }
+}
+
 fieldset {
   border: 1px solid var(--border);
   border-radius: var(--radius);

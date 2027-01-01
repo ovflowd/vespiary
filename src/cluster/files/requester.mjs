@@ -49,7 +49,8 @@ const tokenAllowed = async (ctx, by) => {
   const working = await ctx.services.tokens.lookup(id);
 
   if (working) {
-    return true;
+    // Dropping files is an owner's: a token narrowed since asks no more.
+    return !working.access || Boolean(working.permissions?.includes('owner'));
   }
 
   const own = await ctx.services.tokens.get(id).catch(() => null);

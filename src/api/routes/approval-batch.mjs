@@ -24,21 +24,21 @@ import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
 import {
   assertMayIn,
+  deciderOf,
   hasAction,
   holdsEverywhere,
   isPerson,
   isPersonToken,
-  principalOf,
-  refusal,
 } from '../auth/rights.mjs';
 import { visibleApproval } from '../auth/scope/visibility.mjs';
+import { assertSwitch } from '../auth/token-boxes.mjs';
 import { validate } from '../validation.mjs';
-import { runBatch } from './approval-run.mjs';
+import { assertTakes, runBatch } from './approval-run.mjs';
 import { optionAction } from './landing-action.mjs';
 import { assertLandingConfirmed } from './merge-queue.mjs';
 import { proofOf } from './token-landing.mjs';
 
-/** @import { Approval, ApprovalDecision, Permission } from '#services/types.d.ts' */
+/** @import { Approval, Permission } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
@@ -65,20 +65,6 @@ export const bulkDecisionBody = z.discriminatedUnion('action', [
 ]);
 
 /**
- * Who decides, as the approvals service checks it: an admin as an owner,
- * anybody else as the person they act as, whose permissions may leave out the
- * approval's project.
- *
- * @param {Auth} auth - The caller
- * @returns {Pick<ApprovalDecision, 'roles' | 'permissions'>} The roles, groups
- * and own permissions to decide with
- */
-export const deciderOf = auth =>
-  auth.role === 'admin'
-    ? { roles: ['owner'], permissions: null }
-    : { ...principalOf(auth), roles: [...(auth.personRoles ?? [])] };
-
-/**
  * Throws unless the caller may withdraw a request: who manages its project, or
  * every project where it is of none.
  *
@@ -87,6 +73,13 @@ export const deciderOf = auth =>
  * @returns {void}
  */
 export const refuseWithdrawer = (auth, project) => {
+  // Projects: Write lends a narrowed token `manage` too, for other things.
+  assertSwitch(auth, 'cleanup:write');
+  // Without it a narrowed token decides nothing of the server.
+  if (!project) {
+    assertSwitch(auth, 'server-approvals:write');
+  }
+
   if (project) {
     assertMayIn(auth, 'manage', project);
   } else if (
@@ -320,13 +313,6 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   return approval;
 }
 
-/** What a batch action takes somewhere before any of it is looked at. */
-const BATCH_TAKES = /** @type {const} */ ({
-  choose: ['steer'],
-  land: ['steer', 'land'],
-  cancel: ['manage'],
-});
-
 /** What a caller needs somewhere to dismiss anything.
  * @type {Permission[]} */
 export const DISMISS_ACTIONS = ['approve', 'steer'];
@@ -428,12 +414,7 @@ function confirmsReview(auth, choice, now) {
 export const bulkDecide = async (ctx, request) => {
   const auth = authOf(request);
   const input = validate(bulkDecisionBody, request.body, 'body');
-  // As for one approval: whoever may nowhere is refused, not skipped.
-  const takes = BATCH_TAKES[/** @type {'choose'} */ (input.action)] ?? [];
-  const missing = takes.find(permission => !hasAction(auth, permission));
-  if (missing) {
-    throw forbidden(refusal(auth, missing));
-  }
+  assertTakes(auth, input.action);
   const now = ctx.clock.now();
   const reviewChoice =
     input.action === 'review' ? input.reviewChoice : undefined;

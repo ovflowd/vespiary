@@ -194,6 +194,10 @@ const probes = () => {
       path: `/api/v1/tokens/${ids.old}/convert`,
       body: {},
     },
+    'PATCH /api/v1/tokens/:id': {
+      path: `/api/v1/tokens/${ids.old}`,
+      body: { access: ['jobs:read'] },
+    },
     'POST /api/v1/auth/wizard': {
       path: '/api/v1/auth/wizard',
       body: { action: 'reopen' },

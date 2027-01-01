@@ -7,6 +7,7 @@ import type { WebSocket } from 'ws';
 import type { SensitiveAction, SensitiveLine } from '#access/sensitive.mjs';
 import type {
   Membership,
+  Person,
   PersonAction,
   PersonPermissions,
 } from '#services/types.d.ts';
@@ -100,6 +101,17 @@ export interface Auth {
   personRoles?: readonly string[];
   personPermissions?: PersonPermissions | null;
   personGroups?: Membership[];
+  /**
+   * The switches of a narrowed token. Its rights above are only those of the
+   * switches that count on what it calls.
+   */
+  boxes?: readonly string[];
+  /** Those that count on the route or tool being answered. */
+  lent?: readonly string[];
+  /** The tag they were picked by, to pick them again from a newer token. */
+  tag?: import('#access/tags.mjs').Tag;
+  /** Its person with every right, which the switches that count cut. */
+  holder?: Person;
 }
 
 /** What a caller may do on the dashboard, as `GET /auth/state` tells it. */

@@ -83,7 +83,9 @@ const printStatus = (out, status) => {
     ? ` (${status.nodes.draining} draining)`
     : '';
 
-  out.pairs([
+  /** What a token's switches do not read is not there to show. */
+  const hidden = new Set(status.hidden);
+  const rows = [
     ['node', nodeSummary(status.node)],
     ['version', status.node.version],
     ['orchestrator', orchestratorSummary(status.orchestrator ?? {})],
@@ -99,7 +101,22 @@ const printStatus = (out, status) => {
     ['approvals', `${status.approvals?.pending ?? 0} pending`],
     ['tokens today', usageSummary(status.usage?.today ?? {})],
     ['nodes', `${status.nodes?.total ?? 0}${draining}`],
-  ]);
+  ];
+  const parts = /** @type {Record<string, string>} */ ({
+    orchestrator: 'orchestrator',
+    jobs: 'jobs',
+    requests: 'requests',
+    approvals: 'approvals',
+    nodes: 'nodes',
+  });
+
+  out.pairs(
+    rows.map(([label = '', value = '']) =>
+      hidden.has(parts[label] ?? '')
+        ? [label, 'not shown to this token']
+        : [label, value]
+    )
+  );
 };
 
 /**

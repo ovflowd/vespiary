@@ -1,3 +1,4 @@
+import { hearsEvent } from '#access/feeds.mjs';
 import { inboxOwner } from '#access/principal.mjs';
 import { withoutChatIdentities } from '#services/chat-identities.mjs';
 import { ADMIN_EVENT_TYPES } from '#services/log-levels.mjs';
@@ -85,6 +86,9 @@ export const callerFilter = (auth, services, scope) => {
     // It only refreshes open pages: scripts and the CLI would print it.
     if (event.type === 'data.changed') {
       return auth.via === 'web' ? event : null;
+    }
+    if (!hearsEvent(auth, event.type)) {
+      return null;
     }
     if (event.type === 'alert' && alerts) {
       return alerts.filter(event);

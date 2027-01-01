@@ -462,6 +462,11 @@ const seed = async () => {
   await withStore(d, store =>
     allowToken(store, String(ids.seen), '192.0.2.77')
   );
+  ({ id: ids.narrow } = await tokens.createFor({
+    personId: olive.id,
+    label: 'narrow',
+    permissions: [],
+  }));
   await withStore(d, store =>
     store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [ids.old])
   );
@@ -994,6 +999,13 @@ const cases = () => [
     route: 'POST /api/v1/tokens',
     body: { label: 'home-assistant', permissions: ['approve'] },
     sentence: 'Make a token for “home-assistant” that may decide approvals',
+  },
+  {
+    route: 'PATCH /api/v1/tokens/:id',
+    path: `/tokens/${ids.narrow}`,
+    body: { access: ['queue:write'] },
+    sentence:
+      'Change the token “narrow” to one that may change Queue; reads Queue',
   },
   {
     route: 'POST /api/v1/tokens/:id/convert',

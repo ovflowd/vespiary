@@ -1,6 +1,7 @@
 import {
   KV as OAUTH_KV,
   OAUTH_SCOPE_PREFIX,
+  TWIN_PREFIX,
 } from '#api/auth/oauth/constants.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
@@ -18,11 +19,26 @@ import { personPrincipal, tokenPrincipal } from './audit.mjs';
  * The grants
  */
 export const grants = async ({ store }) => {
-  const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
-    OAUTH_KV.refresh,
-  ]);
+  const rows = await store.all(
+    'SELECT namespace, key, value FROM kv WHERE namespace IN (?, ?)',
+    [OAUTH_KV.refresh, OAUTH_KV.narrowedRefresh]
+  );
+  // One with switches counts only with its mark (`TWIN_PREFIX`).
+  const marked = new Set(
+    rows.flatMap(({ namespace, key }) =>
+      namespace === OAUTH_KV.refresh && key.startsWith(TWIN_PREFIX)
+        ? [key.slice(TWIN_PREFIX.length)]
+        : []
+    )
+  );
 
-  return rows.map(row => fromJson(row.value, {}));
+  return rows
+    .filter(({ namespace, key }) =>
+      namespace === OAUTH_KV.refresh
+        ? !key.startsWith(TWIN_PREFIX)
+        : marked.has(key)
+    )
+    .map(row => fromJson(row.value, {}));
 };
 
 /**

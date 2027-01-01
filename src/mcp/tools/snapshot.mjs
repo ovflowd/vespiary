@@ -1,3 +1,5 @@
+import { reads } from '#access/feeds.mjs';
+import { WORK_READS } from '#access/tags.mjs';
 import {
   dmKnownBy,
   readScope,
@@ -214,7 +216,8 @@ const orchestratorSummary = event => {
  * leader: boolean, lastSeenAt: number, capacity: number | null, jobCapacity: JobCapacity,
  * capabilities: ('runners' | 'files' | 'agents')[]
  * }[],
- * board: { updatedAt: number | null, updatedBy: string | null }
+ * board: { updatedAt: number | null, updatedBy: string | null },
+ * hidden: string[]
  * }>}
  * The presentation data shared by live status consumers.
  */
@@ -223,7 +226,7 @@ export const liveSnapshot = async call => {
   const parts = await readParts(call);
   const { orchestrator, cluster, progress } = parts;
 
-  return {
+  return shownSnapshot(call.auth, {
     now: parts.now,
     node: {
       id: ctx.nodeId,
@@ -275,6 +278,57 @@ export const liveSnapshot = async call => {
       updatedAt: parts.board.updatedAt,
       updatedBy: parts.board.updatedBy,
     },
+    hidden: /** @type {string[]} */ ([]),
+  });
+};
+
+/**
+ * Empties the parts of a snapshot a narrowed token's switches do not read, and
+ * names them.
+ *
+ * @template {{ hidden: string[], [part: string]: any }} T
+ * @param {ToolCall['auth']} auth - The caller
+ * @param {T} snapshot - All of it
+ * @returns {T} What they may read of it
+ */
+const shownSnapshot = (auth, snapshot) => {
+  /** @type {[string, string[], readonly string[], () => unknown][]} */
+  const parts = [
+    [
+      'orchestrator',
+      ['orchestrator'],
+      ['machines:read'],
+      () => ({
+        ...orchestratorSummary(null),
+        doctor: null,
+        usageLimited: null,
+        usageWindows: [],
+      }),
+    ],
+    ['nodes', ['nodes'], ['machines:read'], () => []],
+    ['leader', ['leader'], ['machines:read'], () => null],
+    ['jobs', ['jobs'], ['jobs:read'], () => ({})],
+    ['jobs', ['running', 'parked', 'unacked'], ['jobs:read'], () => []],
+    ['queue', ['queueHead'], ['jobs:read', 'queue:read'], () => []],
+    ['approvals', ['approvals'], ['approvals:read'], () => []],
+    ['requests', ['requests'], ['requests:read'], () => ({ open: 0 })],
+    [
+      'board',
+      ['board'],
+      WORK_READS,
+      () => ({ updatedAt: null, updatedBy: null }),
+    ],
+  ];
+  const withheld = parts.filter(([, , needed]) => !reads(auth, ...needed));
+
+  return {
+    ...snapshot,
+    ...Object.fromEntries(
+      withheld.flatMap(([, fields, , empty]) =>
+        fields.map(field => [field, empty()])
+      )
+    ),
+    hidden: [...new Set(withheld.map(([name]) => name))],
   };
 };
 
@@ -329,10 +383,23 @@ const headerLines = snapshot => {
       .join(', ') || 'none';
 
   const limited = orchestrator.usageLimited;
+  /** @type {(part: string, text: string) => string[]} */
+  const unless = (part, text) => (snapshot.hidden.includes(part) ? [] : [text]);
+  const waiting = [
+    ...unless('requests', `Open requests: ${snapshot.requests.open}`),
+    ...unless('approvals', `pending approvals: ${snapshot.approvals.length}`),
+    ...unless(
+      'jobs',
+      `unacknowledged finished jobs shown: ${snapshot.unacked.length}`
+    ),
+  ];
 
   return [
     `# Vespiary live status (${isoTime(now)})`,
-    `Orchestrator: ${orchestrator.state}${since} | leader: ${snapshot.leader ? snapshot.leader.nodeId : 'none'} | this node: ${snapshot.node.id}`,
+    ...unless(
+      'orchestrator',
+      `Orchestrator: ${orchestrator.state}${since} | leader: ${snapshot.leader ? snapshot.leader.nodeId : 'none'} | this node: ${snapshot.node.id}`
+    ),
     ...(limited
       ? [
           `Paused on its usage limit since ${isoTime(limited.since)}; resets ${describeReset(limited.resetsAt)}: ${limited.text}`,
@@ -340,9 +407,12 @@ const headerLines = snapshot => {
       : []),
     ...(orchestrator.doctor ? [`Doctor: ${orchestrator.doctor.phase}`] : []),
     ...windowsLines(orchestrator.usageWindows, now),
-    `Jobs: ${jobs}`,
-    `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs shown: ${snapshot.unacked.length}`,
+    ...unless('jobs', `Jobs: ${jobs}`),
+    ...(waiting.length > 0 ? [waiting.join(' | ')] : []),
     `Tokens today: ${usageLine(snapshot.usageToday)}`,
+    ...(snapshot.hidden.length > 0
+      ? [`Not shown to this token: ${snapshot.hidden.join(', ')}`]
+      : []),
   ];
 };
 
@@ -392,8 +462,7 @@ export const renderSnapshot = (snapshot, names) => {
           `- ${approval.ref} (${quoteData(approval.kind)}): ${clip(approval.summary, 200, { where: 'approvals_pending shows more', wrap: quoteData })}`
       )
     ),
-    '',
-    '## Nodes',
+    ...(snapshot.hidden.includes('nodes') ? [] : ['', '## Nodes']),
     ...snapshot.nodes.map(
       node =>
         `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, seen ${ago(node.lastSeenAt, now)}`

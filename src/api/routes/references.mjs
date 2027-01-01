@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { reads } from '#access/feeds.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { hostKind } from '#services/issues/references.mjs';
 import { readableProjects, sharesProject } from '#services/read-scope.mjs';
@@ -109,6 +110,11 @@ const routes = [
         current = await visibleProject(ctx.services, auth, project);
       }
       reply.header('Cache-Control', 'private, no-store');
+      // A reference follows what it names: a person, or a project's issue.
+      const named = ref.startsWith('@') ? 'people:read' : 'projects:read';
+      if (!reads(auth, named)) {
+        return { item: null };
+      }
       if (ref.startsWith('@')) {
         const matches = await people(ctx, ref.slice(1), scope, current?.id);
         return {
@@ -140,6 +146,9 @@ const routes = [
       reply.header('Cache-Control', 'private, no-store');
       const auth = authOf(request);
       const scope = await readScope(ctx.services, auth);
+      if (!reads(auth, kind === 'person' ? 'people:read' : 'projects:read')) {
+        return { items: [] };
+      }
       if (kind === 'person') {
         let current;
         if (query.project) {

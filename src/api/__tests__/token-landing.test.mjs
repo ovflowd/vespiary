@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
+import { boxesShownFor } from '#access/catalogue.mjs';
 import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { policyFor } from '#git/queue/policy.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
@@ -516,6 +517,93 @@ const gains = () => {
   });
 };
 
+/** @param {string[]} access - Its switches
+ * @returns {Promise<{ id: string, api: Caller }>} A narrowed token of Dana's */
+const narrowed = async access => {
+  const made = await d.services.tokens.createFor({
+    personId: dana,
+    label: 'switches',
+    access,
+  });
+  await allow(made.id);
+  const api = callerOf({ authorization: `Bearer ${made.token}` });
+  return { id: made.id, api };
+};
+
+const BOTH = ['approvals:write', 'jobs:write'];
+
+const switched = () => {
+  it('approves no landing without the Landings switch', async () => {
+    const mine = await narrowed([...BOTH, 'queue:write']);
+
+    const id = await job();
+
+    await refused(mine.api, id, /A token approves a landing only if/);
+  });
+
+  it('approves one both ways with it, until the switch goes off', async () => {
+    for (const way of /** @type {const} */ (['choose', 'queue'])) {
+      const mine = await narrowed([...BOTH, 'landings:write']);
+      const id = await job();
+      const { decision, candidate } = await waiting(id);
+      const answered = await (way === 'choose'
+        ? choose(mine.api, decision)
+        : approve(mine.api, id, candidate));
+
+      assert.equal(answered.status, 200, JSON.stringify(answered.body));
+      const counted = await judged(id);
+      assert.equal(counted.who, `person:${dana}`, way);
+
+      await d.services.tokens.edit({ id: mine.id, access: BOTH });
+      const recounted = await judged(id);
+      assert.equal(recounted.who, undefined, way);
+      await emptyQueue();
+    }
+  });
+
+  it('still lands what a token with a list may, saved unchanged', async () => {
+    const mine = await lander();
+    const person = await d.services.people.get(dana, { idOnly: true });
+
+    await d.services.tokens.edit({
+      id: mine.id,
+      access: boxesShownFor(person, ['approve', 'steer']),
+    });
+    const id = await job();
+    const held = await waiting(id);
+    const answered = await choose(mine.api, held.decision);
+
+    assert.equal(answered.status, 200, JSON.stringify(answered.body));
+  });
+
+  it('accepts no findings of a review without the switch', async () => {
+    const mine = await narrowed(BOTH);
+    const jobId = await job();
+    const request = await d.services.approvals.create(
+      {
+        kind: 'approval',
+        summary: 'Stuck',
+        requestedBy: 'review-autopilot',
+        jobId,
+      },
+      { system: true }
+    );
+
+    await assert.rejects(
+      d.services.approvals.decide(request.ref, {
+        approve: true,
+        reviewChoice: 'land',
+        by: 'token:switches',
+        principal: mine.id,
+        via: 'token',
+        roles: [],
+        lent: BOTH,
+      }),
+      /its Landings switch is off/
+    );
+  });
+};
+
 for (const driver of DRIVERS) {
   describe(`tokens and landings (${driver})`, () => {
     const resources = new AsyncDisposableStack();
@@ -526,5 +614,6 @@ for (const driver of DRIVERS) {
     describe('a token that approves a landing', approving);
     describe('what a token never approves', never);
     describe('what no token gains', gains);
+    describe('a token with switches', switched);
   });
 }

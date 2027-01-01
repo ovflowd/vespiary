@@ -121,6 +121,7 @@ const createAccess = (services, client, grant, role) => {
         clientId: client.id,
         personId: grant.approvedById,
         permissions: grant.permissions,
+        access: grant.access,
         label: accessLabel(client),
         ttl: ACCESS_TTL_MS,
         signIn,
@@ -175,6 +176,7 @@ const issue = async ({ services, store, clock }, client, grant) => {
     clientId: client.id,
     role,
     permissions: grant.permissions,
+    access: grant.access,
     resource: grant.resource,
     approvedBy: grant.approvedBy,
     approvedById: grant.approvedById ?? null,
@@ -208,7 +210,9 @@ const issue = async ({ services, store, clock }, client, grant) => {
     token_type: 'Bearer',
     expires_in: ACCESS_TTL_MS / 1000,
     refresh_token: refresh,
-    scope: [role, ...(grant.permissions ?? [])].join(' '),
+    scope: [role, ...(grant.permissions ?? []), ...(grant.access ?? [])].join(
+      ' '
+    ),
   };
 };
 
