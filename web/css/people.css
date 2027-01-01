@@ -83,22 +83,81 @@
 .tokens-table thead th:nth-last-child(5) {
   width: 19%;
 }
-/* Holds the addresses a token was used from. */
 .tokens-table thead th:nth-last-child(3) {
   width: 22%;
 }
-.token-sources ul {
+.tokens-table [data-label='Last used'] {
+  white-space: nowrap;
+}
+button.token-activity-trigger {
+  gap: 0.25rem;
+  min-height: 1.5rem;
+  padding: 0 0.15rem;
+  margin-inline-start: -0.15rem;
+}
+.token-activity-trigger > .badge {
+  margin: 0;
+}
+.token-activity-trigger > svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.token-activity {
+  position: fixed;
+  inline-size: min(25rem, calc(100vw - 1rem));
+  max-block-size: min(30rem, calc(100dvh - 1rem));
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.token-activity:popover-open {
+  display: grid;
+  gap: 0.75rem;
+}
+@supports (position-area: block-end) {
+  @media (min-width: 601px) {
+    .token-activity {
+      margin: 0.25rem 0;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
+    }
+  }
+}
+@media (max-width: 600px) {
+  .token-activity {
+    inset: auto 0 0;
+    inline-size: 100%;
+    max-block-size: min(30rem, 70dvh);
+    margin: 0;
+    padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .token-activity::backdrop {
+    background: var(--backdrop);
+  }
+}
+.token-activity p {
+  margin-block: 0.25rem 0;
+}
+.token-activity :is(.token-sources, .token-held) {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.token-held {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.token-sources > li {
+  border-top: 1px solid var(--border);
+  padding-block: 0.35rem;
 }
-/* A token's name goes on with the sentence, unlike the notice's title. */
-.token-held strong {
+.token-held li strong {
   display: inline;
 }
 .token-held li {
@@ -107,7 +166,6 @@
   gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
-  overflow-wrap: anywhere;
   margin-block-start: 0.5rem;
 }
 .audit-list thead th:first-child {
@@ -178,16 +236,6 @@
   }
   .tokens-table tr > :is([data-label='Last used'], [data-label='Ends']) {
     order: 3;
-  }
-  .tokens-table tr > [data-label='Last used']:has(.token-sources) {
-    flex: 1 0 100%;
-  }
-  /* On a line of their own, so nothing to set apart from. */
-  .tokens-table
-    tr
-    > [data-label='Last used']:has(.token-sources)
-    ~ [data-label='Ends']::before {
-    content: 'Ends ';
   }
   .tokens-table
     tr
