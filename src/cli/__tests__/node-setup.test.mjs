@@ -402,10 +402,13 @@ chmod +x "${root}/usr/local/bin/vespiary"`,
     version: VERSION,
     options: ['--node-name', 'cloud-1', '--capabilities', 'agents'],
   });
-  // It checks the release against the keys of the tests' own Sigstore.
-  const script = sigstore
-    .pin(text)
-    .replaceAll(/(?<![\w.])\/(usr\/local|opt|etc|var\/lib)\b/g, `${root}/$1`);
+  // Rewrite shell paths before inserting PEM, where Base64 can look like a path.
+  const script = sigstore.pin(
+    text.replaceAll(
+      /(?<![\w.])\/(usr\/local|opt|etc|var\/lib)\b/g,
+      `${root}/$1`
+    )
+  );
 
   /**
    * Runs the script, as cloud-init does: with nothing on standard input
