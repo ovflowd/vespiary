@@ -117,7 +117,9 @@ function judgeLanded(own, { trusted, now }, record, item) {
       (!item.ci || row.kind === 'github')
   );
   const mine = own.filter(row => row.sha === at);
-  let red = mine.find(row => row.result === 'failed');
+  const failures = mine.filter(row => row.result === 'failed');
+  // A repair is for a failure of a node that could lead, if there is one.
+  let red = failures.find(row => trusted.has(row.node)) ?? failures[0];
   if (!red) {
     if (mine.some(proves)) {
       item.end = 'held';
@@ -129,11 +131,9 @@ function judgeLanded(own, { trusted, now }, record, item) {
     }
     // Nor does a satellite's pass keep a later failure away from it.
     const passed = mine.some(row => trusted.has(row.node) && complete(row));
-    const next = own.find(
-      row =>
-        row.sha !== at &&
-        Number(row.at) >= since &&
-        (proves(row) || (row.result === 'failed' && !passed))
+    const later = own.filter(row => row.sha !== at && Number(row.at) >= since);
+    const next = later.find(
+      row => proves(row) || (row.result === 'failed' && !passed)
     );
     if (next?.result !== 'failed') {
       // A later pass says nothing about this commit, only that there is
@@ -143,7 +143,12 @@ function judgeLanded(own, { trusted, now }, record, item) {
       }
       return;
     }
-    red = next;
+    // A satellite that saw it first keeps no repair away either.
+    const pass = later.findIndex(proves);
+    red =
+      later
+        .slice(0, pass === -1 ? later.length : pass)
+        .find(row => row.result === 'failed' && trusted.has(row.node)) ?? next;
   }
   const before = own.findLast(row => row.sha !== at && Number(row.at) < since);
   if (before?.result === 'failed') {
@@ -151,6 +156,19 @@ function judgeLanded(own, { trusted, now }, record, item) {
   } else {
     item.end = 'wrong';
     item.red = red.sha;
+    item.redAt = Number(red.at);
+    wantRepair(item, trusted.has(red.node), now);
+  }
+}
+
+/** A satellite's word only means that more is checked, never a job that
+ * writes. GitHub repairs what it runs itself, and a trial left nothing out.
+ * @param {Recorded} item - Wrongly left out, red after landing
+ * @param {boolean} trusted - Whether a node that could lead saw it
+ * @param {number} now - When */
+function wantRepair(item, trusted, now) {
+  if (!item.trial && !item.on && !item.ci && trusted) {
+    item.fix = { since: now };
   }
 }
 
@@ -167,7 +185,7 @@ function noteWrong(plans, { items: [item] }, { folder, at }) {
   plans.wrong.push({ item, folder, at, times: (old?.times ?? 0) + 1 });
 }
 
-/** @typedef {{entry:string,sha:string,names:string[],unseen:{name:string,red:string}[]}} Wrong
+/** @typedef {{entry:string,sha:string,names:string[],unseen:{name:string,red:string,fix:boolean}[]}} Wrong
  * A plan that now has a wrong choice, `unseen` of which the queue had not run */
 /** @typedef {{wrong:Wrong[],run:PlanRecord[],read:PlanRecord[],late:PlanRecord[]}} Found */
 
@@ -242,7 +260,11 @@ function settleOne(plans, { record, open }, known, found) {
       names: record.left
         .filter(item => item.end === 'wrong' && !item.trial)
         .map(item => item.name),
-      unseen: unseen.map(({ name, red }) => ({ name, red: String(red) })),
+      unseen: unseen.map(({ name, red, fix }) => ({
+        name,
+        red: String(red),
+        fix: Boolean(fix),
+      })),
     });
   }
   const waits = open.filter(item => !item.end && !item.on && !item.trial);

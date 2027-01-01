@@ -295,7 +295,7 @@ const CiPane = ({ project, form }) => {
       ><${CheckField}
         label="Repair CI without being asked"
         checked=${preferences.ciRepair?.enabled === true}
-        hint="When a step turns red after landing, Vespiary finds out why and repairs broken code, up to 16 jobs a day. A person approves a repair that changes what CI runs."
+        hint="When a step turns red after landing, Vespiary finds out why and repairs broken code, up to 16 jobs a day. Also when a check that was left out fails after landing. A person approves a repair that changes what CI runs."
         onChange=${(/** @type {boolean} */ enabled) => change({ ciRepair: { enabled } })}
     /><//>
     ${preferences.ciRepair?.enabled && project.ci.repairsWait && html`<${Notice} tone="warn"><p>${project.ci.repairsWait}.</p><//>`}`;

@@ -2,11 +2,13 @@
  * run, and a failure marks the landing that was thought not to need it. */
 
 import { WAIT_MS } from '#services/check-plan-records.mjs';
+import { isRepairOn } from '#services/ci-repair-limits.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { askToLeaveOut } from './ask-left-out.mjs';
 import { countChecks, enqueueCheck } from './check-jobs.mjs';
+import { policyFor } from './policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { PlanRecord } from '#services/check-plan-records.mjs' */
@@ -87,6 +89,20 @@ async function tellSilent({ services }, p, record) {
   return names;
 }
 
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {string} branch - Where its queue lands */
+async function repair({ services, log }, { id }, branch) {
+  try {
+    const refused = await services.ci.repairLanded(id, branch);
+    if (refused) {
+      log.warn({ err: refused }, 'Could not start the repair of a check');
+    }
+  } catch (error) {
+    log.warn({ err: error }, 'Could not repair a left-out check');
+  }
+}
+
 /** A restart can come between saving a landing and noting it, so the queue's
  * own entries say what landed.
  * @param {Lane} lane - Queue
@@ -100,6 +116,21 @@ const landedIn = ({ entries }, now) =>
         : []
     )
   );
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{fix:boolean}[]} unseen - Checks that failed
+ * @returns {Promise<string>} What the alert adds if Vespiary repairs them */
+async function promise(ctx, p, unseen) {
+  if (!isRepairOn(p) || !unseen.some(({ fix }) => fix)) {
+    return '';
+  }
+  const { pauseOnRedBase } = await policyFor(ctx, p);
+  const held = pauseOnRedBase
+    ? ' While the target is red, a person approves each landing, also of the repair.'
+    : '';
+  return ` Vespiary will try to repair it.${held}`;
+}
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
@@ -119,6 +150,7 @@ async function settle(ctx, p, lane, branch) {
       const failed = unseen.map(
         ({ name, red }) => `${name} failed on ${red.slice(0, 12)}`
       );
+      const repairs = await promise(ctx, p, unseen);
       await eventsLog.append('alert', {
         subject: { kind: 'project', id: p.id },
         data: {
@@ -126,7 +158,7 @@ async function settle(ctx, p, lane, branch) {
           kind: 'checks.left-out',
           projectId: p.id,
           alertTitle: 'A check failed after landing',
-          text: `${failed.join(', ')}, but ${sha.slice(0, 12)} was thought not to need ${unseen.length > 1 ? 'them' : 'it'}.`,
+          text: `${failed.join(', ')}, but ${sha.slice(0, 12)} was thought not to need ${unseen.length > 1 ? 'them' : 'it'}.${repairs}`,
         },
       });
     }
@@ -147,6 +179,9 @@ async function settle(ctx, p, lane, branch) {
   for (const record of late) {
     await tellWaiting(ctx, p, record);
   }
+  // Before the pause: a queue that stopped over a red target needs the repair.
+  // `repairLanded` knows that from a person's pause.
+  await repair(ctx, p, branch);
   if (lane.paused) {
     return;
   }

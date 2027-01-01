@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { wordsOf } from '../../lib/html.mjs';
-import { CheckChoiceList } from '../check-choices.mjs';
+import { CheckChoiceList, Wrongs } from '../check-choices.mjs';
 
 /** @import { CheckChoices, CheckRunsWhen } from '../../check-types.d.ts' */
 
@@ -78,4 +78,25 @@ it('puts a question above the choices', () => {
     wordsOf(questions.type(questions.props)),
     /e2e takes about 11 min\. In 14 of 14 changes/
   );
+});
+
+it('says of each failure of a left-out check what came of it', () => {
+  const text = wordsOf(
+    Wrongs({
+      wrongs: [
+        {
+          check: 'lint',
+          at: 0,
+          entry: 'j_1',
+          commit: 'abc1234def',
+          landed: true,
+          repair: 'running',
+        },
+        { check: 'e2e', at: 0, commit: '9999999aaa', landed: false },
+      ],
+    })
+  );
+
+  assert.match(text, /lint · .+ · abc1234 · repair running/);
+  assert.match(text, /e2e · .+ · 9999999 · caught before landing/);
 });

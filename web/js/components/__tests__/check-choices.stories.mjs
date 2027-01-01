@@ -120,6 +120,37 @@ export const NotAnOwner = {
   },
 };
 
+/** Failures of left-out checks are one closed line, and fit a phone.
+ * @type {StoryObj} */
+export const FailedWhileLeftOut = {
+  render: () =>
+    html`<${CheckChoiceList}
+      choices=${{
+        ...leaving,
+        wrongs: [
+          {
+            check: 'end to end '.repeat(8),
+            at: 0,
+            entry: 'j_1',
+            commit: 'abc1234def',
+            landed: true,
+            repair: 'running',
+          },
+          { check: 'lint', at: 0, commit: '9999999aaa', landed: false },
+        ],
+      }}
+      onChange=${onChange}
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByText('Failed although left out (2)'));
+    await expect(canvas.getByRole('link', { name: 'abc1234' })).toBeVisible();
+    await expect(canvas.getByText(/caught before landing/)).toBeVisible();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
+      canvasElement.clientWidth
+    );
+  },
+};
+
 /** Many checks come a page at a time.
  * @type {StoryObj} */
 export const ManyChecks = {

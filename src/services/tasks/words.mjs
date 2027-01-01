@@ -266,24 +266,26 @@ export const keepQuotedIssueWork = async (deps, job, items) => {
  * so is what follows in the same repair.
  * @param {Pick<ServiceDeps, 'store'>} deps - Transaction
  * @param {string} job - Job of a CI repair
- * @param {{ project: string, repair: string, sha: string }} red - Its repair and
- * the commit that is red */
+ * @param {{ project: string, repair: string, sha: string, entry?: string }} red
+ * Its repair, the commit that is red, and the work that landed it, as a batch
+ * only names its last commit */
 export const keepRepairedIssueWork = async (
   deps,
   job,
-  { project, repair, sha }
+  { project, repair, sha, entry = '' }
 ) => {
   const landed = await deps.store.all(
     `SELECT target, data FROM audit
      WHERE action IN ('merge.landed','merge.landed-equivalent')
-       AND (data ->> 'new') = ?`,
-    [sha]
+       AND ((data ->> 'new') = ? OR target = ?)`,
+    [sha, entry]
   );
   const before = await deps.store.all(
     `SELECT id FROM jobs WHERE project_id = ? AND (metadata ->> 'ciRepair') = ?`,
     [project, repair]
   );
   const sources = [
+    ...(entry ? [entry] : []),
     ...landed.flatMap(row => [
       row.target,
       ...(fromJson(row.data, {}).batch ?? []),

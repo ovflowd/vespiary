@@ -28,6 +28,10 @@ import { KEEPER } from './review/followup-rules.mjs';
 /** Creator of the jobs that look for a cause and repair it. */
 export const CI_REPAIR = 'ci-repair';
 
+/** Starts the id of a repair of a check that failed after landing. It has no
+ * red step, so the pass over red steps leaves its jobs alone. */
+export const LANDED = 'landed:';
+
 /** Creators that act without being asked. */
 const AUTOMATIC = new Set([CI_REPAIR, 'review-autopilot', 'review-triage']);
 

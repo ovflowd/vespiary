@@ -20,7 +20,7 @@ import {
 import { suggestedFor } from './check-trials.mjs';
 import { policyFor as reviewPolicyFor } from './review/policy.mjs';
 
-/** @import { Plans } from './check-plan-records.mjs' */
+/** @import { Plans, Recorded } from './check-plan-records.mjs' */
 /** @import { Step } from './check-steps.mjs' */
 /** @import { Suggested } from './check-trials.mjs' */
 /** @import { Project, Services } from './types.d.ts' */
@@ -34,19 +34,66 @@ import { policyFor as reviewPolicyFor } from './review/policy.mjs';
 /** `skipped` counts landings that did not run it before, `wrong` the times it
  * failed although it was left out.
  * @typedef {{id:string,name:string,command:string,run:Run,alone:boolean,skipped:number,wrong:number}} CheckChoice */
+/** A failure of a left-out check. `landed` is false if it was seen before the
+ * change landed, `entry` is missing once its work was deleted.
+ * @typedef {{check:string,at:number,entry?:string,commit:string,red?:string,landed:boolean,repair?:'running'|'landed'|'person'}} WrongChoice */
 /** `suggested` are the questions that a person has not answered yet.
- * @typedef {{mode:Level,chosen:boolean,unreadable:boolean,queue:boolean,reviewer:boolean,stopped:boolean,record:{held:number,tried:number},steps:CheckChoice[],suggested:Suggested[]}} CheckChoices */
+ * @typedef {{mode:Level,chosen:boolean,unreadable:boolean,queue:boolean,reviewer:boolean,stopped:boolean,record:{held:number,tried:number},steps:CheckChoice[],suggested:Suggested[],wrongs:WrongChoice[]}} CheckChoices */
 
 const COMMAND_MAX = 300;
+const WRONGS_SHOWN = 20;
 
 /** @param {string} text - A name or a command of the project
  * @returns {string} It without secrets, on one line */
 const shown = text =>
   truncate(onOneLine(scrubText(text, Infinity)), COMMAND_MAX);
 
+/** @param {Recorded} item - Wrongly left out
+ * @returns {WrongChoice['repair']} What Vespiary does or did about it */
+function repairOf({ fix }) {
+  if (fix?.end === 'told') {
+    return 'person';
+  }
+  if (fix?.end === 'landed') {
+    return 'landed';
+  }
+  return fix?.job && !fix.end ? 'running' : undefined;
+}
+
+/** @param {Pick<Services,'jobs'>} services - The work
+ * @param {Plans['list']} plans - Of the project
+ * @returns {Promise<WrongChoice[]>} The newest wrong choices */
+function wrongsOf({ jobs }, plans) {
+  const newest = plans
+    .flatMap(record =>
+      record.left
+        // A trial left nothing out.
+        .filter(item => item.end === 'wrong' && !item.trial)
+        .map(item => ({ record, item, at: record.landedAt ?? record.at }))
+    )
+    .toSorted((a, b) => b.at - a.at)
+    .slice(0, WRONGS_SHOWN);
+  return Promise.all(
+    newest.map(async ({ record: { entry, sha }, item, at }) => {
+      const work = await jobs.get(entry).catch(() => undefined);
+      const repair = repairOf(item);
+      return {
+        check: shown(item.name),
+        at,
+        ...(work && { entry }),
+        commit: sha,
+        ...(item.red && { red: item.red }),
+        landed: Boolean(item.red),
+        ...(repair && { repair }),
+      };
+    })
+  );
+}
+
 /** What the settings of a project say about each check, and what came of
  * leaving checks out. One value of the `kv` table, however many checks.
- * @param {Pick<Services,'settings'|'kv'|'projects'>} services - Settings and plans
+ * @param {Pick<Services,'settings'|'kv'|'projects'|'jobs'>} services - Settings,
+ * plans and work
  * @param {Project} project - Its stored settings
  * @returns {Promise<CheckChoices>} For the page and the CLI */
 export async function checkChoices(services, project) {
@@ -59,6 +106,7 @@ export async function checkChoices(services, project) {
     await kv.get('checks.plans', project.id)
   );
   const plans = stored?.list ?? [];
+  const wrongs = await wrongsOf(services, plans);
   const items = plans.flatMap(record =>
     record.left.map(item => ({ ...item, landed: Boolean(record.landedAt) }))
   );
@@ -95,6 +143,7 @@ export async function checkChoices(services, project) {
     record: tallyOf(plans),
     steps,
     suggested,
+    wrongs,
   };
 }
 

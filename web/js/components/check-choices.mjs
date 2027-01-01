@@ -1,9 +1,10 @@
 import { api } from '../lib/api.mjs';
-import { plural } from '../lib/format.mjs';
+import { plural, shortDay } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { useSubmit } from '../lib/use-submit.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { CheckField } from './fields/check-field.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { Notice } from './notice.mjs';
@@ -132,6 +133,32 @@ const about = ({ name, command, skipped, wrong }) =>
     .filter(Boolean)
     .join(' · ');
 
+const REPAIRS = {
+  running: 'repair running',
+  landed: 'repair landed',
+  person: 'needs you',
+};
+
+/** @param {{wrongs:NonNullable<Choices['wrongs']>}} props - Newest first
+ * @returns {Markup} One line for each, closed */
+export const Wrongs = ({ wrongs }) =>
+  html`<${Disclosure} label=${`Failed although left out (${wrongs.length})`}>
+    <ul class="known-checks small" aria-label="Failed although left out">
+      ${wrongs.map(({ check, at, entry, commit, landed, repair }) => {
+        const short = commit.slice(0, 7);
+        const rest = [
+          !landed && 'caught before landing',
+          repair && REPAIRS[repair],
+        ].filter(Boolean);
+        return html`<li key=${`${commit} ${check}`} class="break-anywhere">
+          <span
+            >${`${check} · ${shortDay(at)} · `}${entry ? html`<a href=${`#/jobs/${entry}`}>${short}</a>` : short}${rest.map(text => ` · ${text}`)}</span
+          >
+        </li>`;
+      })}
+    </ul>
+  <//>`;
+
 /** @param {{steps:Choices['steps'],leaving:boolean,disabled:boolean,onChange:(change:Change)=>void}} props - The checks, and whether one can be left out
  * @returns {Markup} One row for each */
 const Steps = ({ steps, leaving, disabled, onChange }) => {
@@ -177,7 +204,8 @@ const Steps = ({ steps, leaving, disabled, onChange }) => {
  * @returns {Markup} The level, then the checks */
 export const CheckChoiceList = props => {
   const { choices, onChange, onAnswer = () => {}, busy, locked } = props;
-  const { mode, unreadable, steps = [], record, suggested = [] } = choices;
+  const { mode, unreadable, record, steps = [] } = choices;
+  const { suggested = [], wrongs = [] } = choices;
   if (!steps.length) {
     return html`<p class="muted">
       This project has no checks in its merge queue.
@@ -206,6 +234,7 @@ export const CheckChoiceList = props => {
       disabled=${disabled}
       onChange=${onChange}
     />
+    ${wrongs.length > 0 && html`<${Wrongs} wrongs=${wrongs} />`}
     ${record.tried > 0 && html`<p class="small muted">${record.held} of ${plural(record.tried, 'earlier choice')} to leave something out held.</p>`}
     ${
       mode === 'needed' &&

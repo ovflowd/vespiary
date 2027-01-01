@@ -144,4 +144,18 @@ export interface CheckChoices {
   /** Questions that a person has not answered: `held` changes would have left
    * the check out, and it passed in all of them. */
   suggested?: { id: string; name: string; minutes: number; held: number }[];
+  /** The newest failures of left-out checks. */
+  wrongs?: {
+    check: string;
+    /** When it landed, or else was planned. */
+    at: number;
+    /** The work, missing once it was deleted. */
+    entry?: string;
+    commit: string;
+    /** The commit it failed on after landing. */
+    red?: string;
+    /** False if it was caught before the change landed. */
+    landed: boolean;
+    repair?: 'running' | 'landed' | 'person';
+  }[];
 }

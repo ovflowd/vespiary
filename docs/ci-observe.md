@@ -287,3 +287,13 @@ the whole override map, so keep existing entries.
 ```
 
 Repairs are a key of their own beside it, for owners only: `{ "ciRepair": { "enabled": true } }`.
+
+With repairs on, a check of the merge queue that was left out and then fails after landing is
+repaired too. One job runs the check, fixes the code and goes through review and the merge queue
+like any repair, so with a standing or automatic approval it can land without a person. There is no
+job for a check that names a GitHub check (`ci`), for a failure only a satellite saw, or when the
+change that broke it was itself a repair. A check gets at most three such repairs in a week, and
+they count in the 16 jobs a day. If the job does not start within three days, ends without landing or
+leaves the check red, Vespiary asks you to fix it by hand, once. If the check passes and then
+breaks again while an older repair of it is at work, the new failure waits for that work to end,
+three days at most.

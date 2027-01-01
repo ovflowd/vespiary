@@ -18,11 +18,14 @@ import { deleteKey, getValue, setValue } from './kv.mjs';
 /** @import { Step } from './check-steps.mjs' */
 /** @import { Counted } from './check-runs.mjs' */
 /** @import { ServiceDeps } from './types.d.ts' */
+/** The repair of a left-out check that failed after landing, wanted `since`
+ * then. Without `end` it is still to come or at work.
+ * @typedef {{since?:number,job?:string,repair?:string,end?:'landed'|'told'|'off'}} Fix */
 /** A left-out check of a plan. `items` are its ids in the history, `run` the
  * command that runs all of it, `on` the commit on which the queue's checks of
- * the landing ran it, and `red` the commit it failed on. A `trial` was only
- * tried: the check ran as before and nothing of it shows.
- * @typedef {{name:string,items:string[],run:string[],ci?:string,estimated:boolean,trial?:boolean,end?:'held'|'wrong'|'unknown',on?:string,red?:string}} Recorded */
+ * the landing ran it, `red` the commit it failed on and `redAt` when it did. A
+ * `trial` was only tried: the check ran as before and nothing of it shows.
+ * @typedef {{name:string,items:string[],run:string[],ci?:string,estimated:boolean,trial?:boolean,end?:'held'|'wrong'|'unknown',on?:string,red?:string,redAt?:number,fix?:Fix}} Recorded */
 /** `job` is the check that runs afterwards what nothing ran, `done` once that
  * one was read, `told` once a person heard that it waits. `silent` names the
  * checks of which that run ended without a result.
@@ -30,7 +33,8 @@ import { deleteKey, getValue, setValue } from './kv.mjs';
 /** @typedef {{item:string,folder:string,at:number,times:number}} Wrong */
 /** `off` says that the queue stopped following plans of the list with that
  * mark, and since when earlier landings no longer count.
- * @typedef {{list:PlanRecord[],wrong:Wrong[],off?:{mark:string,at:number}}} Plans */
+ * `fixes` are the repairs started of late, as jobs can be deleted.
+ * @typedef {{list:PlanRecord[],wrong:Wrong[],off?:{mark:string,at:number},fixes?:{item:string,at:number}[]}} Plans */
 
 const PLANS = 'checks.plans';
 /** Plans kept of one project that landed or proved wrong, and, apart from
@@ -100,9 +104,24 @@ export const isOpen = record => record.left.some(item => !item.end);
  * @returns {boolean} Whether the check that runs the rest was not read yet */
 export const isUnread = record => Boolean(record.job) && !record.done;
 
-/** @param {PlanRecord} record - A plan
- * @returns {number} 1 if it has nothing more to tell, else 0 */
-const spent = record => Number(!isOpen(record) && !isUnread(record));
+/** @param {Recorded} item - A left-out check
+ * @returns {boolean} Whether its repair is still to come or at work */
+export const isFixing = ({ fix }) => Boolean(fix && !fix.end);
+
+/** A wrong choice is kept beyond one that held, or the list of them and their
+ * counts would empty in a busy project.
+ * @param {PlanRecord} record - A plan
+ * @returns {number} The higher, the sooner it goes when there is no room */
+function spent(record) {
+  if (
+    isOpen(record) ||
+    isUnread(record) ||
+    record.left.some(item => isFixing(item))
+  ) {
+    return 0;
+  }
+  return record.left.some(item => item.end === 'wrong') ? 1 : 2;
+}
 
 /** @param {PlanRecord} record - A plan
  * @returns {boolean} Whether nothing was really left out */
