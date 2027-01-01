@@ -5,11 +5,12 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { workBases } from '../work-base.mjs';
+import { learnedOf, testKind } from './followup-learned.mjs';
 import { findingJson, openCondition } from './followup-rules.mjs';
 import { workStates } from './followup-work.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
-/** @import {Actor,Project,ServiceDeps} from '../types.d.ts' */
+/** @import {Actor,Project,ProjectsService,ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Followup} from './followups.mjs' */
 
@@ -230,18 +231,10 @@ function queuedBy(root, { by, personId, tokenId }) {
 /** Only an unstarted follow-up job can take more instructions. Otherwise
  * use the queue's ordinary continuation checks and the latest review round.
  * @param {ServiceDeps} deps - Transaction
- * @param {Followup[]} items - New cases
- * @param {Targets} targets - Where their work belongs
+ * @param {string|undefined} id - Fix matched under the project choice lock
  * @param {{prompt:string,actor:Actor|undefined}} options - Their instructions, and who may add to a waiting job of theirs
  * @returns {Promise<{joined?:string,parentId?:string,dependsOn?:string[],deferFrom?:string}>} Job to reuse or continue */
-export async function continueFix(deps, items, targets, { prompt, actor }) {
-  const compatible = await pendingFixes(deps, items, targets);
-  if (compatible.size > 1) {
-    throw conflict(
-      'These findings have different continuation sources. Queue them separately.'
-    );
-  }
-  const [id] = compatible.keys();
+export async function continueFix(deps, id, { prompt, actor }) {
   if (!id) {
     return {};
   }
@@ -318,4 +311,30 @@ export async function takeItems({ store }, items, jobId) {
       throw conflict('Finding already handled');
     }
   }
+}
+
+/** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
+/** @param {Deps} deps - Services
+ * @param {Followup[]} items - Open records of one project
+ * @returns {Promise<Targets & {required:boolean}>}
+ * Their project and known branches. Only a path project without a default
+ * branch may go without: there is no branch such a job could go to wrongly. */
+export async function targetsOf(deps, items) {
+  const project = await deps.projects.get(items[0].projectId);
+  const bases = await workBases(
+    deps,
+    project,
+    items.map(item => item.workId)
+  );
+  // A bug reported outside any job is about the code of the default branch.
+  if (project.defaultBranch) {
+    bases.set('', project.defaultBranch);
+  }
+  // Tests are repaired on the branch that showed them.
+  if (items.every(testKind)) {
+    bases.set('', learnedOf(items[0]).branch);
+  }
+  const required =
+    project.sourceKind === 'git' || Boolean(project.defaultBranch);
+  return { project, bases, required };
 }

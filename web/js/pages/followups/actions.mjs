@@ -18,10 +18,10 @@ import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
+import { JobRequest, reviewedFinding } from './job-request.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { BulkAction } from '../../components/bulk-action-bar.mjs' */
-/** @import { BulkItem } from '../../components/bulk-confirmation.d.ts' */
 
 /**
  * @param {{projectId?:string}} item - A finding
@@ -108,7 +108,7 @@ export function FindingActions({
       title="Fix with an agent"
       icon="robot"
       opensDialog
-      denied=${queueable ? null : 'Select up to 100 findings from one project.'}
+      denied=${queueable ? null : 'Select up to 100 findings.'}
       onClick=${() => setRequest(items)}
     />
     ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
@@ -213,14 +213,6 @@ export const MoreActions = ({ item, refresh }) =>
     </div>
   <//>`;
 
-/** @param {any} item - Finding and its source
- * @returns {BulkItem} Affected finding
- */
-const reviewedFinding = item => ({
-  title: item.site ?? siteOf(item),
-  detail: item.finding?.suggestion ?? item.project,
-});
-
 /**
  * @param {{items:any[],reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Reviewed findings and optional reason
  * @returns {Markup} Bulk dismissal confirmation
@@ -252,58 +244,6 @@ function DismissBulk({ items, reason, setReason, dismiss, close }) {
       value=${reason}
       onInput=${(/** @type {string} */ text) => setReason(text.slice(0, 500))}
     />
-  <//>`;
-}
-
-/**
- * @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form
- * @returns {Markup} The confirmation form for requesting an agent fix
- */
-function JobRequest({ items, close, refresh }) {
-  const ids = items.map(item => item.id);
-  const [note, setNote] = useDraftValue(
-    `decision:${ids.toSorted().join(',')}`,
-    ''
-  );
-  const invalid = note.trim().length > 2000;
-  const submit = useSubmit(
-    async () => {
-      await api.post('/followups/job', { ids, ...(note && { note }) });
-    },
-    {
-      /** Clear only the submitted draft, even if the row has unmounted.
-       * @returns {void} No value
-       */
-      onSaved: () => setNote(current => (current === note ? '' : current)),
-      /** Refresh the selection after the job is queued. */
-      onSuccess: () => {
-        close();
-        refresh();
-      },
-    }
-  );
-  return html`<${BulkConfirmation}
-    title="Fix with an agent?"
-    description=${`One job in ${items[0].project} checks these findings, closes those already fixed and addresses the rest on one branch.`}
-    items=${items.map(reviewedFinding)}
-    confirmLabel="Queue job"
-    busy=${submit.busy}
-    disabled=${invalid || submit.busy}
-    error=${submit.error}
-    close=${close}
-    submit=${(/** @type {SubmitEvent} */ event) => !invalid && submit.onSubmit(event)}
-  >
-    <div data-draft-retained>
-      <${TextField}
-        label="Your decision (optional)"
-        hint="The agent gets this with the reports."
-        multiline
-        rows=${3}
-        value=${note}
-        onInput=${setNote}
-        error=${invalid ? 'Use at most 2,000 characters.' : null}
-      />
-    </div>
   <//>`;
 }
 
@@ -385,9 +325,7 @@ function SelectionToolbar({
         {
           label: 'Fix with an agent',
           icon: 'robot',
-          reason: queueable
-            ? null
-            : 'Select up to 100 findings from one project.',
+          reason: queueable ? null : 'Select up to 100 findings.',
           run: setRequest.bind(null, items),
         },
         ...exporting(items, refresh),

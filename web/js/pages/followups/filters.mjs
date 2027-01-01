@@ -104,10 +104,7 @@ export function bulkScope(page, ids) {
   const selected = page.filter(
     item => checked.has(item.id) && statusOf(item) === 'Open'
   );
-  const queueable =
-    selected.length > 0 &&
-    selected.length <= 100 &&
-    selected.every(item => item.projectId === selected[0].projectId);
+  const queueable = selected.length > 0 && selected.length <= 100;
   return {
     selected,
     queueable,

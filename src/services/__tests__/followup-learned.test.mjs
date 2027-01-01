@@ -388,6 +388,38 @@ for (const driver of DRIVERS) {
       assert.equal(queued.count, 1);
     });
 
+    it('keeps test repair approval on its own job in a mixed selection', async () => {
+      await using t = await createTestServices({ driver });
+      const project = await setup(t);
+      await byHand(t);
+      await flaky(t, project.id);
+      await pass(t);
+      const { followups, jobs } = t.services;
+      const [test] = await records(t);
+      const bug = await followups.add({
+        project,
+        job: null,
+        rule: 'noticed',
+        bug: {
+          file: 'src/a.mjs',
+          symbol: 'load',
+          line: 3,
+          class: 'logic',
+          severity: 'medium',
+          problem: 'load drops the last row',
+        },
+      });
+      const result = await followups.queueJob(all, [test.id, bug.id], ada);
+      assert.ok('groups' in result);
+      const [repair, ordinary] = result.groups;
+      assert.ok(repair.jobId && ordinary.jobId);
+      const held = await jobs.get(repair.jobId);
+      assert.equal(held.metadata.testRepair, true);
+      const other = await jobs.get(ordinary.jobId);
+      assert.equal(other.metadata.testRepair, undefined);
+      assert.equal(other.metadata.repairedTests, undefined);
+    });
+
     it('lets no held back test delay an ordinary clean-up', async () => {
       await using t = await createTestServices({ driver });
       const project = await setup(t);

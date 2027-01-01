@@ -10,12 +10,11 @@ import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { keepQuotedIssueWork } from '../tasks/words.mjs';
-import { baseFor, workBases } from '../work-base.mjs';
+import { baseFor } from '../work-base.mjs';
 import { assertClaimable } from './followup-claim.mjs';
 import {
   allowedTests,
   countTestJob,
-  learnedOf,
   repairJob,
   TESTS_AT_A_TIME,
   testKind,
@@ -25,6 +24,7 @@ import {
   continuation,
   continueFix,
   pendingFixes,
+  targetsOf,
   takeItems,
 } from './followup-match.mjs';
 import { markFilers } from './followup-noticed.mjs';
@@ -51,7 +51,6 @@ import { activeSeries } from './state.mjs';
  * } from '../types.d.ts'
  */
 /** @import {Finding} from '#src/review/contract.mjs' */
-/** @import {Targets} from './followup-match.mjs' */
 /** @import {Followup,Scope} from './followups.mjs' */
 /** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
 /** @typedef {(input:Parameters<QueueService['enqueue']>[0],actor:Actor)=>Promise<Job>} Enqueue */
@@ -68,38 +67,13 @@ export const BATCH = 20;
  * runs one transaction at a time.
  * @param {ServiceDeps} deps - Transaction
  * @param {string} project - Project id */
-async function lockChoice({ store }, project) {
+export async function lockChoice({ store }, project) {
   if (store.driver === 'postgres') {
     await store.get(
       "SELECT pg_advisory_xact_lock(hashtext('vespiary.followups:' || ?))",
       [project]
     );
   }
-}
-
-/** @param {Deps} deps - Services
- * @param {Followup[]} items - Open records of one project
- * @returns {Promise<Targets & {required:boolean}>}
- * Their project and known branches. Only a path project without a default
- * branch may go without: there is no branch such a job could go to wrongly. */
-async function targetsOf(deps, items) {
-  const project = await deps.projects.get(items[0].projectId);
-  const bases = await workBases(
-    deps,
-    project,
-    items.map(item => item.workId)
-  );
-  // A bug reported outside any job is about the code of the default branch.
-  if (project.defaultBranch) {
-    bases.set('', project.defaultBranch);
-  }
-  // Tests are repaired on the branch that showed them.
-  if (items.every(testKind)) {
-    bases.set('', learnedOf(items[0]).branch);
-  }
-  const required =
-    project.sourceKind === 'git' || Boolean(project.defaultBranch);
-  return { project, bases, required };
 }
 
 /** @param {Awaited<ReturnType<typeof targetsOf>>} targets - Known branches
@@ -116,45 +90,32 @@ function sharedBase({ bases, required }, items) {
   return base && baseFor(base);
 }
 
-/** @param {Deps} deps - Services
- * @param {Followup[]} items - Open follow-ups
- * @param {Awaited<ReturnType<typeof targetsOf>>} targets - Where their work belongs
- * @param {{plan?:Awaited<ReturnType<typeof continueFix>>,prompt:string,actor:Actor|undefined}} request - A person's decision, or what to look for
- * @returns {ReturnType<typeof continueFix>} The job to reuse or continue */
-async function routeFor(deps, items, targets, { plan, prompt, actor }) {
-  if (plan) {
-    return plan;
-  }
-  const route = await continueFix(deps, items, targets, { prompt, actor });
-  return route;
-}
-
 /** Queue one job for open records and claim them, in the caller's transaction.
  * The job carries the same personal marker as the reviews it quotes.
  * @param {Deps} deps - Services
  * @param {Followup[]} items - Open follow-ups of one project
  * @param {Actor} actor - Who queues it
- * @param {JobOptions & {enqueue:Enqueue,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point, a person's decision, and whether a waiting job of theirs may take it
+ * @param {JobOptions & {enqueue:Enqueue,root?:string,targets:Awaited<ReturnType<typeof targetsOf>>,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point, a person's decision, and whether a waiting job of theirs may take it
  * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
  * many records it claimed. */
-async function claim(
+export async function claim(
   deps,
   items,
   actor,
-  { note, enqueue, append = false, plan }
+  { note, enqueue, append = false, plan, root, targets }
 ) {
-  const targets = await targetsOf(deps, items);
   const baseRef = sharedBase(targets, items);
   await assertClaimable(deps, items);
   const prompt = jobPrompt(items, note);
   const repair = repairJob(items, actor);
-  const request = {
-    // A repair of tests joins and continues no other fix.
-    plan: repair ? {} : plan,
-    prompt,
-    actor: append ? actor : undefined,
-  };
-  const route = await routeFor(deps, items, targets, request);
+  /** @type {Awaited<ReturnType<typeof continueFix>>|undefined} */
+  let route = repair ? {} : plan;
+  if (!route) {
+    route = await continueFix(deps, root, {
+      prompt,
+      actor: append ? actor : undefined,
+    });
+  }
   const { joined, deferFrom, ...source } = route;
   let job;
   if (joined) {
@@ -198,43 +159,6 @@ async function claim(
   });
   return { jobId: job.id, count: items.length };
 }
-
-/** @param {Deps} deps - Services
- * @param {Enqueue} enqueue - Queue
- * @param {(scope:Scope,id:string)=>Promise<Followup>} get - Scoped lookup
- * @returns {(scope: Scope, ids: string[], actor: Actor, options?: JobOptions)
- * => ReturnType<typeof claim>} Queues one job for selected follow-ups. */
-export const makeQueueJob =
-  (deps, enqueue, get) =>
-  /** Queue one job for the follow-ups a person picked.
-   * @param {Scope} scope - Authorized visibility
-   * @param {string[]} ids - Selected records
-   * @param {Actor} actor - Caller
-   * @param {JobOptions} [options] - The person's decision
-   * @returns {ReturnType<typeof claim>} The job claiming the selected records. */
-  (scope, ids, actor, options = {}) =>
-    deps.tx.run(async () => {
-      const first = await get(scope, ids[0]);
-      await lockChoice(deps, first.projectId);
-      const items = [];
-      for (const id of new Set(ids)) {
-        const item = await get(scope, id);
-        if (
-          item.jobId ||
-          item.dismissedAt ||
-          item.issueUrl ||
-          (items.length && items[0].projectId !== item.projectId)
-        ) {
-          throw conflict('Select open follow-ups from one project');
-        }
-        items.push(item);
-      }
-      return claim(deps, items, actor, {
-        enqueue,
-        append: !options.enqueue,
-        ...options,
-      });
-    });
 
 /** @param {Followup} item - Candidate
  * @returns {number} Position in the severity list, for sorting. */
@@ -389,13 +313,18 @@ async function claimRelated(deps, items, actor, options) {
   const groups = await pendingFixes(deps, ordered, targets);
   for (const [id, group] of groups) {
     const batch = related(group, bases, options.include);
+    const selected = await targetsOf(deps, batch);
     if (!id) {
-      return claim(deps, batch, actor, { ...options, plan: {} });
+      return claim(deps, batch, actor, {
+        ...options,
+        targets: selected,
+        plan: {},
+      });
     }
     const root = await lockJob(deps, id);
     const plan = await continuation(deps, root);
     if (plan) {
-      return claim(deps, batch, actor, { ...options, plan });
+      return claim(deps, batch, actor, { ...options, targets: selected, plan });
     }
   }
   throw conflict('Wait for a running fix to create its branch and try again.');
