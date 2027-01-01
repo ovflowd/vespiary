@@ -498,8 +498,9 @@ hours](cluster.md#satellites) if unused.
 ## Tunnel
 
 Owners find **Tunnel** below **Nodes** in the sidebar, and in the Nodes header once satellites
-joined or errors occurred. The badge counts connected satellites, and a warning sign says that a
-tunnel needs attention.
+joined or errors occurred. The sidebar counts connected satellites and shows a warning when the
+tunnel needs attention. The header icon opens **Tunnel** and shows its state by shape and colour.
+Its tooltip names the state and gives the connected satellite count when available.
 
 On the primary, copy the endpoint, choose **Add node** or open **Tunnel settings**. The tiles
 summarize the listener and the last hour, above traffic over the last hour and day and recent
