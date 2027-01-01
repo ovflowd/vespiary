@@ -138,21 +138,36 @@ button.icon.copy-compact:hover {
 button[aria-busy='true'] {
   cursor: progress;
 }
-/* Leave the label as the first flex item so it still sets the baseline. */
+/* No room is kept for the spinner: it covers the words, which keep their
+   place, their width and their name. Only the glyphs are hidden, so that the
+   spinner of a main button still has the colour of its words. */
+:where(button:has(> .action-progress)) {
+  position: relative;
+}
 .action-progress {
   display: grid;
   place-items: center;
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  position: relative;
-}
-.action-progress > .spinner {
   position: absolute;
+  inset: 0;
+}
+/* At rest it is no box at all: what measures a button's words would find it. */
+.action-progress:empty {
+  display: none;
+}
+button[aria-busy='true']:not(:has(> svg.icon:first-child)):has(
+    > .action-progress
+  ) {
+  -webkit-text-fill-color: transparent;
 }
 /* A leading icon already has space for the spinner. Match its footprint. */
 button:has(> svg.icon:first-child) > .action-progress {
+  position: relative;
+  inset: auto;
+  flex: none;
   order: -1;
+}
+button:has(> svg.icon:first-child) > .action-progress > .spinner {
+  position: absolute;
 }
 button:not([aria-busy='true']):has(> svg.icon:first-child) > .action-progress,
 button[aria-busy='true']:has(> .action-progress) > svg.icon:first-child,

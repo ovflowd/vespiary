@@ -113,17 +113,42 @@
   grid-row: 2;
 }
 .field-row > .field {
-  grid-row: 1 / span 4;
-  grid-template-rows: subgrid;
-  align-self: stretch;
   gap: 0;
 }
 .field-row > .field > label {
-  align-self: end;
   margin-bottom: 0.3rem;
 }
 .field-row > .field > :is(.hint, .error) {
   margin-top: 0.3rem;
+}
+/* Only the control shares its line with the actions. Its label, hint and
+   error take the whole row, so a button does not squeeze them. */
+@container field-group (width >= 18rem) {
+  .field-row > .field {
+    display: contents;
+  }
+  .field-row > .field > * {
+    grid-area: 2 / 1;
+  }
+  .field-row > .field > label {
+    grid-row: 1;
+  }
+  .field-row > .field > .hint {
+    grid-row: 3;
+  }
+  .field-row > .field > .error {
+    grid-row: 4;
+  }
+  .field-row:has(> :last-child:nth-child(2))
+    > .field
+    > :is(label, .hint, .error) {
+    grid-column: 1 / span 2;
+  }
+  .field-row:has(> :last-child:nth-child(3))
+    > .field
+    > :is(label, .hint, .error) {
+    grid-column: 1 / span 3;
+  }
 }
 .field-row > .field > :is(input, select),
 .control-row > input:not([type='checkbox'], [type='radio']) {

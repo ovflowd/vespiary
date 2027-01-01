@@ -124,6 +124,7 @@ const TASKS = [
 /** What the daemon has, and what it was told. */
 const daemon = {
   boards: BOARDS,
+  projects: PROJECTS,
   tasks: TASKS,
   picked: /** @type {string[]} */ ([]),
   sent: /** @type {{ method: string, path: string, body: any }[]} */ ([]),
@@ -359,7 +360,7 @@ const open =
     Object.assign(
       daemon,
       { boards: BOARDS, tasks: TASKS, picked: [], sent: [], read: [], events },
-      { held: Promise.resolve() },
+      { projects: PROJECTS, held: Promise.resolve() },
       state
     );
     connectLive();
@@ -368,7 +369,7 @@ const open =
       const url = new URL(String(input), window.location.href);
 
       if (url.pathname.endsWith('/projects')) {
-        return Response.json({ projects: PROJECTS });
+        return Response.json({ projects: daemon.projects });
       }
 
       if (url.pathname.endsWith('/tasks/goals')) {
@@ -1273,5 +1274,80 @@ export const FoldedFilters = {
     await expect(sort).not.toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Filters' }));
     await expect(sort).toBeVisible();
+  },
+};
+
+const MOBILE = {
+  id: 'p_mobile',
+  name: 'mobile',
+  source: 'https://github.com/acme/mobile.git',
+  sourceKind: 'git',
+};
+
+const FIVE = [
+  { id: 'bc_later', name: 'Later', states: [] },
+  { id: 'bc_next', name: 'Next', states: [] },
+  COLUMNS[1],
+  COLUMNS[2],
+  COLUMNS[3],
+];
+
+const OFFLINE = 'Show a notice when the app is offline';
+
+/**
+ * Five columns with the finished one unfolded are as narrow as columns get.
+ * Each card still says its project in full, with its actions in one line.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const NarrowColumns = {
+  beforeEach: open('?board=bd_five', {
+    projects: [...PROJECTS, MOBILE],
+    boards: [
+      board('bd_five', 'Release 2.0', {
+        projects: ['p_web', 'p_api', 'p_mobile'],
+        columns: FIVE,
+      }),
+    ],
+    tasks: [
+      task(OFFLINE, 'bc_later', { projectId: 'p_mobile' }),
+      task('Keep the sort order after a reload', 'bc_later'),
+      ...TASKS,
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const show = await canvas.findByRole('button', {
+      name: 'Show 1 in Shipped',
+    });
+    await userEvent.click(show);
+    await canvas.findByRole('button', { name: /^Send one email/ });
+    for (const card of canvas.getAllByRole('listitem')) {
+      for (const name of card.querySelectorAll('.task-card-foot .truncate')) {
+        await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+      }
+      const tops = within(card)
+        .getAllByRole('button')
+        .filter(button => button.closest('.row-actions'))
+        .map(button => button.getBoundingClientRect().top);
+      await expect(new Set(tops).size).toBeLessThanOrEqual(1);
+    }
+  },
+};
+
+/**
+ * On a 402px phone the three buttons that add tasks share one line.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const AddButtonsInOneLine = {
+  beforeEach: open(''),
+  decorators: [Story => html`<div style="max-width: 23rem"><${Story} /></div>`],
+  play: async ({ canvas }) => {
+    const tops = [];
+    for (const name of ['From issues', 'New goal', 'Add task']) {
+      const button = await canvas.findByRole('button', { name });
+      tops.push(button.getBoundingClientRect().top);
+    }
+    await expect(new Set(tops).size).toBe(1);
   },
 };

@@ -1,3 +1,7 @@
 .narrow {
   max-width: 15rem;
 }
+
+.phone {
+  max-width: 20rem;
+}

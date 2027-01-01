@@ -108,17 +108,23 @@ button.link-button:is(:hover, :focus-visible) {
   flex-wrap: wrap;
   white-space: normal;
 }
+/* In a narrow column the actions go below together, so the project's name is
+   not cut to make room for them. */
 .task-card-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem 0.4rem;
   min-width: 0;
 }
 .task-card-foot > .truncate {
   min-width: 0;
 }
-.task-card-foot > .spacer {
-  flex: 1;
+.task-card-foot > .row-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
+  margin-inline-start: auto;
 }
 
 /* The jobs, tasks and issues of a dialog: one compact line each. */

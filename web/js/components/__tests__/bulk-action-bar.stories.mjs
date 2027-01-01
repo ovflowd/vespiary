@@ -1,7 +1,9 @@
 import { expect, userEvent, within, fn } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { useListActions } from '../../lib/list-actions.mjs';
 import { BulkActionBar } from '../bulk-action-bar.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 const park = { label: 'Park', icon: 'pause', run: fn() };
@@ -130,5 +132,55 @@ export const SelectionTooLarge = {
     await expect(
       dialog.getByRole('button', { name: 'Delete 1,714 records' })
     ).toBeEnabled();
+  },
+};
+
+const PROJECTS = [
+  { id: 'p_web', name: 'web' },
+  { id: 'p_api', name: 'api' },
+];
+
+/** @returns {ReturnType<typeof html>} A list with one bulk action that asks */
+const ListThatAsks = () => {
+  const { bar, check } = useListActions(PROJECTS, [
+    {
+      label: 'Use defaults',
+      icon: 'undo',
+      noun: 'project',
+      confirmVerb: 'Use defaults for',
+      confirm: 'Each selected project uses the defaults.',
+      apply: async () => {},
+    },
+  ]);
+  return html`${bar}
+    <ul>
+      ${PROJECTS.map(row => html`<li>${check(row)} ${row.name}</li>`)}
+    </ul>
+    <${ConfirmHost} />`;
+};
+
+/** The question before a bulk action reads as a sentence, for one and more.
+ * @type {StoryObj<typeof BulkActionBar>} */
+export const Question = {
+  render: () => html`<${ListThatAsks} />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    for (const [name, title] of [
+      ['web', 'Use defaults for selected project?'],
+      ['api', 'Use defaults for 2 selected projects?'],
+    ]) {
+      await userEvent.click(
+        canvas.getByRole('checkbox', { name: new RegExp(name) })
+      );
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(
+        canvas.getByRole('menuitem', { name: /^Use defaults/ })
+      );
+      const asked = await canvas.findByRole('dialog');
+      await expect(asked).toHaveAccessibleName(title);
+      await userEvent.click(
+        within(asked).getByRole('button', { name: 'Cancel' })
+      );
+    }
   },
 };

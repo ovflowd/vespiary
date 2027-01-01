@@ -59,7 +59,6 @@ export const TaskCard = ({
       <span class="small truncate">
         <${ProjectLink} project=${project} fallback=${task.projectId} />
       </span>
-      <span class="spacer"></span>
       <div class="row-actions control-row" data-size="small">
         ${move?.grip}
         <${TaskActions}

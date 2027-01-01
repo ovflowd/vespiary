@@ -601,4 +601,50 @@ describe('boards of tasks', () => {
     const late = await request('steerer', 'POST', url, { column: later.id });
     assert.equal(late.status, 409);
   });
+
+  it('names a shared board and its card in the audit log, no private one', async () => {
+    const task = await written('Audited card');
+    const shared = await made('cli', {
+      name: 'Open plan',
+      shared: true,
+      membership: 'added',
+      projects: ['alpha'],
+    });
+    const own = await made('cli', {
+      name: 'My secret plan',
+      membership: 'added',
+    });
+
+    for (const board of [shared, own]) {
+      const url = `${BOARDS}/${board.id}`;
+      await request('cli', 'POST', `${url}/tasks`, { task: task.id });
+      await request('cli', 'DELETE', `${url}/tasks/${task.id}`);
+      await request('cli', 'PATCH', url, {
+        revision: board.revision,
+        layout: 'table',
+      });
+      await request('cli', 'DELETE', url);
+    }
+
+    const { entries } = await d.services.audit.page({ limit: 100 });
+    const namesOf = (/** @type {string} */ target) =>
+      entries
+        .filter(entry => entry.target === target)
+        .map(entry => [entry.action, entry.data.name, entry.data.task]);
+
+    assert.deepEqual(namesOf(shared.id).toReversed(), [
+      ['task.board-add', 'Open plan', undefined],
+      ['task.card-add', 'Open plan', 'Audited card'],
+      ['task.card-remove', 'Open plan', 'Audited card'],
+      ['task.board-update', 'Open plan', undefined],
+      ['task.board-remove', 'Open plan', undefined],
+    ]);
+    assert.deepEqual(namesOf(own.id).toReversed(), [
+      ['task.board-add', undefined, undefined],
+      ['task.card-add', undefined, 'Audited card'],
+      ['task.card-remove', undefined, 'Audited card'],
+      ['task.board-update', undefined, undefined],
+      ['task.board-remove', undefined, undefined],
+    ]);
+  });
 });

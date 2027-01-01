@@ -234,7 +234,11 @@ const UNNAMED = new Map([
   ...KINDS,
   ['ac', 'Account'],
   ['ap', 'Approval'],
+  ['bd', 'Board'],
+  ['gl', 'Linked account'],
+  ['go', 'Goal'],
   ['gp', 'Git profile'],
+  ['tk', 'Task'],
   ['n', 'Node'],
   ['rn', 'Runner pool'],
 ]);
