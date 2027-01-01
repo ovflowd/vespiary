@@ -11,6 +11,14 @@ const transition = z.tuple([
 ]);
 
 /**
+ * The gate's reporter is named by its URL, so that any working folder finds it.
+ * @param {string} path - Gate report path
+ * @returns {string} Options that make a Node test run report to the gate
+ */
+export const reporterOptions = path =>
+  `--test-reporter=spec --test-reporter-destination=stdout --test-reporter=${import.meta.resolve('./gate-node.mjs')} --test-reporter-destination="${path}"`;
+
+/**
  * File wrappers complete immediately even when ordered test results are waiting
  * for an earlier file. Save each transition before the runner can be stopped.
  * @param {TestEvent} event - Runner event
