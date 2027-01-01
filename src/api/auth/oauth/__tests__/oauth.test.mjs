@@ -1582,6 +1582,105 @@ describe('OAuth for /mcp', () => {
     }
   });
 
+  /**
+   * Refreshes with a sign-in's refresh token.
+   *
+   * @param {{ clientId: string, tokens: any }} signed - The sign-in
+   * @returns {ReturnType<typeof token>} The answer
+   */
+  const renew = ({ clientId, tokens }) =>
+    token({
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token,
+      client_id: clientId,
+    });
+
+  /**
+   * Revokes an access token as a person does on the dashboard or with the CLI.
+   *
+   * @param {string} bearer - The access token
+   * @returns {Promise<void>}
+   */
+  const revokeById = async bearer => {
+    const id = /^vsp_([a-z]+_[0-9a-z]+)_/.exec(bearer)?.[1];
+    const revoked = await d.adminFetch(`/api/v1/tokens/${id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(revoked.status, 204);
+  };
+
+  /**
+   * Checks that nothing of a sign-in works any more.
+   *
+   * @param {{ clientId: string, tokens: any }} signed - The sign-in
+   * @returns {Promise<void>}
+   */
+  const assertSignedOut = async signed => {
+    const status = await mcpStatus(signed.tokens.access_token);
+    assert.equal(status, 401, 'the access token is refused');
+    const refused = await renew(signed);
+    assert.equal(refused.status, 400, 'and the refresh token');
+    assert.equal(refused.body.error, 'invalid_grant');
+  };
+
+  it('ends a sign-in for good when its access token is revoked, and no other', async () => {
+    const first = await signInClient();
+    const again = await signInClient({ clientId: first.clientId });
+    const other = await signInClient();
+
+    await revokeById(first.tokens.access_token);
+
+    await assertSignedOut(first);
+    for (const signed of [again, other]) {
+      const status = await mcpStatus(signed.tokens.access_token);
+      assert.equal(status, 200);
+      const renewed = await renew(signed);
+      assert.equal(renewed.status, 200);
+    }
+
+    const anew = await signInClient({ clientId: first.clientId });
+    const status = await mcpStatus(anew.tokens.access_token);
+    assert.equal(status, 200, 'approved again, it signs in again');
+  });
+
+  it('ends a sign-in whose revoked access token was replaced meanwhile', async () => {
+    const signed = await signInClient();
+    const renewed = await renew(signed);
+    assert.equal(renewed.status, 200);
+
+    await revokeById(signed.tokens.access_token);
+
+    await assertSignedOut({ ...signed, tokens: renewed.body });
+  });
+
+  it('drops the codes that wait for a client of the person whose token is revoked', async () => {
+    const signed = await signInClient();
+    const otherId = await addClient('Waiting Client');
+    const waiting = [];
+    for (const clientId of [signed.clientId, otherId]) {
+      const pair = pkce();
+      const back = await consent(
+        authorizeUrl(clientId, { code_challenge: pair.challenge })
+      );
+      waiting.push({
+        grant_type: 'authorization_code',
+        code: back.searchParams.get('code') ?? '',
+        code_verifier: pair.verifier,
+        client_id: clientId,
+      });
+    }
+    const [own, others] = waiting;
+    assert.ok(own && others);
+
+    await revokeById(signed.tokens.access_token);
+
+    const refused = await token(own);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error, 'invalid_grant');
+    const kept = await token(others);
+    assert.equal(kept.status, 200, 'another client keeps its code');
+  });
+
   it('drops OAuth state that expired every hour while the module runs', async t => {
     const store = createOAuthStore(d.daemon.ctx);
     await store.saveClient({

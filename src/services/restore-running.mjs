@@ -83,6 +83,7 @@ const ACCESS = [
   KV.refresh,
   KV.requests,
   KV.used,
+  KV.access,
   FORWARDS,
   JOIN_CODES,
   TOKEN_BINDINGS,

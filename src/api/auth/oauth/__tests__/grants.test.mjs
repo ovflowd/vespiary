@@ -6,10 +6,12 @@ import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { registerClient } from '../clients.mjs';
+import { KV } from '../constants.mjs';
 import { OAuthError } from '../errors.mjs';
 import { parseParams, revokeForm, tokenForm } from '../forms.mjs';
 import {
   challengeOf,
+  endSignIn,
   exchangeCode,
   followApprover,
   refreshGrant,
@@ -18,6 +20,7 @@ import {
 } from '../grants.mjs';
 import { createOAuthStore } from '../store.mjs';
 
+/** @import { TokenPermission } from '#services/types.d.ts' */
 /** @import { GrantDeps } from '../grants.mjs' */
 /** @import { OAuthStore } from '../store.mjs' */
 /** @import { OAuthClient, OAuthRole } from '../types.d.ts' */
@@ -41,6 +44,14 @@ const MOMENTS = /** @type {const} */ ([
  */
 const isInvalidGrant = error =>
   error instanceof OAuthError && error.error === 'invalid_grant';
+
+/**
+ * The id in an access token.
+ *
+ * @param {string} token - The access token
+ * @returns {string} Its id
+ */
+const idOf = token => /^vsp_([a-z]+_[0-9a-z]+)_/.exec(token)?.[1] ?? '';
 
 for (const driver of DRIVERS) {
   describe(`OAuth grants whose approver changes during a token request (${driver})`, () => {
@@ -83,13 +94,15 @@ for (const driver of DRIVERS) {
      * @param {GrantDeps} [using] - Services and store, the real ones by
      * default
      * @param {OAuthRole} [role] - The role she gave
+     * @param {TokenPermission[]} [permissions] - The boxes she ticked
      * @returns {ReturnType<typeof exchangeCode>} The tokens
      */
-    const signIn = async (using = deps, role = 'admin') => {
+    const signIn = async (using = deps, role = 'admin', permissions) => {
       const now = t.clock.now();
       await store.putCode('code', {
         clientId: client.id,
         role,
+        permissions,
         resource: 'http://127.0.0.1:7700/mcp',
         approvedBy: 'web:Ana',
         approvedById: ana,
@@ -267,6 +280,129 @@ for (const driver of DRIVERS) {
         );
       });
     }
+
+    /**
+     * Revokes a token as a person does, over the dashboard, REST or the CLI.
+     *
+     * @param {string} id - The token
+     * @returns {Promise<void>}
+     */
+    const revokeAsPerson = async id => {
+      await endSignIn(deps, id);
+      await t.services.tokens.revoke(id);
+    };
+
+    for (const moment of MOMENTS) {
+      it(`ends a sign-in whose token a person revokes ${moment}`, async () => {
+        const signedIn = await signIn();
+        // The new token if it is stored by then, else the one being replaced.
+        const revoke = async () => {
+          const tokens = await t.services.tokens.list();
+          await revokeAsPerson(tokens[0]?.id ?? idOf(signedIn.access_token));
+        };
+        await assertEnds(signedIn.refresh_token, changingAt(moment, revoke));
+      });
+    }
+
+    it('ends a sign-in with a permission list, also of a token nothing was noted for', async () => {
+      const signedIn = await signIn(deps, 'observer', ['queue']);
+      const id = idOf(signedIn.access_token);
+      // As a version that noted no sign-in by token left it.
+      const noted = await t.services.kv.delete(KV.access, id);
+      assert.ok(noted);
+      await revokeAsPerson(id);
+      await assertEnds(signedIn.refresh_token, deps);
+    });
+
+    it('ends a sign-in by a token nothing was noted for, also once it was replaced', async () => {
+      const signedIn = await signIn();
+      const id = idOf(signedIn.access_token);
+      // As a version that noted no sign-in by token left it.
+      await t.services.kv.delete(KV.access, id);
+      const next = await refresh(signedIn.refresh_token);
+      await revokeAsPerson(id);
+      await assertEnds(next.refresh_token, deps);
+    });
+
+    it('ends a sign-in whose code is being redeemed when a person revokes', async () => {
+      const first = await signIn();
+      const taken = {
+        ...deps,
+        store: {
+          ...store,
+          /** @type {OAuthStore['takeCode']} */
+          takeCode: async code => {
+            const record = await store.takeCode(code);
+            await revokeAsPerson(idOf(first.access_token));
+
+            return record;
+          },
+        },
+      };
+      await assert.rejects(signIn(taken), isInvalidGrant);
+      const roles = await liveRoles();
+      assert.deepEqual(roles, [], 'no access token is left');
+      const grants = await store.grantsOf(client.id);
+      assert.deepEqual(grants, []);
+    });
+
+    it('revokes the access token of a code redeemed while a revoke drops it', async () => {
+      const first = await signIn();
+      const now = t.clock.now();
+      await store.putCode('waiting', {
+        clientId: client.id,
+        role: 'admin',
+        resource: 'http://127.0.0.1:7700/mcp',
+        approvedBy: 'web:Ana',
+        approvedById: ana,
+        redirectUri: 'http://127.0.0.1:9/callback',
+        codeChallenge: challengeOf(VERIFIER),
+        createdAt: now,
+        expiresAt: now + 60_000,
+      });
+      /** @type {Awaited<ReturnType<typeof exchangeCode>> | undefined} */
+      let second;
+      const kv = {
+        ...t.services.kv,
+        /** @type {typeof t.services.kv.delete} */
+        delete: async (namespace, key) => {
+          if (namespace === KV.codes && !second) {
+            second = await exchangeCode(
+              deps,
+              client,
+              parseParams(tokenForm, {
+                code: 'waiting',
+                code_verifier: VERIFIER,
+              })
+            );
+          }
+
+          return t.services.kv.delete(namespace, key);
+        },
+      };
+      const id = idOf(first.access_token);
+      await endSignIn(
+        {
+          ...deps,
+          store: createOAuthStore({
+            services: { ...t.services, kv },
+            clock: t.clock,
+          }),
+        },
+        id
+      );
+      await t.services.tokens.revoke(id);
+      assert.ok(second, 'the code was redeemed meanwhile');
+      await assertEnds(second.refresh_token, deps);
+    });
+
+    it('forgets the sign-in of a token along with the token', async () => {
+      const signedIn = await signIn();
+      const next = await refresh(signedIn.refresh_token);
+      await t.services.tokens.prune();
+      const noted = await t.services.kv.keys(KV.access);
+      assert.deepEqual(noted, [idOf(next.access_token)]);
+    });
 
     it('ends the grant when they stop being an owner, then are removed', async () => {
       const signedIn = await signIn();

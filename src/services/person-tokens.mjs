@@ -2,7 +2,7 @@ import { hash } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
+import { KV, OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
@@ -15,10 +15,12 @@ import {
   TOKEN_PREFIX,
   TOKEN_SECRET_BYTES,
 } from './constants.mjs';
+import { setValue } from './kv.mjs';
 import { lockPeople } from './people-checks.mjs';
 import { personById } from './people-read.mjs';
 import { heldPermissions } from './permissions.mjs';
 
+/** @import { SignIn } from '#api/auth/oauth/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
@@ -69,14 +71,16 @@ export const digestOf = (secret, personal = false) =>
  * Stores a new token, inside the caller's transaction.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {{ label: string, role: TokenRole, ttl?: number | null, scope?: string | null, ownerId?: string | null, personId?: string, permissions?: readonly TokenPermission[] }}
- * token - What it is for, how long it lives (null: for good), and who made it
- * or whose it is
+ * @param {{ label: string, role: TokenRole, ttl?: number | null, scope?: string | null, ownerId?: string | null, personId?: string, permissions?: readonly TokenPermission[], signIn?: SignIn }}
+ * token - What it is for, how long it lives (null: for good), who made it or
+ * whose it is, and the sign-in of an MCP client it came from
  * @returns {Promise<{ id: string, token: string, label: string, expiresAt: number | null }>}
  * The token, which nobody can read again, and when it ends
  */
-export const insertToken = async ({ store, clock, tx }, token) => {
-  const { label, role, ttl, scope, ownerId, personId, permissions } = token;
+export const insertToken = async (deps, token) => {
+  const { store, clock, tx } = deps;
+  const { label, role, ttl, scope, ownerId, personId, permissions, signIn } =
+    token;
   const id = newId(ID_PREFIX.token);
   const secret = randomToken(TOKEN_SECRET_BYTES);
   const now = clock.now();
@@ -98,6 +102,10 @@ export const insertToken = async ({ store, clock, tx }, token) => {
       permissions ? toJson(permissions) : null,
     ]
   );
+
+  if (signIn) {
+    await setValue(deps, { namespace: KV.access, key: id, value: signIn });
+  }
 
   await tx.changed('token');
   return { id, token: `${TOKEN_PREFIX}_${id}_${secret}`, label, expiresAt };
@@ -239,7 +247,7 @@ export const holderOf = async (deps, row) => {
  * Issue a personal access token for a previously checked OAuth grant.
  * The list survives refresh. holderOf applies the person's current rights.
  * @param {ServiceDeps} deps - Store and clock
- * @param {{label:string,clientId:string,ttl:number,personId:string,permissions:TokenPermission[]}} grant - Consented access
+ * @param {{label:string,clientId:string,ttl:number,personId:string,permissions:TokenPermission[],signIn?:SignIn}} grant - Consented access
  * @returns {ReturnType<typeof insertToken>} Access token
  */
 export const createOAuth = (deps, { clientId, ...grant }) =>

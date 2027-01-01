@@ -405,7 +405,8 @@ narrower than the person's own token would allow elsewhere:
   page starts with every box unticked, shows the client's id beside the name it gave itself, and shows
   any error itself instead of sending the browser to the client. Its tokens
   work on `/mcp` only, are audited under its name and id, and a code or refresh token used twice
-  revokes every token of that sign-in ([mcp.md](mcp.md#oauth)).
+  revokes every token of that sign-in, as does a person who revokes one of its access tokens
+  ([mcp.md](mcp.md#oauth)).
 
 ### The dashboard
 

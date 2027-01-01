@@ -46,6 +46,11 @@ export const KV = Object.freeze({
   codes: 'oauth.codes',
   refresh: 'oauth.refresh',
   used: 'oauth.used',
+  /**
+   * The sign-in each access token came from, by token id: a token replaced
+   * since is in no refresh token's record. Pruned along with its token.
+   */
+  access: 'oauth.access',
 });
 
 /** An access token lives an hour; the client refreshes it. */

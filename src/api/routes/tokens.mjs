@@ -10,6 +10,8 @@ import { audit } from '../audit.mjs';
 import { authOf, tokenOwnerOf } from '../auth/caller.mjs';
 import { requireInPerson } from '../auth/guard.mjs';
 import { OAUTH_SCOPE_PREFIX } from '../auth/oauth/constants.mjs';
+import { endSignIn } from '../auth/oauth/grants.mjs';
+import { createOAuthStore } from '../auth/oauth/store.mjs';
 import { ACTION_TEXT } from '../auth/rights.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
@@ -337,7 +339,8 @@ const allowToken = async (ctx, request, reply) => {
 };
 
 /**
- * Revokes a token and audits it: an owner any, anybody else their own.
+ * Revokes a token and audits it: an owner any, anybody else their own. The
+ * token of a client that signed in ends that sign-in.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -351,8 +354,24 @@ const revokeToken = async (ctx, request, reply) => {
     await ownToken(ctx, request, id);
   }
 
+  // Before the token: should this fail, it is still listed to revoke again.
+  const signIn = await endSignIn(
+    {
+      services: ctx.services,
+      store: createOAuthStore(ctx),
+      clock: ctx.clock,
+    },
+    id
+  );
+
   await ctx.services.tokens.revoke(id);
-  await audit(ctx.services, request, { action: 'token.revoke', target: id });
+  await audit(ctx.services, request, {
+    action: 'token.revoke',
+    target: id,
+    ...(signIn && {
+      data: { client: signIn.clientId, grant: signIn.grantId },
+    }),
+  });
 
   reply.status(204);
 };

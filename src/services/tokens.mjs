@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
+import { KV, OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import {
   forbidden,
   notFound,
@@ -66,6 +66,13 @@ const createSchema = z.strictObject({
   role: z.enum(TOKEN_ROLES),
   ttl: z.number().int().min(1000).nullable().optional(),
   scope: z.string().min(1).max(200).nullable().optional(),
+  signIn: z
+    .strictObject({
+      grantId: z.string(),
+      clientId: z.string(),
+      approvedById: z.string().nullable(),
+    })
+    .optional(),
 });
 
 /**
@@ -542,7 +549,7 @@ const revokeOrphans = deps =>
 
 /**
  * Deletes revoked and long-expired tokens, and the node bindings, platforms,
- * join codes and SSH connections of tokens that are gone.
+ * join codes, SSH connections and sign-ins of tokens that are gone.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns {Promise<number>} How many tokens were deleted
@@ -555,8 +562,8 @@ const prune = ({ store, tx, clock }) =>
     );
 
     await store.run(
-      'DELETE FROM kv WHERE namespace IN (?, ?, ?, ?) AND key NOT IN (SELECT id FROM api_tokens)',
-      [TOKEN_BINDINGS, TOKEN_PLATFORMS, JOIN_CODES, FORWARDS]
+      'DELETE FROM kv WHERE namespace IN (?, ?, ?, ?, ?) AND key NOT IN (SELECT id FROM api_tokens)',
+      [TOKEN_BINDINGS, TOKEN_PLATFORMS, JOIN_CODES, FORWARDS, KV.access]
     );
 
     return result.changes;

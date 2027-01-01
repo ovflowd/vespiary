@@ -20,6 +20,7 @@ import {
  *   OAuthClient,
  *   PendingRequest,
  *   RefreshRecord,
+ *   SignIn,
  *   UsedRecord,
  * } from './types.d.ts'
  */
@@ -287,6 +288,15 @@ const putRequest = async ({ services }, id, request) => {
 const takeRequest = (deps, id) => take(deps, KV.requests, id);
 
 /**
+ * Where an approval is noted until its tokens are issued: the code record is
+ * gone once the code is taken, and a revoke has to find the grant till then.
+ *
+ * @param {string} grantId - The grant
+ * @returns {string} The key, which no code's digest can be
+ */
+const approvalKey = grantId => `grant:${grantId}`;
+
+/**
  * Keeps a code's grant under the code's digest, with the id of the grant it
  * will start: every request that presents the code has to end the same one.
  *
@@ -297,8 +307,25 @@ const takeRequest = (deps, id) => take(deps, KV.requests, id);
  */
 const putCode = async ({ services, clock }, code, record) => {
   const grantId = newId(GRANT_ID_PREFIX, clock.now());
+  const { clientId, approvedById } = record;
 
+  await services.kv.set(KV.codes, approvalKey(grantId), {
+    grantId,
+    clientId,
+    approvedById,
+  });
   await services.kv.set(KV.codes, digest(code), { ...record, grantId });
+};
+
+/**
+ * Forgets the note of an approval whose tokens are issued.
+ *
+ * @param {StoreDeps} deps - The services
+ * @param {string} grantId - The grant
+ * @returns {Promise<void>}
+ */
+const codeIssued = async ({ services }, grantId) => {
+  await services.kv.delete(KV.codes, approvalKey(grantId));
 };
 
 /**
@@ -403,6 +430,68 @@ const grantEnded = async ({ services }, grantId) => {
 };
 
 /**
+ * Notes the sign-in of an access token about to be replaced, for one that a
+ * version noting none issued: afterwards no refresh token names it.
+ *
+ * @param {StoreDeps} deps - The services
+ * @param {RefreshRecord} record - The refresh token that names it
+ * @returns {Promise<void>}
+ */
+const noteSignIn = async ({ services }, record) => {
+  const { accessTokenId, grantId, clientId, approvedById } = record;
+
+  await services.kv.set(KV.access, accessTokenId, {
+    grantId,
+    clientId,
+    approvedById: approvedById ?? null,
+  });
+};
+
+/**
+ * The sign-in an access token came from, also one replaced since.
+ *
+ * @param {StoreDeps} deps - The services
+ * @param {string} tokenId - The access token
+ * @returns {Promise<SignIn | null>} The sign-in, or null for any other token
+ */
+const signInOf = async (deps, tokenId) => {
+  const noted = await deps.services.kv.get(KV.access, tokenId);
+
+  if (noted) {
+    return noted;
+  }
+
+  // One issued by a version that noted nothing is only in its refresh record.
+  const found = await entries(deps, KV.refresh);
+  const held = found.find(entry => entry.value.accessTokenId === tokenId);
+
+  return held?.value ?? null;
+};
+
+/**
+ * Deletes the codes that a person approved for a client and that have given no
+ * tokens yet, also one being redeemed right now.
+ *
+ * @param {StoreDeps} deps - The services
+ * @param {Pick<SignIn, 'clientId' | 'approvedById'>} signIn - Whose, for what
+ * @returns {Promise<string[]>} The grants they would start, for the caller to
+ * end
+ */
+const dropCodes = async (deps, { clientId, approvedById }) => {
+  const found = await entries(deps, KV.codes);
+  const own = found.filter(
+    ({ value }) =>
+      value.clientId === clientId && value.approvedById === approvedById
+  );
+
+  for (const { key } of own) {
+    await deps.services.kv.delete(KV.codes, key);
+  }
+
+  return [...new Set(own.map(({ value }) => String(value.grantId)))];
+};
+
+/**
  * Remembers a code or refresh token that was used, by its digest, with the
  * grant it belongs to: presented again, it gives a thief away (RFC 9700
  * §4.14.2, RFC 6749 §4.1.2).
@@ -448,12 +537,16 @@ const findUsed = async ({ services }, kind, value) => {
  * putCode: typeof putCode,
  * findCode: typeof findCode,
  * takeCode: typeof takeCode,
+ * codeIssued: typeof codeIssued,
  * putRefresh: typeof putRefresh,
  * takeRefresh: typeof takeRefresh,
  * findRefresh: typeof findRefresh,
  * deleteRefresh: typeof deleteRefresh,
  * dropGrant: typeof dropGrant,
  * grantEnded: typeof grantEnded,
+ * noteSignIn: typeof noteSignIn,
+ * signInOf: typeof signInOf,
+ * dropCodes: typeof dropCodes,
  * putUsed: typeof putUsed,
  * findUsed: typeof findUsed,
  * sweep: typeof sweep
@@ -485,12 +578,16 @@ export const createOAuthStore = deps =>
     putCode,
     findCode,
     takeCode,
+    codeIssued,
     putRefresh,
     takeRefresh,
     findRefresh,
     deleteRefresh,
     dropGrant,
     grantEnded,
+    noteSignIn,
+    signInOf,
+    dropCodes,
     putUsed,
     findUsed,
     sweep,

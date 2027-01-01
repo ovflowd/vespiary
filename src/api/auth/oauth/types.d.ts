@@ -73,6 +73,12 @@ export interface RefreshRecord extends Grant {
   accessTokenId: string;
 }
 
+/** The sign-in an access token came from. */
+export type SignIn = Pick<
+  RefreshRecord,
+  'grantId' | 'clientId' | 'approvedById'
+>;
+
 /** A code or refresh token already used, and the grant it belonged to. */
 export interface UsedRecord {
   grantId: string;

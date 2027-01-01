@@ -17,7 +17,7 @@ import { required } from './forms.mjs';
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { RevokeForm, TokenForm } from './forms.mjs' */
 /** @import { OAuthStore } from './store.mjs' */
-/** @import { Grant, OAuthClient, TokenResponse } from './types.d.ts' */
+/** @import { Grant, OAuthClient, SignIn, TokenResponse } from './types.d.ts' */
 
 /** @typedef {{ services: Services, store: OAuthStore, clock: Clock }} GrantDeps */
 
@@ -100,6 +100,42 @@ const roleNow = async (services, grant) => {
 };
 
 /**
+ * Creates a grant's access token, noted as part of its sign-in.
+ *
+ * @param {Services} services - The tokens service
+ * @param {OAuthClient} client - The client
+ * @param {Grant & { grantId: string }} grant - The grant
+ * @param {Grant['role']} role - The role it still carries
+ * @returns {ReturnType<Services['tokens']['create']> | ReturnType<Services['tokens']['createOAuth']>}
+ * The access token
+ */
+const createAccess = (services, client, grant, role) => {
+  const signIn = {
+    grantId: grant.grantId,
+    clientId: client.id,
+    approvedById: grant.approvedById ?? null,
+  };
+
+  return grant.permissions && grant.approvedById
+    ? services.tokens.createOAuth({
+        clientId: client.id,
+        personId: grant.approvedById,
+        permissions: grant.permissions,
+        label: accessLabel(client),
+        ttl: ACCESS_TTL_MS,
+        signIn,
+      })
+    : services.tokens.create({
+        ownerId: grant.approvedById ?? undefined,
+        label: accessLabel(client),
+        role,
+        ttl: ACCESS_TTL_MS,
+        scope: tokenScope(client.id),
+        signIn,
+      });
+};
+
+/**
  * Issues an access token, an API token with the role the grant still
  * carries (`roleNow`) that works on `/mcp` only, and a refresh token that
  * replaces itself on every use. A grant whose person was removed ends. The
@@ -130,21 +166,7 @@ const issue = async ({ services, store, clock }, client, grant) => {
     throw new OAuthError('invalid_grant', APPROVER_GONE);
   }
 
-  const access = await (grant.permissions && grant.approvedById
-    ? services.tokens.createOAuth({
-        clientId: client.id,
-        personId: grant.approvedById,
-        permissions: grant.permissions,
-        label: accessLabel(client),
-        ttl: ACCESS_TTL_MS,
-      })
-    : services.tokens.create({
-        ownerId: grant.approvedById ?? undefined,
-        label: accessLabel(client),
-        role,
-        ttl: ACCESS_TTL_MS,
-        scope: tokenScope(client.id),
-      }));
+  const access = await createAccess(services, client, grant, role);
   const refresh = randomToken(32);
   const now = clock.now();
 
@@ -208,6 +230,32 @@ const revokeGrant = async ({ services, store }, grantId) => {
       record.approvedById
     );
   }
+};
+
+/**
+ * Ends the sign-in of an access token a person revokes: otherwise its client
+ * refreshes into a new one. Codes the same person approved for that client and
+ * it has not redeemed end too. Vespiary's own revoking, to replace a token or
+ * narrow it, leaves the sign-in, and so does a client that revokes its access
+ * token.
+ *
+ * @param {GrantDeps} deps - The services and store
+ * @param {string} tokenId - The token being revoked
+ * @returns {Promise<SignIn | null>} The sign-in ended, or null for a token of
+ * none
+ */
+export const endSignIn = async (deps, tokenId) => {
+  const signIn = await deps.store.signInOf(tokenId);
+
+  if (signIn) {
+    const pending = await deps.store.dropCodes(signIn);
+
+    for (const grantId of new Set([signIn.grantId, ...pending])) {
+      await revokeGrant(deps, grantId);
+    }
+  }
+
+  return signIn;
 };
 
 /**
@@ -335,8 +383,13 @@ export const exchangeCode = async (deps, client, form) => {
     tokenScope(client.id),
     record.approvedById
   );
+  const tokens = await issue(deps, client, {
+    ...record,
+    grantId: record.grantId,
+  });
+  await deps.store.codeIssued(record.grantId);
 
-  return issue(deps, client, { ...record, grantId: record.grantId });
+  return tokens;
 };
 
 /**
@@ -360,6 +413,7 @@ export const refreshGrant = async (deps, client, form) => {
       grantId: found.grantId,
       clientId: found.clientId,
     });
+    await deps.store.noteSignIn(found);
   }
 
   const record = await deps.store.takeRefresh(token);
