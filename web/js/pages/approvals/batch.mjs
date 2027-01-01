@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
 
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
+import { BulkResults } from '../../components/bulk-results.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { NoteDialog } from '../../components/note-dialog.mjs';
-import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
@@ -30,7 +30,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 
 /** @import { DecisionOption } from '../../lib/decision-options.mjs' */
 /** @typedef {{label:string,action:'approve'|'deny'|'dismiss'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number,withNote?:boolean}} Command */
-/** @typedef {{ref:string, reason?:string}} Result */
+/** @import { BulkResult } from '../../components/bulk-results.mjs' */
 
 /** @param {any} row - Selected approval
  * @returns {DecisionOption[]} Explicit answers */
@@ -115,7 +115,7 @@ function sharedChoices(rows) {
 /** Leave out what this person cannot take or has an unsent note for.
  * @param {Command} command - Shared decision
  * @param {any[]} selected - Pending selection
- * @returns {{ids:string[],skipped:Result[]}} What to submit and why not the rest */
+ * @returns {{ids:string[],skipped:BulkResult[]}} What to submit and why not the rest */
 function eligible(command, selected) {
   const denied = selected.filter(row => refusal(row, command));
   const rest = selected.filter(row => !denied.includes(row));
@@ -336,7 +336,7 @@ const barActions = (selected, run) =>
  * }} Bulk decision actions and their latest submission report
  */
 export function useApprovalBatch(bulk, reload, focus) {
-  const [results, setResults] = useState(/** @type {Result[]} */ ([]));
+  const [results, setResults] = useState(/** @type {BulkResult[]} */ ([]));
   const { selected } = bulk;
   const { ask, dialog } = useBatchNote();
   /** @param {Command} command - Confirm the snapshot once, preserving local drafts. */
@@ -376,18 +376,14 @@ export function useApprovalBatch(bulk, reload, focus) {
     }
   }
   const actions = barActions(selected, run);
-  const card =
-    results.length > 0 &&
-    html`<${Card} title="Decision results">
-      <div role="status">
-        <ul>
-          ${results.map(({ ref, reason }) => html`<li key=${ref}><strong>${ref}</strong> ${reason ? `Skipped — ${reason}` : 'Decided'}</li>`)}
-        </ul>
-      </div>
-      <button type="button" onClick=${() => setResults([])}>
-        Dismiss results
-      </button>
-    <//>`;
-  const report = html`${card}${dialog}`;
+  const report = html`<${BulkResults}
+      label="Decision results"
+      verb="decided"
+      results=${results}
+      dismiss=${() => {
+        setResults([]);
+        focus();
+      }}
+    />${dialog}`;
   return { actions, report };
 }

@@ -12,7 +12,6 @@ import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { lastMissingGrantCheck } from '../../lib/merge-reasons.mjs';
 import { isAdmin, may } from '../../lib/rights.mjs';
-import { toast } from '../../lib/toast.mjs';
 import { activateGrant, checkPolicy, grantDateTime } from './grant-dialog.mjs';
 import { GrantNote } from './grant-note.mjs';
 import { GrantOff } from './grant-off.mjs';
@@ -20,6 +19,7 @@ import { laneRights } from './merge-actions.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import {Markup} from '../../types.d.ts' */
+/** @import { BulkResult } from '../../components/bulk-results.mjs' */
 
 /** @param {any} entry - Candidate and its saved check result
  * @returns {string|undefined} The result behind a pending individual approval */
@@ -315,9 +315,9 @@ export function waitingDecisions(lanes) {
   );
 }
 
-/** @param {{lanes:any[],reload:()=>Promise<void>,inline?:boolean}} props - Visible queues, and whether it shares another action row
+/** @param {{lanes:any[],reload:()=>Promise<void>,inline?:boolean,report:(results:BulkResult[])=>void}} props - Visible queues, and whether it shares another action row
  * @returns {Markup} One confirmation for the listed decision references only */
-export function ApproveWaiting({ lanes, reload, inline }) {
+export function ApproveWaiting({ lanes, reload, inline, report }) {
   const pending = waitingDecisions(lanes);
   if (!pending.length) {
     return null;
@@ -347,10 +347,15 @@ export function ApproveWaiting({ lanes, reload, inline }) {
       action: 'land',
       ids: pending.map(({ entry }) => entry.decisionRef),
     });
-    toast(
-      `${result.decided.length} approved · ${result.skipped.length} skipped. ${result.skipped[0]?.reason ?? ''}`,
-      result.skipped.length ? 'danger' : 'ok'
-    );
+    report([
+      ...result.decided.map((/** @type {string} */ ref) => ({ ref })),
+      ...result.skipped.map(
+        (/** @type {{id:string,reason:string}} */ { id, reason }) => ({
+          ref: id,
+          reason,
+        })
+      ),
+    ]);
     await reload();
   }
   const label = `Approve all waiting landings (${pending.length})`;

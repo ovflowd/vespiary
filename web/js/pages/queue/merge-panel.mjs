@@ -1,3 +1,6 @@
+import { useState } from 'preact/hooks';
+
+import { BulkResults } from '../../components/bulk-results.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -16,6 +19,7 @@ import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { mergeEntries } from '../../lib/merge-queue.mjs';
 import { beingFixed, dropReason } from '../../lib/merge-reasons.mjs';
+import { focusPageTitle } from '../../lib/page-focus.mjs';
 import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
@@ -32,6 +36,7 @@ import { MergeTable, RetiredTable } from './merge-table.mjs';
 import { LANE_TABS, lanePrefix, laneView, tabChange } from './merge-view.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { BulkResult } from '../../components/bulk-results.mjs' */
 
 /**
  * @param {{approvals?:boolean}} props - Show project grants on Approvals.
@@ -53,6 +58,7 @@ export function MergeQueue({ approvals = false }) {
  */
 export function MergeList({ resource, projects = [], approvals = false }) {
   const lanes = resource.data ?? [];
+  const [results, setResults] = useState(/** @type {BulkResult[]} */ ([]));
   // One queue with a grant keeps the joint approval in its header.
   // The Approvals page is for deciding: its joint approval stays in view.
   const inHeader = !approvals && lanes.length === 1 && hasGrant(lanes[0]);
@@ -62,11 +68,21 @@ export function MergeList({ resource, projects = [], approvals = false }) {
           inline
           lanes=${lanes}
           reload=${resource.reload}
+          report=${setResults}
         />`
       : undefined;
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
-    ${!inHeader && html`<${ApproveWaiting} lanes=${lanes} reload=${resource.reload} />`}
+    ${!inHeader && html`<${ApproveWaiting} lanes=${lanes} reload=${resource.reload} report=${setResults} />`}
+    <${BulkResults}
+      label="Landing approval results"
+      verb="approved"
+      results=${results}
+      dismiss=${() => {
+        setResults([]);
+        focusPageTitle();
+      }}
+    />
     <${Loaded}
       loading=${resource.loading}
       skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}

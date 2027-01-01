@@ -371,7 +371,13 @@ export const RejectSelected = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    const report = await canvas.findByRole('region', {
+      name: 'Decision results',
+    });
+    const results = within(report);
+    await expect(results.getByText('1 skipped · 1 decided')).toBeVisible();
+    await expect(results.getByText(/Skipped — Already decided/)).toBeVisible();
+    await expect(results.getByText('A100')).not.toBeVisible();
     await waitFor(() =>
       expect(canvas.queryByLabelText('Select deploy A100')).toBeNull()
     );

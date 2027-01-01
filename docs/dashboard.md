@@ -423,8 +423,9 @@ decisions made by a rule, and the audit log records owner, rule and request.
 
 On **Approvals → Pending**, select requests, or **Select all** for the other pages too, choose
 **Approve selected** and confirm with your passkey, unless a confirmation [still
-counts](security.md#sensitive-actions). Each takes its default option. The page lists what it
-skipped and why. Decisions without a default need your own choice.
+counts](security.md#sensitive-actions). Each takes its default option. Decisions without a default
+need your own choice. Bulk decisions and **Approve all waiting landings** show a dismissible total
+and list skipped items with their reasons. Expand the total to see which items succeeded.
 
 ## Usage
 
