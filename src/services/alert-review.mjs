@@ -1,6 +1,8 @@
 import { fromJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
+import { indexedBy } from './check-runs.mjs';
+
 /** @import {Current, StoredAlert} from './alert-lifecycle.mjs' */
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -46,7 +48,8 @@ export async function readRecoveryReviews(store, alerts) {
   }
   const ids = [...new Set(failures.map(({ ref, data }) => data.workId ?? ref))];
   const rows = await store.all(
-    `SELECT parent_id, project_id, metadata, created_at FROM jobs
+    `SELECT parent_id, project_id, metadata, created_at
+     FROM jobs${indexedBy(store, 'jobs_parent')}
      WHERE parent_id IN ${sqlList(ids)} AND kind='review' AND mode='ro'
        AND state='succeeded' AND review_root IS NULL AND created_at >= ?`,
     [...ids, Math.min(...failures.map(({ at }) => at))]

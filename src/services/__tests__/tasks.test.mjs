@@ -867,7 +867,7 @@ for (const driver of DRIVERS) {
       );
     });
 
-    it('finds landings and changed jobs by an index', async test => {
+    it('finds landings, reviews and changed jobs by an index', async test => {
       if (driver !== 'sqlite') {
         test.skip('PostgreSQL walks a table this small');
         return;
@@ -903,9 +903,11 @@ for (const driver of DRIVERS) {
       };
 
       const landings = await plan('FROM audit');
+      const reviews = await plan('SELECT parent_id, metadata FROM jobs');
       const changed = await plan('updated_at >= ?');
 
       assert.match(landings, /INDEX audit_landings /);
+      assert.match(reviews, /INDEX jobs_parent /);
       assert.match(changed, /INDEX jobs_task_changed /);
     });
 
