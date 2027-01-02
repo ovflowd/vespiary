@@ -80,7 +80,7 @@ export const GitPermissionPicker = ({
         title,
         read,
         write = github && id === 'ci'
-          ? 'Cancel queued GitHub Actions runs for replaced job and candidate commits'
+          ? 'Cancel queued and running GitHub Actions workflows for replaced job and candidate commits'
           : undefined,
       ]) =>
         html` <div class="stack" key=${id}>

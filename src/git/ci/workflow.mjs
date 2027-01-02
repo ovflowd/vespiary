@@ -73,3 +73,19 @@ export function optionalWorkflow(raw, required) {
     definitions.every(([key, job]) => !scanner.test(job.name ?? key))
   );
 }
+
+/** A workflow path may include an @ref suffix. Only the file goes to Contents.
+ * @param {string} value - GitHub workflow path
+ * @param {string} branch - Displaced branch
+ * @returns {string|undefined} Validated repository-relative workflow path */
+export function workflowPath(value, branch) {
+  const match = /^(\.github\/workflows\/[\w.-]+\.ya?ml)(?:@([^@]+))?$/.exec(
+    value
+  );
+  if (match) {
+    const [, path, ref] = match;
+    if (ref === undefined || ref === branch || ref === `refs/heads/${branch}`) {
+      return path;
+    }
+  }
+}

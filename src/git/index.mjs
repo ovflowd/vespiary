@@ -4,7 +4,7 @@ import { every, stopTimers } from '#core/schedule.mjs';
 import { pushJob, servePushes } from '#executor/push-job.mjs';
 
 import { sweepBranches } from './branches/cleanup.mjs';
-import { cancelReplaced } from './ci/cancel.mjs';
+import { cancellationWorker } from './ci/cancel-worker.mjs';
 import { CI_TICK_MS } from './ci/constants.mjs';
 import { startObserver } from './ci/observer.mjs';
 import { sweepCliLogins } from './cli-login.mjs';
@@ -190,10 +190,8 @@ const startTimers = (ctx, deps, signal) => {
   void resume();
   return [
     observer,
-    every(
-      CI_TICK_MS,
-      () => cancelReplaced({ ...ctx, host: deps.host }),
-      () => ctx.log.warn('Could not check replaced commits for queued runs')
+    every(CI_TICK_MS, cancellationWorker({ ...ctx, host: deps.host }), () =>
+      ctx.log.warn('Could not check replaced commits for active runs')
     ),
     every(CREDENTIAL_RETRY_MS, () => refreshCliAccounts(deps, true), warn),
     refresh,

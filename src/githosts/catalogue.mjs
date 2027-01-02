@@ -65,7 +65,8 @@ export const catalogue = {
   ci: {
     label: 'CI',
     read: 'Read checks, workflow runs and pipelines.',
-    write: 'Cancel queued runs for replaced Vespiary commits on GitHub.',
+    write:
+      'Cancel queued and running workflows for replaced Vespiary commits on GitHub.',
     github: ['repo', ['actions', 'checks', 'statuses', 'administration']],
     gitlab: ['read_api', null],
     gitea: ['read:repository', null],
