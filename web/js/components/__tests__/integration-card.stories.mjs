@@ -15,6 +15,7 @@ import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
 import { modelSetting } from '../model-settings.mjs';
 import { expectCardPadding } from './card-padding.mjs';
+import { expectVisibleIconButton } from './visible-icon-button.mjs';
 
 /** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -150,8 +151,8 @@ export const NeedsPairing = {
     const card = within(canvasElement);
     await expect(card.getByText('Needs pairing')).toBeVisible();
     await expect(card.queryByText('Error')).toBeNull();
-    await expect(card.getByRole('button', { name: /^Pair / })).toHaveClass(
-      'icon'
+    await expectVisibleIconButton(
+      card.getByRole('button', { name: 'Pair Team' })
     );
   },
 };

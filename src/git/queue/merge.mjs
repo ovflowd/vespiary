@@ -13,6 +13,7 @@ import { isAside, needsReconciliation } from './edit-entry.mjs';
 import { asRepairing, effortsOf } from './entry-work.mjs';
 import { grantEnd } from './grant-basis.mjs';
 import { grantReason } from './grant-cover.mjs';
+import { headStatus } from './head.mjs';
 import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import { switchedOn } from './orchestrator-approval.mjs';
@@ -92,7 +93,7 @@ function reviewFields(lane, entry, now, policy) {
 
 /**
  * @param {ModuleContext} ctx - Daemon
- * @returns {Promise<{ digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; grantReview?: 'covered' | 'waiting'; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; orchestratorApproves: boolean; requireSignature: boolean; allowBaselineFailures: boolean; pauseOnRedBase: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; grantEnded?: Lane['grantEnded']; }[]>}
+ * @returns {Promise<{ front?:{id:string,text:string}; digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; grantReview?: 'covered' | 'waiting'; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; orchestratorApproves: boolean; requireSignature: boolean; allowBaselineFailures: boolean; pauseOnRedBase: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; grantEnded?: Lane['grantEnded']; }[]>}
  * The active queues discovered for the available projects.
  */
 export async function lanes(ctx) {
@@ -114,16 +115,16 @@ export async function lanes(ctx) {
         'merge.leases',
         leaseKey(p.source, base)
       );
-      const bases = await ctx.services.jobs.workBases(
-        p,
-        lane.entries.map(e => e.id)
-      );
+      const ids = lane.entries.map(e => e.id);
+      const bases = await ctx.services.jobs.workBases(p, ids);
       const changes = await changesOf(ctx, p, lane);
       const efforts = await effortsOf(ctx, lane, policy);
       const now = ctx.clock.now();
       const orchestratorApproves = await switchedOn(ctx, lane);
       out.push({
         ...lane,
+        waitingCheck: undefined,
+        front: headStatus(lane, nextEntry(lane), efforts, now),
         orchestratorApproves,
         grantEnded: grantEnd(lane, basis, now),
         digest: undefined,

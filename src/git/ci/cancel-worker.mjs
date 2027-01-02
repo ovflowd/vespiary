@@ -38,7 +38,7 @@ async function recover(ctx, project, move) {
   }
 }
 
-/** @typedef {{page:number,status:string,after:number}} Cursor */
+/** @typedef {{page:number,status:string,after:number,moves:Map<string,Move>}} Cursor */
 
 /** Only use a listing for discovery. The cancellation pass independently
  * reads all runs for the exact branch and commit, including on a later leader.
@@ -57,8 +57,7 @@ async function scanPage(ctx, client, project, cursor) {
     project: project.id,
     repository: repositoryKey(project.source),
   };
-  /** @type {Map<string,Move>} */
-  const moves = new Map();
+  const moves = new Map(cursor.moves);
   for (const item of items) {
     const { data: move } = replacement.safeParse({
       ...binding,
@@ -68,6 +67,14 @@ async function scanPage(ctx, client, project, cursor) {
     if (move && eligible(item, move, repo.path)?.status === status) {
       moves.set(JSON.stringify(move), move);
     }
+  }
+  // A cancellation can remove a run from this status filter and shift the
+  // next page. Finish listing this status before creating any receipts.
+  if (page * 100 < Math.min(total, 1000) && items.length === 100) {
+    cursor.moves = moves;
+    cursor.page++;
+    cursor.after = 0;
+    return;
   }
   if (moves.size) {
     const scope = await cancellationScope(ctx, client, project.id);
@@ -81,15 +88,11 @@ async function scanPage(ctx, client, project, cursor) {
       await recover(ctx, project, move);
     }
   }
-  if (page * 100 < Math.min(total, 1000) && items.length === 100) {
-    cursor.page++;
+  cursor.moves.clear();
+  cursor.page = 1;
+  cursor.status = status === 'queued' ? 'in_progress' : 'queued';
+  if (status === 'queued') {
     cursor.after = 0;
-  } else {
-    cursor.page = 1;
-    cursor.status = status === 'queued' ? 'in_progress' : 'queued';
-    if (status === 'queued') {
-      cursor.after = 0;
-    }
   }
 }
 
@@ -111,6 +114,7 @@ export function cancellationWorker(ctx) {
   const worker = { ...ctx, host: { ...host, fetch } };
   let discover = 0;
   let index = 0;
+  let preferRetry = false;
   /** @type {Map<string,Cursor>} */
   const cursors = new Map();
   return async () => {
@@ -118,8 +122,12 @@ export function cancellationWorker(ctx) {
     if (!ctx.isLeader() || now < next) {
       return;
     }
-    const busy = await cancelReplaced(worker);
-    if (busy || now < discover || !ctx.isLeader()) {
+    const busy = await cancelReplaced(worker, preferRetry);
+    if (busy) {
+      preferRetry = !preferRetry;
+      return;
+    }
+    if (now < discover || !ctx.isLeader()) {
       return;
     }
     discover = now + CI_DISCOVERY_MS;
@@ -134,6 +142,7 @@ export function cancellationWorker(ctx) {
         page: 1,
         status: 'queued',
         after: 0,
+        moves: new Map(),
       };
       if (now < cursor.after) {
         discover = Math.min(discover, cursor.after);

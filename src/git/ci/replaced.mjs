@@ -41,24 +41,26 @@ export async function replaced(kv, { id: project, source }, branch, sha) {
   }
 }
 
-/** Prefer new pushes over retries whose cooldown has ended.
+/** Choose between fresh pushes and retries whose cooldown has ended.
  * @param {KvService} kv - Shared store
  * @param {number} now - Host clock
+ * @param {boolean} preferRetry - Which class to select when both are available
  * @returns {Promise<{key:string,raw:any}|undefined>} Next available receipt */
-export async function nextReceipt(kv, now) {
+export async function nextReceipt(kv, now, preferRetry) {
   const keys = await kv.keys(pending);
-  let retry;
+  let fallback;
   for (const key of keys) {
     const raw = await kv.get(pending, key);
     if (!raw) {
       continue;
     }
-    if (!raw.retryAt) {
-      return { key, raw };
-    }
-    if (raw.retryAt <= now) {
-      retry ??= { key, raw };
+    const retry = Boolean(raw.retryAt);
+    if (!retry || raw.retryAt <= now) {
+      if (retry === preferRetry) {
+        return { key, raw };
+      }
+      fallback ??= { key, raw };
     }
   }
-  return retry;
+  return fallback;
 }

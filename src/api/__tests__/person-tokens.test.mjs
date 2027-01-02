@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 
 import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 import { MAX_PRIORITY } from '#services/constants.mjs';
 import { openStore } from '#store/index.mjs';
@@ -672,8 +673,14 @@ const followUp = async (id, file = `${id}.js`) => {
   await store.run(
     `INSERT INTO review_followups
        (id, project_id, work_id, review_id, head, source_digest, fingerprint, finding, reason, created_at, seen_at, works, private_context)
-     VALUES (?, ?, 'work', 'review', 'head', 'digest', ?, ?, 'minor', 1, 1, 'work', 0)`,
-    [id.repeat(64), project.id, id.repeat(64), JSON.stringify(finding)]
+     VALUES (?, ?, 'work', 'review', 'head', ?, ?, ?, 'minor', 1, 1, 'work', 0)`,
+    [
+      id.repeat(64),
+      project.id,
+      digest(project.source),
+      id.repeat(64),
+      JSON.stringify(finding),
+    ]
   );
   await store.close();
 

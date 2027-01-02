@@ -389,12 +389,17 @@ export async function withRepository(ctx, move, work) {
 /** Claim one publication per tick. While GitHub is throttling an account,
  * leave its receipts available to a later leader.
  * @param {Context} ctx - Daemon
+ * @param {boolean} preferRetry - Whether to look for a due retry first
  * @returns {Promise<boolean>} Whether a receipt was available */
-export async function cancelReplaced(ctx) {
+export async function cancelReplaced(ctx, preferRetry = false) {
   if (!ctx.isLeader()) {
     return false;
   }
-  const receipt = await nextReceipt(ctx.services.kv, ctx.host.now());
+  const receipt = await nextReceipt(
+    ctx.services.kv,
+    ctx.host.now(),
+    preferRetry
+  );
   if (!receipt || !ctx.isLeader()) {
     return false;
   }

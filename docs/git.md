@@ -179,6 +179,9 @@ included, across projects on the same GitHub repository. A project with a custom
 an installation with an HTTPS project. Vespiary uses the project's Git account mapping and keeps the
 run if it cannot establish that both are the same repository.
 
+Vespiary keeps runs of workflows with a job that names an `environment`, so that no deployment is cut
+half way.
+
 Vespiary also keeps runs that mention secret scanning in the workflow file or name, jobs or steps.
 Give a scan hidden in a script a descriptive job name such as **Secret scan**, or make it a required
 check. A later push may cover another range of commits.

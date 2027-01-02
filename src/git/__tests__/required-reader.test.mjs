@@ -385,3 +385,55 @@ for (const bound of [false, true]) {
     );
   });
 }
+
+it('reports the queued required run and ignores unrelated names and apps', async () => {
+  const required = { context: 'build', app_id: 7 };
+  /** @param {string} path - Repository endpoint
+   * @returns {Promise<unknown>} Candidate reports */
+  const get = async path => {
+    if (path.startsWith('branches/')) {
+      return { checks: [required] };
+    }
+    if (path.startsWith('rules/')) {
+      return [];
+    }
+    return path.includes('/status?')
+      ? { statuses: [] }
+      : {
+          check_runs: [
+            {
+              id: 1,
+              name: 'build',
+              app: { id: 8 },
+              conclusion: null,
+              status: 'queued',
+            },
+            {
+              id: 2,
+              name: 'optional',
+              app: { id: 7 },
+              conclusion: null,
+              status: 'queued',
+            },
+            {
+              id: 3,
+              name: 'build',
+              app: { id: 7 },
+              conclusion: null,
+              status: 'queued',
+            },
+          ],
+        };
+  };
+  /** @type {Observation[]} */
+  const observations = [];
+  const passed = await requiredContexts(get, 'main', sha, {
+    observe: result => observations.push(result),
+  });
+  assert.equal(passed, false);
+  assert.deepEqual(observations[0].pending, {
+    id: 3,
+    name: 'build',
+    state: 'queued',
+  });
+});

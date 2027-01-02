@@ -6,12 +6,14 @@ import { TaskActions, neighbours } from './planned-actions.mjs';
 import { STATES } from './states.mjs';
 import { TaskMeta } from './task-meta.mjs';
 
+/** @import { useCardMoves } from './card-moves.mjs' */
+/** @typedef {ReturnType<ReturnType<typeof useCardMoves>['card']>} RowMove */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
  * One task.
  *
- * @param {{ task: any, project: any, ordered: boolean, beside?: ReturnType<typeof neighbours>, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * @param {{ task: any, project: any, move: RowMove, ordered: boolean, beside?: ReturnType<typeof neighbours>, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, whether
  * the list is in project order, its displayed neighbours,
  * how to open it and its jobs, how to read the
@@ -22,6 +24,7 @@ const PlannedRow = ({
   task,
   project,
   ordered,
+  move,
   beside,
   onOpen,
   onJobs,
@@ -30,7 +33,7 @@ const PlannedRow = ({
 }) => {
   const [words, tone] = STATES[task.state] ?? [task.state, 'neutral'];
 
-  return html`<tr>
+  return html`<tr data-card=${task.id} ...${move.drop}>
     <td class="job-title">
       <div class="job-line">
         <button type="button" class="task-name" onClick=${onOpen}>
@@ -45,6 +48,7 @@ const PlannedRow = ({
     </td>
     <td class="actions-cell">
       <div class="row-actions control-row" data-size="small">
+        ${move.grip}
         <${TaskActions}
           task=${task}
           project=${project}
@@ -63,13 +67,14 @@ const PlannedRow = ({
 /**
  * The written tasks as a table.
  *
- * @param {{ planned: any, projects: any[], ordered: boolean | 'top', onOpen: (task: any) => void, onJobs: (task: any) => void, take?: (task: any) => unknown }}
+ * @param {{ planned: any, moveFor: (task:any)=>RowMove, projects: any[], ordered: boolean | 'top', onOpen: (task: any) => void, onJobs: (task: any) => void, take?: (task: any) => unknown }}
  * props - The loaded page, the projects, whether it is in project order, how to open a task and its jobs, and how
  * to take one off a board filled by hand
  * @returns {Markup} The table
  */
 export const PlannedTable = ({
   planned,
+  moveFor,
   projects,
   ordered,
   onOpen,
@@ -91,6 +96,7 @@ export const PlannedTable = ({
       (/** @type {any} */ task) =>
         html`<${PlannedRow}
           key=${task.id}
+          move=${moveFor(task)}
           task=${task}
           project=${projects.find(item => item.id === task.projectId)}
           ordered=${Boolean(ordered)}

@@ -13,7 +13,7 @@ import {
 /** @import { GithubOptions } from './types.d.ts' */
 
 /**
- * What each GitHub pool problem says, raised once and cleared once; `{pool}`
+ * What each GitHub pool problem says, cleared on recovery; `{pool}`
  * is the pool's name. The text names the pool only: GitHub's messages stay
  * on the dashboard.
  *
@@ -27,7 +27,7 @@ const GITHUB_PROBLEMS = {
   version:
     'The runner version of GitHub pool {pool} stops getting jobs within 14 days.',
   cleanup:
-    'A slot of GitHub pool {pool} failed its cleanup after a job and is out of service; check it, then run vespiary runners restart {pool}.',
+    'GitHub pool {pool} has a slot out of service after cleanup. Cleanup retries automatically for enabled slots. Check vespiary runners show {pool} and the slot unit log.',
   disk: 'Free disk on the node of GitHub pool {pool} is below its floor; no new runners start.',
   visibility:
     'GitHub pool {pool} is blocked: its scope admits repositories it may not serve (public or internal); idle runners were removed.',
@@ -52,7 +52,7 @@ export const githubKind = {
   // The primary mints each registration and hands it over the tunnel.
   satellites: true,
   serves: 'queued workflow jobs wait for another runner',
-  // Alerts go out once and again on recovery, never on a timer.
+  // The cleanup warning has its own reminder.
   repeatAlerts: false,
   // The oldest runner GitHub still registers (changelog of 2026-06-12).
   minVersion: '2.329.0',

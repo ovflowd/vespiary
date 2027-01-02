@@ -18,8 +18,10 @@ import { accountSecret } from '../credentials.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
+import { updateBacklog } from '../queue/head.mjs';
 import { defaultBranchKey, laneKey } from '../queue/policy.mjs';
 
+/** @import { Lane } from '../queue/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { FetchLike } from '../types.d.ts' */
@@ -834,6 +836,17 @@ for (const [label, path, reply, continues] of /** @type {const} */ ([
     },
     true,
   ],
+  [
+    'a job that deploys',
+    firstFile,
+    {
+      encoding: 'base64',
+      content: Buffer.from(
+        `${branchTrigger}\n${workflowJobs}\n    environment: production`
+      ).toString('base64'),
+    },
+    true,
+  ],
   ['run detail missing', '/actions/runs/1', {}, true],
   ['missing protection evidence', protection, {}, false],
   ['lost access', firstJobs, Response.json({}, { status: 401 }), false],
@@ -1415,6 +1428,50 @@ it('keeps a commit that a live merge queue still needs', async () => {
   );
 });
 
+it('samples the repository backlog at most once a minute with read access', async () => {
+  await using t = await createTestServices();
+  const { ctx, project, calls, api } = await setup(t);
+  /** @type {Lane} */
+  const lane = {
+    project: project.id,
+    key: 'k',
+    base: 'main',
+    terms: '',
+    name: 'test',
+    paused: false,
+    entries: [
+      {
+        id: job,
+        state: 'checking',
+        candidate: sha,
+        head: sha,
+        review: 'r',
+        reviewedAt: 0,
+        priority: 0,
+        depends: [],
+      },
+    ],
+    waitingCheck: {
+      entry: job,
+      candidate: sha,
+      state: 'queued',
+      name: 'build',
+      since: t.clock.now(),
+    },
+  };
+  await updateBacklog(ctx, project, lane, { host: ctx.host });
+  assert.equal(lane.waitingCheck?.backlog, 1);
+  const previous = structuredClone(lane.waitingCheck);
+  await updateBacklog(ctx, project, lane, { previous, host: ctx.host });
+  const read = 'undefined /actions/runs?status=queued&per_page=1';
+  assert.deepEqual(calls, [read]);
+  t.clock.advance(60_000);
+  api.set('/actions/runs', { total_count: -1 });
+  await updateBacklog(ctx, project, lane, { previous, host: ctx.host });
+  assert.equal(lane.waitingCheck?.backlog, undefined);
+  assert.deepEqual(calls, [read, read]);
+});
+
 it('cancels a running push with finished, running and queued jobs', async () => {
   await using t = await createTestServices();
   const { api, calls, sweep } = await setup(t);
@@ -1450,28 +1507,66 @@ it('retries a throttled receipt after the shared cooldown without another push',
   assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
 });
 
+for (const freshPerTick of [1, 3]) {
+  it(`retries a due receipt with ${freshPerTick} fresh pushes per worker tick`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, ctx, project, sweep } = await setup(t);
+    api.set(
+      firstJobs,
+      Response.json({}, { status: 429, headers: { 'retry-after': '60' } })
+    );
+    await sweep();
+    api.set(firstJobs, { total_count: 1, jobs: [task] });
+    const tick = cancellationWorker(ctx);
+    const before = calls.length;
+    for (let i = 0; i < 2; i++) {
+      t.clock.advance(60_000);
+      for (let j = 0; j < freshPerTick; j++) {
+        const commit = (i * freshPerTick + j + 1)
+          .toString(16)
+          .padStart(40, '0');
+        await replaced(t.services.kv, project, branch, commit);
+      }
+      await tick();
+    }
+    const work = calls.slice(before);
+    assert.ok(work.includes('POST /actions/runs/1/cancel'));
+    assert.ok(work.some(call => call.includes('&head_sha=000')));
+  });
+}
+
+/** @param {TestServices} t - Temporary primary
+ * @param {Project} project - Publication destination
+ * @param {string} commit - Published commit
+ * @returns {Promise<string>} Integration branch */
+async function integrationPush(t, project, commit) {
+  const { queue } = t.services;
+  const owner = await queue.enqueue(
+    { project: project.id, title: 'Integrate', prompt: 'Build', mode: 'rw' },
+    { by: 'merge-queue' }
+  );
+  const lease = await queue.lease({ nodeId: 'primary' });
+  assert.ok(lease);
+  const published = `vespiary/${owner.id}`;
+  await queue.markRunning(owner.id, lease.leaseToken, { branch: published });
+  await queue.complete(owner.id, lease.leaseToken, {
+    metadata: {
+      pushed: true,
+      commit,
+      mergeSource: repositoryKey(project.source),
+      mergeBranch: published,
+    },
+  });
+  return published;
+}
+
 for (const status of ['queued', 'in_progress']) {
   it(`recovers the ${status} integration push only with matching publication evidence`, async () => {
     await using t = await createTestServices();
     const { api, ctx, calls, project } = await setup(t);
-    const { projects, queue, kv } = t.services;
+    const { projects, kv } = t.services;
     await projects.update(project.id, { pushBranches: true });
-    const owner = await queue.enqueue(
-      { project: project.id, title: 'Integrate', prompt: 'Build', mode: 'rw' },
-      { by: 'merge-queue' }
-    );
-    const lease = await queue.lease({ nodeId: 'primary' });
-    assert.ok(lease);
-    const published = `vespiary/${owner.id}`;
-    await queue.markRunning(owner.id, lease.leaseToken, { branch: published });
-    await queue.complete(owner.id, lease.leaseToken, {
-      metadata: {
-        pushed: true,
-        commit: sha,
-        mergeSource: repositoryKey(project.source),
-        mergeBranch: published,
-      },
-    });
+    const published = await integrationPush(t, project, sha);
     const item = { ...run, head_branch: published, status };
     api.set('/actions/runs', {
       total_count: 3,
@@ -1501,6 +1596,80 @@ for (const status of ['queued', 'in_progress']) {
     const before = calls.length;
     await tick();
     assert.equal(calls.length, before);
+  });
+}
+
+for (const status of ['queued', 'in_progress']) {
+  it(`recovers displaced ${status} pushes at positions 1 and 101 in one scan`, async () => {
+    await using t = await createTestServices();
+    const { api, ctx, calls, project } = await setup(t);
+    await t.services.projects.update(project.id, { pushBranches: true });
+    const firstBranch = await integrationPush(t, project, sha);
+    const lastBranch = await integrationPush(t, project, next);
+    const first = { ...run, head_branch: firstBranch, status };
+    const last = {
+      ...run,
+      id: 101,
+      head_branch: lastBranch,
+      head_sha: next,
+      status,
+    };
+    let active = [
+      first,
+      ...Array.from({ length: 99 }, (_, i) => ({
+        ...run,
+        id: i + 2,
+        head_branch: 'main',
+        status,
+      })),
+      last,
+    ];
+    for (const item of [first, last]) {
+      api.set(`/actions/runs/${item.id}`, item);
+      api.set(`/actions/runs/${item.id}/jobs`, {
+        total_count: 1,
+        jobs: [{ ...task, run_id: item.id, head_sha: item.head_sha }],
+      });
+      api.set(`/commits/${item.head_sha}/branches-where-head`, []);
+      api.set(
+        `/actions/runs/${item.id}/cancel`,
+        new Response(null, { status: 202 })
+      );
+    }
+    const fetch = ctx.host.fetch;
+    ctx.host.fetch = async (url, init) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith('/actions/runs')) {
+        const commit = searchParams.get('head_sha');
+        const items = commit
+          ? active.filter(
+              item =>
+                item.head_sha === commit &&
+                item.head_branch === searchParams.get('branch')
+            )
+          : active.filter(item => item.status === searchParams.get('status'));
+        const offset = (Number(searchParams.get('page')) - 1) * 100;
+        api.set('/actions/runs', {
+          total_count: items.length,
+          workflow_runs: items.slice(offset, offset + 100),
+        });
+      }
+      if (init?.method === 'POST' && pathname.endsWith('/cancel')) {
+        active = active.filter(
+          item => !pathname.endsWith(`/runs/${item.id}/cancel`)
+        );
+      }
+      return fetch(url, init);
+    };
+    const tick = cancellationWorker(ctx);
+    for (let i = 0; i < 6; i++) {
+      await tick();
+      t.clock.advance(30_000);
+    }
+    assert.deepEqual(calls.filter(call => call.startsWith('POST')).toSorted(), [
+      'POST /actions/runs/1/cancel',
+      'POST /actions/runs/101/cancel',
+    ]);
   });
 }
 
