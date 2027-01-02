@@ -16,6 +16,7 @@ import { judgeAlone } from './check-jobs.mjs';
 import { keepPlan, planOutdated } from './check-plan.mjs';
 import { findCauses, markRed } from './ci-cause.mjs';
 import { flushDigest } from './digest.mjs';
+import { nextEntry, restack, selectWork } from './dispatch.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { stopItself } from './edit-entry.mjs';
 import { discover } from './enrollment.mjs';
@@ -32,7 +33,6 @@ import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { leaseKey, leased } from './lease.mjs';
 import { settleChecks } from './left-out-checks.mjs';
-import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
 import { entryPolicy } from './planned-checks.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
@@ -50,7 +50,7 @@ import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { retryMessages, retryHostMessages } from './subjects.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
-import { restack, prepareFollowers, selectWork } from './train.mjs';
+import { prepareFollowers } from './train.mjs';
 
 /** @import { RepairRequest, Lane, Entry, QueuePosition } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -230,7 +230,7 @@ async function processLane(ctx, p, { base, id, heads }) {
   await findCauses(ctx, p, lane, { policy, stopped });
   await settleChecks(ctx, p, lane);
   const first = await takeNext(ctx, p, lane, policy);
-  const { entry, waiting } = selectWork(ctx, lane, first);
+  const { entry, waiting } = selectWork(lane, ctx.clock.now(), first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);

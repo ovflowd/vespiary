@@ -3,25 +3,17 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons/action-button.mjs';
-import {
-  DialogActions,
-  Modal,
-  useDialogSubmit,
-} from '../../components/dialog.mjs';
-import { SelectField } from '../../components/fields/select-field.mjs';
-import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
 import { PageHeader } from '../../components/ui/page-header.mjs';
-import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { deniedReason } from '../../lib/rights.mjs';
 import { navigate } from '../../lib/router.mjs';
+import { AddMany } from './add-many.mjs';
 import { issuesOnto } from './board-add.mjs';
 import { BoardDialogs, projectsOf } from './boards.mjs';
 import { GoalDialog } from './goal-dialog.mjs';
 import { IssueDialog } from './issue-dialog.mjs';
-import { keepOnBoard } from './planned.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -40,64 +32,6 @@ export const QueueJob = ({ projects }) =>
   >
     <${Icon} name="plus" />Queue job
   <//>`;
-
-/**
- * @param {{projects:any[],chosen:string,board:any,onClose:()=>void}} props - Writable projects and destination
- * @returns {Markup} A line per new task
- */
-const AddMany = ({ projects, chosen, board, onClose }) => {
-  const [project, setProject] = useState(
-    projects.find(item => item.name === chosen)?.name ?? projects[0]?.name
-  );
-  const [text, setText] = useState('');
-  const titles = text
-    .split('\n')
-    .map(line => line.trim())
-    .filter(Boolean);
-  /** @returns {Promise<void>} Keep only unsaved titles after a partial failure */
-  const save = async () => {
-    for (const [index, title] of titles.entries()) {
-      const { task } = await api.post('/tasks/planned', {
-        project,
-        title,
-        body: '',
-      });
-      setText(titles.slice(index + 1).join('\n'));
-      await keepOnBoard(board, task);
-    }
-  };
-  const submission = useDialogSubmit(save, onClose);
-  return html`<${Modal}
-    open
-    title="Add many"
-    busy=${submission.busy}
-    onClose=${onClose}
-    onSubmit=${submission.onSubmit}
-  >
-    <${SelectField}
-      label="Project"
-      value=${project}
-      disabled=${submission.busy}
-      onChange=${setProject}
-      options=${projects.map(({ name }) => ({ value: name, label: name }))}
-    />
-    <${TextField}
-      label="Task titles"
-      hint="One title per line, up to 200 characters each."
-      multiline
-      required
-      disabled=${submission.busy}
-      value=${text}
-      onInput=${setText}
-    />
-    ${submission.error && html`<p class="error" role="alert">${submission.error}</p>`}
-    <${DialogActions}
-      onCancel=${onClose}
-      label="Add tasks"
-      disabled=${!titles.length || titles.some(title => title.length > 200) || !project}
-    />
-  <//> `;
-};
 
 /**
  * The title of the page and what the tab shown adds, with the dialog of the

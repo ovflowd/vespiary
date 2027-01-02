@@ -1248,7 +1248,8 @@ results for the exact commit.
 
 If a required check is absent while others appear, or no checks appear for five minutes, the row
 names it. The queue raises one alert while the branch has this problem and lets independent work
-pass, except that work an agent repaired [holds up its branch](#while-work-waits). Configure the
+pass, except that work an agent repaired [holds up its branch](#while-work-waits). The displayed
+queue positions follow that dispatch order while an entry waits for its next poll. Configure the
 workflow to run on pushes to both `vespiary/**` and `vespiary-*`, even if it already runs on pull
 requests and pushes to the target. The queue checks again. Once the check reports, an individual
 approval can land with a pending protected check when protected CI is optional, while selected

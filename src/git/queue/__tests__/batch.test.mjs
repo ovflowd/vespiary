@@ -6,7 +6,7 @@ import { createTestServices } from '#test/services.mjs';
 import { follower } from '../batch.mjs';
 import { pathFootprint } from '../containment.mjs';
 import { control } from '../control.mjs';
-import { nextEntry } from '../merge.mjs';
+import { lanes, nextEntry } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
@@ -561,6 +561,71 @@ for (const batchSize of [1, 2]) {
       assert.equal(Object.hasOwn(row, 'pathKeys'), false);
       assert.equal(Object.hasOwn(row, 'ancestorKeys'), false);
     }
+  });
+}
+
+for (const batchSize of [1, 2]) {
+  it(`shows the next dispatch past a missing required check at batch size ${batchSize}`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, {
+      ...policy,
+      batchSize,
+      preparationConcurrency: 2,
+      waitForRequiredCI: true,
+    });
+    const ids = await submitAll(repo, ['a', 'b', 'd'], {
+      a: { shared: 'first\n' },
+      b: { shared: 'second\n' },
+    });
+    repo.ctx.requiredChecks =
+      async () => async (sha, _named, _selected, options) => {
+        const files = await filesAt(repo, sha);
+        if (!files.includes('d')) {
+          return true;
+        }
+        options?.observe?.({
+          missing: [{ context: 'build', app_id: null }],
+          reported: [{ context: 'test', app_id: null }],
+          any: true,
+        });
+        return false;
+      };
+    const held = batchSize === 1 ? ids.d : ids.a;
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return entries.get(held)?.checksWait?.missingAt !== undefined;
+    });
+    const stored = await entriesOf(repo);
+    const before = Object.fromEntries(stored);
+    assert.equal(before[held].state, 'checking');
+    assert.equal(before[ids.b].state, 'waiting');
+    if (batchSize === 1) {
+      assert.equal(before[ids.a].state, 'landed');
+      assert.equal(before[ids.d].base, before[ids.a].candidate);
+    } else {
+      assert.deepEqual(before[held].batch?.ids, [ids.a, ids.d]);
+    }
+
+    const [view] = await lanes(repo.ctx);
+    const next = view.entries.find(e => e.id === ids.b);
+    assert.equal(next?.queuedBehind, 0);
+    assert.equal(next?.status, 'Next up');
+    assert.equal(view.front?.id, ids.b);
+    const blocked = view.entries.find(e => e.id === held);
+    assert.match(blocked?.status ?? '', /^Blocked · /);
+    if (batchSize === 2) {
+      assert.equal(
+        view.entries.find(e => e.id === ids.d)?.queuedBehind,
+        blocked?.queuedBehind
+      );
+    }
+    const afterView = await entriesOf(repo);
+    assert.deepEqual(afterView, stored);
+
+    await processProject(repo.ctx, repo.p);
+    const after = await entriesOf(repo);
+    assert.equal(after.get(ids.b)?.state, 'rebasing');
+    assert.equal(after.get(held)?.state, 'checking');
   });
 }
 

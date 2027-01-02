@@ -7,7 +7,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 
 import { leaderOf } from './batch.mjs';
-import { dispatchOrder } from './dispatch.mjs';
+import { dispatchOrder, nextEntry, selectWork } from './dispatch.mjs';
 import { isAside } from './edit-entry.mjs';
 
 /** @import {Lane,Entry} from './merge.mjs' */
@@ -65,11 +65,23 @@ export function group({ state, stackedOn, leader }) {
   return state === 'waiting' || (stackedOn && !leader) ? 'Waiting' : 'Landing';
 }
 
-/** Give each dispatch candidate and its prepared followers a place in line.
+/** Preview dispatch without changing the saved train or taking a poll turn.
  * @param {Lane} lane - Current queue
+ * @param {number} now - Leader time
+ * @returns {{lane:Lane} & ReturnType<typeof selectWork>} Projected dispatch */
+export function previewDispatch(lane, now) {
+  const projected = structuredClone(lane);
+  return {
+    lane: projected,
+    ...selectWork(projected, now, nextEntry(projected)),
+  };
+}
+
+/** Give each dispatch candidate and its prepared followers a place in line.
+ * @param {ReturnType<typeof previewDispatch>} dispatch - Projected dispatch
  * @param {Map<string,string>} leaders - In-line entry IDs and their batch leaders
  * @returns {Map<string,number>} Position by batch leader or standalone entry ID */
-function queuePlaces(lane, leaders) {
+function queuePlaces({ lane, entry, waiting }, leaders) {
   /** @type {Map<string,Entry[]>} */
   const followers = new Map();
   for (const e of lane.entries) {
@@ -92,7 +104,11 @@ function queuePlaces(lane, leaders) {
       add(follower);
     }
   }
-  for (const e of dispatchOrder(lane)) {
+  // When everyone yields, the worker polls the oldest missing report first.
+  if (entry) {
+    add(entry);
+  }
+  for (const e of dispatchOrder(lane, waiting)) {
     add(e);
   }
   // Paused lanes and held work still show where they wait.
@@ -104,10 +120,11 @@ function queuePlaces(lane, leaders) {
 
 /** @param {Lane} lane - Ordered queue
  * @param {number} now - Leader time
+ * @param {ReturnType<typeof previewDispatch>} [dispatch] - Shared with the lane header
  * @returns {{ category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]}
  * Queue rows enriched with their display status and position.
  */
-export function summary(lane, now) {
+export function summary(lane, now, dispatch = previewDispatch(lane, now)) {
   const landed = new Set(
     lane.entries
       .filter(e => ['landed', 'landed-equivalent'].includes(e.state))
@@ -134,7 +151,7 @@ export function summary(lane, now) {
     }
     return { e, category, missing, together: leader.batch?.ids ?? [] };
   });
-  const places = queuePlaces(lane, leaders);
+  const places = queuePlaces(dispatch, leaders);
   return rows.map(({ e, category, missing, together }) => {
     const status = describe(e, { category, missing, together, now, lane });
     const queuedBehind = places.get(leaders.get(e.id) ?? '') ?? 0;

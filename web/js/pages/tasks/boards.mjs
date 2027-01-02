@@ -8,8 +8,6 @@ import { Icon } from '../../components/icons.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { TabBar } from '../../components/tab-bar.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
-import { Card } from '../../components/ui/card.mjs';
-import { Empty } from '../../components/ui/empty.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -21,7 +19,7 @@ import { BoardColumns } from './board-columns.mjs';
 import { useBoardTasks, useBoards } from './board-data.mjs';
 import { BoardDialog } from './board-dialog.mjs';
 import { BOARD, DONE } from './states.mjs';
-import { useGoals } from './use-goals.mjs';
+import { useGoal, useGoals } from './use-goals.mjs';
 import { taskSort, usePlanned } from './use-planned.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -260,7 +258,7 @@ const movesOf = (board, data, { q, goal }) => {
 };
 
 /**
- * @param {{ board: any, page: any, named:(task:any)=>any, projects: any[], filters: TaskFilters, onOpen: (task: any) => void, onJobs: (task: any) => void }}
+ * @param {{ board: any, page: any, goals:any[], named:(task:any)=>any, projects: any[], filters: TaskFilters, onOpen: (task: any) => void, onJobs: (task: any) => void }}
  * props - The board, its tasks, the projects, the project and search, and how
  * to open a task and its jobs
  * @returns {Markup} Its columns or its table
@@ -268,6 +266,7 @@ const movesOf = (board, data, { q, goal }) => {
 export const BoardListed = ({
   board,
   page,
+  goals,
   named,
   projects,
   filters,
@@ -275,6 +274,12 @@ export const BoardListed = ({
   onJobs,
 }) => {
   const { data, loading, reload } = page;
+  const goalId = board?.filter.goal;
+  const missing =
+    goalId && goalId !== 'none' && !goals.some(goal => goal.id === goalId);
+  const extra = useGoal(missing ? goalId : '');
+  const visible =
+    missing && extra.data?.goal ? [...goals, extra.data.goal] : goals;
 
   if (!data) {
     return loading
@@ -284,15 +289,12 @@ export const BoardListed = ({
 
   const take = taking(board, reload);
   const notes = board && html`<${BoardNotes} ...${{ board, data, filters }} />`;
-  if (board?.layout === 'table' && !data.total) {
-    return html`${notes}<${Card}><${Empty} title="No tasks here" /><//>`;
-  }
   return html`${notes}<${BoardColumns}
       board=${board}
       data=${board ? data : allGroups(data)}
       filters=${filters}
       ordered=${movesOf(board, data, filters)}
-      cards=${{ named, projects, onOpen, onJobs, reload, take }}
+      cards=${{ named, goals: visible, projects: projectsOf(board, projects), onOpen, onJobs, reload, take }}
     />`;
 };
 

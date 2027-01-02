@@ -9,7 +9,6 @@ import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { landingRange } from './batch.mjs';
-import { nextEntry } from './dispatch.mjs';
 import { asRepairing, effortsOf } from './entry-work.mjs';
 import { grantEnd } from './grant-basis.mjs';
 import { grantReason } from './grant-cover.mjs';
@@ -28,7 +27,7 @@ import {
 import { unchanged } from './retry.mjs';
 import { grantReview, grantScope } from './standing-grant.mjs';
 import { laneWithPolicy } from './state.mjs';
-import { summary } from './summary.mjs';
+import { previewDispatch, summary } from './summary.mjs';
 
 /** @import { DecisionDetail } from '#services/decision-types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -120,17 +119,18 @@ export async function lanes(ctx) {
       const changes = await changesOf(ctx, p, lane);
       const efforts = await effortsOf(ctx, lane, policy);
       const now = ctx.clock.now();
+      const dispatch = previewDispatch(lane, now);
       const orchestratorApproves = await switchedOn(ctx, lane);
       out.push({
         ...lane,
         waitingCheck: undefined,
-        front: headStatus(lane, nextEntry(lane), efforts, now),
+        front: headStatus(lane, dispatch.entry, efforts, now),
         orchestratorApproves,
         grantEnded: grantEnd(lane, basis, now),
         digest: undefined,
         terms: undefined,
         landingLock: landingLock(lease, now),
-        entries: summary(lane, now).map(e => ({
+        entries: summary(lane, now, dispatch).map(e => ({
           ...e,
           branchWarning: branchWarning(bases.get(e.id), base),
           ...reviewFields({ ...lane, orchestratorApproves }, e, now, policy),
@@ -156,4 +156,4 @@ export async function lanes(ctx) {
   return out;
 }
 
-export { nextEntry };
+export { nextEntry } from './dispatch.mjs';

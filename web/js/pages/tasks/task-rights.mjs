@@ -1,5 +1,14 @@
 import { may } from '../../lib/rights.mjs';
 import { authState } from '../../lib/session.mjs';
+import { readPreference, writePreference } from '../../lib/storage.mjs';
+
+/** @returns {string | null} Last successful task destination for this viewer */
+export const lastProject = () => readPreference(`tasks.project.${me()}`);
+
+/** @param {string} name - The project a task was added to
+ * @returns {void} */
+export const rememberProject = name =>
+  writePreference(`tasks.project.${me()}`, name);
 
 /** @returns {string | null} The signed-in person, if the caller is one */
 export const me = () => authState.value?.user?.person?.id ?? null;
