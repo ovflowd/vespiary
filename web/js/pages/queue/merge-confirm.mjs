@@ -38,12 +38,8 @@ export function confirmRemoval(lane, items) {
   return confirmAction({
     title:
       items.length === 1
-        ? `Remove “${mergeEntryName(items[0])}”?`
+        ? `Remove this entry from the merge queue for ${lane.name} → ${lane.base}?`
         : `Remove ${items.length} selected entries?`,
-    body:
-      items.length === 1
-        ? `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`
-        : undefined,
     bulk:
       items.length > 1
         ? {
@@ -69,11 +65,14 @@ export function confirmLanding(lane, item) {
   const others = item.batchWith?.length;
   return confirmAction({
     title: `Land “${mergeEntryName(item)}” on ${lane.base}?`,
-    body: html`<div class="stack">
-      ${item.branchWarning && html`<p>${item.branchWarning}</p>`}
-      ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
-      <${LandingChange} change=${item.change} commits=${item.commits} />
-    </div>`,
+    body:
+      item.branchWarning || others > 0 || item.change !== undefined
+        ? html`<div class="stack">
+            ${item.branchWarning && html`<p>${item.branchWarning}</p>`}
+            ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
+            <${LandingChange} change=${item.change} commits=${item.commits} />
+          </div>`
+        : undefined,
     confirmLabel: html`<${Icon} name="git-merge" />Land`,
   });
 }

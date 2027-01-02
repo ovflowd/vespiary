@@ -354,6 +354,14 @@ export const ApproveSelected = {
   },
 };
 
+/** @param {ReturnType<typeof within>} results - Queries in the report or page */
+async function expectAlreadyDecidedSkipped(results) {
+  const reason = await results.findByText('Already decided');
+  const row = /** @type {HTMLElement} */ (reason.closest('li'));
+  await expect(reason).toBeVisible();
+  await expect(within(row).getByText('Skipped')).toBeVisible();
+}
+
 /** @type {StoryObj<typeof PendingView>} */
 export const RejectSelected = {
   parameters: { pendingCount: 2 },
@@ -376,7 +384,7 @@ export const RejectSelected = {
     });
     const results = within(report);
     await expect(results.getByText('Deploy release 0')).toBeVisible();
-    await expect(results.getByText('Already decided')).toBeVisible();
+    await expectAlreadyDecidedSkipped(results);
     await expect(
       results.getByRole('link', { name: 'Approval request A101' })
     ).toHaveAttribute('href', '#/approvals?ref=A101');
@@ -407,7 +415,7 @@ export const DismissSelected = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText('Already decided');
+    await expectAlreadyDecidedSkipped(canvas);
   },
 };
 
@@ -501,7 +509,7 @@ export const SharedOption = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText('Already decided');
+    await expectAlreadyDecidedSkipped(canvas);
     await waitFor(() =>
       expect(canvas.queryByLabelText(/Select Decision A100/)).toBeNull()
     );

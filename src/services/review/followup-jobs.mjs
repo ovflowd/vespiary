@@ -1,5 +1,6 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
@@ -104,6 +105,11 @@ export async function claim(
   actor,
   { note, enqueue, append = false, plan, root, targets }
 ) {
+  const sourceDigest = digest(targets.project.source);
+  const stale = 'The project source changed since these findings were filed.';
+  if (items.some(item => item.sourceDigest !== sourceDigest)) {
+    throw conflict(stale);
+  }
   const baseRef = sharedBase(targets, items);
   await assertClaimable(deps, items);
   const prompt = jobPrompt(items, note);
@@ -137,27 +143,44 @@ export async function claim(
     );
     await markFollowupFix(deps, job.id, deferFrom);
   }
+  // The queue and continuation paths take job locks before the project lock.
+  const project = await deps.projects.get(targets.project.id, {
+    idOnly: true,
+    lock: true,
+  });
+  if (digest(project.source) !== sourceDigest) {
+    throw conflict(stale);
+  }
+  await assign(deps, items, actor, job.id);
+  return { jobId: job.id, count: items.length };
+}
+
+/** Record the use of the findings and carry their context onto the fixing job.
+ * @param {Deps} deps - Transaction
+ * @param {Followup[]} items - Findings claimed
+ * @param {Actor} actor - Who queued it
+ * @param {string} jobId - Their fixing job */
+async function assign(deps, items, actor, jobId) {
   await countTestJob(deps, items, actor);
-  await markFilers(deps, job.id, items);
-  await keepQuotedIssueWork(deps, job.id, items);
+  await markFilers(deps, jobId, items);
+  await keepQuotedIssueWork(deps, jobId, items);
   await inheritContext(
     deps,
-    job.id,
+    jobId,
     new Set(
       items.flatMap(item =>
         item.privateContext ? [item.workId, item.reviewId] : []
       )
     )
   );
-  await takeItems(deps, items, job.id);
+  await takeItems(deps, items, jobId);
   await createAuditService(deps).record({
     actor: actor.by,
     via: 'api',
     action: 'followup.queue',
-    target: job.id,
+    target: jobId,
     data: { ids: items.map(item => item.id) },
   });
-  return { jobId: job.id, count: items.length };
 }
 
 /** @param {Followup} item - Candidate
@@ -238,13 +261,15 @@ const candidates = ({ store }, by) =>
  * text. Such a caller is an agent, and Pause holds only the repairs of tests
  * that the daemon queues, so it takes none of those.
  * @param {Followup[]} items - Candidates
- * @param {string[]} [include] - Named ones, or nothing where a person asks
+ * @param {string[]|undefined} include - Named ones, or undefined where a person asks
+ * @param {string} source - Current project source digest
  * @returns {Followup[]} What the clean-up may claim */
-function allowed(items, include) {
+function allowed(items, include, source) {
+  const current = items.filter(item => item.sourceDigest === source);
   if (!include) {
-    return items;
+    return current;
   }
-  const open = items.filter(item => item.rule !== LEARNED);
+  const open = current.filter(item => item.rule !== LEARNED);
   const missing = include.filter(id => !open.some(item => item.id === id));
   if (missing.length) {
     throw conflict(`Not open for a clean-up: ${missing.join(', ')}`);
@@ -358,7 +383,7 @@ export const makeCleanUp = (deps, enqueue, find) => {
       `${candidates(deps, actor.by)} AND f.project_id=?`,
       [project.id]
     );
-    const open = allowed(found, options.include);
+    const open = allowed(found, options.include, digest(project.source));
     const items = await allowedTests(deps, project.id, open, actor);
     if (!items.length) {
       const hint = found.some(item => item.rule === JOB_NOTICED)

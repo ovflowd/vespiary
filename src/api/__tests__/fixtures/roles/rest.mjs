@@ -259,6 +259,11 @@ export const REST_ROUTES = {
     needs: 'steer@P',
     body: () => ({ to: 'top' }),
   },
+  'GET /api/v1/tasks/planned/:id/issue': 'steer@P',
+  'POST /api/v1/tasks/planned/:id/issue': {
+    needs: 'steer@P',
+    body: () => ({ confirm: true, digest: '0'.repeat(64) }),
+  },
   'GET /api/v1/tasks/planned/:id/start': 'steer@P',
   'POST /api/v1/tasks/planned/:id/start': {
     needs: 'steer@P',

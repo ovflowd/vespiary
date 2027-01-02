@@ -10,7 +10,7 @@ import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
-import { CancelButton, confirmAction, Modal } from './dialog.mjs';
+import { CancelButton, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { FormActions } from './fields/form-actions.mjs';
 import { TextField } from './fields/text-field.mjs';
@@ -356,16 +356,6 @@ function StackMenu({ job }) {
   const removing = !current.detached;
   /** Only adjust the visualization, preserving provenance and budgets. */
   async function toggle() {
-    if (removing) {
-      const confirmed = await confirmAction({
-        title: 'Remove from stack?',
-        confirmLabel: 'Remove',
-        danger: true,
-      });
-      if (!confirmed) {
-        return;
-      }
-    }
     await api.post(`/jobs/${encodeURIComponent(job.id)}/stack`, {
       detached: removing,
     });
@@ -375,10 +365,7 @@ function StackMenu({ job }) {
     icon=${html`<${Icon} name="more" />`}
     closeOnSelect
   >
-    <${ActionButton}
-      class=${removing ? 'danger' : undefined}
-      opensDialog=${removing}
-      onClick=${toggle}
+    <${ActionButton} onClick=${toggle}
       ><${Icon}
         name="layers"
       />${removing ? 'Remove from stack' : 'Rejoin the stack'}<//

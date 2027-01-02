@@ -135,8 +135,12 @@ button.icon.copy-compact:has(
 button.icon.copy-compact:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
-button[aria-busy='true'] {
+button[aria-busy='true']:not([data-confirm-anchor]) {
   cursor: progress;
+}
+/* Asking is not working: a button keeps its words while its question is open. */
+button[data-confirm-anchor] > .action-progress {
+  display: none;
 }
 /* No room is kept for the spinner: it covers the words, which keep their
    place, their width and their name. Only the glyphs are hidden, so that the
@@ -154,9 +158,10 @@ button[aria-busy='true'] {
 .action-progress:empty {
   display: none;
 }
-button[aria-busy='true']:not(:has(> svg.icon:first-child)):has(
-    > .action-progress
-  ) {
+button[aria-busy='true']:not(
+    [data-confirm-anchor],
+    :has(> svg.icon:first-child)
+  ):has(> .action-progress) {
   -webkit-text-fill-color: transparent;
 }
 /* A leading icon already has space for the spinner. Match its footprint. */
@@ -173,6 +178,10 @@ button:not([aria-busy='true']):has(> svg.icon:first-child) > .action-progress,
 button[aria-busy='true']:has(> .action-progress) > svg.icon:first-child,
 button[aria-busy='true'] > .spinner + svg.icon {
   display: none;
+}
+button[aria-busy='true'][data-confirm-anchor]:has(> .action-progress)
+  > svg.icon:first-child {
+  display: revert;
 }
 
 .split-button {

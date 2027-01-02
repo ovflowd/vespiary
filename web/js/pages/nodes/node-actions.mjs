@@ -18,10 +18,10 @@ import { blockedActions } from './reach.mjs';
  */
 
 /**
- * Drains a node (after a confirmation) or takes it back into service.
+ * Drains a node or takes it back into service.
  *
  * @param {any} node - The node
- * @returns {Promise<boolean>} False when the user backed out
+ * @returns {Promise<boolean>} True once the node changed state
  */
 const toggleDrain = async node => {
   const id = encodeURIComponent(node.id);
@@ -32,18 +32,10 @@ const toggleDrain = async node => {
     return true;
   }
 
-  const ok = await confirmAction({
-    title: `Drain ${node.name}?`,
-    body: 'It finishes the jobs it is running and takes no new ones until you choose Resume.',
-    confirmLabel: 'Drain',
-  });
-  if (ok) {
-    await api.post(`/nodes/${id}/drain`, {});
-    const state = node.jobs?.length ? 'draining' : 'drained';
-    toast(`${node.name} is ${state}.`, 'ok');
-  }
-
-  return ok;
+  await api.post(`/nodes/${id}/drain`, {});
+  const state = node.jobs?.length ? 'draining' : 'drained';
+  toast(`${node.name} is ${state}.`, 'ok');
+  return true;
 };
 
 /**
@@ -112,7 +104,6 @@ const DrainButton = ({ node, onClick }) =>
     label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
     text=${node.draining ? 'Resume' : 'Drain'}
     icon=${node.draining ? 'play' : 'pause'}
-    opensDialog=${!node.draining}
     onClick=${onClick}
   />`;
 
@@ -197,9 +188,7 @@ export function drainAction(drain) {
     label: drain ? 'Drain' : 'Resume',
     icon: drain ? 'pause' : 'play',
     noun: 'node',
-    confirm: drain
-      ? 'Selected nodes finish running jobs and take no new ones until you choose Resume.'
-      : undefined,
+
     /** @param {any} node - Cluster member
      * @returns {boolean} Whether the command matches the row */
     eligible: node => Boolean(node.draining) !== drain,

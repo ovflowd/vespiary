@@ -115,6 +115,21 @@ export default {
   ],
   beforeEach: ({ parameters }) => {
     const count = parameters.count ?? 8;
+    let metrics = reviewMetrics(parameters, count);
+    if (parameters.dismissLast) {
+      metrics.items = metrics.items.filter(item => item.dismissible);
+    }
+    const post = parameters.dismissLast
+      ? spyOn(api, 'post').mockImplementation(async (path, body) => {
+          if (path !== '/review/loops/dismiss') {
+            throw new Error(`Unexpected POST ${path}`);
+          }
+          const dismissed = metrics.items.map(item => item.id);
+          await expect(body).toEqual({ ids: dismissed });
+          metrics = { ...metrics, stuck: 0, items: [] };
+          return { dismissed, skipped: [] };
+        })
+      : undefined;
     const previous = status.value;
     const restore = openStream();
     const running = parameters.idle ? [] : jobs;
@@ -144,7 +159,7 @@ export default {
         };
       }
       if (path === '/review/metrics') {
-        return reviewMetrics(parameters, count);
+        return metrics;
       }
       if (path === '/capacity') {
         if (parameters.idle) {
@@ -198,6 +213,7 @@ export default {
     });
     return () => {
       get.mockRestore();
+      post?.mockRestore();
       restore();
       status.value = previous;
     };
@@ -476,6 +492,47 @@ export const DismissLoops = {
   },
 };
 
+/** @param {'overview' | 'review-loops'} page - Where the last loops are dismissed
+ * @returns {StoryObj<typeof OverviewPage>} A dismissal whose reload empties the list */
+function dismissLastLoops(page) {
+  return {
+    parameters: {
+      count: 3,
+      decisions: 2,
+      dismiss: true,
+      dismissLast: true,
+      rights: { admin: true, actions: [], projects: null },
+    },
+    ...(page === 'review-loops' && { render: PausedReviewsPage.render }),
+    play: async ({ canvas }) => {
+      const select = await canvas.findByRole('button', { name: 'Select' });
+      await userEvent.click(select);
+      await userEvent.click(canvas.getByLabelText('Select page'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Dismiss/ }));
+      const dialog = await canvas.findByRole('alertdialog', {
+        name: 'Dismiss 2 review loops?',
+      });
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Dismiss 2 review loops' })
+      );
+
+      await canvas.findByText(/^No active reviews\.?$/);
+      const report = canvas.getByRole('region', {
+        name: '2 review loops dismissed',
+      });
+      const results = within(report);
+      await expect(results.getAllByRole('link')).toHaveLength(2);
+      await expect(
+        results.getByRole('link', { name: 'Review publishing' })
+      ).toHaveAttribute('href', '#/jobs/work0');
+      await expect(
+        results.getByRole('link', { name: 'Deploy change 2' })
+      ).toHaveAttribute('href', '#/jobs/work2');
+    },
+  };
+}
+
 /** A title is the only way to tell one loop from another, so beside a long next
  * step it still gets its whole line, or all the room that it needs.
  * @param {NodeListOf<Element>} list - Rows of review loops */
@@ -594,6 +651,9 @@ export const PausedReviewsPage = {
     }
   },
 };
+
+export const DismissLastLoopsOverview = dismissLastLoops('overview');
+export const DismissLastLoopsPage = dismissLastLoops('review-loops');
 
 /** What Vespiary does about a red step, or why it waits for a person.
  *

@@ -372,11 +372,6 @@ export interface ConfirmOptions {
   typed?: string;
 }
 
-/** A pending `confirmAction`, as the confirmation dialog renders it. */
-export interface ConfirmRequest extends ConfirmOptions {
-  resolve: (ok: boolean) => void;
-}
-
 /** An entry of the sidebar navigation. */
 export interface NavItem {
   path: string;

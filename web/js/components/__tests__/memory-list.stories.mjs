@@ -820,7 +820,7 @@ export const DeleteLastOnPage = {
       name: 'Delete Note 21',
     });
     await userEvent.click(remove);
-    const dialog = await canvas.findByRole('dialog', {
+    const dialog = await canvas.findByRole('alertdialog', {
       name: 'Delete memory?',
     });
     await userEvent.click(
@@ -1429,7 +1429,7 @@ export const DiscardLastInEditor = {
     await userEvent.click(
       within(editor).getByRole('button', { name: 'Discard Package layout' })
     );
-    const question = await canvas.findByRole('dialog', {
+    const question = await canvas.findByRole('alertdialog', {
       name: 'Discard this suggestion?',
     });
     await userEvent.click(
@@ -1528,7 +1528,7 @@ export const DiscardAsksFirst = {
     await waitFor(() => expect(waiting(canvas)).toBe(4));
     const [discard] = canvas.getAllByRole('button', { name: /^Discard / });
     await userEvent.dblClick(discard);
-    const dialog = await canvas.findByRole('dialog', {
+    const dialog = await canvas.findByRole('alertdialog', {
       name: 'Discard this suggestion?',
     });
     await expect(dialog).toHaveTextContent('What a job learned about tests.');

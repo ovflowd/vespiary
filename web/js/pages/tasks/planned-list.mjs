@@ -1,6 +1,5 @@
 import { Card } from '../../components/ui/card.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
-import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, setQuery } from '../../lib/router.mjs';
 import { BoardListed } from './boards.mjs';
@@ -88,13 +87,12 @@ export const PlannedList = ({ filters, written, shown, onAddTask }) => {
   };
 
   return html`${
-      goals.data &&
-      html`<${Goals}
-        data=${goals.data}
-        project=${filters.project}
-        projects=${shown.projects}
-        actions=${actions}
-      />`
-    }
-    <${ErrorNotice} error=${goals.error} retry=${goals.reload} /> `;
+    goals.data &&
+    html`<${Goals}
+      data=${goals.data}
+      project=${filters.project}
+      projects=${shown.projects}
+      actions=${actions}
+    />`
+  }`;
 };

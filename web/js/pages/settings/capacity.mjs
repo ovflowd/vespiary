@@ -33,7 +33,6 @@ import { useSubmit } from '../../lib/use-submit.mjs';
 const resetHistory = async () => {
   const ok = await confirmAction({
     title: 'Forget how much memory jobs need?',
-    body: 'Vespiary uses its default estimate until it has seen new jobs.',
     confirmLabel: 'Reset',
     danger: true,
   });

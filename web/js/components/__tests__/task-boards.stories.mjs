@@ -11,8 +11,10 @@ import { api } from '../../lib/api.mjs';
 import { html, render } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { location as route, navigate } from '../../lib/router.mjs';
+import { toasts } from '../../lib/toast.mjs';
 import { TasksPage } from '../../pages/tasks.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { Toasts } from '../toasts.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -124,6 +126,8 @@ const TASKS = [
 /** What the daemon has, and what it was told. */
 const daemon = {
   full: false,
+  discoveryFailure: '',
+  listPlanned: false,
   boards: BOARDS,
   projects: PROJECTS,
   tasks: TASKS,
@@ -272,7 +276,14 @@ const moved = (path, method, body) => {
   } else if (action === 'move') {
     reorder(id, body);
   } else if (method === 'PATCH') {
-    change(id, { columnId: 'bc_shipped', stage: 'done', state: 'done' });
+    const updated = {
+      columnId: body.stage === 'done' ? 'bc_shipped' : 'bc_later',
+      stage: body.stage,
+      state: body.stage === 'done' ? 'done' : 'todo',
+      revision: body.revision + 1,
+    };
+    change(id, updated);
+    return Response.json({ task: updated });
   } else {
     return null;
   }
@@ -297,6 +308,20 @@ const answer = (url, method, body) => {
 
   if (card) {
     return card;
+  }
+
+  if (path === '/planned' && daemon.listPlanned) {
+    return Response.json({
+      tasks: daemon.tasks,
+      columns: {
+        todo: daemon.tasks.filter(item => item.state === 'todo').length,
+        'needs-you': daemon.tasks.filter(item => item.state === 'needs-you')
+          .length,
+      },
+      open: daemon.tasks.length,
+      done: 0,
+      leftOut: 0,
+    });
   }
 
   if (path === '/boards' && method === 'GET') {
@@ -348,6 +373,51 @@ const answer = (url, method, body) => {
   });
 };
 
+const DISCOVERY = [
+  ['/tasks/goals', 'Goals'],
+  ['/v1/tasks', 'Issues'],
+];
+
+/**
+ * @param {string} path - The resource being read
+ * @returns {Response | null} The discovered Goals or Issues tab
+ */
+const discovery = path => {
+  const tab = DISCOVERY.find(([suffix]) => path.endsWith(suffix))?.[1];
+  if (!tab) {
+    return null;
+  }
+  if (daemon.discoveryFailure === tab) {
+    return Response.json(
+      { error: { message: 'Unavailable' } },
+      { status: 503 }
+    );
+  }
+  if (tab === 'Goals') {
+    return Response.json({
+      goals: daemon.full
+        ? [{ id: 'go_site', title: 'Launch', needsYou: 0 }]
+        : [],
+      total: daemon.full ? 101 : 0,
+      needsYou: daemon.full ? 1 : 0,
+      offset: 0,
+      finished: 0,
+      grouped: { open: 0, done: 0, leftOut: 0 },
+    });
+  }
+
+  return Response.json({
+    tasks: [],
+    total: daemon.full ? 2 : 0,
+    offset: 0,
+    counts: {
+      'in-progress': 0,
+      'needs-attention': daemon.full ? 2 : 0,
+      finished: 0,
+    },
+  });
+};
+
 /**
  * Opens the page on a daemon with some boards.
  *
@@ -360,6 +430,7 @@ const open =
   (query = '', state = {}) =>
   (/** @type {{ canvasElement: HTMLElement }} */ { canvasElement }) => {
     const before = route.peek();
+    toasts.value = [];
     const real = globalThis.fetch;
     const events = Object.assign(new EventTarget(), {
       /** Closes the simulated stream. */
@@ -372,6 +443,8 @@ const open =
       daemon,
       {
         full: false,
+        discoveryFailure: '',
+        listPlanned: false,
         boards: BOARDS,
         tasks: TASKS,
         picked: [],
@@ -391,33 +464,13 @@ const open =
         return Response.json({ projects: daemon.projects });
       }
 
-      if (url.pathname.endsWith('/tasks/goals')) {
-        return Response.json({
-          goals: daemon.full
-            ? [{ id: 'go_site', title: 'Launch', needsYou: 1 }]
-            : [],
-          total: daemon.full ? 1 : 0,
-          offset: 0,
-          finished: 0,
-          grouped: { open: 0, done: 0, leftOut: 0 },
-        });
+      const discovered = discovery(url.pathname);
+      if (discovered) {
+        return discovered;
       }
 
       if (url.pathname.endsWith('/people')) {
         return Response.json({ people: [] });
-      }
-
-      if (url.pathname.endsWith('/v1/tasks')) {
-        return Response.json({
-          tasks: [],
-          total: daemon.full ? 2 : 0,
-          offset: 0,
-          counts: {
-            'in-progress': 0,
-            'needs-attention': daemon.full ? 2 : 0,
-            finished: 0,
-          },
-        });
       }
 
       if (!url.pathname.includes('/tasks')) {
@@ -441,6 +494,7 @@ const open =
     return () => {
       render(null, canvasElement);
       disconnectLive();
+      toasts.value = [];
       globalThis.fetch = real;
       stream.mockRestore();
       navigate(`${before.path}?${before.query}`, { replace: true });
@@ -451,7 +505,7 @@ const open =
 export default {
   title: 'Pages/TaskBoards',
   component: TasksPage,
-  render: () => html`<${TasksPage} /><${ConfirmHost} />`,
+  render: () => html`<${TasksPage} /><${ConfirmHost} /><${Toasts} />`,
 };
 
 /**
@@ -536,6 +590,7 @@ export const ShowMore = {
 export const Table = {
   beforeEach: open('?board=bd_release&view=board&column=bc_later', {
     boards: [{ ...BOARDS[0], layout: 'table' }],
+    tasks: [task('Write the scope', 'bc_later'), ...TASKS],
   }),
   play: async ({ canvas }) => {
     await canvas.findByText('Blocked');
@@ -552,6 +607,52 @@ export const Table = {
     await expect(canvas.getByRole('button', { name: 'Move up' })).toBeVisible();
   },
 };
+
+/**
+ * @param {string} query - All tasks or a saved table
+ * @param {'up' | 'down'} step - Which visible neighbour to move beside
+ * @returns {StoryObj<typeof TasksPage>} Moving across another group and project
+ */
+const groupedMove = (query, step) => {
+  const first = task('Earlier in web', 'bc_later', { first: true });
+  const last = task('Later in web', 'bc_later', { last: true });
+  const moving = step === 'up' ? last : first;
+  const neighbour = step === 'up' ? first : last;
+  return {
+    beforeEach: open(query, {
+      boards: [{ ...BOARDS[0], layout: 'table' }],
+      listPlanned: true,
+      tasks: [
+        first,
+        TASKS[3],
+        task('Another project', 'bc_later', { projectId: 'p_api' }),
+        last,
+      ],
+    }),
+    play: async ({ canvas }) => {
+      const actions = await canvas.findByRole('button', {
+        name: `Actions for ${moving.title}`,
+      });
+      await userEvent.click(actions);
+      await userEvent.click(
+        canvas.getByRole('button', { name: `Move ${step}` })
+      );
+      const expected =
+        step === 'up' ? { before: neighbour.id } : { after: neighbour.id };
+      await waitFor(() => {
+        expect(daemon.sent.map(item => item.body)).toEqual([expected]);
+        expect(
+          canvas
+            .getAllByRole('button', { name: /^(Earlier|Later) in web$/ })
+            .map(row => row.textContent?.trim())
+        ).toEqual([last.title, first.title]);
+      });
+    },
+  };
+};
+
+export const MoveUpInAllTasks = groupedMove('', 'up');
+export const MoveDownInSavedTable = groupedMove('?board=bd_release', 'down');
 
 /**
  * Where the next task of the project may not show, only the move to the top is
@@ -900,6 +1001,37 @@ export const BoardForm = {
 };
 
 /** @type {StoryObj<typeof TasksPage>} */
+export const BoardDeletionPrompt = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const edit = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(edit);
+    const trigger = canvas.getByRole('button', { name: 'Delete board' });
+    await userEvent.click(trigger);
+    const panel = await canvas.findByRole('alertdialog', {
+      name: 'Delete this board?',
+    });
+    await expect(panel.matches(':popover-open')).toBe(true);
+    await expect(panel.closest('dialog:modal')).toHaveAccessibleName(
+      'Edit board'
+    );
+    await expect(
+      within(panel).getByRole('button', { name: 'Cancel' })
+    ).toHaveFocus();
+    await expect(trigger).toHaveAttribute('aria-busy', 'true');
+    const box = panel.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThanOrEqual(innerWidth);
+    await expect(box.bottom).toBeLessThanOrEqual(
+      trigger.getBoundingClientRect().top
+    );
+    await expect(daemon.sent).toEqual([]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
 export const DeleteBoard = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
@@ -907,10 +1039,15 @@ export const DeleteBoard = {
     await userEvent.click(menu);
     const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
-    await userEvent.click(canvas.getByRole('button', { name: 'Delete board' }));
+    const asks = canvas.getByRole('button', { name: 'Delete board' });
+    await userEvent.click(asks);
     const sure = await canvas.findByRole('alertdialog', {
       name: 'Delete this board?',
     });
+    // Its words stay: nothing is working until the question is answered.
+    await expect(getComputedStyle(asks).webkitTextFillColor).not.toBe(
+      'rgba(0, 0, 0, 0)'
+    );
     await userEvent.click(within(sure).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(route.value.query.get('board')).toBeNull());
     await expect(daemon.sent.map(item => item.method)).toEqual(['DELETE']);
@@ -1076,7 +1213,7 @@ export const DragToStart = {
 };
 
 /**
- * Onto the finished work, folded away, a drag asks before it closes the task.
+ * Onto the finished work, folded away, a drag closes the task immediately.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
@@ -1086,18 +1223,39 @@ export const DragToDone = {
     const shipped = await canvas.findByRole('region', { name: 'Shipped' });
     const grip = await handle(canvas);
     drag(grip, shipped);
-    const dialog = await canvas.findByRole('dialog', {
-      name: 'Mark this task as done?',
-    });
-    await expect(daemon.sent).toEqual([]);
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Mark as done' })
-    );
+    await expect(canvas.queryByRole('dialog')).toBeNull();
     await waitFor(() =>
       expect(told()).toEqual([
         ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
       ])
     );
+    const undo = await canvas.findByRole('button', { name: 'Undo' });
+    await userEvent.click(undo);
+    await waitFor(() =>
+      expect(told().at(-1)).toEqual([
+        'PATCH',
+        DARK_PATH,
+        { revision: 2, stage: 'open' },
+      ])
+    );
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const UndoCompletion = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await userEvent.click(grip);
+    const move = canvas.getByRole('button', { name: 'Move to Shipped' });
+    await expect(move).not.toHaveAttribute('aria-haspopup');
+    await userEvent.click(move);
+    const undo = await canvas.findByRole('button', { name: 'Undo' });
+    await expect(undo).toBeVisible();
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    await expect(told()).toEqual([
+      ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
+    ]);
   },
 };
 
@@ -1429,6 +1587,84 @@ export const AllTabs = {
     ).toBeVisible();
   },
 };
+
+/**
+ * @param {'Goals' | 'Issues'} tab - The discovery read to fail
+ * @returns {StoryObj<typeof TasksPage>} The retry on All tasks
+ */
+const retryDiscovery = tab => ({
+  beforeEach: open('', { discoveryFailure: tab, full: true }),
+  play: async ({ canvas }) => {
+    const title = await canvas.findByText(`Could not load ${tab}`);
+    const notice = /** @type {HTMLElement} */ (title.closest('[role=alert]'));
+    await expect(canvas.getByRole('tab', { name: tab })).toBeVisible();
+    daemon.discoveryFailure = '';
+    await userEvent.click(
+      within(notice).getByRole('button', { name: 'Try again' })
+    );
+    await waitFor(() => {
+      expect(
+        canvas.queryByText(`Could not load ${tab}`)
+      ).not.toBeInTheDocument();
+      expect(
+        canvas.getByRole('tab', { name: new RegExp(`^${tab}`) }).textContent
+      ).toBe(tab === 'Goals' ? 'Goals1' : 'Issues2');
+    });
+  },
+});
+
+export const RetryGoalsDiscovery = retryDiscovery('Goals');
+export const RetryIssuesDiscovery = retryDiscovery('Issues');
+
+/**
+ * @param {'p_web' | 'p_api'} writable - The project where requests are allowed
+ * @returns {StoryObj<typeof TasksPage>} Creation from a manual board of web
+ */
+const goalFromManualBoard = writable => ({
+  parameters: {
+    rights: {
+      admin: false,
+      actions: ['ask', 'request'],
+      projects: ['p_web', 'p_api'],
+      groups: [
+        { permissions: ['ask'], projects: ['p_web', 'p_api'] },
+        { permissions: ['request'], projects: [writable] },
+      ],
+    },
+  },
+  beforeEach: open('?board=bd_week'),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'This week', selected: true });
+    const add = canvas.getByRole('button', { name: 'Add task' });
+    const menu = canvas.getByRole('button', { name: 'More ways to add tasks' });
+    await userEvent.click(menu);
+    if (writable === 'p_api') {
+      await expect(add).toBeDisabled();
+      await expect(
+        canvas.queryByRole('button', { name: 'Add many' })
+      ).not.toBeInTheDocument();
+      await expect(
+        canvas.queryByRole('button', { name: 'From issues' })
+      ).not.toBeInTheDocument();
+    } else {
+      await expect(add).toBeEnabled();
+      await expect(
+        canvas.getByRole('button', { name: 'Add many' })
+      ).toBeVisible();
+      await expect(
+        canvas.getByRole('button', { name: 'From issues' })
+      ).toBeVisible();
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'New goal' }));
+    const dialog = await canvas.findByRole('dialog', { name: 'New goal' });
+    await expect(
+      within(dialog).getByRole('combobox', { name: 'Project' })
+    ).toHaveValue(writable === 'p_api' ? 'api' : 'web');
+  },
+});
+
+export const GoalFromReadOnlyBoardProject = goalFromManualBoard('p_api');
+export const GoalFromWritableBoardProject = goalFromManualBoard('p_web');
 
 /** @type {StoryObj<typeof TasksPage>} */
 export const ChangeLayout = {

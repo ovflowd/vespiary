@@ -1,6 +1,12 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { connectLive, connection, disconnectLive } from '../../lib/live.mjs';
+import { TunnelContext, useTunnel } from '../../lib/tunnel.mjs';
+import { NodesHeader } from '../../pages/nodes.mjs';
+import { TunnelPage } from '../../pages/tunnel.mjs';
+import { Navigation } from '../navigation.mjs';
 import { RecentConnections } from '../recent-connections.mjs';
 import {
   Connections,
@@ -9,6 +15,7 @@ import {
 } from '../tunnel-summary.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { Markup } from '../../types.d.ts' */
 
 const now = Date.now();
 const empty = {
@@ -231,6 +238,118 @@ export const Healthy = {
         },
       },
     },
+  },
+};
+
+/** Mount all three readers of the signed-in dashboard's tunnel resource.
+ * @returns {Markup} Tunnel status surfaces
+ */
+const TunnelRefreshPreview = () => {
+  const tunnel = useTunnel();
+  return html`<${TunnelContext.Provider} value=${tunnel}>
+    <section aria-label="Nodes preview">
+      <${NodesHeader}
+        admin
+        mode="member"
+        description="Machines in this Vespiary."
+        onAdd=${() => {}}
+      />
+    </section>
+    <${TunnelPage} />
+    <${Navigation} />
+  <//>`;
+};
+
+let tunnelEvents = new EventTarget();
+
+/** @type {StoryObj<typeof TunnelSummary>} */
+export const RecoversAfterFailedRefresh = {
+  render: () => html`<${TunnelRefreshPreview} />`,
+  beforeEach: ({ args }) => {
+    const fetch = globalThis.fetch;
+    const stream = api.stream;
+    const previousConnection = connection.value;
+    tunnelEvents = new EventTarget();
+    const events = Object.assign(tunnelEvents, {
+      readyState: EventSource.OPEN,
+      close: () => {},
+    });
+    let reads = 0;
+    api.stream = () => /** @type {EventSource} */ (events);
+    globalThis.fetch = async (url, options) => {
+      if (!String(url).endsWith('/api/v1/cluster/tunnel')) {
+        return fetch(url, options);
+      }
+      reads += 1;
+      return reads === 2
+        ? Response.json({}, { status: 503 })
+        : Response.json(args.view);
+    };
+    connectLive();
+    events.dispatchEvent(new Event('open'));
+    return () => {
+      disconnectLive();
+      connection.value = previousConnection;
+      api.stream = stream;
+      globalThis.fetch = fetch;
+    };
+  },
+  args: { view: { ...view, connected: 1, satellites: [satellites[0]] } },
+  play: async ({ canvas, step, userEvent: interact }) => {
+    const sidebar = within(canvas.getByRole('navigation', { name: 'Main' }));
+    const cases = [
+      {
+        name: 'Successful snapshot shows 1 connected',
+        nodes: 'Tunnel: listening, 1 connected',
+        sidebarName: /^Tunnel\s*, 1 satellite connected$/,
+        badge: '1',
+        stat: /^Satellites connected\s*1\s*of 1$/,
+      },
+      {
+        name: 'Failed refresh shows degraded with a dash',
+        refresh: () => {
+          tunnelEvents.dispatchEvent(
+            new MessageEvent('node.tunnel', {
+              data: JSON.stringify({ type: 'node.tunnel', data: {} }),
+            })
+          );
+        },
+        nodes: 'Tunnel: degraded',
+        sidebarName: /^Tunnel\s*, needs attention$/,
+        badge: null,
+        stat: /^Satellites connected\s*—$/,
+      },
+      {
+        name: 'Successful retry restores 1 connected',
+        refresh: () =>
+          interact.click(canvas.getByRole('button', { name: 'Try again' })),
+        nodes: 'Tunnel: listening, 1 connected',
+        sidebarName: /^Tunnel\s*, 1 satellite connected$/,
+        badge: '1',
+        stat: /^Satellites connected\s*1\s*of 1$/,
+      },
+    ];
+    for (const { name, refresh, nodes, sidebarName, badge, stat } of cases) {
+      await step(name, async () => {
+        await refresh?.();
+        const icon = await canvas.findByRole('link', { name: nodes });
+        icon.scrollIntoView({ block: 'center' });
+        await interact.hover(icon);
+        const tooltip = await canvas.findByRole('tooltip', { name: nodes });
+        await expect(tooltip).toBeVisible();
+        await interact.unhover(icon);
+        await interact.keyboard('{Escape}');
+        const entry = sidebar.getByRole('link', { name: sidebarName });
+        await expect(entry).toBeVisible();
+        await expect(entry.querySelector('.count')?.textContent ?? null).toBe(
+          badge
+        );
+        await expect(
+          canvas.getByText('Satellites connected').closest('.stat')
+        ).toHaveTextContent(stat);
+      });
+    }
+    await expect(canvas.queryByRole('alert')).toBeNull();
   },
 };
 

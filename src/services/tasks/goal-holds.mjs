@@ -1,6 +1,6 @@
 /** Why Vespiary does not start a task of a goal yet, besides what its jobs say. */
 
-import { sqlList } from '#store/sql.mjs';
+import { readInSteps, sqlList } from '#store/sql.mjs';
 
 import { wordsDigest } from './vouch.mjs';
 
@@ -23,13 +23,11 @@ const NAMED = 2;
 export const neededBy = async ({ store }, tasks) => {
   const ids = [...new Set(tasks.flatMap(task => task.needs))];
 
-  if (ids.length === 0) {
-    return new Map();
-  }
-
-  const rows = await store.all(
-    `SELECT id, title, stage FROM tasks WHERE id IN ${sqlList(ids)}`,
-    ids
+  const rows = await readInSteps(ids, part =>
+    store.all(
+      `SELECT id, title, stage FROM tasks WHERE id IN ${sqlList(part)}`,
+      part
+    )
   );
 
   return new Map(
