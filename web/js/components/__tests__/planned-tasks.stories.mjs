@@ -600,7 +600,9 @@ export const Actions = {
       within(menu).getByRole('button', { name: 'Move down' })
     );
     await waitFor(() =>
-      expect(daemon.sent.map(item => item.body)).toEqual([{ to: 'down' }])
+      expect(daemon.sent.map(item => item.body)).toEqual([
+        { after: TASKS[3]?.id },
+      ])
     );
   },
 };

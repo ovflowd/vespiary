@@ -109,6 +109,34 @@ const totals = page =>
 
 for (const driver of /** @type {StoreDriver[]} */ (DRIVERS)) {
   describe(`task boards (${driver})`, () => {
+    for (const size of [655, 656]) {
+      it(`counts warnings on 50 all-project boards for ${size} readable projects`, async () => {
+        await using t = await createTestServices({ driver });
+        const ids = await projects(t, 2);
+        await fill(t, ids, [1, 14]);
+        const board = await t.services.tasks.addBoard({ name: 'All' }, viewer);
+        const first = /** @type {string} */ (ids[0]);
+        const scope = [
+          first,
+          ...Array.from({ length: size - 1 }, (_, index) => `extra-${index}`),
+        ];
+        const boards = [
+          ...Array.from({ length: 50 }, (_, index) => ({
+            ...board,
+            id: `bd_${index}`,
+          })),
+          { ...board, filter: { q: 'unmatched' } },
+        ];
+
+        const counts = await t.services.tasks.boardWarnings(
+          { ...viewer, scope },
+          boards
+        );
+
+        assert.deepEqual(counts, [...Array(50).fill(1), 0]);
+      });
+    }
+
     it('answers one page per column of 10,000 tasks', async () => {
       await using t = await createTestServices({ driver });
       const ids = await projects(t, 10);

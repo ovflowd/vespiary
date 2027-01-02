@@ -23,7 +23,7 @@ export const TASK_GOAL_OPERATIONS = [
     id: 'listTaskGoals',
     tag: 'Tasks',
     summary: 'List the goals',
-    description: `A page of the goals that are not done, running ones first, or with \`state=done\` those done. Each has its \`stage\`: \`draft\` until somebody starts it, \`open\` while Vespiary works through it, \`paused\` or \`done\`, and a \`reason\` when it is paused or nothing of it starts. \`total\` counts its tasks without those left out, then \`done\`, \`running\`, \`needsYou\` and \`leftOut\`. \`grouped\` counts the tasks of all goals by stage, and \`finished\` the goals done. An orchestrator gets no titles, texts or reasons.`,
+    description: `A page of the goals that are not done, running ones first, or with \`state=done\` those done. Each has its \`stage\`: \`draft\` until somebody starts it, \`open\` while Vespiary works through it, \`paused\` or \`done\`, and a \`reason\` when it is paused or nothing of it starts. \`total\` counts its tasks without those left out, then \`done\`, \`running\`, \`needsYou\` and \`leftOut\`. The page’s \`needsYou\` counts open tasks needing attention across all matching goals. \`grouped\` counts the tasks of all goals by stage, and \`finished\` the goals done. An orchestrator gets no titles, texts or reasons.`,
     roles: READ,
     projects: 'scoped',
     query: goalsQuery,

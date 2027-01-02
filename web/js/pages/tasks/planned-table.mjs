@@ -2,7 +2,7 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
 import { html } from '../../lib/html.mjs';
-import { TaskActions } from './planned-actions.mjs';
+import { TaskActions, neighbours } from './planned-actions.mjs';
 import { STATES } from './states.mjs';
 import { TaskMeta } from './task-meta.mjs';
 
@@ -11,9 +11,9 @@ import { TaskMeta } from './task-meta.mjs';
 /**
  * One task.
  *
- * @param {{ task: any, project: any, ordered: boolean | 'top', onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * @param {{ task: any, project: any, ordered: boolean, beside?: ReturnType<typeof neighbours>, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, whether
- * the list is in project order (`top` where a step up or down would not show),
+ * the list is in project order, its displayed neighbours,
  * how to open it and its jobs, how to read the
  * list again, and how to take it off a board filled by hand
  * @returns {Markup} The table row
@@ -22,6 +22,7 @@ const PlannedRow = ({
   task,
   project,
   ordered,
+  beside,
   onOpen,
   onJobs,
   reload,
@@ -48,6 +49,7 @@ const PlannedRow = ({
           task=${task}
           project=${project}
           ordered=${ordered}
+          beside=${beside}
           onEdit=${onOpen}
           onJobs=${onJobs}
           reload=${reload}
@@ -91,7 +93,8 @@ export const PlannedTable = ({
           key=${task.id}
           task=${task}
           project=${projects.find(item => item.id === task.projectId)}
-          ordered=${ordered}
+          ordered=${Boolean(ordered)}
+          beside=${ordered === true ? neighbours(data.tasks, task) : undefined}
           onOpen=${() => onOpen(task)}
           onJobs=${() => onJobs(task)}
           reload=${reload}
