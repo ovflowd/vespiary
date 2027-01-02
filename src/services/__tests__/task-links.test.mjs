@@ -351,6 +351,9 @@ for (const driver of DRIVERS) {
 
       const added = await tasks.addIssue(input, bea);
       const page = await tasks.openIssues({ project: project.id });
+      const detail = await tasks.view(added.id);
+      assert.ok(detail.issueLink);
+      assert.deepEqual(page.issues[0].issueLink, detail.issueLink);
 
       assert.deepEqual(
         [added.title, added.body, added.fromIssue, added.issue?.key],
@@ -388,6 +391,12 @@ for (const driver of DRIVERS) {
       );
       const job = await jobs.get(String(jobId));
       const context = await issues.context(job, project);
+      const page = await issues.tasks({ scope: null });
+      const linked = await tasks.withTaskIds(page.tasks);
+      assert.equal(
+        linked[0].issueLink?.url,
+        'https://github.com/acme/demo/issues/12'
+      );
       const rerun = await queued(t, project, {
         metadata: { rerunOf: job.id },
       });

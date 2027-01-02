@@ -1,3 +1,4 @@
+import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { safeHref } from '../../components/markdown/urls.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { html } from '../../lib/html.mjs';
@@ -8,13 +9,26 @@ import { me } from './task-rights.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * @param {{ issue: { key: string, url: string } }} props - The issue of a task
- * @returns {Markup} A link to it on the Git host
+ * @param {{ task: any }} props - A task or an issue from the picker
+ * @returns {Markup} Its verified issue link, or just the number on older servers
  */
-export const IssueLink = ({ issue: { key, url } }) =>
-  html`<a href=${safeHref(url)} target="_blank" rel="noopener noreferrer"
-    >Issue #${key}</a
+export const IssueLink = ({ task }) => {
+  const link = task?.issueLink;
+  const address = link && safeHref(link.url);
+  if (!address) {
+    const key = task?.issue?.key ?? task?.linked?.key ?? task?.key;
+    return key ? `#${key}` : null;
+  }
+
+  return html`<a
+    class="task-issue-link small"
+    href=${address}
+    target="_blank"
+    rel="noopener noreferrer"
+    aria-label=${`Open issue #${link.key} of ${link.project} on ${link.label} (new tab)`}
+    ><${IntegrationIcon} kind=${link.mark} size="small" />#${link.key}</a
   >`;
+};
 
 /**
  * What a task says under its title: why it waits, who does it, its issue and
@@ -24,10 +38,8 @@ export const IssueLink = ({ issue: { key, url } }) =>
  * its jobs
  * @returns {Markup} The line
  */
-export const TaskMeta = ({
-  task: { title, reason, personId, issue, workId, fromIssue, goalName },
-  onJobs,
-}) => {
+export const TaskMeta = ({ task, onJobs }) => {
+  const { title, reason, personId, workId, fromIssue, goalName } = task;
   const people = usePeople(Boolean(personId));
   const who =
     personId === me() ? 'You' : (people?.get(personId)?.name ?? 'A person');
@@ -37,7 +49,7 @@ export const TaskMeta = ({
     ${fromIssue && html`<${Badge}>From issue<//>`}
     ${reason && html`<span>${reason}</span>`}
     ${personId && html`<span>${who} ${who === 'You' ? 'do' : 'does'} it</span>`}
-    ${issue && html`<${IssueLink} issue=${issue} />`}
+    <${IssueLink} task=${task} />
     ${
       workId &&
       html`<a href=${href(jobPath(workId))}>Open job</a>

@@ -100,6 +100,9 @@ const resourcePath = (kind, group, { repo, organization }) => {
 
 /**
  * @typedef {object} Adapter
+ * @property {string} label - Name shown beside issue numbers
+ * @property {string} mark - Simple Icons slug
+ * @property {string} issuePath - Web path below a repository
  * @property {string} apiPath - API prefix
  * @property {string} discovery - Public server endpoint
  * @property {string} repositories - Account repository listing
@@ -113,6 +116,9 @@ const resourcePath = (kind, group, { repo, organization }) => {
 
 export const adapters = /** @satisfies {Record<HostKind, Adapter>} */ ({
   github: {
+    label: 'GitHub',
+    mark: 'github',
+    issuePath: 'issues',
     apiPath: '/api/v3',
     discovery: '/meta',
     repositories: '/user/repos',
@@ -124,6 +130,9 @@ export const adapters = /** @satisfies {Record<HostKind, Adapter>} */ ({
     device: { code: '/login/device/code', token: '/login/oauth/access_token' },
   },
   gitlab: {
+    label: 'GitLab',
+    mark: 'gitlab',
+    issuePath: '-/issues',
     apiPath: '/api/v4',
     discovery: '/version',
     repositories: '/projects?membership=true',
@@ -135,6 +144,9 @@ export const adapters = /** @satisfies {Record<HostKind, Adapter>} */ ({
     device: { code: '/oauth/authorize_device', token: '/oauth/token' },
   },
   gitea: {
+    label: 'Gitea',
+    mark: 'gitea',
+    issuePath: 'issues',
     apiPath: '/api/v1',
     discovery: '/version',
     repositories: '/user/repos',
@@ -146,6 +158,15 @@ export const adapters = /** @satisfies {Record<HostKind, Adapter>} */ ({
     device: null,
   },
 });
+
+/**
+ * @param {HostKind} kind - Account provider
+ * @param {string} repository - Checked repository web address, including the installation prefix
+ * @param {string} key - Validated issue number
+ * @returns {string} The same address for published and imported issues
+ */
+export const issueUrl = (kind, repository, key) =>
+  `${repository}/${adapters[kind].issuePath}/${key}`;
 
 /**
  * Normalize a host installation URL and derive its API origin.

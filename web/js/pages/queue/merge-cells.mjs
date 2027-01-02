@@ -197,14 +197,24 @@ const isBlocked = e =>
   e.state === 'needs decision' ||
   (e.state === 'waiting' && e.status?.startsWith('Blocked'));
 
+/** @param {any} e - Queue entry
+ * @param {{id:string,text:string}|undefined} front - Lane status
+ * @param {Map<string,any>} byId - Lane entries
+ * @returns {string} Progress or the reason this entry waits */
+function rowReason(e, front, byId) {
+  return e.state === 'checking' && front && front.id === e.id && !e.work
+    ? front.text
+    : statusReason(e, byId);
+}
+
 /**
  * @param {RowProps & {active:boolean}} props - Entry and whether it runs now
  * @returns {Markup} The merge state cell with its badge and details
  */
-export function statusCell({ e, active, byId, known }) {
+export function statusCell({ e, active, byId, known, lane }) {
   const visible = queued(e) ? 'waiting' : e.state;
   const status = isBlocked(e) ? 'blocked' : visible;
-  const reason = statusReason(e, byId);
+  const reason = rowReason(e, lane.front, byId);
   const link = reasonLink(e);
   const tries = triesText(e, Date.now());
   const approvals = approvalCount(e);

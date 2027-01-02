@@ -28,7 +28,7 @@ const PROJECTS = [
   {
     id: 'p_api',
     name: 'api',
-    source: 'https://github.com/acme/api.git',
+    source: 'https://git.example/acme/api.git',
     sourceKind: 'git',
   },
 ];
@@ -104,9 +104,19 @@ const task = (title, columnId, fields = {}) => ({
 
 const underWay = { startable: false, jobId: 'j_1', workId: 'j_1' };
 
+const apiIssue = {
+  key: '58',
+  url: 'https://git.example/acme/api/issues/58',
+  path: 'acme/api',
+};
+
 const TASKS = [
   task('Add a dark mode to the settings page', 'bc_later'),
-  task('Write the migration guide', 'bc_later', { projectId: 'p_api' }),
+  task('Write the migration guide', 'bc_later', {
+    projectId: 'p_api',
+    issue: apiIssue,
+    issueLink: { ...apiIssue, project: 'api', label: 'Gitea', mark: 'gitea' },
+  }),
   task('Show the total of an order before it is paid', 'bc_doing', {
     ...underWay,
     state: 'running',
@@ -520,6 +530,24 @@ export const NoBoard = {
       canvas.findByRole('button', { name: 'New board' })
     ).resolves.toBeVisible();
     await expect(canvas.getAllByRole('tab')).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const LinkedIssue = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: 'Open issue #58 of api on Gitea (new tab)',
+    });
+    await expect(link).toHaveAttribute('href', apiIssue.url);
+    await expect(link.querySelector('svg.brand-icon')).toBeVisible();
+    await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      innerWidth <= 768 ? 32 : 24
+    );
+    await expect(
+      canvas.getAllByRole('link', { name: /Open issue/ })
+    ).toHaveLength(1);
   },
 };
 
@@ -1720,6 +1748,94 @@ export const LongColumn = {
 };
 
 const tableBoards = [{ ...WITH_SOMEDAY[0], layout: 'table' }];
+
+/**
+ * @param {boolean} mixed - Whether the queued group also holds done tasks
+ * @returns {StoryObj<typeof TasksPage>} A saved table that separates queued
+ * work from running work
+ */
+const queueRow = mixed => {
+  const name = mixed ? 'Queued or Done' : 'Queued';
+
+  return {
+    beforeEach: moving({
+      boards: [
+        board('bd_release', 'Release 2.0', {
+          layout: 'table',
+          columns: [
+            COLUMNS[0],
+            ...(mixed
+              ? []
+              : [{ id: 'bc_running', name: 'Running', states: ['running'] }]),
+            {
+              id: 'bc_doing',
+              name,
+              states: mixed ? ['queued', 'done'] : ['queued'],
+            },
+          ],
+        }),
+      ],
+      tasks: [TASKS[0]],
+    }),
+    play: async ({ canvas }) => {
+      const grip = await handle(canvas);
+      if (!mixed) {
+        await expect(drag(grip, canvas.getByText('Running'))).toBe(false);
+      }
+      grip.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      const preview = await canvas.findByRole('dialog', {
+        name: 'Start this task?',
+      });
+      await userEvent.click(
+        within(preview).getByRole('button', { name: 'Cancel' })
+      );
+
+      await userEvent.click(grip);
+      const menu = canvas.getByRole('group', { name: `Move ${DARK}` });
+      if (mixed) {
+        await userEvent.click(
+          within(menu).getByRole('button', {
+            name: `Mark as done (move to ${name})`,
+          })
+        );
+        const done = await canvas.findByRole('dialog', {
+          name: 'Mark as done?',
+        });
+        await userEvent.click(
+          within(done).getByRole('button', { name: 'Cancel' })
+        );
+        await userEvent.click(grip);
+      } else {
+        await expect(
+          within(menu).queryByRole('button', { name: 'Move to Running' })
+        ).not.toBeInTheDocument();
+      }
+      await userEvent.click(
+        within(menu).getByRole('button', { name: `Start (queue in ${name})` })
+      );
+      const approve = await canvas.findByRole('dialog', {
+        name: 'Start this task?',
+      });
+      await userEvent.click(
+        within(approve).getByRole('button', { name: 'Start' })
+      );
+      const group = canvas
+        .getByText(name, { selector: 'summary' })
+        .closest('details');
+      await waitFor(() => expect(group).toHaveTextContent(DARK));
+      await expect(told()).toEqual([
+        ['POST', `${DARK_PATH}/start`, { revision: 1 }],
+      ]);
+    },
+  };
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QueueRowWithSeparateRunning = queueRow(false);
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QueueRowWithQueuedAndDone = queueRow(true);
 
 /** @type {StoryObj<typeof TasksPage>} */
 export const DragRows = {

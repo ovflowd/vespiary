@@ -74,17 +74,16 @@ const downText = pool => {
 };
 
 /**
- * Raises each problem its kind names for a pool once (GitHub: cannot
- * register, offline, version, cleanup, disk, visibility), and says once
- * when it is gone.
+ * Raises each problem once and reports recovery. A persistent cleanup
+ * fault gets reminders while the pool should run.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
- * @param {{ raised: Record<string, number>, now: number }} state - The
+ * @param {{ raised: Record<string, number>, now: number, repeat: number }} state - The
  * alerts raised so far (changed in place) and the time
  * @returns {Promise<boolean>} Whether any alert was raised or cleared
  */
-const watchProblems = async (ctx, pool, { raised, now }) => {
+const watchProblems = async (ctx, pool, { raised, now, repeat }) => {
   const known = findKind(pool.kind)?.problems;
 
   if (!known) {
@@ -101,7 +100,12 @@ const watchProblems = async (ctx, pool, { raised, now }) => {
     const key = `${pool.id}:${problem}`;
     const active = pool.desired !== 'stopped' && problems.has(problem);
 
-    if (active && raised[key] === undefined) {
+    const overdue =
+      problem === 'cleanup' &&
+      pool.desired === 'running' &&
+      now - raised[key] >= repeat;
+
+    if (active && (raised[key] === undefined || overdue)) {
       await raise(ctx, pool, {
         level: 'warn',
         kind: `${known.alert}.${problem}`,
@@ -224,7 +228,7 @@ export const watchRunners = async ctx => {
   }
 
   for (const pool of pools) {
-    const flipped = await watchProblems(ctx, pool, { raised, now });
+    const flipped = await watchProblems(ctx, pool, { raised, now, repeat });
 
     changed = changed || flipped;
   }

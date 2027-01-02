@@ -20,6 +20,7 @@ import {
 import { listDocuments } from './markdown-list-edits.mjs';
 import { protectIgnored } from './merge-work.mjs';
 import { resetter } from './own-branch.mjs';
+import { checkBudget, MAX_HUNKS } from './repair-budget.mjs';
 import { compare } from './replay-compare.mjs';
 import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
 import { sharedVersion } from './shared-version.mjs';
@@ -66,9 +67,7 @@ const conflicts = async session => {
     await run(['update-index', `--chmod=${flag}`, '--', path]);
     await run(['restore', '--worktree', '--', path]);
   }
-  if (JSON.stringify(report).length > 60000 || report.hunks.length > 64) {
-    throw conflict('Conflict exceeds repair budget');
-  }
+  checkBudget(report);
 };
 
 /** @param {Session} session - Executor checkout
@@ -189,7 +188,7 @@ export async function replay(context, input, options) {
   );
   const answers = z
     .array(z.string().max(16000))
-    .max(64)
+    .max(MAX_HUNKS)
     .default([])
     .parse(m.answers);
   const session = {

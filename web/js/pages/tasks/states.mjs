@@ -14,14 +14,8 @@ export const STATES = /** @type {Record<string, [string, Tone]>} */ ({
   'left-out': ['Left out', 'neutral'],
 });
 
-/**
- * The states a start leads to by itself: a column holding one is where a card
- * can be moved to start it.
- */
-export const STARTED_STATES = ['queued', 'running'];
-
 /** The states of a task whose work is under way. */
-export const WORK_STATES = [...STARTED_STATES, 'review', 'landing'];
+export const WORK_STATES = ['queued', 'running', 'review', 'landing'];
 
 /** The columns of the board, by the states of their tasks. */
 export const BOARD = [

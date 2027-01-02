@@ -9,7 +9,7 @@ import { git } from '#executor/git.mjs';
  * move to another function or become part of a comment.
  * @param {GitOptions} options - Repository with all three commits
  * @param {{base:string,head:string,tip:string}} range - Reviewed range and target
- * @returns {Promise<Coverage|undefined>} Unknown for an oversized change */
+ * @returns {Promise<(Coverage & {paths:string[]})|undefined>} Unknown for an oversized change */
 export async function coverage(options, { base, head, tip }) {
   const diff = [
     '--literal-pathspecs',
@@ -24,7 +24,7 @@ export async function coverage(options, { base, head, tip }) {
     return undefined;
   }
   if (!paths.length) {
-    return { files: 0, contained: 0 };
+    return { paths, files: 0, contained: 0 };
   }
   const later = await git([...diff, head, tip, '--', ...paths], options);
   const changed = new Set(later.split('\0').filter(Boolean));
@@ -34,7 +34,7 @@ export async function coverage(options, { base, head, tip }) {
       !changed.has(path) &&
       ![...changed].some(name => name.startsWith(`${path}/`))
   ).length;
-  return { files: paths.length, contained };
+  return { paths, files: paths.length, contained };
 }
 
 /** How often to compare work with the same target when Git gives no answer. */

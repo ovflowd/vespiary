@@ -113,6 +113,7 @@ export function MergeHead(props) {
         >${paused ? 'Paused' : status}<//
       >
     </div>
+    ${!approvals && frontOf(lane)}
     ${
       grant
         ? html`<${GrantControls}
@@ -173,5 +174,18 @@ function rules(lane, grant) {
     >
     ${!lane.checks.length && lane.requiredChecks?.length > 0 && html`<${Badge} plain detail=${lane.requiredChecks.join(', ')}>${plural(lane.requiredChecks.length, 'GitHub check')}<//>`}
     ${lane.automatic === false && html`<${Badge} plain detail="Reviewed work does not join this queue by itself.">Work added by hand<//>`}
+  </div>`;
+}
+
+/** @param {any} lane - Current queue
+ * @returns {Markup} Work holding this branch */
+function frontOf(lane) {
+  if (!lane.front) {
+    return null;
+  }
+  const { id, text } = lane.front;
+  const entry = lane.entries.find((/** @type {any} */ e) => e.id === id);
+  return html`<div class="small">
+    <strong>First in line</strong> · ${entry?.title ?? id} · ${text}
   </div>`;
 }

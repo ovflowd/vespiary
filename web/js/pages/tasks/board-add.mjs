@@ -10,6 +10,7 @@ import { html } from '../../lib/html.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { IssuePicker, addIssueTask } from './issue-dialog.mjs';
 import { Picker } from './picker.mjs';
+import { IssueLink } from './task-meta.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -91,6 +92,7 @@ const OpenTasks = ({ board, projects }) => {
     empty="No open tasks to add"
     row=${(/** @type {any} */ task) =>
       html`<li key=${task.id}>
+        <${IssueLink} task=${task} />
         <span class="truncate">${task.title}</span>
         <span class="muted small">
           ${projects.find(item => item.id === task.projectId)?.name}

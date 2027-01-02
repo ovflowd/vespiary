@@ -45,17 +45,42 @@ const unblocked = (lane, e) =>
 const shareable = e =>
   !e.solo && !e.repair && !e.gate && !e.stackedOn && !e.leader;
 
+/** Keep queue order unless a known overlap can be avoided at the same priority.
+ * @param {Entry[]} candidates - Followers in queue order
+ * @param {(e:Entry)=>boolean} eligible - Can follow now
+ * @param {Entry[]} units - Entries already in the train or batch
+ * @returns {Entry|undefined} Next follower */
+export function follower(candidates, eligible, units) {
+  const first = candidates.find(eligible);
+  if (!first?.pathKeys?.length || first.attempt || !units.length) {
+    return first;
+  }
+  const touched = new Set(units.flatMap(item => item.pathKeys ?? []));
+  return (
+    candidates.find(
+      item =>
+        item.priority === first.priority &&
+        item.pathKeys?.length &&
+        eligible(item) &&
+        !item.pathKeys.some(key => touched.has(key))
+    ) ?? first
+  );
+}
+
 /** @param {Lane} lane - Current queue
  * @param {(e:Entry)=>boolean} [accept] - Further conditions
+ * @param {Entry[]} [units] - Members so far
  * @returns {Entry|undefined} Work that can join a batch */
-export const candidateFor = (lane, accept = () => true) =>
-  lane.entries.find(
+export const candidateFor = (lane, accept = () => true, units = []) =>
+  follower(
+    lane.entries,
     e =>
       e.state === 'waiting' &&
       shareable(e) &&
       !e.unverified &&
       unblocked(lane, e) &&
-      accept(e)
+      accept(e),
+    units
   );
 
 /** @param {Lane} lane - Current queue

@@ -268,13 +268,17 @@ You can move a table row just like a card. Each table group corresponds to a boa
   and choose any available move.
 
 A group that holds no status keeps the task where you put it. Moving to a group that holds queued
-or running asks **Start this task?** and [starts the job](#starting-a-task) if you agree. Vespiary
-never starts a task assigned to a person. Groups holding only in review, landing, needs you or
-left out accept no moves.
+asks **Start this task?** and [queues the job](#starting-a-task) if you agree. When an executor
+starts the job, the task follows its new status. Vespiary never starts a task assigned to a person.
+Groups holding only running, in review, landing, needs you or left out accept no moves.
 
-Moving a row to **Done** asks **Mark as done?**. Moving a board card there marks it done immediately
-unless other tasks could start. Choose **Undo** if you can reopen tasks. Each move requires the
-usual [permission](#who-may-do-what). Reordering requires **Project order** under **Sort**.
+For a group holding both queued and done, the move menu names each available action. Dragging
+or pressing a sideways arrow offers Start when you can start the task and otherwise offers
+Mark as done when you can finish it. Marking a task done asks for confirmation in a table or
+in a group holding both queued and done. Moving a board card to a group holding done without
+queued also asks when other tasks could start. Choose **Undo** if you can reopen tasks.
+Each move requires the usual [permission](#who-may-do-what). Reordering requires **Project order**
+under **Sort**.
 
 A card put in a column of a board of your own stays there for as long as no column holds its state,
 and returns there when its task goes back to **To do**. Other boards are not affected. Moving a card

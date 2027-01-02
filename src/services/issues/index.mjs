@@ -8,6 +8,7 @@ import { drainOutcomes, stageOutcome } from './lifecycle.mjs';
 import { open } from './open.mjs';
 import { context, itemWriters, linkedWriters } from './quoting.mjs';
 import { closingRefs, parseRef, urlItem } from './references.mjs';
+import { taskLinks } from './task-links.mjs';
 import { tasks } from './tasks.mjs';
 import { appliesTo, policyOf, write, writeOutcome } from './writes.mjs';
 
@@ -415,7 +416,7 @@ const hasDeliveries = (policy, when) =>
  * @returns {BoundOperations<{ visibleLinks: typeof visibleLinks, visibleJob:
  * typeof visibleJob, lookup: typeof lookup, search: typeof search, open:
  * typeof open, resolve:
- * typeof resolve, add: typeof add, tasks: typeof tasks, context: typeof
+ * typeof resolve, taskLinks: typeof taskLinks, add: typeof add, tasks: typeof tasks, context: typeof
  * context, linkedWriters: typeof linkedWriters, itemWriters: typeof
  * itemWriters, write: typeof write, discover: typeof discover, completed: typeof
  * completed, stageOutcome: typeof stageOutcome, drain: (services: IssueDeps) =>
@@ -432,6 +433,7 @@ export const createIssuesService = deps =>
     resolve,
     add,
     tasks,
+    taskLinks,
     context,
     linkedWriters,
     itemWriters,

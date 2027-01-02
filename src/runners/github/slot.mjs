@@ -18,6 +18,7 @@ import { mintJit, registrationToken } from './registrar.mjs';
 /**
  * @import {
  *   CiStart,
+ *   CleanupRecord,
  *   GithubOptions,
  *   GithubScope,
  *   GithubSlotStatus,
@@ -111,7 +112,6 @@ const cancelJob = (next, why) => {
 
 /**
  * Takes a slot out of service when its cleanup failed or never reported.
- * It does not come back by itself: an admin runs `runners restart`.
  *
  * @param {GithubPass} pass - The pass
  * @param {number} n - The slot
@@ -126,6 +126,83 @@ const checkCleanup = async (pass, n, next) => {
     next.outOfService = 'the cleanup after the job did not report back';
   } else if (!cleanup.ok) {
     next.outOfService = `cleanup failed (${cleanup.detail || 'unknown'})`;
+  } else {
+    return;
+  }
+
+  next.cleanupAfter = Math.max(pass.now, cleanup?.at ?? 0);
+  next.cleanupRetryAt = pass.now + backoff(1);
+};
+
+/**
+ * @param {CleanupRecord | null} record - Root's last report
+ * @param {number | undefined} after - Last known fault
+ * @param {number} now - This pass
+ * @returns {boolean} Whether cleanup succeeded since the fault
+ */
+const cleanedSince = (record, after, now) =>
+  record !== null &&
+  record.ok &&
+  after !== undefined &&
+  record.at > after &&
+  record.at <= now;
+
+/**
+ * Only root's newer success can release a quarantined slot. Older daemons
+ * stored no timestamp, so those slots must go through a new cleanup.
+ *
+ * @param {GithubPass} pass - The pass
+ * @param {{ slot: RunnerSlot, next: GithubSlotStatus, unit: UnitState,
+ * effective: string, usable: boolean }} target - The slot and its desired state
+ * @returns {Promise<void>}
+ */
+export const retryCleanup = async (pass, target) => {
+  const {
+    slot: { n },
+    next,
+    unit,
+    effective,
+    usable,
+  } = target;
+
+  if (
+    !['inactive', 'failed'].includes(unit.activeState) ||
+    unit.mainPid !== 0
+  ) {
+    return;
+  }
+
+  const record = await pass.host.cleanup(n);
+
+  if (cleanedSince(record, next.cleanupAfter, pass.now)) {
+    next.outOfService = null;
+    next.cleanupAttempts = 0;
+    next.cleanupRetryAt = null;
+    delete next.cleanupAfter;
+    return;
+  }
+
+  if (
+    !usable ||
+    effective !== 'running' ||
+    (next.cleanupRetryAt ?? 0) > pass.now
+  ) {
+    return;
+  }
+
+  // Root records whole seconds. A legacy fault has no timestamp to
+  // compare against, so exclude any record already present on this pass.
+  next.cleanupAfter ??= Math.max(record?.at ?? 0, pass.now - 1000);
+  next.cleanupAttempts = (next.cleanupAttempts ?? 0) + 1;
+  next.cleanupRetryAt = pass.now + backoff(next.cleanupAttempts + 1);
+
+  try {
+    await pass.host.start(n, { cleanupOnly: true });
+  } catch (error) {
+    pass.log.warn(
+      { err: scrubError(error), slot: n },
+      'retrying GitHub slot cleanup failed'
+    );
   }
 };
 

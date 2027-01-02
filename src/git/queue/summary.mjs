@@ -101,6 +101,7 @@ export function summary(lane, now) {
     const visible = { ...e };
     delete visible.accepted;
     delete visible.plain;
+    delete visible.pathKeys;
     if (visible.repair) {
       visible.repair = { ...visible.repair };
       delete visible.repair.pairs;

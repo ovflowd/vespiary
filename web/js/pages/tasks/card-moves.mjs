@@ -10,7 +10,6 @@ import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { updateStage } from './planned-actions.mjs';
 import { startShown } from './start.mjs';
-import { STARTED_STATES } from './states.mjs';
 import { taskRights } from './task-rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -30,21 +29,15 @@ const unstarted = ({ stage, state }) => stage === 'open' && state === 'todo';
  * @param {Column} column - Where a card is moved to
  * @param {{ place: boolean, finish: boolean, start: boolean }} can - What the
  * viewer may do with it
- * @returns {Kind | false} What moving it there does, false for nothing
+ * @returns {Kind[]} What can put the task there, in drag and arrow priority
  */
-const kindOf = (column, can) => {
-  const states = column.states;
-
-  if (states.includes('done')) {
-    return can.finish && 'done';
-  }
-
-  if (states.some(state => STARTED_STATES.includes(state))) {
-    return can.start && 'start';
-  }
-
-  return states.length === 0 && can.place && 'place';
-};
+const kindsOf = ({ states }, can) =>
+  /** @type {const} */ ([
+    // Starting queues the task, where it may wait for an executor.
+    can.start && states.includes('queued') && 'start',
+    can.finish && states.includes('done') && 'done',
+    can.place && states.length === 0 && 'place',
+  ]).filter(kind => kind !== false);
 
 /**
  * @param {any} task - A card nobody started
@@ -204,7 +197,8 @@ const onArrow = (event, held, { columns, moving, boardId, reload }) => {
   const side = moving
     .targets(held)
     .filter(item => (order.indexOf(item.column.id) - at) * sideways > 0);
-  const target = sideways > 0 ? side[0] : side.at(-1);
+  const nearest = sideways > 0 ? side[0] : side.at(-1);
+  const target = side.find(item => item.column === nearest?.column);
 
   if (target) {
     void moving.run(
@@ -219,18 +213,23 @@ const onArrow = (event, held, { columns, moving, boardId, reload }) => {
 const ICONS = { done: 'check', start: 'play', place: 'transfer' };
 
 /**
- * @param {{ words: string, icon: string, opensDialog?: boolean, onClick: () => unknown }}
- * props - What the entry says, its icon, whether it asks first, and the move
- * @returns {Markup} The menu entry
+ * @param {Target} target - A permitted move
+ * @returns {string} What it does, including where the job is first queued
  */
-const Entry = ({ words, icon, opensDialog, onClick }) =>
-  html`<${RowAction}
-    label=${words}
-    title=${words}
-    icon=${icon}
-    opensDialog=${opensDialog}
-    onClick=${onClick}
-  />`;
+const moveWords = ({ column: { name, states }, kind }) => {
+  if (
+    kind === 'start' &&
+    (!states.includes('running') || states.includes('done'))
+  ) {
+    return `Start (queue in ${name})`;
+  }
+
+  if (kind === 'done' && states.includes('queued')) {
+    return `Mark as done (move to ${name})`;
+  }
+
+  return `Move to ${name}`;
+};
 
 /**
  * @param {Held} held - The card
@@ -244,23 +243,27 @@ const menuEntries = (held, { moving, boardId, reload }) => {
    * @param {Target} target - A column the card can go to
    * @returns {Markup} Its entry
    */
-  const toColumn = target =>
-    html`<${Entry}
-      key=${target.column.id}
-      words=${`Move to ${target.column.name}`}
+  const toColumn = target => {
+    const words = moveWords(target);
+    return html`<${RowAction}
+      key=${`${target.column.id}:${target.kind}`}
+      label=${words}
+      title=${words}
       icon=${ICONS[target.kind]}
       opensDialog=${target.kind === 'start' || target.confirmDone}
       onClick=${() => moving.run(task, () => carryOut(task, target, boardId, reload), reload)}
     />`;
+  };
   const steps = /** @type {const} */ ([
     ['Move up', 'up', besideNext(held, -1)],
     ['Move down', 'down', besideNext(held, 1)],
   ]).flatMap(([words, icon, beside]) =>
     beside
       ? [
-          html`<${Entry}
+          html`<${RowAction}
             key=${words}
-            words=${words}
+            label=${words}
+            title=${words}
             icon=${icon}
             onClick=${() => moving.run(task, () => reorder(task, beside), reload)}
           />`,
@@ -454,20 +457,17 @@ const movingOf = ({ columns, projects, table, place }, busy) => ({
       start: rights.start && task.startable && !task.personId,
     };
 
-    return columns.flatMap(column => {
-      const kind = column.id === from ? false : kindOf(column, can);
-
-      return kind
-        ? [
-            {
-              column,
-              kind,
-              steer: rights.steer,
-              confirmDone: table && kind === 'done',
-            },
-          ]
-        : [];
-    });
+    return columns
+      .filter(column => column.id !== from)
+      .flatMap(column =>
+        kindsOf(column, can).map(kind => ({
+          column,
+          kind,
+          steer: rights.steer,
+          confirmDone:
+            kind === 'done' && (table || column.states.includes('queued')),
+        }))
+      );
   },
   /**
    * @param {any} task - The card to move
