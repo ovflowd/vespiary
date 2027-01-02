@@ -5,12 +5,19 @@ import { authState } from '../../lib/session.mjs';
 export const me = () => authState.value?.user?.person?.id ?? null;
 
 /**
+ * @param {any} project - The task's project
+ * @returns {boolean} Whether the project allows issue writes
+ */
+const issueWrites = project =>
+  project?.sourceKind === 'git' && project.providerOverrides?.issues?.writes;
+
+/**
  * What the signed-in caller may do with a task, as the server decides it.
  *
  * @param {any} task - A task of GET /tasks/planned
  * @param {any} [project] - Its project
- * @returns {{ edit: boolean, steer: boolean, start: boolean, finish: boolean }}
- * Whether they may change it, order and close it, start it, and mark it done
+ * @returns {{ edit: boolean, steer: boolean, start: boolean, publish: boolean, finish: boolean }}
+ * Whether they may change it, order and close it, start it, publish an issue or mark it done
  */
 export const taskRights = (task, project) => {
   const person = me();
@@ -27,6 +34,7 @@ export const taskRights = (task, project) => {
   return {
     edit: steer || own,
     steer,
+    publish: Boolean(steer && person && !task.issue && issueWrites(project)),
     start: steer && may('queue', project),
     finish: steer || (request && person !== null && task.personId === person),
   };

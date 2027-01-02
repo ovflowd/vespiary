@@ -146,6 +146,7 @@ const VIEW_KEY = 'vespiary.tasks.view.person_story';
 /** What the daemon has, and what it was told. */
 const daemon = {
   tasks: TASKS,
+  writes: false,
   sent: /** @type {{ method: string, path: string, body: any }[]} */ ([]),
   /** The answer to a Start, or nothing for a success. */
   refusal: '',
@@ -192,11 +193,40 @@ const refusedStart = () => {
 };
 
 /**
+ * @param {string} method - The request
+ * @returns {Response} The preview or the task with its new issue
+ */
+const taskIssue = method => {
+  if (method === 'POST') {
+    const linked = { ...TASKS[1], issue: ISSUES[1] };
+    daemon.tasks = daemon.tasks.map(item =>
+      item.id === linked.id ? linked : item
+    );
+
+    return Response.json({ task: linked });
+  }
+
+  return Response.json({
+    preview: {
+      title: TASKS[1].title,
+      body: 'Before checkout.\n\n<!-- vespiary-task:tk_example -->',
+      repository: 'https://github.com/acme/web',
+      visibility: 'public',
+      digest: 'a'.repeat(64),
+    },
+  });
+};
+
+/**
  * @param {URL} url - The request
  * @param {string} method - Its method
  * @returns {Response} The answer about tasks
  */
 const answer = (url, method) => {
+  if (url.pathname.endsWith('/issue')) {
+    return taskIssue(method);
+  }
+
   if (method === 'GET' && url.pathname.endsWith('/jobs')) {
     return Response.json({ jobs: CANDIDATES, page: 1, more: false });
   }
@@ -258,7 +288,14 @@ const open =
     );
     Object.assign(
       daemon,
-      { tasks: TASKS, sent: [], refusal: '', rewrite: null, written: null },
+      {
+        tasks: TASKS,
+        writes: false,
+        sent: [],
+        refusal: '',
+        rewrite: null,
+        written: null,
+      },
       state
     );
     navigate(`/tasks${query}`, { replace: true });
@@ -267,7 +304,12 @@ const open =
       const method = init?.method ?? 'GET';
 
       if (url.pathname.endsWith('/projects')) {
-        return Response.json({ projects: PROJECTS });
+        return Response.json({
+          projects: PROJECTS.map(project => ({
+            ...project,
+            providerOverrides: { issues: { writes: daemon.writes } },
+          })),
+        });
       }
 
       if (url.pathname.endsWith('/people')) {
@@ -846,5 +888,40 @@ export const LeftOut = {
     await expect(
       canvas.findByRole('button', { name: 'Retire old page' })
     ).resolves.toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const MakeIssue = {
+  beforeEach: open('', { writes: true }),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: /^Actions for Show the total/,
+    });
+    await userEvent.click(button);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Make an issue' })
+    );
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Make an issue?',
+    });
+    await expect(dialog).toHaveTextContent('public');
+    await expect(dialog).toHaveTextContent(TASKS[1].title);
+    await expect(dialog).toHaveTextContent(
+      'Before checkout. <!-- vespiary-task:tk_example -->'
+    );
+    await expect(daemon.sent).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Publish issue' })
+    );
+    const link = await canvas.findByRole('link', { name: 'Issue #31' });
+    await expect(link).toHaveAttribute('href', ISSUES[1].url);
+    await expect(daemon.sent).toEqual([
+      {
+        method: 'POST',
+        path: `/${TASKS[1].id}/issue`,
+        body: { confirm: true, digest: 'a'.repeat(64) },
+      },
+    ]);
   },
 };
