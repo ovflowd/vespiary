@@ -123,7 +123,6 @@ export async function updateStage(task, stage, reload, { steer, confirmDone }) {
 
   return true;
 }
-
 /** @typedef {[boolean, string, string, () => unknown]} Entry */
 /** @typedef {{ up?: string, down?: string }} Beside */
 
