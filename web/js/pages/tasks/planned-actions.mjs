@@ -1,4 +1,5 @@
 import { ActionMenu } from '../../components/action-menu.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -21,6 +22,32 @@ const change = async (request, reload) => {
   }
 
   await reload();
+};
+
+/**
+ * @param {string} id - The unlinked task
+ */
+const makeIssue = async id => {
+  const { preview } = await api.get(`/tasks/planned/${id}/issue`);
+  const agreed = await confirmAction({
+    title: 'Make an issue?',
+    body: html`
+      <p class="task-text">${preview.repository}</p>
+      <p>
+        ${preview.visibility === 'public' ? html`This repository is <strong>public</strong>. Anyone can read this issue.` : `This repository is ${preview.visibility}.`}
+      </p>
+      <p class="task-start-title">${preview.title}</p>
+      <p class="task-text">${preview.body}</p>
+    `,
+    confirmLabel: 'Publish issue',
+  });
+  if (agreed) {
+    await api.post(`/tasks/planned/${id}/issue`, {
+      confirm: true,
+      digest: preview.digest,
+    });
+    toast('Issue linked.', 'ok');
+  }
 };
 
 /** @typedef {[boolean, string, string, () => unknown]} Entry */
@@ -84,16 +111,16 @@ const entries = ({ task, rights, ordered, beside, set, move, take }) => {
 /**
  * The menu of a task, when the viewer may do anything besides reading it.
  *
- * @param {{ task: any, rights: ReturnType<typeof taskRights>, entries: Entry[], onEdit: () => void, onJobs: () => void }}
+ * @param {{ task: any, rights: ReturnType<typeof taskRights>, entries: Entry[], publish: () => unknown, onEdit: () => void, onJobs: () => void }}
  * props - The task, what the viewer may do, the entries that change it, and how
  * to edit it and list its jobs
  * @returns {Markup | false} The menu
  */
-const TaskMenu = ({ task, rights, entries: rest, onEdit, onJobs }) => {
+const TaskMenu = ({ task, rights, entries: rest, publish, onEdit, onJobs }) => {
   const editable = rights.edit && task.stage === 'open';
 
   return (
-    (editable || rights.start || rest.length > 0) &&
+    (editable || rights.start || rights.publish || rest.length > 0) &&
     html`<${ActionMenu} label=${`Actions for ${task.title}`}>
       ${
         editable &&
@@ -113,6 +140,16 @@ const TaskMenu = ({ task, rights, entries: rest, onEdit, onJobs }) => {
           icon="link"
           opensDialog=${true}
           onClick=${onJobs}
+        />`
+      }
+      ${
+        rights.publish &&
+        html`<${RowAction}
+          label="Make an issue"
+          title="Make an issue"
+          icon="plus"
+          opensDialog=${true}
+          onClick=${publish}
         />`
       }
       ${rest.map(entryButton)}
@@ -173,6 +210,8 @@ export const TaskActions = ({
         toast('Started.', 'ok');
       }
     }, reload);
+  /** @returns {Promise<void>} Once the publication dialog closes */
+  const publish = () => change(() => makeIssue(task.id), reload);
   return html`${
       task.startable &&
       rights.start &&
@@ -189,6 +228,7 @@ export const TaskActions = ({
       task=${task}
       rights=${rights}
       entries=${entries({ task, rights, ordered, beside, set, move, take })}
+      publish=${publish}
       onEdit=${onEdit}
       onJobs=${onJobs}
     />`;

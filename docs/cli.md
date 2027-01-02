@@ -272,7 +272,7 @@ The rest are groups of subcommands:
   in `groups` for its finding IDs and either a job ID or an error. Retry only failed groups.
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
-  `candidates`, `link`, `unlink`, `issues`, `add-issue`, and
+  `candidates`, `link`, `unlink`, `issues`, `add-issue`, `make-issue <id>` (interactive confirmation), and
   [`boards`](tasks.md#boards-of-your-own). `ls` lists
   [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
