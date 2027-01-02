@@ -138,7 +138,7 @@ export async function prepareFollowers(
   const eligible = lane.entries.filter(
     e =>
       e !== entry &&
-      !(e.state === 'waiting' && queuedHead(lane, entry)) &&
+      !(e.state === 'waiting' && queuedHead(lane, entry, ctx.clock.now())) &&
       ['waiting', 'checking', 'rebasing'].includes(e.state) &&
       e.depends.every(id => landed.has(id))
   );

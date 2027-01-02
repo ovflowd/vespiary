@@ -48,6 +48,9 @@ export async function prioritizeHead(ctx, p, { lane, entry, old }, policy) {
   await updateBacklog(ctx, p, lane, { previous: old.waitingCheck });
 }
 
+/** How long a queued required check of the first entry holds back the rest. */
+const HEAD_HOLD_MS = 30 * MINUTE_MS;
+
 const count = z.object({ total_count: z.int().nonnegative() });
 
 /** @param {Lane} lane - Current queue
@@ -70,9 +73,17 @@ function observed(lane, entry) {
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} entry - First entry
+ * @param {number} [now] - The time, where a long wait no longer counts: a check
+ * that gets no runner must not hold the entries behind for GitHub's day
  * @returns {boolean} Whether a required check is queued */
-export const queuedHead = (lane, entry) =>
-  observed(lane, entry)?.state === 'queued';
+export const queuedHead = (lane, entry, now) => {
+  const check = observed(lane, entry);
+
+  return (
+    check?.state === 'queued' &&
+    (now === undefined || now - check.since < HEAD_HOLD_MS)
+  );
+};
 
 /** @param {Lane['waitingCheck']} previous - Last observation
  * @param {NonNullable<Lane['waitingCheck']>} check - Current report

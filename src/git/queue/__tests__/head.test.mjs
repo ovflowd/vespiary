@@ -127,6 +127,8 @@ it('follows the eligible leader, its local worker and the exact batch prefix', (
   };
   leader.batch = { ids: ['b', 'c'], opened: 0, sealed: true };
   assert.match(String(text()), /3 workflow runs queued/);
+  assert.equal(queuedHead(lane, leader, 29 * 60_000), true);
+  assert.equal(queuedHead(lane, leader, 30 * 60_000), false);
   leader.batch.probe = 1;
   assert.equal(queuedHead(lane, leader), false);
   assert.equal(text(), 'Waiting for check results');

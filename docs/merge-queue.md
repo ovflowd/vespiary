@@ -408,7 +408,9 @@ aside for a person gives way to independent work. The CLI and `GET /api/v1/merge
 same information in `front.id` and `front.text` when there is a first job.
 
 A required check can be queued, running or still to report. Minutes queued start when Vespiary
-first sees that run queued on the candidate or batch tip. While it waits, the leader samples
+first sees that run queued on the candidate or batch tip. For the first 30 minutes the entries
+behind are not prepared, so that the first one's check gets the next runner; after that they are,
+as before. While it waits, the leader samples
 the number of queued GitHub Actions workflow runs in the repository at most once a minute for
 that run. The count includes other branches and runner labels. It cannot tell how many jobs
 are ahead on a particular runner. Without Actions read access on GitHub.com, or if the read
