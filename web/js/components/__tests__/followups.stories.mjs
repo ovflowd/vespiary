@@ -1423,6 +1423,150 @@ export const RetryUnconfirmedGroup = decisionAfterUnknownCommit(
   'unknown'
 );
 
+/** @param {'missing'|'edited'|'cleared'|'failed'|'unknown'} retry - Retry draft or second outcome
+ * @returns {StoryObj} A decision survives changes to the retry selection */
+function decisionAfterSelectionShrinks(retry) {
+  const reader = {
+    ...item,
+    id: 'c'.repeat(64),
+    finding: { ...item.finding, location: { file: 'reader.mjs', line: 12 } },
+  };
+  const unknown = {
+    ...item,
+    id: 'd'.repeat(64),
+    finding: { ...item.finding, location: { file: 'unknown.mjs', line: 12 } },
+  };
+  const corrected = retry === 'failed' || retry === 'unknown';
+  const initial = corrected
+    ? [item, writer, reader]
+    : [item, writer, reader, unknown];
+  const original = 'Original decision.';
+  const correction = 'Corrected decision.';
+  const edited = 'Decision for both remaining findings.';
+  const expected = { edited, cleared: '' };
+  return {
+    beforeEach: () => {
+      const post = spyOn(api, 'post').mockImplementation(
+        async (_path, body) => {
+          const { ids, preview, note } =
+            /** @type {{ids:string[],preview?:boolean,note?:string}} */ (body);
+          const groups = ids.map(id => [id]);
+          if (preview) {
+            return groups;
+          }
+          await expect(note).toBe(
+            ids.length === initial.length ? original : correction
+          );
+          return {
+            count: 1,
+            groups: ids.map(id => {
+              if (id === item.id || (id === writer.id && ids.length === 2)) {
+                return { ids: [id], jobId: 'j_edit' };
+              }
+              if (
+                id === unknown.id ||
+                (id === reader.id && ids.length === 2 && retry === 'unknown')
+              ) {
+                return { ids: [id], error: 'Lost commit reply', unknown: true };
+              }
+              return { ids: [id], error: 'Queue unavailable' };
+            }),
+          };
+        }
+      );
+      return () => post.mockRestore();
+    },
+    render: () => {
+      const [refreshes, setRefreshes] = useState(0);
+      return html`<${FollowupsList}
+        items=${[initial, [writer, reader], [reader]][refreshes]}
+        refresh=${() => setRefreshes(count => count + 1)}
+      />`;
+    },
+    play: async ({ canvas, userEvent }) => {
+      /** @param {string[]} [sites] - Select these rows, or the whole page. */
+      const openBatch = async sites => {
+        const select = canvas.queryByRole('button', { name: 'Select' });
+        if (select) {
+          await userEvent.click(select);
+        }
+        for (const site of sites ?? ['page']) {
+          const box = /** @type {HTMLInputElement} */ (
+            canvas.getByLabelText(`Select ${site}`)
+          );
+          if (!box.checked) {
+            await userEvent.click(box);
+          }
+        }
+        await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+        await userEvent.click(
+          canvas.getByRole('menuitem', { name: /Fix with an agent/ })
+        );
+      };
+      /** @param {number} count - How many groups to submit. */
+      const submit = async count => {
+        const queue = await canvas.findByRole('button', {
+          name: `Queue ${count} jobs`,
+        });
+        await userEvent.click(queue);
+        const result = await canvas.findByRole('dialog', {
+          name: `1 of ${count} jobs queued`,
+        });
+        await expect(result).toHaveTextContent(
+          count === 4 || (count === 2 && retry === 'unknown')
+            ? 'Outcome unknown'
+            : 'Not queued'
+        );
+        await userEvent.click(
+          within(result).getByRole('button', { name: 'Done' })
+        );
+      };
+      /** @returns {HTMLElement} The open decision field */
+      const field = () => canvas.getByLabelText('Your decision (optional)');
+      if (retry === 'edited' || retry === 'cleared') {
+        await openBatch(['writer.mjs:34', 'reader.mjs:12']);
+        await userEvent.type(field(), edited);
+        if (retry === 'cleared') {
+          await userEvent.clear(field());
+        }
+        await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+      }
+      await openBatch();
+      await userEvent.type(field(), original);
+      await submit(initial.length);
+      await expect(
+        canvas.queryByRole('link', { name: 'unknown.mjs:12' })
+      ).toBeNull();
+      await openBatch();
+      await expect(field()).toHaveValue(
+        retry === 'edited' || retry === 'cleared' ? expected[retry] : original
+      );
+      if (corrected) {
+        await userEvent.clear(field());
+        await userEvent.type(field(), correction);
+        await submit(2);
+        const fix = await canvas.findByRole('button', {
+          name: 'Fix with an agent reader.mjs:12',
+        });
+        await userEvent.click(fix);
+        await expect(field()).toHaveValue(correction);
+      }
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    },
+  };
+}
+
+export const RetrySubsetAfterUnknownCommit =
+  decisionAfterSelectionShrinks('missing');
+export const EditedRetrySubsetAfterUnknownCommit =
+  decisionAfterSelectionShrinks('edited');
+export const ClearedRetrySubsetAfterUnknownCommit =
+  decisionAfterSelectionShrinks('cleared');
+export const CorrectedRetryAfterFailure =
+  decisionAfterSelectionShrinks('failed');
+export const CorrectedRetryAfterUnknownOutcome =
+  decisionAfterSelectionShrinks('unknown');
+
 /** @param {'page-clamp'|'empty-registry'} refresh - What the live reload removes
  * @returns {StoryObj} The result survives the registry refresh */
 function partialQueueAfterLiveRefresh(refresh) {

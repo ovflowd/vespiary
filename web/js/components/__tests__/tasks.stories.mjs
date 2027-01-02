@@ -51,6 +51,22 @@ const job = (title, state, reviewStatus = null, landing = null) => ({
 const task = (key, fields) => ({
   projectId: 'p_web',
   key,
+  issueLink:
+    fields.projectId === 'p_api'
+      ? {
+          key,
+          url: fields.url,
+          project: 'api',
+          label: 'GitLab',
+          mark: 'gitlab',
+        }
+      : {
+          key,
+          url: `https://github.com/acme/web/issues/${key}`,
+          project: 'web',
+          label: 'GitHub',
+          mark: 'github',
+        },
   url: `https://github.com/acme/web/issues/${key}`,
   title: `Issue ${key}`,
   issueState: 'open',
@@ -332,9 +348,16 @@ export const InProgress = {
   beforeEach: open('?state=in-progress'),
   play: async ({ canvas }) => {
     const issue = await canvas.findByRole('link', {
-      name: /shows the wrong total/,
+      name: 'Open issue #3 of web on GitHub (new tab)',
     });
     await expect(issue).toHaveAttribute('href', TASKS[0].url);
+    await expect(issue).toHaveAttribute('target', '_blank');
+    await expect(issue).toHaveAttribute('rel', 'noopener noreferrer');
+    const gitlab = canvas.getByRole('link', {
+      name: 'Open issue #8 of api on GitLab (new tab)',
+    });
+    await expect(gitlab).toHaveAttribute('href', TASKS[1].url);
+    await expect(gitlab.querySelector('svg.brand-icon')).toBeVisible();
     await expect(
       canvas.getAllByRole('tab').map(tab => tab.textContent)
     ).toEqual(['All tasks', 'Issues2']);
@@ -396,7 +419,7 @@ export const All = {
     const table = canvas.getByRole('table', { name: 'Issues · Done' });
     await expect(canvas.getAllByRole('row')).toHaveLength(10);
     await expect(daemon.asked.at(-1)?.has('state')).toBe(false);
-    for (const text of ['Landed', 'Not landed', /#25 · Closed/]) {
+    for (const text of ['Landed', 'Not landed', '#25', 'Closed']) {
       await expect(within(table).getByText(text)).toBeVisible();
     }
     // Landing deletes the branch, which ends the review as superseded.
@@ -569,7 +592,9 @@ export const WaitingForTitles = {
     await userEvent.click(done);
 
     await expect(
-      canvas.findByRole('link', { name: '#44' })
+      canvas.findByRole('link', {
+        name: 'Open issue #44 of api on GitLab (new tab)',
+      })
     ).resolves.toBeVisible();
     await expect(canvas.queryByText(/Loading/)).toBeNull();
     const placeholders = canvasElement.querySelectorAll(

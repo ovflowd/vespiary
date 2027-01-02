@@ -28,7 +28,7 @@ const PROJECTS = [
   {
     id: 'p_api',
     name: 'api',
-    source: 'https://github.com/acme/api.git',
+    source: 'https://git.example/acme/api.git',
     sourceKind: 'git',
   },
 ];
@@ -104,9 +104,19 @@ const task = (title, columnId, fields = {}) => ({
 
 const underWay = { startable: false, jobId: 'j_1', workId: 'j_1' };
 
+const apiIssue = {
+  key: '58',
+  url: 'https://git.example/acme/api/issues/58',
+  path: 'acme/api',
+};
+
 const TASKS = [
   task('Add a dark mode to the settings page', 'bc_later'),
-  task('Write the migration guide', 'bc_later', { projectId: 'p_api' }),
+  task('Write the migration guide', 'bc_later', {
+    projectId: 'p_api',
+    issue: apiIssue,
+    issueLink: { ...apiIssue, project: 'api', label: 'Gitea', mark: 'gitea' },
+  }),
   task('Show the total of an order before it is paid', 'bc_doing', {
     ...underWay,
     state: 'running',
@@ -253,6 +263,18 @@ const reorder = (id, { before, after }) => {
  * @returns {Response | null} The answer, or null for any other request
  */
 const moved = (path, method, body) => {
+  if (['POST /planned', 'POST /planned/issues'].includes(`${method} ${path}`)) {
+    const created = task(
+      path === '/planned' ? body.title : 'Repository issue',
+      'bc_later',
+      {
+        projectId: `p_${body.project}`,
+      }
+    );
+    daemon.tasks = [...daemon.tasks, created];
+    return Response.json({ task: created });
+  }
+
   const [, id = '', action] =
     /\/(?:planned|tasks)\/(tk_[^/]+)(?:\/(move|start))?$/.exec(path) ?? [];
 
@@ -342,7 +364,17 @@ const answer = (url, method, body) => {
       taskId: TASKS[0].id,
     };
 
-    return Response.json({ issues: [issue], page: 1, more: false });
+    const issues = [
+      issue,
+      ...['Fix the contrast of links', 'Support the system theme'].map(
+        (title, i) => ({
+          key: String(i + 13),
+          title,
+          url: `https://github.com/acme/web/issues/${i + 13}`,
+        })
+      ),
+    ];
+    return Response.json({ issues, page: 1, more: false });
   }
 
   if (path.endsWith('/candidates')) {
@@ -396,7 +428,15 @@ const discovery = path => {
   if (tab === 'Goals') {
     return Response.json({
       goals: daemon.full
-        ? [{ id: 'go_site', title: 'Launch', needsYou: 0 }]
+        ? [
+            {
+              id: 'go_site',
+              title: 'Launch',
+              projectId: 'p_web',
+              stage: 'draft',
+              needsYou: 0,
+            },
+          ]
         : [],
       total: daemon.full ? 101 : 0,
       needsYou: daemon.full ? 1 : 0,
@@ -430,6 +470,9 @@ const open =
   (query = '', state = {}) =>
   (/** @type {{ canvasElement: HTMLElement }} */ { canvasElement }) => {
     const before = route.peek();
+    const preference = 'tasks.project.person_story';
+    const last = localStorage.getItem(preference);
+    localStorage.removeItem(preference);
     toasts.value = [];
     const real = globalThis.fetch;
     const events = Object.assign(new EventTarget(), {
@@ -492,6 +535,11 @@ const open =
     };
 
     return () => {
+      if (last === null) {
+        localStorage.removeItem(preference);
+      } else {
+        localStorage.setItem(preference, last);
+      }
       render(null, canvasElement);
       disconnectLive();
       toasts.value = [];
@@ -520,6 +568,24 @@ export const NoBoard = {
       canvas.findByRole('button', { name: 'New board' })
     ).resolves.toBeVisible();
     await expect(canvas.getAllByRole('tab')).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const LinkedIssue = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: 'Open issue #58 of api on Gitea (new tab)',
+    });
+    await expect(link).toHaveAttribute('href', apiIssue.url);
+    await expect(link.querySelector('svg.brand-icon')).toBeVisible();
+    await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      innerWidth <= 768 ? 32 : 24
+    );
+    await expect(
+      canvas.getAllByRole('link', { name: /Open issue/ })
+    ).toHaveLength(1);
   },
 };
 
@@ -1819,5 +1885,180 @@ export const RowToDone = {
         ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
       ])
     );
+  },
+};
+
+const placeholder = 'Title, or # for an issue';
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickEntry = {
+  beforeEach: open('?board=bd_release&project=api'),
+  play: async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', {
+      name: 'Add task to Later',
+    });
+    await expect(
+      canvas.getAllByRole('button', { name: /^Add task to / })
+    ).toHaveLength(1);
+    await userEvent.click(trigger);
+    const input = canvas.getByPlaceholderText(placeholder);
+    await expect(input).toHaveFocus();
+    await userEvent.keyboard('Check the response{Enter}');
+    await canvas.findByText('Check the response');
+    await expect(daemon.sent[0].body).toEqual({
+      project: 'api',
+      title: 'Check the response',
+      body: '',
+    });
+    await expect(input).toHaveFocus();
+    await expect(input).toHaveValue('');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Add task to Later' })
+    );
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickIssues = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', {
+      name: 'Add task to Later',
+    });
+    await userEvent.click(trigger);
+    await userEvent.keyboard('#');
+    await canvas.findByRole('option', { name: /#14/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() =>
+      expect(daemon.sent[0]).toEqual({
+        method: 'POST',
+        path: '/planned/issues',
+        body: {
+          project: 'web',
+          issue: 'https://github.com/acme/web/issues/14',
+        },
+      })
+    );
+    await waitFor(() =>
+      expect(canvas.getByPlaceholderText(placeholder)).toHaveFocus()
+    );
+    await userEvent.keyboard('#');
+    await canvas.findByRole('option', { name: /#13/ });
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickPaste = {
+  beforeEach: open('?board=bd_week'),
+  play: async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', {
+      name: 'Add task to Later',
+    });
+    await userEvent.click(trigger);
+    await userEvent.paste('Create a sitemap\nPublish the site');
+    const dialog = await canvas.findByRole('dialog', { name: 'Add many' });
+    await expect(
+      within(dialog).getByRole('textbox', { name: 'Task titles' })
+    ).toHaveValue('Create a sitemap\nPublish the site');
+    await expect(daemon.sent).toHaveLength(0);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickMenu = {
+  beforeEach: open('?board=bd_week'),
+  play: async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', {
+      name: 'Add task to Later',
+    });
+    await userEvent.click(trigger);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'More ways to add here' })
+    );
+    await expect(
+      canvas.getByRole('button', { name: 'Add existing tasks' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickDefaults = {
+  beforeEach: open('?board=bd_release', {
+    full: true,
+    boards: [
+      board('bd_release', 'Launch', {
+        filter: { person: 'me', goal: 'go_site' },
+        columns: [...COLUMNS, { id: 'bc_next', name: 'Next', states: [] }],
+      }),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', {
+      name: 'Add task to Next',
+    });
+    await userEvent.click(trigger);
+    await userEvent.keyboard('Check links{Enter}');
+    await waitFor(() =>
+      expect(daemon.sent).toEqual([
+        {
+          method: 'POST',
+          path: '/planned',
+          body: {
+            project: 'web',
+            person: 'person_story',
+            goal: 'go_site',
+            title: 'Check links',
+            body: '',
+          },
+        },
+        {
+          method: 'POST',
+          path: '/boards/bd_release/tasks/tk_check_links/move',
+          body: { column: 'bc_next' },
+        },
+      ])
+    );
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickTable = {
+  beforeEach: open('', { tasks: [], listPlanned: true }),
+  play: async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', {
+      name: 'Add task to To do',
+    });
+    await userEvent.click(trigger);
+    const input = canvas.getByPlaceholderText(placeholder);
+    await userEvent.selectOptions(canvas.getByLabelText('Task project'), 'api');
+    await userEvent.type(input, 'Check the link{Enter}');
+    await canvas.findByText('Check the link');
+    await expect(input).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Add task to To do' })
+    );
+    await expect(canvas.getByLabelText('Task project')).toHaveValue('api');
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const QuickReadOnly = {
+  beforeEach: open('?board=bd_week', {
+    boards: [
+      board('bd_week', 'This week', { membership: 'added', editable: false }),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const boardRegion = await canvas.findByRole('region', {
+      name: 'This week',
+    });
+    boardRegion.focus();
+    await expect(boardRegion).toHaveFocus();
+    await canvas.findByRole('region', { name: 'Later' });
+    await expect(
+      canvas.queryByRole('button', { name: /^Add task to / })
+    ).toBeNull();
   },
 };

@@ -141,9 +141,7 @@ const Plan = ({ preview, changed }) =>
             ${task.note && html`<p class="small goal-note">${task.note}</p>`}
             ${
               task.issue &&
-              html`<p class="small">
-                Linked: <${IssueLink} issue=${task.issue} />
-              </p>`
+              html`<p class="small">Linked: <${IssueLink} task=${task} /></p>`
             }
             ${task.body && html`<p class="task-text">${task.body}</p>`}
           </li>`

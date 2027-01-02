@@ -30,6 +30,8 @@ export const reviewedFinding = item => ({
 
 /** @typedef {{ids:string[],jobId?:string,error?:string,unknown?:true}} JobResult */
 
+/** @typedef {{edits:Map<string,string>,retained:Map<string,string>}} DecisionDrafts */
+
 /** @typedef {{items:any[],refresh:()=>void}} Request */
 const jobRequests = createContext(
   /** @type {(request:Request)=>void} */ (() => {})
@@ -76,39 +78,52 @@ function jobRows(items, groups) {
   });
 }
 
-/** Retain the decision for the unsuccessful selection and preserve newer edits.
+/** Retain the submitted note per finding and keep unsubmitted selection edits.
  * @param {string[]} ids - Selected findings
  * @returns {{note:string,setNote:(text:string)=>void,saved:(groups?:JobResult[])=>void}} The draft and its submission handler */
 function useDecision(ids) {
   const drafts = useDraftSlot(
     'decisions',
-    () => /** @type {Map<string,string>} */ (new Map())
+    () =>
+      /** @type {DecisionDrafts} */ ({ edits: new Map(), retained: new Map() })
   );
   const key = decisionKey(ids);
-  const note = drafts.value.get(key) ?? '';
+  const { edits, retained } = drafts.value;
+  const edit = edits.get(key);
+  const first = retained.get(ids[0]);
+  // Prefill only when every finding retained the same submitted note.
+  const note =
+    edit ??
+    (ids.every(id => retained.get(id) === first) ? first : undefined) ??
+    '';
   /** @param {string} text - Edited decision */
   const setNote = text => {
     // An explicitly cleared note also takes precedence over a batch note.
-    drafts.value = new Map(drafts.peek()).set(key, text);
+    const current = drafts.peek();
+    drafts.value = {
+      ...current,
+      edits: new Map(current.edits).set(key, text),
+    };
   };
   /** @param {JobResult[]} [groups] - Batch outcomes once the request completes */
   const saved = groups => {
-    const unsaved = groups?.filter(group => !group.jobId) ?? [];
     const current = drafts.peek();
-    const retained = current.get(key);
-    const next = new Map(current);
-    if (unsaved.length && retained) {
-      const retries = unsaved.map(group => decisionKey(group.ids));
-      retries.push(decisionKey(unsaved.flatMap(group => group.ids)));
-      for (const retry of retries) {
-        if (!next.has(retry)) {
-          next.set(retry, retained);
+    const nextEdits = new Map(current.edits);
+    const nextRetained = new Map(current.retained);
+    if (nextEdits.get(key) === edit) {
+      nextEdits.delete(key);
+    }
+    for (const id of ids) {
+      nextRetained.delete(id);
+    }
+    for (const group of groups ?? []) {
+      if (!group.jobId) {
+        for (const id of group.ids) {
+          nextRetained.set(id, note);
         }
       }
-    } else if (!unsaved.length && retained === note) {
-      next.delete(key);
     }
-    drafts.value = next;
+    drafts.value = { edits: nextEdits, retained: nextRetained };
   };
   return { note, setNote, saved };
 }

@@ -11,6 +11,7 @@ import { bindProvider } from '../issues/forge-items.mjs';
 import { listOpen } from '../issues/forge-list.mjs';
 import { forgeUpdate } from '../issues/forge-update.mjs';
 import { forgeProviders } from '../issues/forge.mjs';
+import { taskLink } from '../issues/task-links.mjs';
 import { appliesTo } from '../issues/writes.mjs';
 
 it('revalidates with ETag using a server-side grant and drops stale data on denial', async () => {
@@ -219,7 +220,10 @@ it('uses installation-relative GitLab endpoints and full web links', async () =>
     { services, clock, paths, log: createLogger({ level: 'silent' }) },
     async url => {
       calls.push(String(url).split('?')[0]);
-      return Response.json({ title: 'Found' });
+      return Response.json({
+        title: 'Found',
+        web_url: 'https://wrong.example/other',
+      });
     }
   );
   const adapter = await factory(project);
@@ -227,6 +231,21 @@ it('uses installation-relative GitLab endpoints and full web links', async () =>
   assert.equal(adapter.repo.path, 'group/demo');
   const item = await adapter.read('issue', '12');
   assert.equal(item?.url, 'https://git.example.org/git/group/demo/-/issues/12');
+  assert.ok(item);
+  assert.deepEqual(taskLink(adapter.repo, project.name, item), {
+    label: 'GitLab',
+    mark: 'gitlab',
+    project: 'demo',
+    key: '12',
+    url: item.url,
+  });
+  assert.equal(
+    taskLink(adapter.repo, project.name, {
+      ...item,
+      url: 'https://wrong.example/other',
+    }),
+    null
+  );
   await adapter.search('Found', 'issue');
   await adapter.comment('12', 'Done');
   const base = `${apiUrl}/projects/group%2Fdemo/issues`;
@@ -401,7 +420,13 @@ it('binds only verifiable legacy links across GitLab endpoint changes', async ()
 
 it('lists open issues a page at a time, without pull requests', async () => {
   const rows = [
-    { number: 4, iid: 4, state: 'open', title: 'Four' },
+    {
+      number: 4,
+      iid: 4,
+      state: 'open',
+      title: 'Four',
+      html_url: 'https://wrong.example/other',
+    },
     { number: 5, state: 'open', title: 'A pull', pull_request: {} },
     { number: 6, state: 'open', title: 'Hidden', confidential: true },
     { number: 7, state: 'closed', title: 'Gone' },
@@ -436,6 +461,23 @@ it('lists open issues a page at a time, without pull requests', async () => {
       now: () => 0,
     };
     const page = await listOpen(adapter, { q: 'dark "mode"', page: 2 });
+    const link = taskLink(adapter.repo, 'demo', page.issues[0]);
+    assert.deepEqual(link, {
+      key: '4',
+      project: 'demo',
+      mark: host,
+      label: { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' }[host],
+      url: `https://git.example/acme/demo/${host === 'gitlab' ? '-/' : ''}issues/4`,
+    });
+    for (const key of ['0', '1.2', '-1', '4?next=5', '4/../6']) {
+      assert.equal(
+        taskLink(adapter.repo, 'demo', {
+          key,
+          url: `https://git.example/acme/demo/issues/${key}`,
+        }),
+        null
+      );
+    }
     seen.push([
       host,
       asked[0],
