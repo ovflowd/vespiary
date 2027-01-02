@@ -277,7 +277,7 @@ function notes({ batchWith, work, tries, landingDenied }) {
   ].filter(Boolean);
 }
 /**
- * @param {Array<{name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string,branchWarning?:string} & Progress>}>} lanes - Dashboard response
+ * @param {Array<{front?:{id:string,text:string},name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string,branchWarning?:string} & Progress>}>} lanes - Dashboard response
  * @returns {string[]} Queue lines in display order.
  */
 export function compact(lanes) {
@@ -307,6 +307,7 @@ export function compact(lanes) {
         : '';
     return [
       `${lane.name} → ${lane.base}${paused}${automatic} · ${live.length} active · ${lane.entries.length - live.length} retired`,
+      ...(lane.front ? [`First · ${lane.front.id} · ${lane.front.text}`] : []),
       ...lines,
     ];
   });
