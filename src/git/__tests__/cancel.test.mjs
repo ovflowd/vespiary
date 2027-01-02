@@ -834,6 +834,17 @@ for (const [label, path, reply, continues] of /** @type {const} */ ([
     },
     true,
   ],
+  [
+    'a job that deploys',
+    firstFile,
+    {
+      encoding: 'base64',
+      content: Buffer.from(
+        `${branchTrigger}\n${workflowJobs}\n    environment: production`
+      ).toString('base64'),
+    },
+    true,
+  ],
   ['run detail missing', '/actions/runs/1', {}, true],
   ['missing protection evidence', protection, {}, false],
   ['lost access', firstJobs, Response.json({}, { status: 401 }), false],

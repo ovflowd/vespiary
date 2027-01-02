@@ -24,6 +24,7 @@ const workflow = z.object({
       name: name.optional(),
       uses: z.never().optional(),
       permissions: permissions.optional(),
+      environment: z.unknown().optional(),
     })
   ),
 });
@@ -70,7 +71,11 @@ export function optionalWorkflow(raw, required) {
   return (
     required.size === 0 &&
     definitions.length > 0 &&
-    definitions.every(([key, job]) => !scanner.test(job.name ?? key))
+    // A deployment cut half way is worse than a wasted run.
+    definitions.every(
+      ([key, job]) =>
+        job.environment === undefined && !scanner.test(job.name ?? key)
+    )
   );
 }
 
