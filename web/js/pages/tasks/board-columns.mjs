@@ -131,10 +131,18 @@ const MoreCards = ({ column, shown }) =>
   ${column.total > shown.offset + shown.tasks.length && html`<button type="button" class="small" onClick=${shown.more}>${shown.limit < BOARD_LIMIT ? 'Show more' : 'Next'}</button>`}`;
 
 /**
- * @param {{board:any,column:any,filters:TaskFilters,first:any[],cards:CardsOfBoard,ordered:boolean|'top'}} props - One group and its actions
+ * @param {{board:any,column:any,filters:TaskFilters,first:any[],cards:CardsOfBoard,moves:ReturnType<typeof useCardMoves>,ordered:boolean|'top'}} props - One group and its actions
  * @returns {Markup} The table, reading closed groups of All tasks only on demand
  */
-const TableGroup = ({ board, column, filters, first, cards, ordered }) => {
+const TableGroup = ({
+  board,
+  column,
+  filters,
+  first,
+  cards,
+  moves,
+  ordered,
+}) => {
   const folded = isClosed(column);
   const [open, setOpen] = useState(!folded);
   const shown = useColumn({
@@ -151,6 +159,7 @@ const TableGroup = ({ board, column, filters, first, cards, ordered }) => {
     label=${column.name}
     total=${column.total}
     folded=${folded}
+    drop=${moves.column(column, reload)}
     onToggle=${setOpen}
   >
     <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
@@ -161,6 +170,7 @@ const TableGroup = ({ board, column, filters, first, cards, ordered }) => {
           ...${cards}
           planned=${{ data: { tasks: shown.tasks }, loading: !shown.tasks.length && !shown.error, reload }}
           ordered=${!folded && ordered}
+          moveFor=${(/** @type {any} */ task) => moves.card(task, column, shown.tasks, reload)}
         />
         ${shown.tasks.length > 0 && html`<${MoreCards} column=${column} shown=${shown} />`}`
     }
@@ -240,7 +250,9 @@ const BoardColumn = ({ board, column, filters, first, cards, moves }) => {
  * @returns {Markup} The columns
  */
 export const BoardColumns = ({ board, data, filters, cards, ordered }) => {
+  const table = !board || board.layout === 'table';
   const moves = useCardMoves({
+    table,
     columns: data.columns,
     projects: cards.projects,
     ordered: taskSort() === 'order',
@@ -248,7 +260,6 @@ export const BoardColumns = ({ board, data, filters, cards, ordered }) => {
     place: board?.editable,
   });
 
-  const table = !board || board.layout === 'table';
   return html`<div class=${table ? 'stack' : 'task-board made'}>
     ${data.columns.map(
       (/** @type {any} */ column) =>

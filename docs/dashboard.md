@@ -338,8 +338,8 @@ The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-
 change a task, the **Start** play icon to [queue its job](tasks.md#starting-a-task), and **All
 jobs** for [its jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves
 it or leaves it out. Marking a task done takes effect immediately. If you can steer the task, choose
-**Undo** in the message or **Open again** in the task menu. On a board, [drag a card or use its
-handle](tasks.md#moving-cards). On a phone the other filters fold behind **Filters**. You see only
+**Undo** in the message or **Open again** in the task menu. [Drag a row or card, use the arrow keys or tap its
+handle](tasks.md#moving-cards). Moving a row to **Done** asks for confirmation. On a phone the other filters fold behind **Filters**. You see only
 what you [may do](tasks.md#who-may-do-what).
 
 **New board** makes [a board of your own](tasks.md#boards-of-your-own). Choose **Board** or
