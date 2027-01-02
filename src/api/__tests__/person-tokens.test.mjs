@@ -721,6 +721,31 @@ describe('a follow-up in the function a waiting job already fixes', () => {
     const more = { ids: [added] };
     const program = await script.api('POST', '/followups/job', more);
     assert.equal(program.status, 409, JSON.stringify(program.body));
+    const independent = await followUp('e');
+    const ids = [added, independent];
+    const preview = await script.api('POST', '/followups/job', {
+      ids,
+      preview: true,
+    });
+    assert.deepEqual(preview.body, [[added], [independent]]);
+    const stale = await script.api('POST', '/followups/job', {
+      ids,
+      expected: [ids],
+    });
+    assert.equal(stale.status, 409);
+    const mixed = await script.api('POST', '/followups/job', {
+      ids,
+      expected: preview.body,
+    });
+    assert.equal(mixed.status, 200);
+    assert.equal(mixed.body.count, 1);
+    const [blocked, queued] = mixed.body.groups;
+    assert.deepEqual(blocked.ids, [added]);
+    assert.match(blocked.error, /no branch yet/);
+    assert.deepEqual(queued.ids, [independent]);
+    const separate = await d.services.jobs.get(queued.jobId);
+    assert.equal(separate.metadata.tokenId, script.id);
+    await d.services.queue.cancel(queued.jobId, { by: 'cli' });
     const joined = await olga.session('POST', '/followups/job', more);
     assert.equal(joined.status, 200, JSON.stringify(joined.body));
     assert.equal(joined.body.jobId, first.body.jobId);

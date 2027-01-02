@@ -298,9 +298,11 @@ export const ForOperator = {
       'true'
     );
     await expect(canvas.queryByRole('button', { name: 'Save' })).toBeNull();
-    // The pool's own, then one for each slot.
+    await expect(
+      canvas.getByRole('button', { name: 'Drain runner-local-01' })
+    ).toHaveClass('icon');
     await expect(canvas.getAllByRole('button', { name: 'Drain' })).toHaveLength(
-      3
+      2
     );
 
     const name = 'More actions for runner-local-01';

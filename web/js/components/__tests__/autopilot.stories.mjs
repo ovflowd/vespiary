@@ -21,7 +21,11 @@ import { JobActions } from '../job-actions.mjs';
 import { FreshReview, OwnerActions } from '../review-decisions.mjs';
 import { ReviewProblem } from '../review-problem.mjs';
 import { ReviewProgress } from '../review-progress.mjs';
-import { ReviewCommit, ReviewRounds } from '../review-rounds.mjs';
+import {
+  ReviewCommit,
+  ReviewRoundControl,
+  ReviewRounds,
+} from '../review-rounds.mjs';
 
 export default {
   title: 'Jobs/ReviewAutopilot',
@@ -33,6 +37,7 @@ export default {
     ReviewChip,
     ReviewHistory,
     ReviewCommit,
+    ReviewRoundControl,
     ReviewRounds,
     ReviewProblem,
     ReviewProgress,
@@ -271,9 +276,9 @@ export const ReviewJob = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('bbbbbbb')).toBeVisible();
-    await expect(
-      canvas.getByRole('link', { name: 'View rounds' })
-    ).toHaveAttribute('href', '#/jobs/j_work?rounds');
+    const rounds = canvas.getByRole('link', { name: 'View rounds' });
+    await expect(rounds).toHaveClass('icon');
+    await expect(rounds).toHaveAttribute('href', '#/jobs/j_work?rounds');
   },
 };
 

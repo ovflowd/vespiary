@@ -109,9 +109,9 @@ const TaskMenu = ({ task, rights, entries: rest, onEdit, onJobs }) => {
 /**
  * Start, and a menu with the rest of what the viewer may do with a task.
  *
- * @param {{ task: any, project: any, ordered?: boolean | 'top', beside?: Beside, compact?: boolean, onEdit: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * @param {{ task: any, project: any, ordered?: boolean | 'top', beside?: Beside, onEdit: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, how it can be moved, what it can change places
- * with in its goal, whether Start is an icon only, how to edit it and list its
+ * with in its goal, how to edit it and list its
  * jobs, how to read the list again, and how to take it off a board filled by
  * hand
  * @returns {Markup} The buttons
@@ -121,7 +121,6 @@ export const TaskActions = ({
   project,
   ordered = false,
   beside = {},
-  compact = false,
   onEdit,
   onJobs,
   reload,
@@ -167,7 +166,7 @@ export const TaskActions = ({
         label=${`Start ${task.title}`}
         title="Start"
         icon="play"
-        labelled=${!compact}
+        primary
         opensDialog=${true}
         onClick=${start}
       />`

@@ -181,12 +181,13 @@ export const ChooseButton = ({
     ${
       !expanded &&
       html`<${ActionButton}
-        class="small"
+        class="small icon ghost"
         label=${`Choose ${of}`}
+        title="Choose"
         denied=${denied}
         onClick=${onOpen}
-        >Choose<//
-      >`
+        ><${Icon} name="tasks"
+      /><//>`
     }
     ${dismiss}
   </div>`;

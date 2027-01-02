@@ -158,7 +158,7 @@ export const GoalActions = ({ goal, project, onAddTask, onEdit, reload }) => {
         label=${`${verb} ${goal.title}`}
         title=${verb}
         icon="play"
-        labelled=${true}
+        primary
         opensDialog=${true}
         onClick=${start}
       />`
@@ -169,7 +169,6 @@ export const GoalActions = ({ goal, project, onAddTask, onEdit, reload }) => {
         label=${`Pause ${goal.title}`}
         title="Pause"
         icon="pause"
-        labelled=${true}
         onClick=${pause}
       />`
     }

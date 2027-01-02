@@ -150,13 +150,12 @@ export const Row = ({ row, project, change, active, check }) => {
  * @returns {Markup} Main destination or group controls */
 const Destination = ({ row, visit, expanded, expand }) => {
   if (alertSummary(row)) {
-    return html`<button
-      class="small wrap-label"
-      aria-expanded=${expanded}
+    return html`<${IconButton}
+      label=${expanded ? 'Hide alerts' : 'View alerts'}
+      icon=${expanded ? 'up' : 'down'}
+      expanded=${expanded}
       onClick=${() => expand(!expanded)}
-    >
-      ${expanded ? 'Hide alerts' : 'View alerts'}
-    </button>`;
+    />`;
   }
   if (row.review) {
     return html`<${ActionButton}
@@ -166,15 +165,20 @@ const Destination = ({ row, visit, expanded, expand }) => {
       >Review terms<//
     >`;
   }
-  return (
-    row.path &&
-    html`<a
-      class="button small wrap-label"
+  if (!row.path) {
+    return null;
+  }
+  const label = actionLabel(row);
+  return html`<${Tooltip} content=${label} toggleOnClick=${false}>
+    <a
+      class="button small icon ghost"
+      aria-label=${label}
       href=${href(row.path)}
       onClick=${visit}
-      >${actionLabel(row)}</a
-    >`
-  );
+      ><${Icon}
+        name=${label === 'Sign in' || label === 'Re-authorize' ? 'login' : 'link'}
+    /></a>
+  <//>`;
 };
 
 /** @param {{row:Entry,expanded:boolean,visit:()=>void}} props - Activity group

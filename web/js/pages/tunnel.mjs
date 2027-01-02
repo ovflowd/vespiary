@@ -1,7 +1,6 @@
 import { useContext, useState } from 'preact/hooks';
 
 import { Connections, TunnelSummary } from '../components/tunnel-summary.mjs';
-import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { location, href } from '../lib/router.mjs';
@@ -35,7 +34,8 @@ export const TunnelPage = () => {
   return html`<${TunnelSummary}
       view=${hub?.data}
       onAdd=${() => setAdding(true)}
-      error=${hub?.error ? html`<${ErrorNotice} error=${hub.error} retry=${hub.reload} />` : null}
+      error=${hub?.error}
+      retry=${hub?.reload}
     />
     <${AddNodeDialog} open=${adding} onClose=${() => setAdding(false)} />`;
 };

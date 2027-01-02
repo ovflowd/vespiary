@@ -93,7 +93,7 @@ export const ReviewLoop = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('#7 Changes requested')).not.toBeVisible();
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.getByText('#7 Changes requested')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Another round' })
@@ -242,7 +242,7 @@ export const InTheRequestersWords = {
     await expect(
       canvas.getByRole('button', { name: 'Deny R2DN' })
     ).toBeVisible();
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     const description = await canvas.findByText('Deploy the new release.');
     await expect(description).toBeVisible();
     await expect(
@@ -292,7 +292,9 @@ export const OwnerActions = {
     const card = canvas.getByRole('article');
     card.style.width = '40rem';
     const dismiss = canvas.getByRole('button', { name: /^Dismiss / });
-    const details = canvas.getByText('Details').getBoundingClientRect();
+    const details = canvas
+      .getByRole('button', { name: /^Details of / })
+      .getBoundingClientRect();
     const button = dismiss.getBoundingClientRect();
     await expect(
       button.right <= details.left || button.top >= details.bottom
@@ -305,7 +307,7 @@ export const OwnerActions = {
 export const OwnerDetails = {
   args: { approval: approval({}) },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await userEvent.click(canvas.getByRole('button', { name: 'Raw details' }));
     await expect(canvas.getByRole('dialog')).toBeVisible();
     await expect(
@@ -632,7 +634,7 @@ export const DecidingDenied = {
       canvas.getByRole('button', { name: 'Another round' })
     ).toHaveAttribute('aria-disabled', 'true');
     await expect(canvas.queryByRole('button', { name: 'Dismiss' })).toBeNull();
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.queryByText('Raw details')).toBeNull();
   },
   args: {
@@ -724,7 +726,7 @@ export const GatedCommand = {
     }),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(
       canvas.getByRole('region', { name: 'Command' }).textContent?.trim()
     ).toBe(COMMAND);
@@ -753,7 +755,7 @@ export const GatedOwnerCommand = {
     }),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(
       canvas.getByRole('region', { name: 'Command' }).textContent?.trim()
     ).toBe(OWNER_COMMAND);
@@ -837,7 +839,7 @@ export const FailedTwice = {
     await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
       rowHeight(row)
     );
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(
       canvas.getByText('7d1f813', { selector: '.approval-commit code' })
     ).toBeVisible();
@@ -913,15 +915,16 @@ export const LongReview = {
       canvas.getByText('Review rounds', { selector: 'strong' })
     ).not.toBeVisible();
     const primary = canvas.getByRole('button', { name: 'Another round' });
-    await expect(primary).toHaveTextContent('Another round');
+    await expect(primary).toHaveClass('icon');
+    await expect(primary).toHaveTextContent(/^$/);
     const details = canvas.getByRole('button', { name: /^Details/ });
     if (row.clientWidth > 800) {
       await expectHeaderAlignment(primary, details);
     }
-    // One button, its menu and Dismiss, all of one height and in words.
     const others = canvas.getByRole('button', { name: 'Other answers' });
     const dismiss = canvas.getByRole('button', { name: 'Dismiss' });
-    await expect(dismiss).toHaveTextContent('Dismiss');
+    await expect(dismiss).toHaveClass('icon');
+    await expect(dismiss).toHaveTextContent(/^$/);
     for (const control of [others, dismiss]) {
       await expect(control.getBoundingClientRect().height).toBe(
         primary.getBoundingClientRect().height
@@ -944,7 +947,7 @@ export const LongReview = {
       await expect(answer).toHaveTextContent(name);
     }
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.getAllByRole('row')).toHaveLength(13);
     await expect(canvas.getAllByText('2 blockers, 3 minor')).toHaveLength(12);
     await expect(canvas.getByRole('link', { name: 'Round 1' })).toHaveAttribute(
@@ -1000,7 +1003,7 @@ export const Risks = {
     await expect(
       first.getByText('Can break things', { selector: '.badge' })
     ).toBeVisible();
-    await userEvent.click(first.getByText('Details'));
+    await userEvent.click(first.getByRole('button', { name: /^Details of / }));
     await expect(breaking?.querySelector('.approval-risk')).toHaveTextContent(
       'Can break things: It rewrites Git history, which can lose work.'
     );

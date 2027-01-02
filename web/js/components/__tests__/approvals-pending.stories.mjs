@@ -371,7 +371,15 @@ export const RejectSelected = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    const report = await canvas.findByRole('region', {
+      name: '1 approval decided, 1 skipped',
+    });
+    const results = within(report);
+    await expect(results.getByText('Deploy release 0')).toBeVisible();
+    await expect(results.getByText('Already decided')).toBeVisible();
+    await expect(
+      results.getByRole('link', { name: 'Approval request A101' })
+    ).toHaveAttribute('href', '#/approvals?ref=A101');
     await waitFor(() =>
       expect(canvas.queryByLabelText('Select deploy A100')).toBeNull()
     );
@@ -399,7 +407,7 @@ export const DismissSelected = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    await canvas.findByText('Already decided');
   },
 };
 
@@ -493,7 +501,7 @@ export const SharedOption = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
-    await canvas.findByText(/Skipped — Already decided/);
+    await canvas.findByText('Already decided');
     await waitFor(() =>
       expect(canvas.queryByLabelText(/Select Decision A100/)).toBeNull()
     );
@@ -602,7 +610,7 @@ export const LandOwnWorkOnly = landings(2, async canvas => {
 const mainAnswers = row =>
   Array.from(
     row.querySelectorAll('.approval-actions .primary'),
-    answer => answer.textContent?.trim() ?? ''
+    answer => answer.getAttribute('aria-label') ?? ''
   );
 
 /** Every answer is plain in the list. The one request that is open shows its
@@ -625,13 +633,13 @@ export const OneOpen = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Details of A100' })
     );
-    await expect(mainAnswers(first)).toEqual(['Approve']);
+    await expect(mainAnswers(first)).toEqual(['Approve A100']);
     await expect(mainAnswers(second)).toEqual([]);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Details of A101' })
     );
     await expect(mainAnswers(first)).toEqual([]);
-    await expect(mainAnswers(second)).toEqual(['Approve']);
+    await expect(mainAnswers(second)).toEqual(['Approve A101']);
     await expect(
       canvas.getByRole('button', { name: 'Details of A100' })
     ).toHaveAttribute('aria-expanded', 'false');

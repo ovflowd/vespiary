@@ -358,7 +358,7 @@ describe('dashboard rights', () => {
   });
 });
 
-const { tunnelState } = await import('../tunnel.mjs');
+const { tunnelConnectedCount, tunnelState } = await import('../tunnel.mjs');
 
 describe('Sidebar navigation', () => {
   it('uses a shared icon for every registered route', () => {
@@ -395,6 +395,15 @@ describe('Sidebar navigation', () => {
 });
 
 describe('Tunnel status', () => {
+  for (const connected of [0, 1]) {
+    it(`hides the count after a failed refresh following a snapshot with ${connected} connected`, () => {
+      const hub = { listening: true, connected };
+      assert.equal(tunnelConnectedCount(hub, null), connected);
+      assert.equal(tunnelConnectedCount(hub, new Error('offline')), null);
+      assert.equal(tunnelConnectedCount(hub, null), connected);
+    });
+  }
+
   it('distinguishes an idle listener, normal operation and recent failures', () => {
     assert.equal(tunnelState(null), 'idle');
     const hub = { listening: true, satellites: [{ state: 'down' }] };

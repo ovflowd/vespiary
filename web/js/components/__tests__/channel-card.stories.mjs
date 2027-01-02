@@ -73,7 +73,12 @@ const shows =
     const button = card.querySelector(
       ':scope > .control-row > button:not([aria-expanded])'
     );
-    await expect(button?.textContent?.trim() ?? null).toBe(main);
+    if (main) {
+      await expect(button).toHaveAccessibleName(new RegExp(`^${main} `));
+      await expect(button).toHaveTextContent(/^$/);
+    } else {
+      await expect(button).toBeNull();
+    }
     await expect(card.querySelector('.primary')).toBeNull();
 
     const more = canvas.getByRole('button', { name: /^More actions for / });
@@ -381,7 +386,7 @@ export const SendTestMessage = {
     const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
     try {
       await userEvent.click(
-        canvas.getByRole('button', { name: 'Test message' })
+        canvas.getByRole('button', { name: /^Test message / })
       );
       const dialog = canvas.getByRole('dialog', {
         name: 'Send a test message',

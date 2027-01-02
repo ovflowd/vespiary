@@ -309,8 +309,8 @@ shows the original log, which may contain credentials that the transcript masks.
 The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-board).
 **Add task** writes one task. Its menu offers **From issues** for [open issues](tasks.md#tasks-from-issues),
 **Add many** for a list of titles and **New goal** for a group of tasks. Choose a title to read or
-change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
-jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
+change a task, the **Start** play icon to [queue its job](tasks.md#starting-a-task), and **All
+jobs** for [its jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
 out. On a board, [drag a card or use its handle](tasks.md#moving-cards). On a phone the other
 filters fold behind **Filters**.
 
@@ -320,7 +320,7 @@ table** or **Change layout to board** in its menu. A count on a tab shows how mu
 If you only have read access, **New board** is hidden and **Add task** explains why it is disabled.
 
 **Goals** and **Issues** follow the boards when there are goals or job-linked issues to show.
-Each [goal](tasks.md#goals) has a card with its progress, **Start**, **Pause** or **Resume**,
+Each [goal](tasks.md#goals) has a card with its progress, an icon for **Start**, **Pause** or **Resume**,
 and its tasks in order when unfolded.
 
 **Issues** groups [issues given to jobs](issues.md#tasks) by status. Use **Add as task** for an
@@ -432,8 +432,11 @@ decisions made by a rule, and the audit log records owner, rule and request.
 
 On **Approvals → Pending**, select requests, or **Select all** for the other pages too, choose
 **Approve selected** and confirm with your passkey, unless a confirmation [still
-counts](security.md#sensitive-actions). Each takes its default option. The page lists what it
-skipped and why. Decisions without a default need your own choice.
+counts](security.md#sensitive-actions). Each takes its default option. Decisions without a default
+need your own choice. After a bulk decision or **Approve all waiting landings**, follow a request
+reference to see its details. Skipped items come first with their reasons. When more than three
+items succeed, expand **Successful items** to see them. Bulk review loop dismissals also link
+back to the affected jobs.
 
 ## Usage
 
@@ -500,7 +503,8 @@ hours](cluster.md#satellites) if unused.
 Owners find **Tunnel** below **Nodes** in the sidebar, and in the Nodes header once satellites
 joined or errors occurred. The sidebar counts connected satellites and shows a warning when the
 tunnel needs attention. The header icon opens **Tunnel** and shows its state by shape and colour.
-Its tooltip names the state and gives the connected satellite count when available.
+Its tooltip names the state and gives the connected satellite count when available. If a refresh
+fails, the sidebar, tooltip and Tunnel page hide the count until a refresh succeeds.
 
 On the primary, copy the endpoint, choose **Add node** or open **Tunnel settings**. The tiles
 summarize the listener and the last hour, above traffic over the last hour and day and recent

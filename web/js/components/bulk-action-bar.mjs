@@ -73,10 +73,14 @@ function Menu(props) {
   const item = action => menuItem(action, count, invoke);
   const primary = actions.find(action => !action.reason) ?? actions[0];
   return html`
-    <div class="bulk-trigger" onKeyDown=${navigate}>
-      ${primary && html`<button type="button" class="bulk-primary" disabled=${disabled || Boolean(primary.reason)} aria-description=${primary.reason || undefined} onClick=${() => invoke(primary)}>${primary.icon === 'git-merge' && html`<${Icon} name="git-merge" />`}${primary.label} (${format(primary.count ?? count)})</button>`}
+    <div
+      class=${classes('bulk-trigger', primary && 'split-button')}
+      onKeyDown=${navigate}
+    >
+      ${primary && html`<button type="button" class="split-button-action" disabled=${disabled || Boolean(primary.reason)} aria-description=${primary.reason || undefined} onClick=${() => invoke(primary)}>${primary.icon === 'git-merge' && html`<${Icon} name="git-merge" />`}${primary.label} (${format(primary.count ?? count)})</button>`}
       <button
         type="button"
+        class=${primary ? 'split-button-toggle' : undefined}
         ref=${trigger}
         disabled=${disabled}
         aria-label="Actions"

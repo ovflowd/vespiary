@@ -212,7 +212,7 @@ const openForm = async (canvas, name) => {
 /** @type {StoryObj<typeof ChooseDecision>} */
 export const Connect = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     const words = await canvas.findByText(/An agent prepared this connection/);
     await expect(words).toBeVisible();
     const quote = canvas.getByText(reason);
@@ -237,7 +237,7 @@ export const Answered = {
     },
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     const words = await canvas.findByText('An agent prepared this connection.');
     await expect(words).toBeVisible();
     await expect(canvas.getByText('Selected: Connect')).toBeVisible();
@@ -248,7 +248,7 @@ export const Answered = {
 export const Change = {
   args: { approval: change },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(
       canvas.getByText('Label').nextElementSibling
     ).toHaveTextContent('Team → Release team');
@@ -275,7 +275,7 @@ export const ConnectForm = {
 export const RetriesOnlyTheAnswer = {
   args: { approval: phone },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(
       canvas.getByText('Enabled').nextElementSibling
     ).toHaveTextContent('On');

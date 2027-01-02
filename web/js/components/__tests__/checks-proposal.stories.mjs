@@ -96,7 +96,7 @@ const pick = async (canvas, name) => {
 /** @type {StoryObj<typeof ChooseDecision>} */
 export const Pending = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     const command = await canvas.findByText('npm test');
     await expect(command).toBeVisible();
     // The quotes show where an argument with a space ends.
@@ -130,7 +130,7 @@ export const LongCommands = {
     }),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.getByText('make check')).toBeVisible();
     await expect(canvas.queryByText('Setup command')).toBeNull();
     await expect(canvas.queryByText('Its quote')).toBeNull();
@@ -168,7 +168,7 @@ export const Answered = {
     },
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.getByText('npm test')).toBeVisible();
     await expect(canvas.getByText('Selected: Add checks')).toBeVisible();
   },
