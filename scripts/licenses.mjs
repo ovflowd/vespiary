@@ -43,7 +43,8 @@ const read = path => readFileSync(path, 'utf8').trim();
  * } : Path extends 'package-lock.json' ? {packages: Record<string, {
  * license: string, version: string, dev?: boolean
  * }>} : Path extends `${string}/vendor.json` ? {
- * sha256: Record<string, string>, license: string, version: string, package: string
+ * sha256: Record<string, string>, license: string, version: string, package: string,
+ * icons?: Record<string, {title:string}>
  * } : {name?: string, version?: string, license?: string, licenseFile?: string}}
  * JsonFile
  */
@@ -271,6 +272,11 @@ const generate = () => {
       parts.push(['Redoc embedded notices', ...new Set(embedded)].join('\n'));
     }
     checkLicense(dir, info.license);
+    const marks = info.icons
+      ? `\nMarks: ${Object.values(info.icons)
+          .map(icon => icon.title)
+          .join(', ')}`
+      : '';
     const checksums =
       dir.startsWith('web/vendor/') && dir !== 'web/vendor/redoc'
         ? `\n${Object.entries(info.sha256)
@@ -279,7 +285,7 @@ const generate = () => {
             .join('\n')}`
         : '';
     parts.push(
-      `${dir} — ${info.package}@${info.version} (${info.license})${checksums}\n${notices(dir)}`
+      `${dir} — ${info.package}@${info.version} (${info.license})${marks}${checksums}\n${notices(dir)}`
     );
   }
   return formatNotices(parts);

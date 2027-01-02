@@ -466,3 +466,26 @@ button.link-button:is(:hover, :focus-visible) {
 .task-tabs .task-tab-name {
   max-width: min(40vw, 18rem);
 }
+
+.task-issue-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: center;
+  gap: 0.25rem;
+  min-height: 24px;
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.task-issue-link .integration-icon.small {
+  --tile-size: 1rem;
+  border: none;
+  background: none;
+  color: inherit;
+}
+@media (max-width: 48rem), (pointer: coarse) {
+  .task-issue-link {
+    min-height: 32px;
+  }
+}

@@ -10,6 +10,7 @@ import { toast, toastError } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { PICKER_PAGE, Picker } from '../tasks/picker.mjs';
 import { STATES } from '../tasks/states.mjs';
+import { IssueLink } from '../tasks/task-meta.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -67,7 +68,9 @@ const TaskPicker = ({ job, onClose, onLinked }) => {
       empty="No open tasks in this project"
       row=${(/** @type {any} */ task) =>
         html`<li key=${task.id}>
-          <span class="truncate">${task.title}</span>
+          <${IssueLink} task=${task} /><span class="truncate"
+            >${task.title}</span
+          >
           <button
             type="button"
             class="small ghost"
@@ -150,6 +153,7 @@ export const JobTask = ({ job }) => {
             <a class="truncate" href=${href(`/tasks?task=${task.id}`)}
               >${task.title}</a
             >
+            <${IssueLink} task=${task} />
             ${task.fromIssue && html`<${Badge}>From issue<//>`}
             <${Badge} tone=${tone}>${words}<//>
             ${
