@@ -211,7 +211,8 @@ export const NeedsAttention = {
     const confirm = await within(root).findByRole('alertdialog', {
       name: 'Change the backup key?',
     });
-    await expect(confirm).toHaveTextContent('open only with the old key');
+    await expect(found).toHaveTextContent('open only with the old key');
+    await expect(confirm.matches(':popover-open')).toBe(true);
     await userEvent.click(
       within(confirm).getByRole('button', { name: 'Change key' })
     );

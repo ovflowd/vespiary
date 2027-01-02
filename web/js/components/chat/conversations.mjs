@@ -54,15 +54,13 @@ const change = async body => {
  * @param {Conversation} current - The conversation
  * @returns {Promise<void>}
  */
-const confirmChange = async (action, { id, title }) => {
-  const [verb, effect] =
-    action === 'clear'
-      ? ['Clear', 'Its messages are removed for good.']
-      : ['Delete', 'The conversation and its messages are removed for good.'];
+const confirmChange = async (action, { id }) => {
+  const clearing = action === 'clear';
   const confirmed = await confirmAction({
-    title: `${verb} “${title}”?`,
-    body: `${effect} The orchestrator keeps the requests they became, and their answers no longer show here.`,
-    confirmLabel: verb,
+    title: clearing
+      ? 'Permanently clear this chat’s messages?'
+      : 'Delete this chat and all its messages?',
+    confirmLabel: clearing ? 'Clear' : 'Delete',
     danger: true,
   });
   if (confirmed) {

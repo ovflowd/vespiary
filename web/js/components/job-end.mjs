@@ -12,16 +12,12 @@ export const cancelJob = async job => {
   const cascade = job.children?.some(
     (/** @type {any} */ child) => child.state === 'queued'
   );
-  const effect = `${
-    cascade ? 'Also cancel queued sub-jobs. ' : ''
-  }Vespiary stops any running work and keeps the job’s branch if it exists.`;
+  const question =
+    job.state === 'queued'
+      ? 'Remove this job from the queue?'
+      : 'Cancel this job and stop any running work?';
   const ok = await confirmAction({
-    title: `Cancel “${job.title}”?`,
-    body:
-      job.state === 'queued'
-        ? `This removes the job from the queue. ${effect}`
-        : effect,
-    dismissLabel: job.state === 'running' ? 'Keep running' : 'Keep job',
+    title: cascade ? 'Cancel this job and its queued sub-jobs?' : question,
     confirmLabel: 'Cancel job',
     danger: true,
   });
@@ -43,8 +39,7 @@ export const cancelJob = async job => {
  */
 export const deleteJob = async job => {
   const ok = await confirmAction({
-    title: `Delete “${job.title}”?`,
-    body: 'This deletes the job, its logs and its result. Its token usage still counts in the usage totals.',
+    title: 'Delete this job, its logs and its result?',
     confirmLabel: 'Delete job',
     danger: true,
   });

@@ -13,10 +13,13 @@ import { InlineCode } from '../markdown.mjs';
  */
 const removeChannel = async channel => {
   const ok = await confirmAction({
-    title: `Remove ${channel.label || channel.id}?`,
+    title:
+      channel.platform === 'whatsapp'
+        ? `Remove ${channel.label || channel.id} and forget its tokens and session?`
+        : `Remove ${channel.label || channel.id}?`,
     body:
       channel.platform === 'whatsapp'
-        ? 'Vespiary disconnects from this channel and forgets its tokens and session.'
+        ? undefined
         : html`<${InlineCode}
             text=${`Vespiary disconnects from this channel and deletes its credential, ${KEPT_CREDENTIAL}`}
           />`,
@@ -60,8 +63,7 @@ export const runChannelAction = async (channel, action) => {
   }
 
   const ok = await confirmAction({
-    title: 'Unlink this WhatsApp number?',
-    body: 'Vespiary logs out of WhatsApp and forgets the session. You need to pair again to use it.',
+    title: 'Unlink WhatsApp and forget this session?',
     confirmLabel: 'Unlink',
     danger: true,
   });

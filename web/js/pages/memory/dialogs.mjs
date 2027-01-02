@@ -53,7 +53,7 @@ export const confirmChange = async (action, item, projects) => {
   if (action === 'delete') {
     return confirmAction({
       title: 'Delete memory?',
-      body: 'This permanently removes the memory.',
+      danger: true,
       confirmLabel: 'Delete',
     });
   }
@@ -72,6 +72,7 @@ export const confirmChange = async (action, item, projects) => {
       title: 'Discard this suggestion?',
       body: html`<${Suggested} ...${shown}>This permanently removes it.<//>`,
       confirmLabel: 'Discard',
+      danger: true,
     });
   }
   if (action === 'merge') {

@@ -1,6 +1,7 @@
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { ConfirmPopover } from '../confirm-popover.mjs';
 import { ConfirmHost, confirmAction } from '../dialog.mjs';
 import { opened } from './opened.mjs';
 
@@ -22,18 +23,34 @@ const ask = options => {
 export default {
   title: 'Overlays/ConfirmHost',
   component: ConfirmHost,
+  subcomponents: { ConfirmPopover },
   render: () => html`<${ConfirmHost} />`,
   play: opened,
 };
 
 /** @type {StoryObj<typeof ConfirmHost>} */
 export const Confirm = {
-  beforeEach: () =>
-    ask({
-      title: 'Park this job?',
-      body: 'It stays in the queue but no node picks it up.',
-      confirmLabel: 'Park',
-    }),
+  render: () =>
+    html`<button
+        type="button"
+        onClick=${() => ask({ title: 'Restart this orchestrator?', confirmLabel: 'Restart' })}
+      >
+        Restart orchestrator</button
+      ><${ConfirmHost} />`,
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole('button', {
+      name: 'Restart orchestrator',
+    });
+    await userEvent.click(trigger);
+    const question = await canvas.findByRole('dialog', {
+      name: 'Restart this orchestrator?',
+    });
+    await expect(question.matches(':popover-open')).toBe(true);
+    await expect(canvas.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    await expect(trigger).toHaveFocus();
+    await userEvent.click(trigger);
+  },
 };
 
 /** @type {StoryObj<typeof ConfirmHost>} */

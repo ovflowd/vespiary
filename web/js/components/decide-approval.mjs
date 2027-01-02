@@ -87,8 +87,7 @@ export const confirmDismiss = ref =>
 const confirmed = (approval, decision, facts) => {
   if (decision === 'three') {
     return confirmAction({
-      title: `Allow three more rounds for ${approval.ref}?`,
-      body: 'The review loop will resume automatically.',
+      title: `Resume for three more rounds on ${approval.ref}?`,
       confirmLabel: 'Three more rounds',
     });
   }

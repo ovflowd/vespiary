@@ -14,11 +14,13 @@ import {
   useDraftValue,
 } from '../lib/draft-scope.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { confirmationSource } from '../lib/last-input.mjs';
 import { useModalFocus } from '../lib/use-modal-focus.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { newSubmitState, useSubmit } from '../lib/use-submit.mjs';
 import { BulkFooter, BulkTargets } from './bulk-confirmation.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
+import { ConfirmPopover } from './confirm-popover.mjs';
 import { FormActions } from './fields/form-actions.mjs';
 import { FormLock } from './fields/form-lock.mjs';
 
@@ -27,7 +29,15 @@ export { openDialogs } from '../lib/use-modal-focus.mjs';
 /** @import { RefObject } from 'preact' */
 /** @import { BulkConfirmationProps } from './bulk-confirmation.mjs' */
 /** @import { Signal } from '@preact/signals' */
-/** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
+/** @import { ConfirmOptions, Markup, Submission } from '../types.d.ts' */
+
+/**
+ * @typedef {ConfirmOptions & {
+ * sequence: number,
+ * source: Element | null,
+ * resolve: (ok: boolean) => void
+ * }} ConfirmRequest
+ */
 
 const DismissGuard = createContext(
   /** @type {((close: () => void) => Promise<void>) | null} */ (null)
@@ -246,19 +256,6 @@ const useDimensions = (ref, open, editing, { size, actions }) => {
 };
 
 /**
- * Ask before abandoning an edited document.
- * @returns {Promise<boolean>} Whether the user chose to discard their edits.
- */
-const confirmDiscard = () =>
-  confirmAction({
-    title: 'Discard unsaved changes?',
-    body: 'Your draft will be lost.',
-    confirmLabel: 'Discard',
-    dismissLabel: 'Keep editing',
-    danger: true,
-  });
-
-/**
  * Modal on the native <dialog> element: focus is trapped and Escape closes it,
  * natively.
  *
@@ -280,14 +277,17 @@ export const Modal = props => {
   const titleId = usePrefixedId('dialog');
   const { locked: formLocked, editing } = useDialogFormLock(ref, open);
   const size = useDimensions(ref, open, editing, props);
-  const { dirty } = size;
   useModalFocus(ref, open, titleId, props.focusTitle);
   /** @param {()=>void} close - Dismissal requested by the header or footer */
   const guard = async close => {
     if (!busy && !pending.peek() && !ref.current?.querySelector(LOCKED_FORM)) {
       const retained = ref.current?.querySelector('[data-draft-retained]');
-      if (editing && dirty.current && !retained) {
-        const discard = await confirmDiscard();
+      if (editing && size.dirty.current && !retained) {
+        const discard = await confirmAction({
+          title: 'Discard unsaved changes?',
+          confirmLabel: 'Discard',
+          danger: true,
+        });
         if (!discard) {
           return;
         }
@@ -308,7 +308,7 @@ export const Modal = props => {
     ref=${ref}
     data-size=${size.dimension}
     onInput=${() => {
-      dirty.current = true;
+      size.dirty.current = true;
     }}
     class=${classes(wide && 'wide', wide === 'full' && 'full', props.class)}
     role=${props.role}
@@ -381,19 +381,19 @@ export function BulkConfirmation(props) {
 }
 
 /**
- * @param {ConfirmRequest|null} request - Active request
+ * @param {ConfirmRequest} request - Active request
  * @param {string} typed - Current input
  * @returns {boolean} Whether the check passes for current input.
  */
 const needsConfirmation = (request, typed) =>
-  request?.checkbox
+  request.checkbox
     ? typed !== 'checked'
-    : Boolean(request?.typed) && typed.trim() !== request?.typed;
+    : Boolean(request.typed) && typed.trim() !== request.typed;
 const pending = signal(/** @type {ConfirmRequest | null} */ (null));
+let sequence = 0;
 
 /**
- * Asks for confirmation in a modal. A newer request answers the open one with
- * false.
+ * A newer request declines any question still open.
  *
  * @param {ConfirmOptions} options - Title, body, button label, tone and the
  * text to type
@@ -403,7 +403,12 @@ export const confirmAction = options => {
   /** @type {PromiseWithResolvers<boolean>} */
   const { promise, resolve } = Promise.withResolvers();
   pending.value?.resolve(false);
-  pending.value = { ...options, resolve };
+  pending.value = {
+    ...options,
+    sequence: ++sequence,
+    source: confirmationSource(),
+    resolve,
+  };
 
   return promise;
 };
@@ -444,40 +449,40 @@ const ConfirmBody = ({ request, bodyId, typed, setTyped }) =>
   ${request.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}`;
 
 /**
- * Renders the confirmation dialog requested through `confirmAction`. Mount
- * once.
- *
- * @returns {Markup} The confirmation modal
+ * A replacement request starts with empty fields, even when it asks for
+ * the same text.
+ * @returns {Markup} The current question or review
  */
 export const ConfirmHost = () => {
   const request = pending.value;
-  // What was typed belongs to the request it was typed for: one that
-  // replaces it starts empty.
-  const [entry, setEntry] = useState(
-    /** @type {{ request: ConfirmRequest | null, text: string }} */ ({
-      request: null,
-      text: '',
-    })
+  return (
+    request &&
+    html`<${Confirmation} key=${request.sequence} request=${request} />`
   );
-  const typed = entry.request === request ? entry.text : '';
-  /**
-   * @param {string} text - What is typed now
-   * @returns {void} No return value.
-   */
-  const setTyped = text => setEntry({ request, text });
+};
 
+/**
+ * @param {{request:ConfirmRequest}} props - Pending decision
+ * @returns {Markup} The controls for one request
+ */
+function Confirmation({ request }) {
+  const [typed, setTyped] = useState('');
+  const bodyId = usePrefixedId('confirm');
   /** @param {boolean} ok - The answer */
   const finish = ok => {
-    request?.resolve(ok);
-    pending.value = null;
-    setEntry({ request: null, text: '' });
+    if (pending.peek() === request) {
+      request.resolve(ok);
+      pending.value = null;
+    }
   };
-
   const blocked = needsConfirmation(request, typed);
-  const bodyId = usePrefixedId('confirm');
   const cancel = finish.bind(null, false);
 
-  if (request?.bulk) {
+  if (!(request.bulk || request.typed || request.checkbox || request.body)) {
+    return html`<${ConfirmPopover} request=${request} finish=${finish} />`;
+  }
+
+  if (request.bulk) {
     return html`<${BulkConfirmation}
       ...${request.bulk}
       role=${request.danger ? 'alertdialog' : undefined}
@@ -494,23 +499,18 @@ export const ConfirmHost = () => {
   }
 
   return html`<${Modal}
-    open=${Boolean(request)}
-    title=${request?.title ?? ''}
+    open
+    title=${request.title}
     onClose=${cancel}
     onSubmit=${() => !blocked && finish(true)}
-    role=${request?.danger ? 'alertdialog' : undefined}
-    describedBy=${request?.body ? bodyId : undefined}
+    role=${request.danger ? 'alertdialog' : undefined}
+    describedBy=${request.body ? bodyId : undefined}
   >
-    ${
-      request &&
-      html`<${ConfirmBody}
-          ...${{ request, bodyId, typed, setTyped }}
-        /><${BulkFooter}
-          confirmLabel=${request.confirmLabel ?? 'Confirm'}
-          danger=${request.danger}
-          disabled=${blocked}
-          cancel=${html`<button type="button" autofocus=${!needsConfirmation(request, '')} onClick=${cancel}>${request.dismissLabel ?? 'Cancel'}</button>`}
-        />`
-    }
+    <${ConfirmBody} ...${{ request, bodyId, typed, setTyped }} /><${BulkFooter}
+      confirmLabel=${request.confirmLabel ?? 'Confirm'}
+      danger=${request.danger}
+      disabled=${blocked}
+      cancel=${html`<button type="button" autofocus=${!needsConfirmation(request, '')} onClick=${cancel}>${request.dismissLabel ?? 'Cancel'}</button>`}
+    />
   <//>`;
-};
+}

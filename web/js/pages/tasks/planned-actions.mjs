@@ -23,6 +23,30 @@ const change = async (request, reload) => {
   await reload();
 };
 
+/**
+ * Only people who can steer the task may reopen it. Use the revision from
+ * the write so Undo cannot overwrite a subsequent edit.
+ * @param {any} task - Task as seen before the change
+ * @param {string} stage - Requested stage
+ * @param {()=>unknown} reload - Refresh after Undo
+ * @param {boolean} steer - May reopen tasks
+ */
+export async function updateStage(task, stage, reload, steer) {
+  const result = await api.patch(`/tasks/planned/${task.id}`, {
+    revision: task.revision,
+    stage,
+  });
+  if (stage === 'done' && steer && result.task?.stage === 'done') {
+    toast('Task marked as done.', 'ok', async () => {
+      await api.patch(`/tasks/planned/${task.id}`, {
+        revision: result.task.revision,
+        stage: 'open',
+      });
+      await reload();
+    });
+  }
+}
+
 /** @typedef {[boolean, string, string, () => unknown]} Entry */
 /** @typedef {{ up?: string, down?: string }} Beside */
 
@@ -146,14 +170,7 @@ export const TaskActions = ({
    * @returns {Promise<void>} Once it did
    */
   const set = stage =>
-    change(
-      () =>
-        api.patch(`/tasks/planned/${task.id}`, {
-          revision: task.revision,
-          stage,
-        }),
-      reload
-    );
+    change(() => updateStage(task, stage, reload, rights.steer), reload);
   /**
    * @param {Record<string, string>} where - Where in the list
    * @returns {Promise<void>} Once it moved

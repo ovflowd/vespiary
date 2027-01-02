@@ -11,8 +11,10 @@ import { api } from '../../lib/api.mjs';
 import { html, render } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { location as route, navigate } from '../../lib/router.mjs';
+import { toasts } from '../../lib/toast.mjs';
 import { TasksPage } from '../../pages/tasks.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { Toasts } from '../toasts.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -274,7 +276,14 @@ const moved = (path, method, body) => {
   } else if (action === 'move') {
     reorder(id, body);
   } else if (method === 'PATCH') {
-    change(id, { columnId: 'bc_shipped', stage: 'done', state: 'done' });
+    const updated = {
+      columnId: body.stage === 'done' ? 'bc_shipped' : 'bc_later',
+      stage: body.stage,
+      state: body.stage === 'done' ? 'done' : 'todo',
+      revision: body.revision + 1,
+    };
+    change(id, updated);
+    return Response.json({ task: updated });
   } else {
     return null;
   }
@@ -421,6 +430,7 @@ const open =
   (query = '', state = {}) =>
   (/** @type {{ canvasElement: HTMLElement }} */ { canvasElement }) => {
     const before = route.peek();
+    toasts.value = [];
     const real = globalThis.fetch;
     const events = Object.assign(new EventTarget(), {
       /** Closes the simulated stream. */
@@ -484,6 +494,7 @@ const open =
     return () => {
       render(null, canvasElement);
       disconnectLive();
+      toasts.value = [];
       globalThis.fetch = real;
       stream.mockRestore();
       navigate(`${before.path}?${before.query}`, { replace: true });
@@ -494,7 +505,7 @@ const open =
 export default {
   title: 'Pages/TaskBoards',
   component: TasksPage,
-  render: () => html`<${TasksPage} /><${ConfirmHost} />`,
+  render: () => html`<${TasksPage} /><${ConfirmHost} /><${Toasts} />`,
 };
 
 /**
@@ -990,6 +1001,37 @@ export const BoardForm = {
 };
 
 /** @type {StoryObj<typeof TasksPage>} */
+export const BoardDeletionPrompt = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const menu = await canvas.findByRole('button', { name: 'Board options' });
+    await userEvent.click(menu);
+    const edit = await canvas.findByRole('button', { name: 'Edit board' });
+    await userEvent.click(edit);
+    const trigger = canvas.getByRole('button', { name: 'Delete board' });
+    await userEvent.click(trigger);
+    const panel = await canvas.findByRole('alertdialog', {
+      name: 'Delete this board?',
+    });
+    await expect(panel.matches(':popover-open')).toBe(true);
+    await expect(panel.closest('dialog:modal')).toHaveAccessibleName(
+      'Edit board'
+    );
+    await expect(
+      within(panel).getByRole('button', { name: 'Cancel' })
+    ).toHaveFocus();
+    await expect(trigger).toHaveAttribute('aria-busy', 'true');
+    const box = panel.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThanOrEqual(innerWidth);
+    await expect(box.bottom).toBeLessThanOrEqual(
+      trigger.getBoundingClientRect().top
+    );
+    await expect(daemon.sent).toEqual([]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
 export const DeleteBoard = {
   beforeEach: open('?board=bd_release'),
   play: async ({ canvas }) => {
@@ -997,10 +1039,15 @@ export const DeleteBoard = {
     await userEvent.click(menu);
     const button = canvas.getByRole('button', { name: 'Edit board' });
     await userEvent.click(button);
-    await userEvent.click(canvas.getByRole('button', { name: 'Delete board' }));
+    const asks = canvas.getByRole('button', { name: 'Delete board' });
+    await userEvent.click(asks);
     const sure = await canvas.findByRole('alertdialog', {
       name: 'Delete this board?',
     });
+    // Its words stay: nothing is working until the question is answered.
+    await expect(getComputedStyle(asks).webkitTextFillColor).not.toBe(
+      'rgba(0, 0, 0, 0)'
+    );
     await userEvent.click(within(sure).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(route.value.query.get('board')).toBeNull());
     await expect(daemon.sent.map(item => item.method)).toEqual(['DELETE']);
@@ -1166,7 +1213,7 @@ export const DragToStart = {
 };
 
 /**
- * Onto the finished work, folded away, a drag asks before it closes the task.
+ * Onto the finished work, folded away, a drag closes the task immediately.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
@@ -1176,18 +1223,39 @@ export const DragToDone = {
     const shipped = await canvas.findByRole('region', { name: 'Shipped' });
     const grip = await handle(canvas);
     drag(grip, shipped);
-    const dialog = await canvas.findByRole('dialog', {
-      name: 'Mark this task as done?',
-    });
-    await expect(daemon.sent).toEqual([]);
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Mark as done' })
-    );
+    await expect(canvas.queryByRole('dialog')).toBeNull();
     await waitFor(() =>
       expect(told()).toEqual([
         ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
       ])
     );
+    const undo = await canvas.findByRole('button', { name: 'Undo' });
+    await userEvent.click(undo);
+    await waitFor(() =>
+      expect(told().at(-1)).toEqual([
+        'PATCH',
+        DARK_PATH,
+        { revision: 2, stage: 'open' },
+      ])
+    );
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const UndoCompletion = {
+  beforeEach: moving(),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await userEvent.click(grip);
+    const move = canvas.getByRole('button', { name: 'Move to Shipped' });
+    await expect(move).not.toHaveAttribute('aria-haspopup');
+    await userEvent.click(move);
+    const undo = await canvas.findByRole('button', { name: 'Undo' });
+    await expect(undo).toBeVisible();
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    await expect(told()).toEqual([
+      ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
+    ]);
   },
 };
 
