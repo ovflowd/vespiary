@@ -2,7 +2,6 @@ import { useState } from 'preact/hooks';
 
 import { loopStatus } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons/action-button.mjs';
-import { safeHref } from '../components/markdown/urls.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { SkeletonText } from '../components/skeleton.mjs';
 import { TabPanel } from '../components/tabs.mjs';
@@ -27,6 +26,7 @@ import { TaskGroup } from './tasks/group.mjs';
 import { TasksHeader, WrittenDialogs } from './tasks/header.mjs';
 import { addIssueTask } from './tasks/issue-dialog.mjs';
 import { PlannedTasks, useOpened } from './tasks/planned.mjs';
+import { IssueLink } from './tasks/task-meta.mjs';
 import { taskKey, useTasks } from './tasks/use-tasks.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -177,26 +177,22 @@ const TaskJob = ({ task: { jobs, jobCount } }) => {
  * @returns {Markup} The table row
  */
 const TaskRow = ({ task, project, onOpen, reload }) => {
-  const { key, title, issueState } = task;
+  const { title, issueState } = task;
   const detail = title
     ? issueState && sentenceCase(issueState)
     : 'Details unavailable';
-  const name = title ?? `#${key}`;
 
   return html`<tr>
     <td class="job-title">
-      <div class="job-line">
-        <${TruncatedText} text=${name}>
-          <a
-            href=${safeHref(task.url)}
-            target="_blank"
-            rel="noopener noreferrer"
-            >${name}</a
-          >
-        <//>
-      </div>
+      ${
+        title &&
+        html`<div class="job-line">
+          <${TruncatedText} text=${title}><span>${title}</span><//>
+        </div>`
+      }
       <div class="queue-job-meta small muted">
-        ${task.loading ? html`<${SkeletonText} count=${1} label="" />` : html`<span>${[title && `#${key}`, detail].filter(Boolean).join(' · ')}</span>`}
+        <${IssueLink} task=${task} />
+        ${task.loading ? html`<${SkeletonText} count=${1} label="" />` : html`<span>${detail}</span>`}
       </div>
     </td>
     <td class="job-title" data-label="Job">

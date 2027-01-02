@@ -131,8 +131,12 @@ function nextFollower(lane, eligible, units, parent) {
     !row.retryAt &&
     !row.unverified &&
     row.deferred !== parent.candidate;
-  const first = eligible.find(ready);
-  if (!first || lane.entries.indexOf(first) < lane.entries.indexOf(parent)) {
+  const first = eligible.find(row => !row.stackedOn && row.state === 'waiting');
+  if (
+    !first ||
+    !ready(first) ||
+    lane.entries.indexOf(first) < lane.entries.indexOf(parent)
+  ) {
     return;
   }
   return follower(eligible, ready, units);

@@ -13,8 +13,10 @@ import { createTestServices } from '#test/services.mjs';
 import { incidents } from '../alerts.mjs';
 import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
+import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { prepare } from '../train.mjs';
+import { entriesOf, lab, settle, subjects, submitAll } from './queue-lab.mjs';
 import { addFile, setup } from './train-fixture.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -466,3 +468,69 @@ it('keeps an entry behind other work after repeated target moves', async () => {
   const active = await step(second);
   assert.equal(active.state, 'rebasing');
 });
+
+for (const priority of [0, 2]) {
+  it(`keeps an expired retry ahead of new work at priority ${priority}`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, {
+      batchSize: 1,
+      preparationConcurrency: 2,
+      checks: [['npm', 'test']],
+    });
+    const { ctx, p, run, serve, work } = repo;
+    const { a, b } = await submitAll(repo, ['a', 'b']);
+    await control(
+      ctx,
+      { action: 'priority', id: a, priority: 2 },
+      'owner',
+      true
+    );
+    await control(
+      ctx,
+      { action: 'priority', id: b, priority: 3 },
+      'owner',
+      true
+    );
+
+    for (const move of [1, 2]) {
+      await settle(repo, async () => {
+        const entries = await entriesOf(repo);
+        return entries.get(b)?.state === 'rebasing';
+      });
+      await serve();
+      const tip = await run('rev-parse', 'main');
+      const tree = await run('rev-parse', 'main^{tree}');
+      const newer = await run(
+        'commit-tree',
+        tree,
+        '-p',
+        tip,
+        '-m',
+        `move ${move}`
+      );
+      await run('branch', '-f', 'main', newer);
+      await processProject(ctx, p);
+      const entries = await entriesOf(repo);
+      const retry = entries.get(b);
+      assert.equal(retry?.rebases, move);
+      assert.ok(retry?.retryAt);
+      t.clock.advance(retry.retryAt - t.clock.now() + 1);
+    }
+
+    await work('fetch', '-q', 'origin');
+    const { c } = await submitAll(repo, ['c']);
+    await control(ctx, { action: 'priority', id: c, priority }, 'owner', true);
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return entries.get(a)?.state === 'checking';
+    });
+    const checking = await entriesOf(repo);
+    assert.equal(checking.get(c)?.state, 'waiting');
+    await settle(repo);
+    const landed = await subjects(repo);
+    assert.deepEqual(
+      landed.filter(subject => ['a', 'b', 'c'].includes(subject)),
+      ['a', 'b', 'c']
+    );
+  });
+}

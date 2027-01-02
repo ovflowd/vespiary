@@ -5,7 +5,7 @@ import { gaveNoAnswer, git, gitTry, runGit } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
-import { coverage, givesUp } from './containment.mjs';
+import { coverage, givesUp, pathFootprint } from './containment.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import {
   linkRemoved,
@@ -17,7 +17,6 @@ import {
 } from './hygiene.mjs';
 import { access, fetchHistory } from './land.mjs';
 import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
-import { digest } from './policy.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
 import { movedBranch, remoteHeads } from './remote-heads.mjs';
 import { retireFailed, tidy } from './retention.mjs';
@@ -98,6 +97,7 @@ export async function contains(options, target, entry) {
   const { head, reviewedBase } = entry;
   delete entry.overlap;
   delete entry.pathKeys;
+  delete entry.ancestorKeys;
   if (tip === head) {
     return true;
   }
@@ -126,7 +126,7 @@ export async function contains(options, target, entry) {
     files: 0,
     contained: 0,
   };
-  entry.pathKeys = paths.map(path => digest(path).slice(0, 16));
+  Object.assign(entry, pathFootprint(paths));
   if (covered?.files === 0) {
     return false;
   }
@@ -196,6 +196,7 @@ async function boundaries(ctx, p, lane, entries) {
     if (entry.reviewedBase !== base) {
       delete entry.settled;
       delete entry.pathKeys;
+      delete entry.ancestorKeys;
       delete entry.inspected;
     }
     entry.reviewedBase = base;

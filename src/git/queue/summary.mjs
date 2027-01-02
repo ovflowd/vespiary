@@ -7,6 +7,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 
 import { leaderOf } from './batch.mjs';
+import { dispatchOrder } from './dispatch.mjs';
 import { isAside } from './edit-entry.mjs';
 
 /** @import {Lane,Entry} from './merge.mjs' */
@@ -64,6 +65,43 @@ export function group({ state, stackedOn, leader }) {
   return state === 'waiting' || (stackedOn && !leader) ? 'Waiting' : 'Landing';
 }
 
+/** Give each dispatch candidate and its prepared followers a place in line.
+ * @param {Lane} lane - Current queue
+ * @param {Map<string,string>} leaders - In-line entry IDs and their batch leaders
+ * @returns {Map<string,number>} Position by batch leader or standalone entry ID */
+function queuePlaces(lane, leaders) {
+  /** @type {Map<string,Entry[]>} */
+  const followers = new Map();
+  for (const e of lane.entries) {
+    if (e.stackedOn && leaders.get(e.id) === e.id) {
+      const after = followers.get(e.stackedOn) ?? [];
+      after.push(e);
+      followers.set(e.stackedOn, after);
+    }
+  }
+  /** @type {Map<string,number>} */
+  const places = new Map();
+  /** @param {Entry} e - Next entry or prepared follower */
+  function add(e) {
+    const leader = leaders.get(e.id);
+    if (!leader || places.has(leader)) {
+      return;
+    }
+    places.set(leader, places.size);
+    for (const follower of followers.get(leader) ?? []) {
+      add(follower);
+    }
+  }
+  for (const e of dispatchOrder(lane)) {
+    add(e);
+  }
+  // Paused lanes and held work still show where they wait.
+  for (const e of lane.entries) {
+    add(e);
+  }
+  return places;
+}
+
 /** @param {Lane} lane - Ordered queue
  * @param {number} now - Leader time
  * @returns {{ category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]}
@@ -75,33 +113,36 @@ export function summary(lane, now) {
       .filter(e => ['landed', 'landed-equivalent'].includes(e.state))
       .map(e => e.id)
   );
-  /** @type {Map<string,number>} */
-  const places = new Map();
-  return lane.entries.map(stored => {
+  /** @type {Map<string,string>} */
+  const leaders = new Map();
+  const rows = lane.entries.map(stored => {
+    const leader = leaderOf(lane, stored);
     // Rebuilt approved work is stored as undecided for the pass before its push.
     const e =
-      stored.state === 'needs decision' && leaderOf(lane, stored).ready
+      stored.state === 'needs decision' && leader.ready
         ? { ...stored, state: 'approved', ready: true }
         : stored;
     const category = group(e);
     const missing = e.depends.filter(id => !landed.has(id));
-    const together = leaderOf(lane, e).batch?.ids ?? [];
-    const status = describe(e, { category, missing, together, now, lane });
-    // Members of a batch share a place, and a repair holds nobody up.
-    const place = leaderOf(lane, e).id;
-    const inLine =
+    if (
       ['Landing', 'Waiting'].includes(category) &&
       !missing.length &&
       e.state !== 'repairing' &&
-      !isAside(e);
-    if (inLine && !places.has(place)) {
-      places.set(place, places.size);
+      !isAside(e)
+    ) {
+      leaders.set(e.id, leader.id);
     }
-    const queuedBehind = inLine ? Number(places.get(place)) : 0;
+    return { e, category, missing, together: leader.batch?.ids ?? [] };
+  });
+  const places = queuePlaces(lane, leaders);
+  return rows.map(({ e, category, missing, together }) => {
+    const status = describe(e, { category, missing, together, now, lane });
+    const queuedBehind = places.get(leaders.get(e.id) ?? '') ?? 0;
     const visible = { ...e };
     delete visible.accepted;
     delete visible.plain;
     delete visible.pathKeys;
+    delete visible.ancestorKeys;
     if (visible.repair) {
       visible.repair = { ...visible.repair };
       delete visible.repair.pairs;

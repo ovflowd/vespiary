@@ -9,6 +9,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { may } from '../../lib/rights.mjs';
 import { TaskFields } from './task-fields.mjs';
+import { IssueLink } from './task-meta.mjs';
 import { taskRights } from './task-rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -130,6 +131,7 @@ const TaskForm = ({ task, goal, projects, chosen, onClose, onSaved }) => {
     onClose=${onClose}
     onSubmit=${submission.onSubmit}
   >
+    <${IssueLink} task=${task} />
     <${TaskFields}
       draft=${draft}
       change=${change}
@@ -167,6 +169,7 @@ export const TaskDialog = props => {
     size="md"
     onClose=${onClose}
   >
+    <${IssueLink} task=${task} />
     <p class="task-text">${task.body || 'This task has no text.'}</p>
   <//>`;
 };

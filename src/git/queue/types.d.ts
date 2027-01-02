@@ -204,6 +204,8 @@ export type Entry = {
   unshared?: boolean;
   /** Hashed reviewed paths for scheduling only. */
   pathKeys?: string[];
+  /** Hashed strict ancestors of reviewed paths for scheduling only. */
+  ancestorKeys?: string[];
   overlap?: Coverage;
   /** Commands of the check jobs in `checks`, unless they are every check. */
   ran?: string[][];

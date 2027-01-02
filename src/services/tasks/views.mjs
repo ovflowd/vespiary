@@ -51,6 +51,8 @@ const placed = async (deps, tasks, standingOf, prerequisites) => {
     ...new Set(open.map(task => task.projectId)),
   ]);
 
+  const links = await deps.issues.taskLinks(tasks);
+
   return tasks.map((stored, index) => {
     const { writers: _writers, rank, ...task } = stored;
     const end = task.stage === 'open' ? ends.get(task.projectId) : undefined;
@@ -60,6 +62,7 @@ const placed = async (deps, tasks, standingOf, prerequisites) => {
     return {
       ...task,
       ...standing,
+      issueLink: links[index],
       startable: standing.startable && unmet(task, needed).length === 0,
       first: end?.first === rank,
       last: end?.last === rank,

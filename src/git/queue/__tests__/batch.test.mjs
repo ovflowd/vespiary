@@ -4,7 +4,9 @@ import { it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 
 import { follower } from '../batch.mjs';
+import { pathFootprint } from '../containment.mjs';
 import { control } from '../control.mjs';
+import { nextEntry } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
@@ -453,11 +455,11 @@ it('compares all members while respecting priority, retries and unknown paths', 
     priority: 1,
     depends: [],
     state: 'waiting',
-    pathKeys: ['one'],
+    ...pathFootprint(['one']),
   };
-  const second = { ...first, id: 'b', pathKeys: ['two'] };
+  const second = { ...first, id: 'b', ...pathFootprint(['two']) };
   const next = { ...second, id: 'c' };
-  const other = { ...first, id: 'd', pathKeys: ['three'] };
+  const other = { ...first, id: 'd', ...pathFootprint(['three']) };
   const units = [first, second];
   const ready = Boolean;
   assert.equal(follower([next, other], ready, units), other);
@@ -470,7 +472,97 @@ it('compares all members while respecting priority, retries and unknown paths', 
   assert.equal(follower([retry, other], ready, units), retry);
   const unknown = { ...next, pathKeys: undefined };
   assert.equal(follower([unknown, other], ready, units), unknown);
+  const legacy = { ...next, ancestorKeys: undefined };
+  assert.equal(follower([legacy, other], ready, units), legacy);
 });
+
+for (const [memberPath, nextPath, overlaps] of /** @type {const} */ ([
+  ['dir/nested/file', 'dir/nested/file', true],
+  ['dir', 'dir/nested/file', true],
+  ['dir/nested/file', 'dir', true],
+  ['dir/one', 'dir/two', false],
+  ['dir', 'directory/file', false],
+])) {
+  it(`chooses a follower for paths ${memberPath} and ${nextPath}`, () => {
+    const member = {
+      id: 'member',
+      head: 'a',
+      reviewedAt: 0,
+      review: 'review',
+      priority: 1,
+      depends: [],
+      state: 'checking',
+      ...pathFootprint([memberPath]),
+    };
+    const next = {
+      ...member,
+      id: 'next',
+      state: 'waiting',
+      ...pathFootprint([nextPath]),
+    };
+    const independent = {
+      ...next,
+      id: 'independent',
+      ...pathFootprint(['other']),
+    };
+    assert.equal(
+      follower([next, independent], Boolean, [member]),
+      overlaps ? independent : next
+    );
+  });
+}
+
+for (const batchSize of [1, 2]) {
+  it(`shows dispatch positions at batch size ${batchSize}`, () => {
+    const first = {
+      id: 'first',
+      head: 'a',
+      reviewedAt: 0,
+      review: 'review',
+      priority: 0,
+      depends: [],
+      state: 'waiting',
+      ...pathFootprint(['dir/one']),
+    };
+    const front = { ...first, id: 'front', state: 'checking' };
+    const next = { ...first, id: 'next' };
+    const member = { ...front, id: 'member', stackedOn: front.id };
+    const lane = {
+      name: 'demo',
+      key: 'demo',
+      terms: 'terms',
+      project: 'demo',
+      base: 'main',
+      paused: false,
+      entries:
+        batchSize === 1
+          ? [first, next, front, member]
+          : [
+              first,
+              next,
+              { ...front, batch: { ids: [front.id, member.id], opened: 0 } },
+              { ...member, leader: front.id },
+            ],
+    };
+
+    assert.equal(nextEntry(lane)?.id, front.id);
+    const rows = summary(lane, 0);
+    assert.deepEqual(
+      rows.map(e => [e.id, e.queuedBehind]),
+      [
+        [first.id, batchSize === 1 ? 2 : 1],
+        [next.id, batchSize === 1 ? 3 : 2],
+        [front.id, 0],
+        [member.id, batchSize === 1 ? 1 : 0],
+      ]
+    );
+    assert.match(rows[2].status, /^In progress · checking/);
+    for (const row of rows) {
+      assert.equal(Object.hasOwn(row, 'pathKeys'), false);
+      assert.equal(Object.hasOwn(row, 'ancestorKeys'), false);
+    }
+  });
+}
 
 for (const batchSize of [1, 2]) {
   it(`prepares independent work before overlapping followers at batch size ${batchSize}`, async () => {

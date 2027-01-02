@@ -203,6 +203,7 @@ export function waitingEntry(entry) {
     alerted: entry.alerted,
     reviewedBase: entry.reviewedBase,
     pathKeys: entry.pathKeys,
+    ancestorKeys: entry.ancestorKeys,
     range: entry.range,
     netRange: entry.netRange,
     reworked: entry.reworked,

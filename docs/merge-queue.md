@@ -407,6 +407,7 @@ often the queue tried and the job that works on each entry, such as `[Fix runnin
 **First in line** names the job the queue is working on and says what it needs. A job that steps
 aside for a person gives way to independent work. The CLI and `GET /api/v1/merge-queue` show the
 same information in `front.id` and `front.text` when there is a first job.
+Row positions follow dispatch order. Entries that land in one batch share a position.
 
 A required check can be queued, running or still to report. Minutes queued start when Vespiary
 first sees that run queued on the candidate or batch tip. For the first 30 minutes the entries
@@ -644,9 +645,11 @@ vespiary merge-queue settings --project demo '{"batchSize":4,"batchWaitSeconds":
 With these settings a busy queue can check up to four entries together without waiting for new
 arrivals. For both batches and parallel preparation, the queue compares reviewed paths with those
 of all the members already selected. It prefers the first eligible change at the same priority
-with no known paths in common. If the next change has no path list or all choices overlap, it
-keeps queue order. Changes to different parts of a shared file can still land together. The queue
-gets the paths from its existing comparison with the target, for changes of up to 500 files.
+with no known path overlap. Changes to the same file or to a path inside another change's file
+count as overlap. Files in the same directory can still be independent. If the next change has
+no path list or all choices overlap, the queue keeps its order. Changes to different parts of a
+shared file can still land together. The queue gets the paths from its existing comparison with
+the target, for changes of up to 500 files.
 
 An entry can join if its dependencies landed and its change applies cleanly on the members before
 it. Work that conflicts with a member, needed a repair or was returned from an earlier batch lands

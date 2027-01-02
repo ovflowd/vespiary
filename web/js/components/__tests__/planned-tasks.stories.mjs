@@ -46,10 +46,24 @@ const task = (title, fields = {}) => ({
 /** A task as it looks once its job was queued. */
 const underWay = { startable: false, jobId: 'j_1', workId: 'j_1' };
 
+/**
+ * @param {string} key - Issue number
+ * @returns {object} The link returned by the daemon
+ */
+const issueLink = key => ({
+  key,
+  project: 'web',
+  label: 'GitHub',
+  mark: 'github',
+  url: `https://github.com/acme/web/issues/${key}`,
+});
+const linkName = 'Open issue #12 of web on GitHub (new tab)';
+
 const TASKS = [
   task('Add a dark mode to the settings page', {
     body: 'Follow the system setting.',
     first: true,
+    issueLink: issueLink('12'),
     issue: {
       url: 'https://github.com/acme/web/issues/12',
       key: '12',
@@ -82,12 +96,14 @@ const TASKS = [
 const ISSUES = [
   {
     key: '12',
+    issueLink: issueLink('12'),
     url: 'https://github.com/acme/web/issues/12',
     title: 'Settings page is unreadable at night',
     taskId: 'tk_known',
   },
   {
     key: '31',
+    issueLink: issueLink('31'),
     url: 'https://github.com/acme/web/issues/31',
     title: 'The export button does nothing on Safari',
     taskId: null,
@@ -163,13 +179,22 @@ const daemon = {
  * @param {any} item - A task
  * @returns {Response} What Start would queue of it
  */
-const preview = ({ revision, startable, title, body, fromIssue, issue }) =>
+const preview = ({
+  revision,
+  startable,
+  title,
+  body,
+  fromIssue,
+  issue,
+  issueLink: link,
+}) =>
   Response.json({
     preview: {
       revision,
       startable,
       title,
       body,
+      issueLink: link,
       issue: fromIssue ? issue : null,
       linked: fromIssue ? null : issue,
       written: fromIssue ? daemon.written : null,
@@ -198,7 +223,11 @@ const refusedStart = () => {
  */
 const taskIssue = method => {
   if (method === 'POST') {
-    const linked = { ...TASKS[1], issue: ISSUES[1] };
+    const linked = {
+      ...TASKS[1],
+      issue: ISSUES[1],
+      issueLink: issueLink('31'),
+    };
     daemon.tasks = daemon.tasks.map(item =>
       item.id === linked.id ? linked : item
     );
@@ -384,6 +413,14 @@ export const Planned = {
   play: async ({ canvas }) => {
     await canvas.findByText('In progress');
     await expect(canvas.getAllByRole('table')).toHaveLength(3);
+    const link = canvas.getByRole('link', { name: linkName });
+    await expect(link).toHaveAttribute('href', TASKS[0].issue.url);
+    await expect(
+      canvas.getAllByRole('link', { name: /Open issue/ })
+    ).toHaveLength(1);
+    await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      innerWidth <= 768 ? 32 : 24
+    );
     await expect(
       canvas.getByText('Done').closest('details')
     ).not.toHaveAttribute('open');
@@ -475,7 +512,7 @@ export const Start = {
     await expect(dialog).toHaveTextContent('you vouch for this text');
     await expect(dialog).not.toHaveTextContent('untrusted');
     await expect(
-      within(dialog).getByRole('link', { name: `Issue #${TASKS[0].issue.key}` })
+      within(dialog).getByRole('link', { name: linkName })
     ).toBeVisible();
     await expect(dialog).toHaveTextContent('may comment on it and close it');
     await expect(daemon.sent).toEqual([]);
@@ -694,6 +731,9 @@ export const Edit = {
     await userEvent.click(target);
     const dialog = canvas.getByRole('dialog', { name: 'Edit task' });
     await expect(
+      within(dialog).getByRole('link', { name: linkName })
+    ).toBeVisible();
+    await expect(
       within(dialog).getByRole('textbox', { name: /^What should happen/ })
     ).toHaveValue('Follow the system setting.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -735,6 +775,10 @@ export const OnlyReading = {
     await expect(
       canvas.findByRole('dialog', { name: TASKS[0].title })
     ).resolves.toHaveTextContent('Follow the system setting.');
+    const dialog = canvas.getByRole('dialog');
+    await expect(
+      within(dialog).getByRole('link', { name: linkName })
+    ).toBeVisible();
   },
 };
 
@@ -914,7 +958,9 @@ export const MakeIssue = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Publish issue' })
     );
-    const link = await canvas.findByRole('link', { name: 'Issue #31' });
+    const link = await canvas.findByRole('link', {
+      name: 'Open issue #31 of web on GitHub (new tab)',
+    });
     await expect(link).toHaveAttribute('href', ISSUES[1].url);
     await expect(daemon.sent).toEqual([
       {

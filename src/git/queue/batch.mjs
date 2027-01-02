@@ -52,17 +52,26 @@ const shareable = e =>
  * @returns {Entry|undefined} Next follower */
 export function follower(candidates, eligible, units) {
   const first = candidates.find(eligible);
-  if (!first?.pathKeys?.length || first.attempt || !units.length) {
+  if (
+    !first?.pathKeys?.length ||
+    !first.ancestorKeys ||
+    first.attempt ||
+    !units.length ||
+    units.some(item => item.pathKeys?.length && !item.ancestorKeys)
+  ) {
     return first;
   }
   const touched = new Set(units.flatMap(item => item.pathKeys ?? []));
+  const ancestors = new Set(units.flatMap(item => item.ancestorKeys ?? []));
   return (
     candidates.find(
       item =>
         item.priority === first.priority &&
         item.pathKeys?.length &&
+        item.ancestorKeys &&
         eligible(item) &&
-        !item.pathKeys.some(key => touched.has(key))
+        !item.pathKeys.some(key => touched.has(key) || ancestors.has(key)) &&
+        !item.ancestorKeys.some(key => touched.has(key))
     ) ?? first
   );
 }

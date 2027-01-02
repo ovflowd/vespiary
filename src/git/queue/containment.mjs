@@ -1,9 +1,35 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { git } from '#executor/git.mjs';
 
+import { digest } from './policy.mjs';
+
 /** @import {Entry} from './merge.mjs' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @typedef {{files:number,contained:number}} Coverage */
+
+/** @param {string} path - File or directory
+ * @returns {string} Scheduling fingerprint */
+const pathKey = path => digest(path).slice(0, 16);
+
+/** Hash each changed path and its directory prefixes for private comparison.
+ * @param {string[]} paths - Changed paths from Git
+ * @returns {Pick<Entry,'pathKeys'|'ancestorKeys'>} Exact paths and strict ancestors */
+export function pathFootprint(paths) {
+  const ancestors = new Set();
+  for (const path of paths) {
+    for (
+      let slash = path.indexOf('/');
+      slash !== -1;
+      slash = path.indexOf('/', slash + 1)
+    ) {
+      ancestors.add(path.slice(0, slash));
+    }
+  }
+  return {
+    pathKeys: paths.map(pathKey),
+    ancestorKeys: [...ancestors].map(pathKey),
+  };
+}
 
 /** Count exact matches, including modes and deletions. A matching hunk can
  * move to another function or become part of a comment.
