@@ -17,6 +17,7 @@ import {
   ReviewChip,
   ReviewHistory,
 } from '../autopilot.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { FreshReview, OwnerActions } from '../review-decisions.mjs';
 import { ReviewProblem } from '../review-problem.mjs';
@@ -209,16 +210,21 @@ const loop = (status, extra = {}) =>
 
 /** @type {StoryObj} */
 export const Running = {
-  render: () => loop('reviewing'),
+  render: () => html`${loop('reviewing')}<${ConfirmHost} />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole('button', { name: 'Pause loop' })
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Cancel loop' }));
-    await expect(canvas.getByRole('dialog')).toBeVisible();
-    await userEvent.click(canvas.getByText('Keep loop'));
-    await expect(canvas.queryByRole('dialog')).toBeNull();
+    const panel = await canvas.findByRole('alertdialog', {
+      name: /^Cancel the review loop/,
+    });
+    await expect(panel.matches(':popover-open')).toBe(true);
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(canvas.queryByRole('alertdialog')).toBeNull();
   },
 };
 export const Paused = {
@@ -283,7 +289,7 @@ export const BeforeFirstRound = {
   parameters: { rights: { admin: true, actions: [], projects: null } },
   render: () =>
     html`<${ReviewActions} job=${running} reload=${() => {}} />
-      <${ReviewHistory} job=${running} reload=${() => {}} />`,
+      <${ReviewHistory} job=${running} reload=${() => {}} /><${ConfirmHost} />`,
   play: async ({ canvas }) => {
     const post = spyOn(api, 'post').mockResolvedValue({});
     try {
@@ -294,15 +300,17 @@ export const BeforeFirstRound = {
         name: 'Stop review',
       });
       await userEvent.click(trigger);
-      await expect(canvas.getByText(/Running child jobs/)).toBeVisible();
-      await userEvent.click(canvas.getByText('Keep running'));
+      const panel = await canvas.findByRole('alertdialog', {
+        name: /let running jobs finish/,
+      });
+      await userEvent.click(
+        within(panel).getByRole('button', { name: 'Cancel' })
+      );
       await expect(post).not.toHaveBeenCalled();
       await userEvent.click(trigger);
-      // The trigger and the button that confirms read the same.
+      const again = await canvas.findByRole('alertdialog');
       await userEvent.click(
-        /** @type {HTMLElement} */ (
-          canvas.getAllByRole('button', { name: 'Stop review' }).at(-1)
-        )
+        within(again).getByRole('button', { name: 'Stop review' })
       );
       await expect(post).toHaveBeenCalledWith(
         '/jobs/j_work/stop-autopilot',

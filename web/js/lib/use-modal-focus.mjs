@@ -36,11 +36,13 @@ const startIn = (dialog, titleId, focusTitle) => {
  * Hands focus back to what opened a dialog. The entry of a menu that has
  * closed meanwhile hands it on to the menu's button.
  *
+ * @param {HTMLDialogElement} dialog - Closing dialog that may still hold focus during unmount
  * @param {Element | null} opener - What had focus before
  * @returns {void}
  */
-const returnFocus = opener => {
-  if (document.activeElement && document.activeElement !== document.body) {
+const returnFocus = (dialog, opener) => {
+  const active = document.activeElement;
+  if (active && active !== document.body && !dialog.contains(active)) {
     return;
   }
   const menu = opener?.closest('[popover]:not(:popover-open)');
@@ -67,7 +69,7 @@ export const useModalFocus = (ref, open, titleId, focusTitle) => {
     return () => {
       openDialogs.value = openDialogs.value.filter(item => item !== dialog);
       dialog.close();
-      returnFocus(opener);
+      returnFocus(dialog, opener);
     };
   }, [open]);
 };

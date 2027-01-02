@@ -99,8 +99,7 @@ const errorDescriber = section => caught =>
 const resetSection = async (section, { value, version }) => {
   const kept = RESET_KEEPS[section];
   const ok = await confirmAction({
-    title: `Reset ${humanize(section)} to defaults?`,
-    body: `Every value in this section goes back to its default${kept ? `, except ${kept.text}` : ''}.`,
+    title: `Reset ${humanize(section)} to defaults${kept ? `, keeping ${kept.text}` : ''}?`,
     confirmLabel: 'Reset',
     danger: true,
   });

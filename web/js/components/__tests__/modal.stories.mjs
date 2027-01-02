@@ -321,11 +321,12 @@ const guardedCancel = footer => ({
   play: async ({ canvas }) => {
     const draft = canvas.getByRole('textbox');
     await userEvent.type(draft, 'Draft');
-    for (const name of ['Keep editing', 'Discard']) {
+    for (const name of ['Cancel', 'Discard']) {
       await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
-      const choice = await canvas.findByRole('button', { name });
+      const question = await canvas.findByRole('alertdialog');
+      const choice = within(question).getByRole('button', { name });
       await userEvent.click(choice);
-      if (name === 'Keep editing') {
+      if (name === 'Cancel') {
         await expect(draft).toHaveValue('Draft');
       }
     }

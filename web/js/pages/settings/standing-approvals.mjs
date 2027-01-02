@@ -237,8 +237,9 @@ async function loadRules(signal) {
  * @param {()=>Promise<void>} done - Refresh the settings */
 async function revokeRule(rule, discard, done) {
   const confirmed = await confirmAction({
-    title: 'Revoke standing approval?',
-    body: `${discard ? 'Unsaved changes to this rule will be discarded. ' : ''}Future matching decisions will need an owner unless another standing approval applies.`,
+    title: discard
+      ? 'Discard edits and revoke this standing approval?'
+      : 'Revoke standing approval?',
     confirmLabel: 'Revoke',
     danger: true,
   });
@@ -278,7 +279,6 @@ function useRuleEditor(reload) {
     if (dirty.current) {
       const confirmed = await confirmAction({
         title: 'Discard unsaved changes?',
-        body: 'Your changes to this standing approval will be lost.',
         confirmLabel: 'Discard changes',
         danger: true,
       });

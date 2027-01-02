@@ -72,7 +72,7 @@ export const GitGrantsPanel = ({
       <button type="button" onClick=${onEdit}>
         ${needsMore || expired ? 'Re-authorize' : 'Edit permissions'}
       </button>
-      ${onToggleCiWrite ? html`<${ActionButton} opensDialog onClick=${onToggleCiWrite}>${account.connection.selection.ci === 'write' ? 'Disable CI write' : 'Allow CI write'}<//>` : null}
+      ${onToggleCiWrite ? html`<${ActionButton} opensDialog=${account.connection.selection.ci !== 'write'} onClick=${onToggleCiWrite}>${account.connection.selection.ci === 'write' ? 'Disable CI write' : 'Allow CI write'}<//>` : null}
     </div>
   </section>`;
 };

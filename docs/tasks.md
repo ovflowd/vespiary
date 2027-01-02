@@ -256,12 +256,12 @@ ways:
 | Where to                     | What happens                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------- |
 | A column that holds no state | The card stays there. Nothing else changes                                      |
-| A column that holds done     | You are asked, then it is marked done                                           |
+| A column that holds done     | It is marked done immediately. Choose **Undo** if you can reopen tasks          |
 | A column of work under way   | You are asked **Start this task?**, and it [starts](#starting-a-task) like that |
 | Another card of its project  | It takes that card's place in the project's order                               |
 
 A column of work under way holds queued or running. A column that holds only in review, landing,
-needs you or left out takes no card. Nothing is started or closed without the question. A move is
+needs you or left out takes no card. Starting work still asks first. A move is
 offered only with the [permission](#who-may-do-what) for it, and the order changes only while
 **Sort** is on project order.
 

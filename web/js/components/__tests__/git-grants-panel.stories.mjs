@@ -39,9 +39,9 @@ export const Granted = { args: { account, now } };
 export const AppCiWrite = {
   args: { account, now, onToggleCiWrite: fn() },
   play: async ({ canvas, args, userEvent }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Allow CI write' })
-    );
+    const button = canvas.getByRole('button', { name: 'Allow CI write' });
+    await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(button);
     await expect(args.onToggleCiWrite).toHaveBeenCalledOnce();
   },
 };
@@ -56,9 +56,9 @@ export const AppCiWriteEnabled = {
     onToggleCiWrite: fn(),
   },
   play: async ({ canvas, args, userEvent }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Disable CI write' })
-    );
+    const button = canvas.getByRole('button', { name: 'Disable CI write' });
+    await expect(button).not.toHaveAttribute('aria-haspopup');
+    await userEvent.click(button);
     await expect(args.onToggleCiWrite).toHaveBeenCalledOnce();
   },
 };
