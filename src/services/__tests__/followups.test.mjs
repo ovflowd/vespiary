@@ -974,7 +974,7 @@ ${report(head, [])}`,
   });
 
   for (const secondSource of ['save', 'none']) {
-    it(`rejects a bulk fix with load and ${secondSource} continuation sources (${driver})`, async () => {
+    it(`splits a bulk fix with load and ${secondSource} continuation sources (${driver})`, async () => {
       await using t = await services();
       const { followups, jobs } = t.services;
       await reviewed(t, [
@@ -985,19 +985,35 @@ ${report(head, [])}`,
       ]);
       const [loadA, loadB, saveA, saveB] = await listed(t);
       const { jobId } = await followups.queueJob(all, [loadA.id], by);
+      let waiting;
       if (secondSource === 'save') {
-        await followups.queueJob(all, [saveA.id], by);
+        waiting = await followups.queueJob(all, [saveA.id], by);
       }
-      const before = await jobs.get(jobId);
-      await assert.rejects(
-        followups.queueJob(all, [loadB.id, saveB.id], by),
-        /different continuation sources/
-      );
-      const after = await jobs.get(jobId);
-      assert.equal(after.prompt, before.prompt);
-      for (const item of [loadB, saveB]) {
+      const ids = [loadB.id, saveB.id, loadB.id];
+      const result = await followups.queueJob(all, ids, by, {
+        note: 'Keep both formats.',
+      });
+      assert.ok('groups' in result);
+      assert.equal(result.count, 2);
+      const [load, save] = result.groups;
+      assert.equal(load.jobId, jobId);
+      assert.ok(save.jobId);
+      assert.notEqual(save.jobId, jobId);
+      if (waiting) {
+        assert.equal(save.jobId, waiting.jobId);
+      }
+      for (const [group, item, other] of /** @type {const} */ ([
+        [load, loadB, saveB],
+        [save, saveB, loadB],
+      ])) {
+        assert.deepEqual(group.ids, [item.id]);
         const card = await followups.get(all, item.id);
-        assert.equal(card.jobId, null);
+        assert.equal(card.jobId, group.jobId);
+        assert.ok(group.jobId);
+        const job = await jobs.get(group.jobId);
+        assert.match(job.prompt, /Keep both formats/);
+        assert.ok(job.prompt.includes(refOf(item.fingerprint)));
+        assert.ok(!job.prompt.includes(refOf(other.fingerprint)));
       }
     });
   }
@@ -1185,6 +1201,30 @@ ${report(head, [])}`,
     assert.equal(record.finding.suggestion, 'Newer.');
   });
 
+  it(`keeps personal notes on the private job of a selection (${driver})`, async () => {
+    await using t = await services();
+    const { people, followups } = t.services;
+    const person = await people.create({ name: 'Ada', roles: ['owner'] });
+    await reviewed(t, [outside('shared')]);
+    await privately(t, person.id, 'private', [outside('hidden')]);
+    const items = await listed(t);
+    const ids = items.map(item => item.id);
+    await assert.rejects(
+      followups.queueJob({ projects: null }, ids, by),
+      /not found/
+    );
+    const result = await followups.queueJob(all, ids, by);
+    assert.ok('groups' in result);
+    assert.equal(result.count, 2);
+    const marks = await t.store.all(
+      'SELECT job_id,person_id FROM job_personal_context WHERE job_id IN (?,?)',
+      result.groups.map(group => String(group.jobId))
+    );
+    assert.equal(marks.length, 1);
+    assert.equal(marks[0].job_id, result.groups[0].jobId);
+    assert.equal(marks[0].person_id, person.id);
+  });
+
   it(`never shows the words of a private review on a public record (${driver})`, async () => {
     await using t = await services();
     const { people, followups } = t.services;
@@ -1206,11 +1246,13 @@ ${report(head, [])}`,
     assert.equal(shared.items.length, 1);
     const records = await listed(t);
     // A job of its own, with the marker of the review it quotes.
-    const { jobId, count } = await followups.queueJob(
+    const queued = await followups.queueJob(
       all,
       records.flatMap(entry => (entry.privateContext ? [entry.id] : [])),
       by
     );
+    assert.ok('jobId' in queued);
+    const { jobId, count } = queued;
     assert.equal(count, 1);
     const marked = await t.store.get(
       'SELECT person_id FROM job_personal_context WHERE job_id=?',
@@ -2018,6 +2060,41 @@ for (const [sourceKind, source] of /** @type {const} */ ([
   ['path', '/srv/demo'],
 ])) {
   for (const ref of ['refs/tags/v1', null, 'next']) {
+    it(`queues each known branch independently (${sourceKind}, ${ref})`, async () => {
+      await using t = await createTestServices();
+      const { projects, followups, jobs } = t.services;
+      await projects.create({
+        name: 'demo',
+        sourceKind: /** @type {'git'} */ (sourceKind),
+        source,
+        defaultBranch: 'main',
+        providerOverrides: { review: converge },
+      });
+      const first = await reviewed(t, [outside('older')]);
+      await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [ref, first]);
+      t.clock.advance(1000);
+      await reviewed(t, [outside('newer')], { branch: 'other' });
+      const items = await listed(t);
+      const result = await followups.queueJob(
+        all,
+        items.map(item => item.id),
+        by
+      );
+      assert.ok('groups' in result);
+      assert.equal(result.count, ref === 'next' ? 2 : 1);
+      const [newer, older] = result.groups;
+      assert.ok(newer.jobId);
+      const job = await jobs.get(newer.jobId);
+      assert.equal(job.baseRef, 'main');
+      if (ref === 'next') {
+        assert.ok(older.jobId);
+        const other = await jobs.get(older.jobId);
+        assert.equal(other.baseRef, 'next');
+      } else {
+        assert.match(String(older.error), /known base/);
+      }
+    });
+
     it(`ranks cleanup within known branches (${sourceKind}, ${ref})`, async () => {
       await using t = await createTestServices();
       const { projects, followups, jobs } = t.services;
@@ -2032,15 +2109,6 @@ for (const [sourceKind, source] of /** @type {const} */ ([
       await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [ref, first]);
       t.clock.advance(1000);
       const second = await reviewed(t, [outside('newer')], { branch: 'other' });
-      const items = await listed(t);
-      await assert.rejects(
-        followups.queueJob(
-          all,
-          items.map(item => item.id),
-          by
-        ),
-        /one known base/
-      );
       const { jobId, count } = await followups.cleanUp(all, 'demo', by);
       assert.equal(count, 1);
       const job = await jobs.get(jobId);

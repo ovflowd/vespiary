@@ -11,6 +11,7 @@ import { toast } from '../lib/toast.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { CardAction } from './card-actions.mjs';
 import { CheckField } from './fields/check-field.mjs';
 import { SelectField } from './fields/select-field.mjs';
@@ -204,17 +205,29 @@ export const signInLeads = (account, again) => {
 /**
  * Open a guided sign-in for this account.
  *
- * @param {{ account: any, again?: boolean, onLogin: (account: any) => void }} props - Account and dialog opener
+ * @param {{ account: any, again?: boolean, iconOnly?: boolean, onLogin: (account: any) => void }} props - Account and dialog opener
  * @returns {Markup} The button
  */
-export const SignInButton = ({ account, onLogin, again = false }) => {
+export const SignInButton = ({ account, onLogin, again = false, iconOnly }) => {
   const primary = signInLeads(account, again);
   const label = primary ? 'Sign in' : 'Sign in again';
+  const name = account.label ? `${label} to ${account.label}` : label;
+  if (iconOnly) {
+    return html`<${IconButton}
+      label=${name}
+      icon="login"
+      bordered=${primary}
+      class=${primary ? 'primary' : undefined}
+      aria-haspopup="dialog"
+      onClick=${() => onLogin(account)}
+    />`;
+  }
+
   return html`<button
     type="button"
     class=${primary ? 'small primary' : 'small'}
     onClick=${() => onLogin(account)}
-    aria-label=${account.label ? `${label} to ${account.label}` : undefined}
+    aria-label=${name}
   >
     <${Icon} name="login" />${label}
   </button>`;

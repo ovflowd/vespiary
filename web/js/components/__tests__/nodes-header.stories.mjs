@@ -22,26 +22,61 @@ export default {
 
 const note = 'No satellites yet: their tunnel status shows on their cards';
 
-/** @type {StoryObj<typeof NodesHeader>} */
-export const Member = {
+/**
+ * @param {string} label - Accessible name of the tunnel link
+ * @param {{ listening: boolean, connected: number, satellites: { state: string }[] }} data - Tunnel snapshot
+ * @returns {StoryObj<typeof NodesHeader>} Nodes with tunnel status
+ */
+const tunnelStory = (label, data) => ({
   args: { mode: 'member' },
   render: args =>
-    html`<${TunnelContext.Provider}
-      value=${{ data: { satellites: [{}], connected: 1 } }}
-    >
+    html`<${TunnelContext.Provider} value=${{ data }}>
       <${NodesHeader} ...${args} />
     <//>`,
-  play: async ({ canvas }) => {
-    const tunnel = canvas.getByRole('link', { name: 'Tunnel · 1 connected' });
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const tunnel = canvas.getByRole('link', { name: label });
     const add = canvas.getByRole('button', { name: 'Add node' });
+    const { width, height, top } = tunnel.getBoundingClientRect();
     await expect(tunnel).toHaveAttribute('href', '#/tunnel');
+    await expect(tunnel).toHaveTextContent(/^$/);
+    await expect(getComputedStyle(tunnel).borderTopColor).toBe(
+      'rgba(0, 0, 0, 0)'
+    );
     await expect(add).toBeVisible();
-    await expect(tunnel.getBoundingClientRect().height).toBe(
-      add.getBoundingClientRect().height
+    await expect(width).toBe(height);
+    await expect(height).toBeGreaterThanOrEqual(38);
+    await expect(height).toBe(add.getBoundingClientRect().height);
+    await expect(top).toBe(add.getBoundingClientRect().top);
+    await expectLiveAlignment(
+      canvasElement,
+      canvas.getByRole('heading', { name: 'Nodes' })
     );
     await expect(canvas.queryByText(note)).toBeNull();
+    await userEvent.hover(tunnel);
+    const tooltip = await canvas.findByRole('tooltip', { name: label });
+    await expect(tooltip).toBeVisible();
+    await userEvent.unhover(tunnel);
+    await userEvent.keyboard('{Escape}');
   },
-};
+});
+
+export const Listening = tunnelStory('Tunnel: listening, 1 connected', {
+  listening: true,
+  connected: 1,
+  satellites: [{ state: 'connected' }],
+});
+
+export const Idle = tunnelStory('Tunnel: idle, 0 connected', {
+  listening: false,
+  connected: 0,
+  satellites: [{ state: 'down' }],
+});
+
+export const Degraded = tunnelStory('Tunnel: degraded, 0 connected', {
+  listening: true,
+  connected: 0,
+  satellites: [{ state: 'reconnecting' }],
+});
 
 /** @type {StoryObj<typeof NodesHeader>} */
 export const Standalone = {

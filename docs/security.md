@@ -324,9 +324,11 @@ those actions yourself.
 An MCP client's sign-in is as old as its approval, not as its access token, which is new every hour.
 
 **To allow it,** an owner, or the person the token belongs to, opens **System → API tokens** or
-**Profile → API tokens**, checks the address, the client's name and what was tried, and confirms with
-their passkey. On the server, `vespiary tokens allow <id> <address>` does the same. No token can
-allow anything, whatever it may do. Nothing that was held runs later: the program has to ask again.
+**Profile → API tokens**. Open the **Last used** line marked **held**, or **Other held requests**
+for tokens outside the visible rows. Check the address, the client's name and what was tried,
+then choose **Allow** and confirm with a passkey. On the server,
+`vespiary tokens allow <id> <address>` does the same. No token can allow anything, whatever it may do.
+Nothing that was held runs later: the program has to ask again.
 An allowed address stays allowed until the token is revoked. Revoking an MCP client's sign-in also
 takes back what it was allowed, and its addresses have to become known again.
 

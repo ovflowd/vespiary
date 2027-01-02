@@ -1,29 +1,27 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { permissionsText } from '../lib/people.mjs';
 import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
-import { useRecords } from '../lib/use-pagination.mjs';
+import { usePagination } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { SearchField } from './fields/search-field.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
 import { Icon } from './icons.mjs';
-import { ItemCard } from './item-card.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Notice } from './notice.mjs';
 import { PersonActions } from './people/actions.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
 import { PersonGit, PersonLinks } from './people/git.mjs';
 import { GroupList } from './people/groups.mjs';
+import { PersonLayout } from './people/layout.mjs';
 import { PersonChat } from './people/link-code.mjs';
 import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { SkeletonCard } from './skeleton.mjs';
-import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 import { Empty } from './ui/empty.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
@@ -70,35 +68,6 @@ export const useChatPlatforms = () => {
   );
 
   return platformsOf(channels.data);
-};
-
-/**
- * A badge for each role somebody has, or what versions before groups called
- * them when they have none with a name.
- *
- * @param {{ person: any }} props - A person from GET /people
- * @returns {Markup[]} The badges
- */
-const RoleBadges = ({ person }) => {
-  const named = (person.groups ?? []).filter(
-    (/** @type {any} */ group) => group.name
-  );
-  const roles = named.length
-    ? named.map((/** @type {any} */ { group, name, projects }) => ({
-        name,
-        owner: group === 'owner' && !projects,
-      }))
-    : person.roles.map((/** @type {string} */ role) => ({
-        name: sentenceCase(role),
-        owner: role === 'owner',
-      }));
-
-  return roles.map(
-    (/** @type {{name: string, owner: boolean}} */ { name, owner }) =>
-      html`<${Badge} key=${name} tone=${owner ? 'info' : 'neutral'} plain
-        >${name}<//
-      >`
-  );
 };
 
 /**
@@ -151,15 +120,8 @@ export const PersonCard = ({
   git,
   preferences,
   own,
-}) =>
-  html`<${ItemCard}
-    class="person-card"
-    title=${directory ? html`<a href=${href(`/people?person=${encodeURIComponent(person.id)}`)}>${person.name}</a>` : person.name}
-    aside=${html`<div class="row">
-      ${me && html`<span class="muted small">You</span>`}
-      <${RoleBadges} person=${person} />
-    </div>`}
-  >
+}) => {
+  const details = html`
     ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
     ${person.description ? html`<p class="small">${person.description}</p>` : null}
     <p class="small muted">${permissionsText(person)}</p>
@@ -193,7 +155,11 @@ export const PersonCard = ({
         }`
     }
     ${me && own} ${preferences}
-  <//>`;
+  `;
+  return html`<${PersonLayout} person=${person} me=${me} directory=${directory}
+    >${details}<//
+  >`;
+};
 
 /**
  * The setup wizard keeps both ways to add someone together.
@@ -238,8 +204,12 @@ const PeopleHeader = ({ compact, selected, admin, manages, invite, add }) => {
       : null;
   }
 
+  const query = new URLSearchParams(location.value.query);
+  query.delete('person');
   const actions = selected
-    ? html`<a href=${href('/people')}>All people</a>`
+    ? html`<a href=${href(query.size ? `/people?${query}` : '/people')}
+        >All people</a
+      >`
     : manages &&
       html`${
           admin &&
@@ -328,6 +298,12 @@ const PeopleFilters = ({ search, reload }) => {
 };
 
 /**
+ * @param {string|null} [selected] - Profile id
+ * @returns {string} Grid shared by placeholders and loaded cards
+ */
+const peopleGrid = selected => (selected ? 'grid wide' : 'grid people-grid');
+
+/**
  * The people, each as a card, or a note when there is nobody.
  *
  * @param
@@ -349,33 +325,38 @@ const PeopleList = ({
 }) => {
   /** @type {any[]} */
   const all = people.data?.people ?? [];
-  const search = (!compact && !selected && location.value.query.get('q')) || '';
+  const directory = !compact && !selected;
+  const search = (directory && location.value.query.get('q')) || '';
   const term = search.trim().toLowerCase();
   const list = filterPeople(all, term, selected);
-  const { items, anchor, footer } = useRecords(
-    list,
+  const grid = compact ? 'stack' : peopleGrid(selected);
+  const { offset, size, anchor, footer } = usePagination(
+    people.loading || selected ? undefined : list.length,
     '',
-    people.loading || Boolean(selected)
+    undefined,
+    directory ? { fixed: 9 } : undefined
   );
+  const items = selected ? list : list.slice(offset, offset + size);
 
   return html`${
-      !compact && !selected
+      directory
         ? html`<${PeopleFilters} search=${search} reload=${people.reload} />`
         : null
     }
     <${Loaded}
       loading=${people.loading}
-      skeleton=${html`<${SkeletonCard} grid=${compact ? 'stack' : 'grid wide'} label="Loading people" />`}
+      skeleton=${html`<${SkeletonCard} grid=${grid} label="Loading people" />`}
       empty=${list.length === 0}
       fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : emptyPeople(term)}
     >
       ${!selected && anchor}
-      <div class=${compact ? 'stack' : 'grid wide'}>
-        ${(selected ? list : items).map(
+      <div class=${grid}>
+        ${items.map(
           person =>
             html`<${PersonCard}
+              key=${person.id}
               person=${person}
-              directory=${!compact && !selected}
+              directory=${directory}
               platforms=${platforms}
               git=${Boolean(selected)}
               kept=${onlyOwner(all, person)}

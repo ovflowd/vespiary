@@ -25,13 +25,8 @@
 }
 .bulk-trigger {
   display: inline-flex;
-  gap: inherit;
   position: relative;
   margin-left: auto;
-}
-.bulk-trigger > button span {
-  padding-right: 0.65rem;
-  border-right: 1px solid var(--border);
 }
 .bulk-trigger i,
 .bulk-mobile {
@@ -227,7 +222,11 @@ dialog.bulk-confirmation {
   justify-content: flex-end;
 }
 @container (max-width: 46rem) {
-  .bulk-trigger > .bulk-primary {
+  .bulk-trigger {
+    --split-start-radius: var(--control-radius);
+    --split-divider: var(--control-border);
+  }
+  .bulk-trigger > .split-button-action {
     display: none;
   }
 }

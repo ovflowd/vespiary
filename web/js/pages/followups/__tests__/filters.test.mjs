@@ -59,7 +59,7 @@ it('counts dispositions after search and facets across the registry', () => {
     );
   }
 });
-it('limits bulk operations to checked open rows on this page and one job project', () => {
+it('limits bulk operations to checked open rows across projects on this page', () => {
   const ids = ['a', 'b', 'c'];
   assert.deepEqual(bulkScope([item, dismissed], ids), {
     selected: [item],
@@ -67,7 +67,7 @@ it('limits bulk operations to checked open rows on this page and one job project
     exportable: true,
   });
   const mixed = bulkScope([item, other], ids);
-  assert.equal(mixed.queueable, false);
+  assert.equal(mixed.queueable, true);
   assert.equal(mixed.exportable, false);
   // The job carries the private marker on. A public issue cannot.
   const hidden = bulkScope([{ ...item, privateContext: true }], ids);

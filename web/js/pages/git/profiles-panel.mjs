@@ -103,14 +103,14 @@ const ProfileRow = ({ profile, active, check, edit, reload }) =>
     <${ActionsCell}>
       ${profile.publicKey ? html`<${CopyButton} compact text=${profile.publicKey} label="Copy key" name=${`Copy the key of ${profile.name}`} />` : null}
       <${ActionButton}
-        class="small"
+        class="small icon ghost"
         label=${`Test ${profile.name}`}
         onClick=${async () => {
           await checkProfile(profile);
           await reload();
         }}
-        >Test<//
-      >
+        ><${Icon} name="check"
+      /><//>
       <${ActionMenu} label=${`More actions for ${profile.name}`}>
         <button type="button" class="small ghost" onClick=${edit}>
           <${Icon} name="edit" />Edit

@@ -14,7 +14,7 @@ import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
 import { ProviderListSetting } from './model-picker.mjs';
-import { ActionsCell } from './row-actions.mjs';
+import { ActionsCell, RowAction } from './row-actions.mjs';
 import { RowCards } from './row-cards.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
@@ -253,12 +253,13 @@ const ProviderRow = ({ provider, opencodeMissing, where, reload }) => {
       }
       ${
         provider.id === 'grok' && isAdmin()
-          ? html`<${ActionButton}
-                class="small"
+          ? html`<${RowAction}
+                icon="terminal"
+                title="Allowed commands"
+                label="Allowed commands for Grok"
                 opensDialog
                 onClick=${() => setEditing(true)}
-                >Allowed commands<//
-              >
+              />
               ${editing ? html`<${ProviderListSetting} provider="grok" setting="allowRules" close=${() => setEditing(false)} />` : null}`
           : null
       }

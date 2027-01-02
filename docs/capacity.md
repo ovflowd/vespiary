@@ -37,6 +37,14 @@ the host, memory, cores and processes per job, and the **Processor load limit**.
 (`swarm.memory.loadPerCpu`) is how busy the processor may be before the node takes no new job: its
 one-minute load per core. At 1.5, a node with 4 cores takes no new job while its load is above 6.
 
+**Jobs at once** covers agent jobs and standalone CI jobs together. A job keeps its slot while it
+waits for checks and while they run. On Linux, one job per 8 CPU threads (rounded down, with a
+minimum of two) can normally run checks at a time. Checks start anyway after 10 minutes of waiting
+or 20 minutes of waiting across the job. Set **Jobs at once** to 0 to pause new jobs.
+
+Empty fields show the current value. Hover over, focus or tap the hint under a field to see
+the node's own value and more detail.
+
 A value set there goes over the node's `config.yaml` and settings, and an empty field keeps the
 node's own. Cores per job are what a job gets unless its project or the job asks for another number.
 Set above the node's `executor.limits.cpuQuota`, they raise that maximum too. **Use the node's own** clears all of them. Nothing restarts: a node applies them at its

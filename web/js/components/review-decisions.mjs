@@ -5,6 +5,7 @@ import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { decideApproval } from './decide-approval.mjs';
 import { Icon } from './icons.mjs';
+import { RowAction } from './row-actions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /**
@@ -25,16 +26,16 @@ export function OwnerActions({ approval, reload }) {
       reload();
     }
   };
-  return html` ${choices.includes('another') && html`<${ActionButton} class="small primary" opensDialog onClick=${() => decide('approve')}>Run another round<//>`}
-  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}><${Icon} name="git-merge" />Accept findings<//>`}
-  ${approval && dismiss && html`<${ActionButton} class="small ghost" opensDialog title="Close it without answering. Nothing is approved" onClick=${() => decide('dismiss')}>Dismiss<//>`}`;
+  return html` ${choices.includes('another') && html`<${ActionButton} class="small icon primary" label="Run another round" opensDialog onClick=${() => decide('approve')}><${Icon} name="rerun" /><//>`}
+  ${choices.includes('land') && html`<${ActionButton} class="small icon ghost" label="Accept findings" opensDialog onClick=${() => decide('land')}><${Icon} name="git-merge" /><//>`}
+  ${approval && dismiss && html`<${ActionButton} class="small icon ghost" label="Dismiss" opensDialog title="Close it without answering. Nothing is approved" onClick=${() => decide('dismiss')}><${Icon} name="close" /><//>`}`;
 }
 
 /**
- * @param {{id:string,reload:()=>void}} props - Last review of the commit
+ * @param {{id:string,reload:()=>void,iconOnly?:boolean}} props - Last review and display mode
  * @returns {Markup} The action button, or nothing once that review is deleted.
  */
-export function FreshReview({ id, reload }) {
+export function FreshReview({ id, reload, iconOnly }) {
   const source = useResource(
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
     [id],
@@ -43,12 +44,19 @@ export function FreshReview({ id, reload }) {
   if (!source.data) {
     return null;
   }
-  return html`<${ActionButton}
-    class="small primary"
-    onClick=${async () => {
-      await api.post(`/jobs/${encodeURIComponent(id)}/run-again`, {});
-      reload();
-    }}
-    >Request a fresh review<//
-  >`;
+  /** @returns {Promise<void>} Once a fresh review is queued. */
+  const run = async () => {
+    await api.post(`/jobs/${encodeURIComponent(id)}/run-again`, {});
+    reload();
+  };
+  const label = 'Request a fresh review';
+  return iconOnly
+    ? html`<${RowAction}
+        primary
+        icon="rerun"
+        label=${label}
+        title=${label}
+        onClick=${run}
+      />`
+    : html`<${ActionButton} class="small primary" onClick=${run}>${label}<//>`;
 }

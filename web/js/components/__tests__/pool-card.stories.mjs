@@ -96,7 +96,9 @@ export const States = {
   play: async ({ canvas, canvasElement }) => {
     await expect(canvasElement.querySelector('.primary')).toBeNull();
     await expect(canvasElement).not.toHaveTextContent('n_1');
-    await expect(canvas.getByRole('button', { name: 'Start' })).toBeVisible();
+    const start = canvas.getByRole('button', { name: 'Start spare' });
+    await expect(start).toHaveClass('icon');
+    await expect(start).toHaveTextContent(/^$/);
     const name = 'More actions for spare';
     await userEvent.click(canvas.getByRole('button', { name }));
     const menu = within(canvas.getByRole('group', { name }));

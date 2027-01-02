@@ -634,7 +634,6 @@ export const LongActions = {
       const title = canvas.getByText(layoutItems[index].title);
       const row = /** @type {HTMLElement} */ (title.closest('tr'));
       const scope = within(row);
-      const project = scope.getByRole('link', { name: longProject.name });
       await expect(getComputedStyle(title).webkitLineClamp).toBe('2');
       if (kind === 'activity') {
         const more = scope.getByRole('button', { name: /^More options for/ });
@@ -647,17 +646,17 @@ export const LongActions = {
       const action = scope.getByRole(kind === 'terms' ? 'button' : 'link', {
         name: label,
       });
-      await expectLabelInside(action, true);
+      if (kind === 'terms') {
+        await expectLabelInside(action, true);
+      } else {
+        await expect(action).toHaveClass('icon');
+        await expect(action).toHaveTextContent(/^$/);
+      }
       const bounds = row.getBoundingClientRect();
       for (const control of [action, ...scope.queryAllByRole('button')]) {
         const rect = control.getBoundingClientRect();
         await expect(rect.left).toBeGreaterThan(bounds.left);
         await expect(rect.right).toBeLessThan(bounds.right);
-      }
-      if (kind === 'ci' || kind === 'security') {
-        await expect(action.getBoundingClientRect().top).toBeGreaterThan(
-          project.getBoundingClientRect().bottom
-        );
       }
     }
     const dock = canvas.queryByRole('complementary', { name: 'Notifications' });

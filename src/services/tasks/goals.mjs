@@ -12,8 +12,14 @@ import { assignments, inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
 import { lockProject } from '../queue/rows.mjs';
 import { GOALS_MAX, GOAL_BODY_MAX } from '../task-goal-constants.mjs';
-import { FROM_ISSUE, holdOf, neededBy, unmet } from './goal-holds.mjs';
-import { findGoal, goalTaskRows, goalTasks, toGoal } from './goal-rows.mjs';
+import { FROM_ISSUE, holdOf, neededBy } from './goal-holds.mjs';
+import {
+  findGoal,
+  goalTaskRows,
+  goalTasks,
+  groupedCounts,
+  toGoal,
+} from './goal-rows.mjs';
 import { isStarted } from './goal-write.mjs';
 import { landingRefusal } from './landing.mjs';
 import { toTask } from './rows.mjs';
@@ -121,30 +127,6 @@ const counted = async ({ store }, goals) => {
 
 /**
  * @param {TaskDeps} deps - The store
- * @param {GoalQuery} query - Readable projects
- * @returns {Promise<GoalPage['grouped']>} How many tasks are in a goal
- */
-const groupedCounts = async ({ store }, { scope, project }) => {
-  const { where, params } = whereClause([
-    inProjects('project_id', scope),
-    project ? ['project_id = ?', project] : null,
-    ['goal_id IS NOT NULL'],
-  ]);
-  const rows = await store.all(
-    `SELECT stage, COUNT(*) AS n FROM tasks ${where} GROUP BY stage`,
-    params
-  );
-  /**
-   * @param {string} stage - A stage
-   * @returns {number} How many have it
-   */
-  const of = stage => Number(rows.find(row => row.stage === stage)?.n ?? 0);
-
-  return { open: of('open'), done: of('done'), leftOut: of('dropped') };
-};
-
-/**
- * @param {TaskDeps} deps - The store
  * @param {GoalQuery} query - Readable projects, whether the done ones are asked
  * for, and the page
  * @returns {Promise<GoalPage>} The goals, by default those not done
@@ -176,14 +158,14 @@ export const listGoals = async (deps, query) => {
     [...page.params, limit, offset]
   );
   const goals = await counted(deps, rows.map(toGoal));
-  const grouped = await groupedCounts(deps, query);
+  const counts = await groupedCounts(deps, query);
 
   return {
     goals,
     total,
     offset: Math.min(offset, total),
     finished,
-    grouped,
+    ...counts,
   };
 };
 
@@ -197,7 +179,7 @@ export const viewGoal = async (deps, id) => {
   const rows = await goalTaskRows(deps, id);
   const tasks = rows.map(toTask);
   const needed = await neededBy(deps, tasks);
-  const views = await listed(deps, rows);
+  const views = await listed(deps, rows, needed);
   const started = isStarted(goal);
   const [shown] = await counted(deps, [goal]);
   const own = new Set(tasks.map(task => task.id));
@@ -212,7 +194,6 @@ export const viewGoal = async (deps, id) => {
 
       return {
         ...view,
-        startable: view.startable && unmet(task, needed).length === 0,
         // A task with a job says itself how far it is.
         waits: view.state === 'todo' ? waits : null,
       };

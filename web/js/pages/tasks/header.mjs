@@ -127,14 +127,17 @@ export const TasksHeader = ({
   // On a board filled by hand, what is added goes on it.
   const onto = board?.membership === 'added' && board.editable ? board : null;
 
-  const allowed = projectsOf(onto, projects).filter(
-    item => !deniedReason('request', item)
-  );
+  const writable = projects.filter(item => !deniedReason('request', item));
+  const allowed = projectsOf(onto, writable);
+  const canAdd = projectsOf(board, writable).length > 0;
+  const canGoal = writable.length > 0;
   return html`<${PageHeader}
       title="Tasks"
       description="What you want done, and the issues that jobs work on."
     >
-      <${AddButton} ...${{ allowed, onGoal, onAdd, setImporting }} />
+      <${AddButton}
+        ...${{ canAdd, canImport: allowed.length > 0, canGoal, onGoal, onAdd, setImporting }}
+      />
     <//>
     ${importing === 'many' && html`<${AddMany} projects=${allowed} chosen=${chosen} board=${onto} onClose=${close} />`}
     ${
@@ -172,21 +175,28 @@ export const WrittenDialogs = ({ written, projects, chosen }) => {
 };
 
 /**
- * @param {{allowed:any[],onGoal:()=>void,onAdd:()=>void,setImporting:(kind:string)=>void}} props - Available creation actions
+ * @param {{canAdd:boolean,canImport:boolean,canGoal:boolean,onGoal:()=>void,onAdd:()=>void,setImporting:(kind:string)=>void}} props - Available creation actions
  * @returns {Markup} The split button
  */
-const AddButton = ({ allowed, onGoal, onAdd, setImporting }) => html`
+const AddButton = ({
+  canAdd,
+  canImport,
+  canGoal,
+  onGoal,
+  onAdd,
+  setImporting,
+}) => html`
   <div class="task-add">
     <${ActionButton}
       class="primary"
       opensDialog
       denied=${deniedReason('request')}
-      disabled=${!allowed.length}
+      disabled=${!canAdd}
       onClick=${onAdd}
       ><${Icon} name="plus" />Add task<//
     >
     ${
-      allowed.length > 0 &&
+      (canImport || canGoal) &&
       html`<${Toggletip}
         label="More ways to add tasks"
         triggerClass="primary icon"
@@ -194,15 +204,23 @@ const AddButton = ({ allowed, onGoal, onAdd, setImporting }) => html`
         alignEnd
         closeOnSelect
       >
-        <${ActionButton} opensDialog onClick=${() => setImporting('issues')}
-          ><${Icon} name="hash" />From issues<//
-        >
-        <${ActionButton} opensDialog onClick=${() => setImporting('many')}
-          ><${Icon} name="tasks" />Add many<//
-        >
-        <${ActionButton} opensDialog onClick=${onGoal}
-          ><${Icon} name="flag" />New goal<//
-        >
+        ${
+          canImport &&
+          html`<${ActionButton}
+              opensDialog
+              onClick=${() => setImporting('issues')}
+              ><${Icon} name="hash" />From issues<//
+            >
+            <${ActionButton} opensDialog onClick=${() => setImporting('many')}
+              ><${Icon} name="tasks" />Add many<//
+            >`
+        }
+        ${
+          canGoal &&
+          html`<${ActionButton} opensDialog onClick=${onGoal}
+            ><${Icon} name="flag" />New goal<//
+          >`
+        }
       <//>`
     }
   </div>

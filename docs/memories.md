@@ -144,6 +144,8 @@ beside **Memory** in the sidebar counts those waiting for you. Under **Suggested
 source job, edit, accept or discard a suggestion. You accept the exact text on the card, and the
 dashboard asks first, showing that text. It also asks before a discard, which removes the suggestion
 for good. If the job edited it meanwhile, the card shows the new text first.
+When the last suggestion is handled, **Suggested** switches to **Active** and keeps your other
+filters.
 
 To review several, check their cards and open **Actions**. **Accept**, **Discard** and **Merge**
 count only suggestions you can change. **Merge** counts those with a “Says nearly the same as” match

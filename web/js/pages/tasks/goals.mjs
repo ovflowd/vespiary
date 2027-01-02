@@ -10,7 +10,7 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { plural } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { GoalActions, isStarted } from './goal-actions.mjs';
-import { TaskActions } from './planned-actions.mjs';
+import { TaskActions, neighbours } from './planned-actions.mjs';
 import { STATES } from './states.mjs';
 import { TaskMeta } from './task-meta.mjs';
 import { useFinishedGoals, useGoal } from './use-goals.mjs';
@@ -32,23 +32,6 @@ const stateOf = task =>
   task.state === 'todo' && task.waits
     ? ['Waiting', 'neutral']
     : (STATES[task.state] ?? [task.state, 'neutral']);
-
-/**
- * @param {any[]} tasks - The tasks of a goal, in order
- * @param {any} task - One of them
- * @returns {{ up?: string, down?: string }} The open tasks it can change places
- * with
- */
-const neighbours = (tasks, task) => {
-  if (task.stage !== 'open') {
-    return {};
-  }
-
-  const open = tasks.filter(item => item.stage === 'open');
-  const at = open.findIndex(item => item.id === task.id);
-
-  return { up: open[at - 1]?.id, down: open[at + 1]?.id };
-};
 
 /**
  * @param {{ task: any, number: number, beside: { up?: string, down?: string }, project: any, onOpen: () => void, onJobs: () => void, reload: () => unknown }}
@@ -84,7 +67,6 @@ const GoalTask = ({
         task=${task}
         project=${project}
         beside=${beside}
-        compact=${true}
         onEdit=${onOpen}
         onJobs=${onJobs}
         reload=${reload}

@@ -1,3 +1,4 @@
+import { render } from 'preact';
 import { expect, mocked, spyOn, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
@@ -11,6 +12,7 @@ import { PersonActions } from '../people/actions.mjs';
 import { GitAccountList, PersonGit, PersonLinks } from '../people/git.mjs';
 import { GroupList } from '../people/groups.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
+import { PersonLayout } from '../people/layout.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -63,9 +65,16 @@ const answer = body => async path => {
 export default {
   title: 'Pages/People',
   component: MessagingPage,
+  beforeEach:
+    ({ canvasElement }) =>
+    () => {
+      // A detached directory would still correct the next story's page number.
+      render(null, canvasElement);
+    },
   subcomponents: {
     ProfileIdentities,
     PersonActions,
+    PersonLayout,
     PersonGit,
     PersonLinks,
     GitAccountList,
@@ -150,8 +159,12 @@ export const LinkedOnTheList = {
     };
   },
   render: () => html`<${MessagingPage} />`,
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
     for (const [index, name] of ['Rae Kim', 'Sam Ode'].entries()) {
+      const more = await canvas.findByRole('button', {
+        name: `More about ${name}`,
+      });
+      await userEvent.click(more);
       const linked = await canvas.findByRole('region', {
         name: `Linked Git accounts of ${name}`,
       });
@@ -275,10 +288,28 @@ export const Directory = {
       `#/people?person=${person.id}`
     );
     await expect(canvas.queryByText('Chat channels')).toBeNull();
-    // The profile says the same, with the link to change it.
+    const more = canvas.getByRole('button', {
+      name: `More about ${person.name}`,
+    });
+    await expect(
+      canvas.queryByRole('button', { name: 'Link code' })
+    ).toBeNull();
+    await userEvent.click(more);
+    await expect(
+      canvas.getByRole('button', { name: 'Link code' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('region', {
+        name: `Dashboard passkeys for ${person.name}`,
+      })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /^Remove person/ })
+    ).toBeNull();
     await expect(
       canvas.getByText('No chat channel is connected.')
     ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
     const header = within(canvas.getByRole('banner'));
     const invite = header.getByRole('button', { name: 'Invite person' });
     const add = header.getByRole('button', { name: 'Add person' });
@@ -550,6 +581,12 @@ export const AdminDirectory = {
     await canvas.findByRole('link', { name: person.name });
     await expect(
       canvas.queryByRole('button', { name: 'Manage groups' })
+    ).toBeNull();
+    await userEvent.click(
+      canvas.getByRole('button', { name: `More about ${person.name}` })
+    );
+    await expect(
+      canvas.queryByRole('region', { name: /Dashboard passkeys/ })
     ).toBeNull();
     const button = await canvas.findByRole('button', {
       name: `Edit person ${person.name}`,
@@ -910,5 +947,132 @@ export const GroupEditDuringSlowDelete = {
     await expect(
       canvas.getByRole('checkbox', { name: 'Approve' })
     ).not.toBeChecked();
+  },
+};
+
+const longName = 'Alexandra Montgomery-Wellington de la Cruz';
+const description =
+  'Coordinates releases across every project and helps new maintainers prepare their first deployment, from the initial review to the last check.';
+
+/**
+ * @param {number} count - People to show, including a member with many roles
+ * @returns {() => void} Restores the page and API
+ */
+const directoryOf = count => {
+  const restore = showPeople('rows=50');
+  const names = [
+    longName,
+    'Jordan Lee',
+    'Maya Patel',
+    'Noah Reyes',
+    'Sam Ode',
+    'Alex Chen',
+    'Riley Soto',
+    'Avery Wood',
+    'Taylor Park',
+    'Casey Yu',
+    'Morgan Wells',
+  ];
+  const people = names.slice(0, count).map((name, index) => ({
+    ...inGroups,
+    id: String(index),
+    name,
+    groups:
+      index === 0
+        ? GROUPS.slice(2).map(group => ({
+            ...group,
+            group: group.id,
+            projects: null,
+          }))
+        : inGroups.groups.slice(0, (index % 2) + 1),
+    description: index === 0 ? description : '',
+    aliases: index === 10 ? ['Kit'] : [],
+  }));
+  mocked(api.get).mockImplementation(
+    answer({ people, channels: [], passkeys: [], invites: [] })
+  );
+  return restore;
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const FewPeople = {
+  beforeEach: () => directoryOf(2),
+  render: Directory.render,
+  decorators: [main],
+  play: async ({ canvas }) => {
+    await canvas.findByRole('link', { name: longName });
+    await expect(
+      canvas.queryByRole('navigation', { name: 'Pagination' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const ManyPeople = {
+  beforeEach: () => directoryOf(11),
+  render: Directory.render,
+  decorators: [main],
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByText('1–9 of 11');
+    const cards = [...canvasElement.querySelectorAll('.people-grid > article')];
+    await expect(cards).toHaveLength(9);
+    const boxes = cards.map(card => card.getBoundingClientRect());
+    await expect(new Set(boxes.map(box => box.height)).size).toBe(1);
+    const summary = cards[0].querySelector(':scope > p');
+    if (!summary) {
+      throw new Error('Missing description on the card');
+    }
+    const line = Number.parseFloat(getComputedStyle(summary).lineHeight);
+    await expect(summary.clientHeight).toBeCloseTo(2 * line, 0);
+    const columns = boxes.filter(box => box.top === boxes[0].top).length;
+    await expect(columns).toBe(
+      1 + Number(innerWidth >= 540) + Number(innerWidth >= 960)
+    );
+    await expect(canvas.queryByLabelText('Rows per page')).toBeNull();
+    await expectCardGaps(cards, 6);
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const SearchAcrossPages = {
+  beforeEach: ManyPeople.beforeEach,
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const next = await canvas.findByRole('button', { name: 'Next' });
+    await userEvent.click(next);
+    await canvas.findByText('10–11 of 11');
+    await expect(location.value.query.get('page')).toBe('2');
+    const profile = canvas.getByRole('link', { name: 'Morgan Wells' });
+    window.location.hash = profile.getAttribute('href') ?? '';
+    const back = await canvas.findByRole('link', { name: 'All people' });
+    window.location.hash = back.getAttribute('href') ?? '';
+    await canvas.findByText('10–11 of 11');
+    const search = canvas.getByRole('searchbox');
+    await userEvent.type(search, 'Alexandra');
+    await canvas.findByRole('link', { name: longName });
+    await expect(location.value.query.has('page')).toBe(false);
+    await userEvent.clear(search);
+    await userEvent.type(search, 'Kit');
+    await canvas.findByRole('link', { name: 'Morgan Wells' });
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const PersonDetails = {
+  beforeEach: FewPeople.beforeEach,
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const more = await canvas.findByRole('button', {
+      name: `More about ${longName}`,
+    });
+    await userEvent.click(more);
+    const panel = within(
+      canvas.getByRole('group', { name: `More about ${longName}` })
+    );
+    await expect(panel.getByText(description)).toBeVisible();
+    await expect(panel.getByText('Ops')).toBeVisible();
+    await expect(
+      panel.getByRole('button', { name: `Remove person ${longName}` })
+    ).toBeVisible();
   },
 };

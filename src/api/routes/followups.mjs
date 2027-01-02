@@ -81,6 +81,12 @@ const decision = z
 export const jobInput = z.strictObject({
   ids: z.array(followupId).min(1).max(100),
   note: decision,
+  preview: z.boolean().optional(),
+  expected: z
+    .array(z.array(followupId).min(1).max(100))
+    .min(1)
+    .max(100)
+    .optional(),
 });
 export const cleanUpInput = z.strictObject({
   project: z.string().min(1).max(200).describe('Project name or ID'),
@@ -265,17 +271,21 @@ const registryRoutes = [
     /**
      * @param {RouteContext} context - Services
      * @param {FastifyRequest} request - HTTP request
-     * @returns {Promise<{ jobId: string, count: number }>}
-     * The queued job and the number of findings assigned to it.
+     * @returns {Promise<Awaited<ReturnType<FollowupService['queueJob']>> | string[][]>}
+     * Preview membership or queue results.
      */
     async handler(context, request) {
       const auth = authOf(request);
       const scope = await scopeFor(context.services, auth);
       assertSwitch(auth, 'queue:write');
-      const { ids, note } = validate(jobInput, request.body);
+      const { ids, note, preview, expected } = validate(jobInput, request.body);
       await assertMayOn(context, auth, ids, 'steer');
+      if (preview) {
+        return context.services.followups.previewJobs(scope, ids);
+      }
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
         note,
+        expected,
         append: true,
         enqueue: enqueueAs(context, auth),
       });

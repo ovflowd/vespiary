@@ -8,11 +8,14 @@ import { href, jobPath, location } from '../lib/router.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { IconActionButton } from './buttons/icon-action-button.mjs';
 import { Icon } from './icons.mjs';
-import { RelatedRunAgain } from './job-actions.mjs';
 import { FreshReview, OwnerActions } from './review-decisions.mjs';
 import { ReviewProblem } from './review-problem.mjs';
 import { ReviewProgress } from './review-progress.mjs';
-import { ReviewCommit, ReviewRounds } from './review-rounds.mjs';
+import {
+  ReviewCommit,
+  ReviewRoundControl,
+  ReviewRounds,
+} from './review-rounds.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
@@ -241,11 +244,14 @@ function LoopActions({
   reload,
 }) {
   const paused = pilot.status === 'paused';
-  const view = html`<${Icon} name="clock" /> View rounds`;
   return html`${!child && owner && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
-  ${!child && accepted(pilot) && !pilot.ownerAcceptanceConfirmed && may('queue', { id: project }) && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
-  ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
-  ${active && may('steer', { id: project }) && html`<${Controls} paused=${paused} change=${change} />`}`;
+    ${!child && accepted(pilot) && !pilot.ownerAcceptanceConfirmed && may('queue', { id: project }) && html`<${FreshReview} iconOnly id=${pilot.reviewId} reload=${reload} />`}
+    <${ReviewRoundControl}
+      root=${child ? pilot.root : null}
+      open=${open}
+      onToggle=${() => setOpen(!open)}
+    />
+    ${active && may('steer', { id: project }) && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
 /**
  * @param {{job:any,pilot:any}} props - Work item and its review loop

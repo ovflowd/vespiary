@@ -446,7 +446,7 @@ export const DismissLoops = {
     rights: { admin: true, actions: [], projects: null },
   },
   play: async ({ canvas }) => {
-    const post = spyOn(api, 'post').mockResolvedValue({ skipped: [] });
+    const post = spyOn(api, 'post').mockResolvedValue({ skipped: ['work2'] });
     try {
       const select = await canvas.findByRole('button', { name: 'Select' });
       await userEvent.click(select);
@@ -462,6 +462,13 @@ export const DismissLoops = {
         expect(post).toHaveBeenCalledWith('/review/loops/dismiss', {
           ids: ['work0', 'work2', 'work4'],
         })
+      );
+      const result = await canvas.findByRole('region', {
+        name: '2 review loops dismissed, 1 skipped',
+      });
+      await expect(within(result).getAllByRole('link')[0]).toHaveAttribute(
+        'href',
+        '#/jobs/work2'
       );
     } finally {
       post.mockRestore();

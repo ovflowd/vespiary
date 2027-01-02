@@ -24,6 +24,43 @@ export default {
 };
 export const OneSelected = {};
 export const Many = { args: { count: 245 } };
+/** @type {StoryObj<typeof BulkActionBar>} */
+export const JoinedActions = {
+  args: { total: 1 },
+  play: async ({ canvas }) => {
+    const toggle = canvas.getByRole('button', { name: 'Actions' });
+    const style = getComputedStyle(toggle);
+    await expect(style.borderInlineStartWidth).toBe('1px');
+    await userEvent.tab();
+    if (matchMedia('(width <= 46rem)').matches) {
+      await expect(
+        canvas.queryByRole('button', { name: 'Re-run (1)' })
+      ).toBeNull();
+      await expect(style.borderStartStartRadius).toBe(
+        style.borderStartEndRadius
+      );
+    } else {
+      const action = canvas.getByRole('button', { name: 'Re-run (1)' });
+      await expect(action).toBeVisible();
+      await expect(action).toHaveFocus();
+      await expect(getComputedStyle(action).borderStartEndRadius).toBe('0px');
+      await expect(getComputedStyle(action).borderInlineEndWidth).toBe('0px');
+      await expect(style.borderStartStartRadius).toBe('0px');
+      await expect(style.borderInlineStartColor).not.toBe(
+        style.borderInlineEndColor
+      );
+      await expect(action.getBoundingClientRect().right).toBe(
+        toggle.getBoundingClientRect().left
+      );
+      await userEvent.tab();
+    }
+    await expect(toggle).toHaveFocus();
+    await expect(
+      getComputedStyle(/** @type {HTMLElement} */ (toggle.parentElement))
+        .outlineStyle
+    ).toBe('solid');
+  },
+};
 export const AllMatching = { args: { count: 1714 } };
 export const MixedStates = {
   args: {

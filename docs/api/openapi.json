@@ -7060,7 +7060,7 @@
           "Tasks"
         ],
         "summary": "List the goals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA page of the goals that are not done, running ones first, or with `state=done` those done. Each has its `stage`: `draft` until somebody starts it, `open` while Vespiary works through it, `paused` or `done`, and a `reason` when it is paused or nothing of it starts. `total` counts its tasks without those left out, then `done`, `running`, `needsYou` and `leftOut`. `grouped` counts the tasks of all goals by stage, and `finished` the goals done. An orchestrator gets no titles, texts or reasons.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA page of the goals that are not done, running ones first, or with `state=done` those done. Each has its `stage`: `draft` until somebody starts it, `open` while Vespiary works through it, `paused` or `done`, and a `reason` when it is paused or nothing of it starts. `total` counts its tasks without those left out, then `done`, `running`, `needsYou` and `leftOut`. The page’s `needsYou` counts open tasks needing attention across all matching goals. `grouped` counts the tasks of all goals by stage, and `finished` the goals done. An orchestrator gets no titles, texts or reasons.",
         "parameters": [
           {
             "name": "project",
@@ -7474,8 +7474,8 @@
         "tags": [
           "Jobs"
         ],
-        "summary": "Queue one job for open review follow-ups in one project",
-        "description": "Roles: `admin`, or a person who may `steer` in the project.",
+        "summary": "Queue a job for each compatible group of review follow-ups",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nWith `preview: true`, returns an array of finding ID arrays without queueing. Send it as `expected` to reject changed groups. Each job gets the same optional note. One group returns `jobId` and `count`. For multiple groups, `count` counts assigned findings and `groups` lists each group’s `ids` and either `jobId` or `error`, in selection order. Check every group even on HTTP 200.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7496,6 +7496,23 @@
                     "description": "Your decision, for the agent",
                     "type": "string",
                     "maxLength": 2000
+                  },
+                  "preview": {
+                    "type": "boolean"
+                  },
+                  "expected": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "minItems": 1,
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    }
                   }
                 },
                 "required": [

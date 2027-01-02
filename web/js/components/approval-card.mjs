@@ -28,6 +28,7 @@ import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
 import { Ago, CopyTime } from './exact-time.mjs';
+import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LandingChange, QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
@@ -228,37 +229,36 @@ const Outcome = ({ approval: a }) =>
  */
 const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
   const review = a.kind === 'approval';
-  const choices = a.detail?.choices ?? ['another', 'land'];
-  const disabled = a.kind === 'land';
   const refused = refusals(a, denied);
   /** @param {Decision} decision - Command
    * @param {string} label - Button label
    * @param {string} help - Effect
+   * @param {string} icon - Action icon
    * @returns {Markup} Markup for the action button.
    */
-  const action = (decision, label, help) =>
+  const action = (decision, label, help, icon) =>
     html`<${ActionButton}
-      class=${classes('small', decision === 'dismiss' && 'ghost', main && ANSWER_LOOKS[decision])}
+      class=${classes('small icon', (main && ANSWER_LOOKS[decision]) || 'ghost')}
       denied=${reasonFor(decision, refused)}
       label=${review ? label : `${label} ${a.ref}`}
       opensDialog
       title=${help}
       onClick=${() => onDecide?.(decision)}
-      >${label}<//
-    >`;
+      ><${Icon} name=${icon}
+    /><//>`;
   const dismiss =
     (a.may ? a.may.dismiss : true) &&
     action(
       'dismiss',
       'Dismiss',
-      'Close it without answering. Nothing is approved'
+      'Close it without answering. Nothing is approved',
+      'close'
     );
-  const lock = html`<${Lock} ...${refused} />`;
   if (review) {
     return html`<div class="row approval-actions control-row" data-size="small">
-      ${lock}
+      <${Lock} ...${refused} />
       <${ReviewAnswers}
-        answers=${reviewAnswers(choices)}
+        answers=${reviewAnswers(a.detail?.choices ?? ['another', 'land'])}
         main=${main}
         refused=${refused}
         onDecide=${onDecide}
@@ -267,9 +267,9 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
     </div>`;
   }
   return html`<div class="row approval-actions control-row" data-size="small">
-    ${lock}
-    ${disabled ? html`<span>Land is disabled</span>` : action('approve', 'Approve', effect)}
-    ${action('deny', 'Deny', 'Reject this request and notify the requester')}
+    <${Lock} ...${refused} />
+    ${a.kind === 'land' ? html`<span>Land is disabled</span>` : action('approve', 'Approve', effect, 'check')}
+    ${action('deny', 'Deny', 'Reject this request and notify the requester', 'circleStop')}
     ${dismiss}
   </div>`;
 };

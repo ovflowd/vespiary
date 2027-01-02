@@ -14,7 +14,7 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
-import { ActionsCell } from '../../components/row-actions.mjs';
+import { ActionsCell, RowAction } from '../../components/row-actions.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -111,19 +111,20 @@ const AccountControls = ({
   const again = !needsSignIn(account, state);
   const renews = signs && !onReview && !signInLeads(account, again);
   const login = onReview
-    ? html`<${ActionButton}
-        opensDialog=${true}
-        class="small"
+    ? html`<${RowAction}
+        opensDialog
+        icon="approvals"
+        label=${`Review terms for ${account.label}`}
+        title="Review terms"
         onClick=${onReview}
-        >Review terms<//
-      >`
+      />`
     : html`<${SignInButton}
+        iconOnly
         account=${account}
         again=${again}
         onLogin=${onLogin}
       />`;
   return html`<${CardActions}
-    stacked
     leading=${signs && !renews && login}
     remove=${html`<${ActionButton}
       class="small icon danger"
