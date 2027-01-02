@@ -1,4 +1,5 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { CommitUnknown } from '#store/errors.mjs';
 
 import { claim, lockChoice } from './followup-jobs.mjs';
 import { learnedOf, testKind } from './followup-learned.mjs';
@@ -7,6 +8,8 @@ import { pendingFixes, targetsOf } from './followup-match.mjs';
 /** @import {Actor} from '../types.d.ts' */
 /** @import {Deps,Enqueue,JobOptions} from './followup-jobs.mjs' */
 /** @import {Followup,Scope} from './followups.mjs' */
+
+const selectionChanged = 'The findings changed. Review your selection again.';
 
 /** @typedef {{project:string,ids:string[],key?:string}} Selection */
 /** @typedef {Selection & {root?:string,targets:Awaited<ReturnType<typeof targetsOf>>}} Group */
@@ -55,7 +58,7 @@ async function partition(deps, items) {
   );
 }
 
-/** @typedef {{ids:string[],jobId?:string,error?:string}} Outcome */
+/** @typedef {{ids:string[],jobId?:string,error?:string,unknown?:true}} Outcome */
 /** @typedef {JobOptions & {expected?:string[][]}} SelectionOptions */
 
 /** A single finding only needs matching once, under the choice lock.
@@ -117,47 +120,75 @@ export function makeQueueJob(deps, enqueue, get) {
   async function queueJob(scope, ids, actor, options = {}) {
     const items = await read(scope, ids);
     const groups = await plan(deps, items);
-    const changed = 'The findings changed. Review your selection again.';
     if (
       options.expected &&
       JSON.stringify(options.expected) !==
         JSON.stringify(groups.map(group => group.ids))
     ) {
-      throw conflict(changed);
+      throw conflict(selectionChanged);
     }
     /** @param {Selection} group - Planned job
      * @returns {ReturnType<typeof claim>} Committed job */
     const queue = group =>
-      deps.tx.run(async () => {
-        await lockChoice(deps, group.project);
-        const current = await read(scope, group.ids);
-        if (
-          current.some(item => item.jobId || item.dismissedAt || item.issueUrl)
-        ) {
-          throw conflict('Select open follow-ups');
+      confirmClaim(
+        deps.tx,
+        () => read(scope, group.ids),
+        async () => {
+          await lockChoice(deps, group.project);
+          const current = await read(scope, group.ids);
+          if (
+            current.some(
+              item => item.jobId || item.dismissedAt || item.issueUrl
+            )
+          ) {
+            throw conflict('Select open follow-ups');
+          }
+          const checked = await partition(deps, current);
+          if (
+            checked.length !== 1 ||
+            checked[0].project !== group.project ||
+            (groups.length > 1 && checked[0].key !== group.key)
+          ) {
+            throw conflict(selectionChanged);
+          }
+          return claim(deps, current, actor, {
+            root: checked[0].root,
+            targets: checked[0].targets,
+            enqueue,
+            append: !options.enqueue,
+            ...options,
+          });
         }
-        const checked = await partition(deps, current);
-        if (
-          checked.length !== 1 ||
-          checked[0].project !== group.project ||
-          (groups.length > 1 && checked[0].key !== group.key)
-        ) {
-          throw conflict(changed);
-        }
-        return claim(deps, current, actor, {
-          root: checked[0].root,
-          targets: checked[0].targets,
-          enqueue,
-          append: !options.enqueue,
-          ...options,
-        });
-      });
-    if (groups.length === 1) {
-      return queue(groups[0]);
-    }
-    return queueGroups(groups, queue);
+      );
+    return groups.length === 1 ? queue(groups[0]) : queueGroups(groups, queue);
   }
   return { queueJob, previewJobs };
+}
+
+/** Confirm the assignments for the exact job this transaction tried to save.
+ * @param {Deps['tx']} tx - Group transaction
+ * @param {()=>Promise<Followup[]>} read - Scoped lookup after the transaction
+ * @param {()=>ReturnType<typeof claim>} queue - Queue and assign the findings
+ * @returns {ReturnType<typeof claim>} Confirmed job */
+async function confirmClaim(tx, read, queue) {
+  /** @type {Awaited<ReturnType<typeof claim>>|undefined} */
+  let claimed;
+  try {
+    return await tx.run(async () => {
+      claimed = await queue();
+      return claimed;
+    });
+  } catch (error) {
+    if (error instanceof CommitUnknown && claimed) {
+      const jobId = claimed.jobId;
+      // A lost COMMIT reply can leave the database temporarily unreadable.
+      const saved = await read().catch(() => null);
+      if (saved?.every(item => item.jobId === jobId)) {
+        return claimed;
+      }
+    }
+    throw error;
+  }
 }
 
 /** @param {Selection[]} groups - Independent jobs in selection order
@@ -175,6 +206,9 @@ async function queueGroups(groups, queue) {
     } catch (error) {
       results.push({
         ids: group.ids,
+        ...(error instanceof CommitUnknown && {
+          unknown: /** @type {const} */ (true),
+        }),
         error: isVespiaryError(error)
           ? error.message
           : 'Could not queue this job. Refresh and try again.',

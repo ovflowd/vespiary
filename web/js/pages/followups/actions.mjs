@@ -18,7 +18,7 @@ import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
-import { JobRequest, reviewedFinding } from './job-request.mjs';
+import { reviewedFinding, useJobRequest } from './job-request.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { BulkAction } from '../../components/bulk-action-bar.mjs' */
@@ -77,7 +77,7 @@ export function FindingActions({ items, refresh, bulk, name, group }) {
   const key = group ? groupDraftKey(group) : `finding:${items[0]?.id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
 
-  const [request, setRequest] = useState(/** @type {any[] | null} */ (null));
+  const requestJob = useJobRequest();
   const { queueable } = bulkScope(
     items,
     items.map(item => item.id)
@@ -101,9 +101,8 @@ export function FindingActions({ items, refresh, bulk, name, group }) {
       icon="robot"
       opensDialog
       denied=${queueable ? null : 'Select up to 100 findings.'}
-      onClick=${() => setRequest(items)}
+      onClick=${() => requestJob({ items, refresh })}
     />
-    ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
     ${
       group &&
       may('manage', { id: group.projectId }) &&
@@ -304,7 +303,7 @@ function SelectionToolbar({
   queueable,
 }) {
   const [dismissing, ask] = useState(false);
-  const [request, setRequest] = useState(/** @type {any[]|null} */ (null));
+  const requestJob = useJobRequest();
   return html`<${BulkActionBar}
       enter=${bulk.enter}
       clear=${bulk.clear}
@@ -318,12 +317,14 @@ function SelectionToolbar({
           label: 'Fix with an agent',
           icon: 'robot',
           reason: queueable ? null : 'Select up to 100 findings.',
-          run: setRequest.bind(null, items),
+          /** Open the shared dialog for this selection. */
+          run: () => {
+            requestJob({ items, refresh });
+          },
         },
         ...exporting(items, refresh),
         { label: 'Dismiss', icon: 'archive', run: ask.bind(null, true) },
       ]}
     />
-    ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
     ${dismissing && html`<${DismissBulk} ...${{ items, reason, setReason, dismiss }} close=${() => ask(false)} />`}`;
 }

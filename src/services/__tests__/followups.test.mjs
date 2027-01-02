@@ -9,6 +9,7 @@ import { fingerprint } from '#services/ci.mjs';
 import { knownFindings } from '#services/review/followup-filing.mjs';
 import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
+import { CommitUnknown, StoreAway } from '#store/errors.mjs';
 import {
   block,
   by,
@@ -2052,6 +2053,104 @@ for (const [entry, base] of /** @type {const} */ ([
     const job = await jobs.get(jobId);
     assert.equal(job.baseRef, base);
     assert.equal(job.parentId, null);
+  });
+}
+
+for (const entry of ['batch', 'single', 'cleanup']) {
+  it(`only queues current-source follow-ups (${entry})`, async () => {
+    await using t = await createTestServices();
+    const { projects, followups } = t.services;
+    const project = await projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: 'https://example.test/owner/old.git',
+      defaultBranch: 'main',
+      providerOverrides: { review: converge },
+    });
+    const first = await reviewed(t, [outside('older')]);
+    await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [first]);
+    await t.store.run('UPDATE projects SET source=? WHERE id=?', [
+      'https://example.test/owner/replacement.git',
+      project.id,
+    ]);
+    await reviewed(t, [outside('newer')], { branch: 'other' });
+    const [current, stale] = await listed(t);
+    if (entry === 'batch') {
+      const result = await followups.queueJob(all, [stale.id, current.id], by);
+      assert.ok('groups' in result);
+      assert.equal(result.count, 1);
+      const [old, fresh] = result.groups;
+      assert.deepEqual(old.ids, [stale.id]);
+      assert.match(String(old.error), /project source changed/);
+      assert.ok(fresh.jobId);
+    } else if (entry === 'single') {
+      await assert.rejects(
+        followups.queueJob(all, [stale.id], by),
+        /project source changed/
+      );
+    } else {
+      const result = await followups.cleanUp(all, 'demo', by);
+      assert.equal(result.count, 1);
+    }
+    const [fresh, old] = await listed(t);
+    assert.equal(Boolean(fresh.jobId), entry !== 'single');
+    assert.equal(old.jobId, null);
+  });
+}
+
+for (const outcome of ['committed', 'unreadable', 'rolled back']) {
+  it(`reconciles a lost follow-up commit reply (${outcome})`, async ({
+    mock,
+  }) => {
+    await using t = await createTestServices();
+    const { followups } = t.services;
+    const first = await reviewed(t, [outside('first')]);
+    await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [first]);
+    await reviewed(t, [outside('second')], { branch: 'other' });
+    const [one, two] = await listed(t);
+
+    const tx = t.store.tx.bind(t.store);
+    const get = t.store.get.bind(t.store);
+    const away = new StoreAway(new Error('Lost COMMIT reply'));
+    /** @type {typeof tx} */
+    const loseReply = async (body, options) => {
+      await tx(async db => {
+        await body(db);
+        if (outcome === 'rolled back') {
+          throw new CommitUnknown(away);
+        }
+      }, options);
+      if (outcome === 'unreadable') {
+        /** @type {typeof get} */
+        const read = async (sql, params) => {
+          if (
+            sql.includes('FROM review_followups f') &&
+            params?.includes(one.id)
+          ) {
+            throw away;
+          }
+          return get(sql, params);
+        };
+        mock.method(t.store, 'get', read);
+      }
+      throw new CommitUnknown(away);
+    };
+    mock.method(t.store, 'tx', loseReply, { times: 1 });
+
+    const result = await followups.queueJob(all, [one.id, two.id], by);
+    assert.ok('groups' in result);
+    assert.equal(result.count, outcome === 'committed' ? 2 : 1);
+    const [firstResult, secondResult] = result.groups;
+    const [firstSaved, secondSaved] = await listed(t);
+    if (outcome === 'committed') {
+      assert.deepEqual(firstResult, { ids: [one.id], jobId: firstSaved.jobId });
+    } else {
+      assert.equal(firstResult.unknown, true);
+      assert.match(String(firstResult.error), /look before you try again/);
+      assert.equal(Boolean(firstSaved.jobId), outcome === 'unreadable');
+    }
+    assert.ok(secondResult.jobId);
+    assert.equal(secondResult.jobId, secondSaved.jobId);
   });
 }
 

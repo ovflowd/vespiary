@@ -269,7 +269,8 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`. Use `followups job <id>,<id> --note "Keep both formats"`
   for several findings. Each job gets that note. When they need separate jobs, check each entry
-  in `groups` for its finding IDs and either a job ID or an error. Retry only failed groups.
+  in `groups` for its finding IDs and either a job ID or an error. For a group with `unknown: true`, check whether
+  its findings already have a job before retrying.
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
   `candidates`, `link`, `unlink`, `issues`, `add-issue`, `make-issue <id>` (interactive confirmation), and
