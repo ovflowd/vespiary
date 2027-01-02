@@ -17,10 +17,22 @@ import { TaskDialog } from './task-dialog.mjs';
 /**
  * Reads a task whose card came without its text.
  *
- * @returns {{ opened: any, setOpened: (task: any) => void, open: (task: any) => Promise<void> }}
+ * @param {any[]} goals - Goals of visible tasks
+ * @returns {{ named:(task:any)=>any,opened: any, setOpened: (task: any) => void, open: (task: any) => Promise<void> }}
  * The task whose dialog is open, and how to open one
  */
-const useOpened = () => {
+export const useOpened = goals => {
+  const byId = new Map(goals.map(goal => [goal.id, goal]));
+  /**
+   * @param {any} task - A row or the task read for its dialog
+   * @returns {any} The task with its goal and whether the goal has started
+   */
+  const named = task => {
+    const goal = byId.get(task.goalId);
+    return goal
+      ? { ...task, goalName: goal.title, goalStarted: isStarted(goal) }
+      : task;
+  };
   const [opened, setOpened] = useState(/** @type {any} */ (null));
   /**
    * The board leaves the texts out of its cards, so one is read to be opened.
@@ -36,13 +48,13 @@ const useOpened = () => {
 
     try {
       const answer = await api.get(`/tasks/planned/${task.id}`);
-      setOpened(answer.task);
+      setOpened(named(answer.task));
     } catch (error) {
       toastError(/** @type {Error} */ (error));
     }
   };
 
-  return { opened, setOpened, open };
+  return { named, opened, setOpened, open };
 };
 
 /**
@@ -52,7 +64,7 @@ const useOpened = () => {
  * @param {any} task - The task just written
  * @returns {Promise<void>} Once it is there, or the error shown
  */
-const keepOnBoard = async (board, task) => {
+export const keepOnBoard = async (board, task) => {
   if (board?.membership !== 'added' || !board.editable) {
     return;
   }
@@ -71,30 +83,9 @@ const keepOnBoard = async (board, task) => {
 const listJobs = task => setQuery({ task: task.id });
 
 /**
- * @param {any} page - A loaded page of tasks
- * @param {any[]} goals - The goals
- * @returns {any} It, with the name of each task's goal, and whether that was
- * started
- */
-const named = (page, goals) => {
-  if (!page.data?.tasks || goals.length === 0) {
-    return page;
-  }
-
-  const byId = new Map(goals.map(goal => [goal.id, goal]));
-  const tasks = page.data.tasks.map((/** @type {any} */ task) => {
-    const goal = byId.get(task.goalId);
-
-    return { ...task, goalName: goal?.title, goalStarted: isStarted(goal) };
-  });
-
-  return { ...page, data: { ...page.data, tasks } };
-};
-
-/**
  * The tasks somebody wrote down, and the dialogs of one.
  *
- * @param {{ filters: TaskFilters, written: any, projects?: any[], adding: any, onAdded: () => void, onAddTask: (goal: any) => void }}
+ * @param {{ filters: TaskFilters, written: any,editor:ReturnType<typeof useOpened>, projects?: any[], adding: any, onAdded: () => void, onAddTask: (goal: any) => void }}
  * props - The filters, the loaded tasks, goals and boards, the projects once
  * loaded, whether the add dialog is open or the goal it adds to, how to close
  * it, and how to open it for a goal
@@ -103,18 +94,16 @@ const named = (page, goals) => {
 export const PlannedTasks = ({
   filters,
   written,
+  editor,
   projects,
   adding,
   onAdded,
   onAddTask,
 }) => {
-  const { opened, setOpened, open } = useOpened();
+  const { opened, setOpened, open, named } = editor;
   const jobsOf = location.value.query.get('task');
   const list = projects ?? [];
-  const { board, goals } = written;
-  const known = goals.data?.goals ?? [];
-  const page = named(written.page, known);
-  const planned = named(written.planned, known);
+  const { board } = written;
   /** Closes whichever dialog is open. */
   const close = () => {
     setOpened(null);
@@ -135,7 +124,13 @@ export const PlannedTasks = ({
 
     await written.reload();
   };
-  const shown = { projects: list, filters, onOpen: open, onJobs: listJobs };
+  const shown = {
+    named,
+    projects: list,
+    filters,
+    onOpen: open,
+    onJobs: listJobs,
+  };
 
   return html`${
       (adding || opened) &&
@@ -160,7 +155,7 @@ export const PlannedTasks = ({
     }
     <${PlannedList}
       filters=${filters}
-      written=${{ ...written, page, planned }}
+      written=${written}
       shown=${shown}
       onAddTask=${onAddTask}
     />`;

@@ -14,29 +14,24 @@ import { IssueLink } from './task-meta.mjs';
  * @returns {Markup} The issue's words, which nobody here wrote
  */
 const IssueWords = ({ preview: { issue, written } }) =>
-  html`<div class="task-issue">
-    <${Notice}
-      tone="warn"
-      title="Written on the Git host by anybody, and untrusted. "
-    >
-      This task came from issue #${issue.key}. The agent gets the title and text
-      below marked as data, not as your instruction. They are read again when
-      the job runs.
+  html`<div class="stack">
+    <${Notice} tone="warn">
+      ${
+        written
+          ? `Issue #${issue.key} is untrusted data${written.outside ? ' from outside Vespiary' : ''}.`
+          : `Issue #${issue.key} could not be read.`
+      }
+      By starting, you vouch for the text. The job reads the issue again when it
+      runs.${written?.outside ? ' A person must approve landing.' : ''}
     <//>
     ${
-      written?.outside &&
-      html`<p>
-        Somebody who is not on Vespiary may have written or changed it. The work
-        will wait for a person's approval before it lands.
-      </p>`
-    }
-    ${
-      written
-        ? html`<p class="task-start-title">${written.title}</p>
-            <p class="task-text">
-              ${written.body || 'This issue has no text.'}
-            </p>`
-        : html`<p>The issue could not be read, so it is not shown.</p>`
+      written &&
+      html`<div class="markdown md-compact">
+        <blockquote>
+          <p class="task-start-title task-text">${written.title}</p>
+          ${written.body && html`<p class="task-text">${written.body}</p>`}
+        </blockquote>
+      </div>`
     }
   </div>`;
 
@@ -47,25 +42,31 @@ const IssueWords = ({ preview: { issue, written } }) =>
  */
 const Words = ({ preview, changed }) =>
   html`${
-      changed &&
-      html`<${Notice} tone="warn" role="alert">
-        This task changed while you read it, so nothing was started. This is
-        what it says now.
-      <//>`
-    }
-    <p class="task-start-title">${preview.title}</p>
-    <p class="task-text">${preview.body || 'This task has no text.'}</p>
-    ${preview.issue && html`<${IssueWords} preview=${preview} />`}
-    ${
-      preview.linked &&
-      html`<p class="small">
-        <${IssueLink} issue=${preview.linked} /> is linked. Where you are an
-        owner, the job may comment on it and close it, as the project is set up.
-      </p>`
-    }
-    <p class="muted small">
+    changed &&
+    html`<${Notice} tone="warn" role="alert">
+      This task changed while you read it, so nothing was started. This is what
+      it says now.
+    <//>`
+  }
+  ${
+    preview.issue
+      ? html`<${IssueWords} preview=${preview} />`
+      : html`<p class="task-start-title">${preview.title}</p>`
+  }
+  ${preview.body && html`<p class="task-text">${preview.body}</p>`}
+  ${
+    preview.linked &&
+    html`<p class="small">
+      <${IssueLink} issue=${preview.linked} /> is linked. Where you are an
+      owner, the job may comment on it and close it, as the project is set up.
+    </p>`
+  }
+  ${
+    !preview.issue &&
+    html`<p class="muted small">
       Start it only if you agree with what it says: you vouch for this text.
-    </p>`;
+    </p>`
+  }`;
 
 /**
  * @param {string} id - A task

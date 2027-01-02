@@ -12,7 +12,6 @@ import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { lastMissingGrantCheck } from '../../lib/merge-reasons.mjs';
 import { isAdmin, may } from '../../lib/rights.mjs';
-import { toast } from '../../lib/toast.mjs';
 import { activateGrant, checkPolicy, grantDateTime } from './grant-dialog.mjs';
 import { GrantNote } from './grant-note.mjs';
 import { GrantOff } from './grant-off.mjs';
@@ -20,6 +19,7 @@ import { laneRights } from './merge-actions.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import {Markup} from '../../types.d.ts' */
+/** @import { BulkResult } from '../../components/bulk-results.mjs' */
 
 /** @param {any} entry - Candidate and its saved check result
  * @returns {string|undefined} The result behind a pending individual approval */
@@ -137,9 +137,7 @@ function Approve({ lane, active, now, grant }) {
     opensDialog
     class=${`small wrap-label${active ? '' : ' primary'}`}
     onClick=${() => grant(false)}
-    ><${Icon}
-      name=${active ? 'rerun' : 'check'}
-    />${grantLabel(lane, active, now)}<//
+    ><${Icon} name="git-merge" />${grantLabel(lane, active, now)}<//
   >`;
 }
 
@@ -172,7 +170,7 @@ function GrantActions({
       canChange &&
       html`<div class="row control-row" data-size="small">
         ${approves && html`<${Approve} ...${{ lane, active, now, grant }} />`}
-        ${includes && html`<${ActionButton} opensDialog class="small" onClick=${() => grant(true)}><${Icon} name="plus" />Include waiting work (${waiting})<//>`}
+        ${includes && html`<${ActionButton} opensDialog class="small" onClick=${() => grant(true)}><${Icon} name="git-merge" />Include waiting work (${waiting})<//>`}
         ${more}
       </div>`
     }
@@ -315,9 +313,29 @@ export function waitingDecisions(lanes) {
   );
 }
 
-/** @param {{lanes:any[],reload:()=>Promise<void>,inline?:boolean}} props - Visible queues, and whether it shares another action row
+/** @param {ReturnType<typeof waitingDecisions>} pending - Confirmed queue entries
+ * @param {{decided:string[],skipped:{id:string,reason:string}[]}} result - Outcome by request reference
+ * @returns {BulkResult[]} Landing outcomes with their original job links */
+function landingResults(pending, result) {
+  const reasons = new Map(result.skipped.map(item => [item.id, item.reason]));
+  const approved = new Set(result.decided);
+  return pending
+    .filter(
+      ({ entry }) =>
+        approved.has(entry.decisionRef) || reasons.has(entry.decisionRef)
+    )
+    .map(({ lane, entry }) => ({
+      ref: entry.decisionRef,
+      icon: 'git-merge',
+      job: entry.id,
+      title: entry.title || `${lane.name} → ${lane.base}`,
+      reason: reasons.get(entry.decisionRef),
+    }));
+}
+
+/** @param {{lanes:any[],reload:()=>Promise<void>,inline?:boolean,report:(results:BulkResult[])=>void}} props - Visible queues, and whether it shares another action row
  * @returns {Markup} One confirmation for the listed decision references only */
-export function ApproveWaiting({ lanes, reload, inline }) {
+export function ApproveWaiting({ lanes, reload, inline, report }) {
   const pending = waitingDecisions(lanes);
   if (!pending.length) {
     return null;
@@ -338,7 +356,8 @@ export function ApproveWaiting({ lanes, reload, inline }) {
             />`,
         })),
       },
-      confirmLabel: `Approve ${bulkQuantity(pending.length, 'landing')}`,
+      confirmLabel: html`<${Icon} name="git-merge" />Approve
+        ${bulkQuantity(pending.length, 'landing')}`,
     });
     if (!ok) {
       return;
@@ -347,18 +366,17 @@ export function ApproveWaiting({ lanes, reload, inline }) {
       action: 'land',
       ids: pending.map(({ entry }) => entry.decisionRef),
     });
-    toast(
-      `${result.decided.length} approved · ${result.skipped.length} skipped. ${result.skipped[0]?.reason ?? ''}`,
-      result.skipped.length ? 'danger' : 'ok'
-    );
+    report(landingResults(pending, result));
     await reload();
   }
   const label = `Approve all waiting landings (${pending.length})`;
   return inline
     ? html`<${ActionButton} class="small ghost" onClick=${approve}
-        ><${Icon} name="check" />${label}<//
+        ><${Icon} name="git-merge" />${label}<//
       >`
     : html`<div class="row control-row">
-        <${ActionButton} onClick=${approve}>${label}<//>
+        <${ActionButton} onClick=${approve}
+          ><${Icon} name="git-merge" />${label}<//
+        >
       </div>`;
 }

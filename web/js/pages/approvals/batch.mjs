@@ -1,12 +1,13 @@
 import { useState } from 'preact/hooks';
 
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
+import { useBulkResults } from '../../components/bulk-results.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { NoteDialog } from '../../components/note-dialog.mjs';
-import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
-import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
+import { headline, kindLabel, REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import {
   actionDescription,
@@ -30,7 +31,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 
 /** @import { DecisionOption } from '../../lib/decision-options.mjs' */
 /** @typedef {{label:string,action:'approve'|'deny'|'dismiss'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number,withNote?:boolean}} Command */
-/** @typedef {{ref:string, reason?:string}} Result */
+/** @import { BulkResult } from '../../components/bulk-results.mjs' */
 
 /** @param {any} row - Selected approval
  * @returns {DecisionOption[]} Explicit answers */
@@ -115,7 +116,7 @@ function sharedChoices(rows) {
 /** Leave out what this person cannot take or has an unsent note for.
  * @param {Command} command - Shared decision
  * @param {any[]} selected - Pending selection
- * @returns {{ids:string[],skipped:Result[]}} What to submit and why not the rest */
+ * @returns {{ids:string[],skipped:{ref:string, reason?:string}[]}} What to submit and why not the rest */
 function eligible(command, selected) {
   const denied = selected.filter(row => refusal(row, command));
   const rest = selected.filter(row => !denied.includes(row));
@@ -261,8 +262,8 @@ function useBatchNote() {
  */
 async function submit(command, rows, ask) {
   const { action, reviewChoice, option, type, label, withNote } = command;
-  const passkey =
-    action === 'approve' || type === 'land' || reviewChoice === 'land';
+  const landing = type === 'land' || reviewChoice === 'land';
+  const passkey = action === 'approve' || landing;
   const noted = Boolean(option) && (withNote || requiresNote(command, rows));
   const ids = rows.map(row => row.id);
   const draft = batchDraftKey(option, ids);
@@ -276,7 +277,10 @@ async function submit(command, rows, ask) {
   const confirmed = await confirmAction({
     title: `${label}?`,
     danger: true,
-    confirmLabel: `${label} · ${bulkQuantity(rows.length, 'request')}`,
+    confirmLabel: landing
+      ? html`<${Icon} name="git-merge" />${label} ·
+          ${bulkQuantity(rows.length, 'request')}`
+      : `${label} · ${bulkQuantity(rows.length, 'request')}`,
     bulk: {
       description:
         action === 'dismiss'
@@ -308,6 +312,15 @@ async function submit(command, rows, ask) {
   return result;
 }
 
+/** @param {Command} command - Shared decision
+ * @returns {string} Icon for the action */
+function actionIcon({ action, type, reviewChoice }) {
+  if (type === 'land' || reviewChoice === 'land') {
+    return 'git-merge';
+  }
+  return ['deny', 'dismiss'].includes(action) ? 'close' : 'check';
+}
+
 /** @param {any[]} selected - Pending selection
  * @param {(command:Command)=>Promise<void>} run - Confirms and submits one
  * @returns {{label:string, icon:string, count:number|undefined, choice:boolean, run:()=>Promise<void>}[]} What the bar offers for it */
@@ -316,7 +329,7 @@ const barActions = (selected, run) =>
     .flatMap(command => ways(command, selected))
     .map(command => ({
       label: command.label,
-      icon: ['deny', 'dismiss'].includes(command.action) ? 'close' : 'check',
+      icon: actionIcon(command),
       count: command.count,
       choice: command.action === 'choose',
       /** Confirm and submit this decision.
@@ -325,6 +338,37 @@ const barActions = (selected, run) =>
        */
       run: () => run(command),
     }));
+
+/** @type {Record<string,string>} */
+const requestIcons = {
+  land: 'git-merge',
+  approval: 'eye',
+  'review-cap': 'rerun',
+  [DECISION_KIND]: 'question',
+  'source.write': 'file',
+  'queue.clear': 'queue',
+  'updates.system': 'updates',
+  'runner.job': 'runners',
+  'node.files.fetch': 'download',
+  'node.files.put': 'upload',
+  'mcp.confirm': 'terminal',
+  'mcp-server': 'integrations',
+  'unsigned-skill': 'security',
+  'issue.write': 'edit',
+};
+
+/** @param {any} row - Request before the pending list refreshes
+ * @param {string} [reason] - Why it was skipped
+ * @returns {BulkResult} The request as the person saw it */
+function requestResult(row, reason) {
+  const kind = row.detail?.landing ? 'land' : row.kind;
+  return {
+    ref: row.ref,
+    title: row.title || headline(row.summary ?? '') || kindLabel(row.kind),
+    icon: Object.hasOwn(requestIcons, kind) ? requestIcons[kind] : 'approvals',
+    reason,
+  };
+}
 
 /** @param {{selected:any[],clear:()=>void}} bulk - Pending selection
  * @param {()=>Promise<void>} reload - Refresh approvals
@@ -336,15 +380,15 @@ const barActions = (selected, run) =>
  * }} Bulk decision actions and their latest submission report
  */
 export function useApprovalBatch(bulk, reload, focus) {
-  const [results, setResults] = useState(/** @type {Result[]} */ ([]));
+  const { report, setResults } = useBulkResults('approval', 'decided', focus);
   const { selected } = bulk;
   const { ask, dialog } = useBatchNote();
   /** @param {Command} command - Confirm the snapshot once, preserving local drafts. */
   async function run(command) {
-    const selection = new Map(selected.map(row => [row.id, row.ref]));
     const { ids, skipped } = eligible(command, selected);
+    const reasons = new Map(skipped.map(item => [item.ref, item.reason]));
     if (!ids.length) {
-      setResults(skipped);
+      setResults(selected.map(row => requestResult(row, reasons.get(row.ref))));
       return;
     }
     const included = new Set(ids);
@@ -356,18 +400,20 @@ export function useApprovalBatch(bulk, reload, focus) {
     if (!result) {
       return;
     }
-    setResults([
-      ...skipped,
-      ...(result.approved ?? result.decided).map(
-        (/** @type {string} */ ref) => ({ ref })
-      ),
-      ...result.skipped.map(
-        (/** @type {{id:string,reason:string}} */ item) => ({
-          ref: selection.get(item.id) ?? item.id,
-          reason: item.reason,
-        })
-      ),
-    ]);
+    const decided = new Set(result.approved ?? result.decided);
+    for (const { id, reason } of result.skipped) {
+      reasons.set(id, reason);
+    }
+    setResults(
+      selected
+        .filter(
+          row =>
+            decided.has(row.ref) || reasons.has(row.id) || reasons.has(row.ref)
+        )
+        .map(row =>
+          requestResult(row, reasons.get(row.id) ?? reasons.get(row.ref))
+        )
+    );
     const moved = focusMoved();
     bulk.clear();
     await reload();
@@ -376,18 +422,5 @@ export function useApprovalBatch(bulk, reload, focus) {
     }
   }
   const actions = barActions(selected, run);
-  const card =
-    results.length > 0 &&
-    html`<${Card} title="Decision results">
-      <div role="status">
-        <ul>
-          ${results.map(({ ref, reason }) => html`<li key=${ref}><strong>${ref}</strong> ${reason ? `Skipped — ${reason}` : 'Decided'}</li>`)}
-        </ul>
-      </div>
-      <button type="button" onClick=${() => setResults([])}>
-        Dismiss results
-      </button>
-    <//>`;
-  const report = html`${card}${dialog}`;
-  return { actions, report };
+  return { actions, report: html`${report}${dialog}` };
 }

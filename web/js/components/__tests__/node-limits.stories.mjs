@@ -103,12 +103,27 @@ export const SetValues = {
     const dialog = await opened();
     const jobs = await dialog.findByLabelText('Jobs at once');
     await expect(jobs).toHaveValue(4);
+    await expect(jobs).toHaveAttribute('placeholder', '4');
+    await expect(dialog.getByLabelText('Memory per job')).toHaveAttribute(
+      'placeholder',
+      '8.0 GiB'
+    );
     await expect(
       dialog.getByText(/Memory per job is set above/)
     ).toHaveTextContent('8.0 GiB applies');
     await expect(dialog.queryByLabelText('Processes per job')).toBeNull();
     const save = dialog.getByRole('button', { name: 'Save' });
     await expect(save).toBeDisabled();
+    const footnote = dialog.getByText(/The installed service allows/);
+    await expect(
+      footnote.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await userEvent.click(
+      dialog.getByRole('button', { name: /Agent jobs and CI/ })
+    );
+    const tip = await dialog.findByRole('tooltip');
+    await expect(tip).toHaveTextContent("Now 4, the node's own 3.");
+    await userEvent.keyboard('{Escape}');
 
     await userEvent.clear(jobs);
     await userEvent.type(dialog.getByLabelText('Memory for all jobs'), '8g');
@@ -181,5 +196,24 @@ export const OlderNode = {
     );
     await expect(notice).toBeVisible();
     await expect(dialog.queryByRole('button', { name: 'Save' })).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof NodeLimits>} */
+export const NodeDefaults = {
+  beforeEach: answering(answer({}, { isolated: false, unit: null })),
+  play: async () => {
+    const dialog = await opened();
+    await dialog.findByRole('group', { name: 'Jobs' });
+    await expect(dialog.getByRole('group', { name: 'Memory' })).toBeVisible();
+    const processor = dialog.getByRole('group', { name: 'Processor' });
+    await expect(
+      within(processor).getByLabelText('Processes per job')
+    ).toHaveAttribute('placeholder', '2048');
+    await expect(
+      dialog.getByLabelText('Jobs at once')
+    ).toHaveAccessibleDescription(
+      /Agent jobs and CI share slots.*8 CPU threads/
+    );
   },
 };

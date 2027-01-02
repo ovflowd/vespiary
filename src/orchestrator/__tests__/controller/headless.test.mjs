@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { WAIT_TIMEOUT_MS } from '#test/constants.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import {
@@ -88,16 +89,20 @@ describe('orchestrator controller (headless mode)', () => {
       model: 'fake-2',
       effort: 'high',
     });
+    const recorded = h.events.waitFor(
+      'orchestrator.state',
+      event => event.data.state === 'idle',
+      WAIT_TIMEOUT_MS
+    );
     await h.orchestrator.tick();
-    await idle(h);
-    const states = h.eventsOf('orchestrator.state');
-    const last = states.at(-1);
+    const last = await recorded;
     assert.equal(last?.data.state, 'idle');
     assert.equal(last?.data.provider, 'claude');
     assert.equal(last?.data.model, 'fake-2');
     assert.equal(last?.data.effort, 'high');
     assert.equal(last?.data.mode, 'headless');
     const latest = await h.services.eventsLog.latest('orchestrator.state');
+    assert.equal(latest?.data.state, 'idle');
     assert.equal(latest?.data.model, 'fake-2');
   });
 

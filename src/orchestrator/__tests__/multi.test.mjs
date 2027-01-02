@@ -3,12 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
 import { SYSTEM_PATH } from '#test/constants.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { CLAIM_PREFIX } from '../constants.mjs';
 import { createOrchestratorModule } from '../index.mjs';
+import { queuedMessages } from '../message-queue.mjs';
 import { trackTmuxSessions } from './delivery-helpers.mjs';
 import {
   createFakeProvider,
@@ -183,6 +185,40 @@ describe('several orchestrators', () => {
   });
   afterEach(async () => {
     await f.close();
+  });
+
+  it('offers parked jobs once to one session without quoting failure text', async () => {
+    const { services, clock, nodeId } = f.h;
+    const project = await createProject(services);
+    await services.queue.enqueue(
+      { project: project.name, title: 'job', prompt: 'p', maxAttempts: 1 },
+      { by: 'test' }
+    );
+    const job = await services.queue.lease({ nodeId });
+    assert.ok(job);
+    await services.queue.fail(job.id, job.leaseToken, {
+      error: 'network failure with arbitrary output',
+    });
+    clock.advance(6 * HOUR_MS);
+    await services.nodes.register({
+      id: nodeId,
+      name: 'Worker',
+      role: 'member',
+      version: '1',
+    });
+    const fleet = f.module.fleet();
+    assert.ok(fleet);
+    await fleet.considerParked();
+    await fleet.considerParked();
+    const messages = [];
+    for (const controller of fleet.all()) {
+      const pending = await queuedMessages(controller.runtime);
+      messages.push(...pending);
+    }
+    assert.equal(messages.length, 1);
+    assert.ok(messages[0].line.includes(job.id));
+    assert.match(messages[0].line, /queue_resume/);
+    assert.doesNotMatch(messages[0].line, /arbitrary output/);
   });
 
   it('runs each in its own session, folder and token', async () => {

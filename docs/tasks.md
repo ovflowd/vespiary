@@ -2,7 +2,7 @@
 
 Write down what you want done, and let Vespiary work on a task when you are ready, or on a
 [goal](#goals) of several, one after another. Tasks are on the [Tasks page](dashboard.md#tasks), under
-**Planned**, and on the command line. You can also [add open issues as tasks](#tasks-from-issues) and
+**All tasks**, and on the command line. You can also [add open issues as tasks](#tasks-from-issues) and
 [link jobs you already have](#jobs-of-a-task).
 
 ```sh
@@ -107,11 +107,11 @@ untrusted data. Where that issue is outside, its work is held in the same way.
 
 ## Goals
 
-A goal is a group of tasks of one project, such as "Website for the bakery". **New goal** writes
-one. Add tasks to it from its menu, or choose the goal in a task's dialog, where **Waits for** names
-the tasks of the goal that have to be done first. The Tasks page shows each goal with how far it is,
-such as "3 of 7 done", its tasks in order, and under them the tasks of no goal. The **Goal** filter
-narrows the table and the board to one goal, and a [board of your own](#boards-of-your-own) can be
+A goal is a group of tasks of one project, such as "Website for the bakery". Use **New goal**
+in the **Add task** menu to create one. Add tasks to it from its menu, or choose the goal in a task's dialog, where **Waits for** names
+the tasks of the goal that have to be done first. The **Goals** tab shows each goal with how far it is,
+such as "3 of 7 done", and its tasks in order. The **Goal** filter
+narrows **All tasks** to one goal, and a [board of your own](#boards-of-your-own) can be
 narrowed to one too.
 
 ```sh
@@ -181,13 +181,13 @@ serve the dashboard and keep the store run this version.
 
 ## Table and board
 
-Tasks show as a table or as a board with the columns **To do**, **In progress**, **Needs you** and
-**Done**. The dashboard remembers your choice in that browser. **Done** stays folded until you
-choose **Show** in its heading, and left-out tasks are folded away under the board. The table lists
-the open tasks. **Show** narrows it to one column, or to **Done** or **Left out**, which are
-otherwise folded under the list. A board column shows 20 tasks and up to 100 on demand. A task whose
-work just landed stays under **In progress**, marked **Done**, and moves to **Done** within a
-minute. On a narrow screen, swipe sideways.
+**All tasks** opens as a table grouped by **To do**, **In progress**, **Needs you** and
+**Done**. Expand **Done** to see completed tasks. **Left out** works the same way and appears
+only when it has tasks. To write several tasks at once, choose **Add many** in the **Add task**
+menu, pick a project and enter one title per line.
+
+A task whose work just landed stays under **In progress**, marked **Done**, and moves to **Done**
+within a minute. On a narrow screen, swipe sideways to see more board columns.
 
 **Sort** orders by project order, last change or title. In project order, a task's menu moves it to
 the top, and in the table also up or down. On a board you can also [move cards](#moving-cards).
@@ -200,7 +200,8 @@ vespiary tasks planned --state needs-you --sort updated
 
 Beside the list of all tasks, which stays as above, you can make boards. **New board** on the
 [Tasks page](dashboard.md#tasks) asks for a name, which tasks it shows and its columns. Each board
-opens as columns or as a table, and you can switch.
+keeps the **Board** or **Table** layout you choose. To change the layout or columns, open the menu
+on the selected tab and choose **Edit board**. The same columns become groups in a table.
 
 ```sh
 vespiary tasks boards add 'Release' --project web --project api --shared
@@ -226,7 +227,7 @@ most. A task stands in the column that holds its state. One that is not started,
 column holds, stands in the first column that holds nothing; the board says how many are in no
 column. Done and left-out tasks show only in a column that holds them, and a column of those alone
 stays folded. A new board has the columns of the list of all tasks. A column shows 25 cards, more on
-demand, and beyond 100 in the table.
+demand, and **Next** and **Previous** for groups over 100.
 
 The order is the project's, grouped by project, on every board. In the table, a board that leaves
 tasks of a project out offers only **Move to top**, as a step up or down could pass a task it does
@@ -284,10 +285,10 @@ out, as `\u202e`.
 **Start** names the issue linked to the task. The job of an owner's Start may comment on it and
 close it, as the project is set up.
 
-For a task added from an issue, **Start** also shows the issue's title and text, marked as
-untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
-they can change after you start it. Where the Git host does not give them, Start says so. It
-also says when somebody who is not on Vespiary may have written them.
+For a task added from an issue, **Start** quotes the issue's title and text as untrusted data.
+It says when the text is from outside Vespiary and a person must approve landing. The job
+reads the issue again when it runs, so the text can change after you start it. Where the Git
+host does not give the text, Start says so.
 
 `vespiary tasks start <id>` prints the title and text and asks you. A script, or any run without a
 terminal or with `--json`, names the revision it read, from `vespiary tasks show <id> --json`:

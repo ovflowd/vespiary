@@ -210,6 +210,11 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
   const approve = canvas.getByRole('button', { name: /^Approve Land/ });
   await expect(approve).toHaveTextContent('');
   await expect(approve).toHaveClass('icon', 'primary');
+  await expect(
+    approve.querySelector(
+      'svg[aria-hidden="true"] path[d="M6 7v10M6 7c0 5 5 8 10 8"]'
+    )
+  ).toBeInTheDocument();
   const name = 'See the change on GitHub';
   await expect(
     canvas.getByRole('link', { name: 'View on GitHub' })
@@ -222,7 +227,9 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
     landingChange.url
   );
   await expect(dialog.getByText(/^Look at it there before/)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Land' })).toBeVisible();
+  const land = dialog.getByRole('button', { name: 'Land' });
+  await expect(land).toBeVisible();
+  await expect(land.querySelectorAll('svg path')).toHaveLength(2);
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   await expect(post).not.toHaveBeenCalled();
   post.mockRestore();
@@ -1079,7 +1086,7 @@ export const AutomaticLanding = {
     });
     await expect(approveAll).toBeVisible();
     await expect(approveAll.closest('.control-row')).not.toBeNull();
-    await expect(approveAll.querySelector('svg')).not.toBeNull();
+    await expect(approveAll.querySelectorAll('svg path')).toHaveLength(2);
   },
 };
 
@@ -1757,3 +1764,58 @@ const mixedApprovalBatch = pending => ({
 });
 export const MixedApprovalChecksPending = mixedApprovalBatch(true);
 export const MixedApprovalChecksPassed = mixedApprovalBatch(false);
+
+/** @type {StoryObj} */
+export const WaitingLandingResults = {
+  parameters: {
+    entries: ['4SQX', 'R73B', 'P91F'].map((ref, i) =>
+      entry(`j_waiting_${i}`, 'needs decision', { decisionRef: ref })
+    ),
+  },
+  render: (_, { parameters }) => {
+    const [entries, setEntries] = useState(parameters.entries);
+    return page([lane(entries)], async () => setEntries([]));
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({
+      decided: ['4SQX'],
+      skipped: [
+        { id: 'R73B', reason: 'The tested candidate changed.' },
+        { id: 'P91F', reason: 'This request was already decided.' },
+      ],
+    });
+    try {
+      const approve = await canvas.findByRole('button', {
+        name: 'Approve all waiting landings (3)',
+      });
+      await userEvent.click(approve);
+      const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+        'dialog',
+        { name: 'Approve waiting landings?' }
+      );
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Approve 3 landings' })
+      );
+      const report = await canvas.findByRole('region', {
+        name: '1 landing approved, 2 skipped',
+      });
+      const results = within(report);
+      await expect(
+        results.getByRole('link', { name: 'Refresh the navigation 0' })
+      ).toHaveAttribute('href', '#/jobs/j_waiting_0');
+      await expect(
+        results.getByText(/The tested candidate changed/)
+      ).toBeVisible();
+      await expect(
+        results.getByText(/This request was already decided/)
+      ).toBeVisible();
+      await expect(approve).not.toBeInTheDocument();
+      await userEvent.click(
+        results.getByRole('button', { name: 'Dismiss results' })
+      );
+      await expect(report).not.toBeInTheDocument();
+    } finally {
+      post.mockRestore();
+    }
+  },
+};

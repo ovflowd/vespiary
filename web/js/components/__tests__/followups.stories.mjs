@@ -608,7 +608,11 @@ function compactConfirmation(scope, action) {
           counts: { Open: 2 },
         };
       });
-      return () => get.mockRestore();
+      const post = spyOn(api, 'post').mockResolvedValue([[item.id, secondId]]);
+      return () => {
+        post.mockRestore();
+        get.mockRestore();
+      };
     },
     render: () => html`<${FollowupsPage} /><${ConfirmHost} />`,
     play: async ({ canvas, userEvent }) => {
@@ -1011,6 +1015,38 @@ export const ForAgents = {
 };
 
 /** @type {StoryObj} */
+export const SelectedPage = {
+  beforeEach: () =>
+    serve(
+      [security, asked, { ...item, needsPerson: 'Choose a retry policy.' }],
+      { open: { person: 3, agents: 17 } }
+    ),
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas, userEvent }) => {
+    const select = await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(select);
+    await userEvent.click(canvas.getByLabelText('Select page'));
+    const bar = canvas.getByRole('group', { name: 'Bulk actions' });
+    const controls = within(bar);
+    await expect(controls.getByText('3 selected')).toBeVisible();
+    const menu = controls.getByRole('button', { name: 'Actions' });
+    const name = 'Fix with an agent (3)';
+    await expect(menu).toBeVisible();
+    if (window.matchMedia('(min-width: 900px)').matches) {
+      const primary = controls.getByRole('button', { name });
+      await expect(primary).toBeVisible();
+      await expect(menu.getBoundingClientRect().left).toBe(
+        primary.getBoundingClientRect().right
+      );
+      await expect(getComputedStyle(primary).borderInlineEndWidth).toBe('0px');
+      await expect(getComputedStyle(menu).borderInlineStartWidth).toBe('1px');
+    } else if (window.matchMedia('(max-width: 600px)').matches) {
+      await expect(controls.queryByRole('button', { name })).toBeNull();
+    }
+  },
+};
+
+/** @type {StoryObj} */
 export const ForAgentsReadOnly = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
   beforeEach: () => {
@@ -1038,7 +1074,12 @@ export const DecisionDrafts = {
       },
     ]),
   play: async ({ canvas, userEvent }) => {
-    const post = spyOn(api, 'post').mockResolvedValue({ jobId: 'j_clean' });
+    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+      const { ids, preview } = /** @type {{ids:string[],preview?:boolean}} */ (
+        body
+      );
+      return preview ? [ids] : { jobId: 'j_clean' };
+    });
     try {
       await canvas.findByRole('button', { name: 'Select' });
       await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
@@ -1083,6 +1124,7 @@ export const DecisionDrafts = {
         const dialog = within(modal);
         const field = dialog.getByLabelText('Your decision (optional)');
         const queue = dialog.getByRole('button', { name: 'Queue job' });
+        await waitFor(() => expect(queue).toBeEnabled());
         const note = 'x'.repeat(2000);
         await userEvent.click(field);
         await userEvent.paste(`${note}!`);
@@ -1101,14 +1143,18 @@ export const DecisionDrafts = {
         await expect(
           retry.getByLabelText('Your decision (optional)')
         ).toHaveValue(note);
-        await userEvent.click(retry.getByRole('button', { name: 'Queue job' }));
-        await expect(post).toHaveBeenCalledTimes(2);
+        const again = retry.getByRole('button', { name: 'Queue job' });
+        await waitFor(() => expect(again).toBeEnabled());
+        await userEvent.click(again);
+        await expect(post).toHaveBeenCalledTimes(ids.length > 1 ? 4 : 2);
         await expect(post).toHaveBeenLastCalledWith('/followups/job', {
+          ...(ids.length > 1 && {
+            expected: [expect.arrayContaining([...ids])],
+          }),
           ids: expect.arrayContaining([...ids]),
           note,
         });
         await expect(canvas.queryByRole('dialog')).toBeNull();
-        post.mockClear();
         if (target) {
           await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
         }
@@ -1116,7 +1162,11 @@ export const DecisionDrafts = {
         await expect(
           canvas.getByLabelText('Your decision (optional)')
         ).toHaveValue('');
+        const fresh = canvas.getByRole('button', { name: 'Queue job' });
+        await waitFor(() => expect(fresh).toBeEnabled());
         await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+        await expect(post).toHaveBeenCalledTimes(ids.length > 1 ? 5 : 2);
+        post.mockClear();
       }
     } finally {
       post.mockRestore();
@@ -1137,3 +1187,65 @@ export const ReviewDecision = {
     await expect(canvas.queryByText('Nothing needs you')).toBeNull();
   },
 };
+
+/** @param {boolean} submit - Whether to show the outcome
+ * @returns {StoryObj} A selected page needs two fixes */
+function separateJobs(submit) {
+  const cases = [
+    item,
+    ...['reader.mjs', 'writer.mjs'].map((file, index) => ({
+      ...item,
+      id: String(index + 1).repeat(64),
+      finding: { ...item.finding, location: { file, line: 34 } },
+    })),
+  ];
+  const groups = [[item.id, cases[1].id], [cases[2].id]];
+  return {
+    beforeEach: () => {
+      const post = spyOn(api, 'post')
+        .mockResolvedValueOnce(groups)
+        .mockResolvedValue({
+          count: 2,
+          groups: [
+            { ids: groups[0], jobId: 'j_edit' },
+            {
+              ids: groups[1],
+              error:
+                'A fix for this function has no branch yet. Wait for it to start and try again.',
+            },
+          ],
+        });
+      return () => post.mockRestore();
+    },
+    render: () => list(cases),
+    play: async ({ canvas, userEvent }) => {
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      await userEvent.click(canvas.getByLabelText('Select page'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(
+        canvas.getByRole('menuitem', { name: /Fix with an agent/ })
+      );
+      const queue = await canvas.findByRole('button', { name: 'Queue 2 jobs' });
+      const jobs = within(
+        canvas.getByRole('list', { name: 'Jobs 2' })
+      ).getAllByRole('listitem');
+      await expect(jobs[0]).toHaveTextContent('editor.mjs:12');
+      await expect(jobs[0]).toHaveTextContent('reader.mjs:34');
+      await expect(jobs[1]).toHaveTextContent('writer.mjs:34');
+      if (submit) {
+        await userEvent.click(queue);
+        const result = await canvas.findByRole('dialog', {
+          name: '1 of 2 jobs queued',
+        });
+        await expect(result).toHaveTextContent('Not queued');
+        await expect(result).toHaveTextContent('Wait for it to start');
+        await expect(
+          within(result).getByRole('button', { name: 'Done' })
+        ).toBeVisible();
+      }
+    },
+  };
+}
+
+export const SeparateJobs = separateJobs(false);
+export const PartialQueue = separateJobs(true);

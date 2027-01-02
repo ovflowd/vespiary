@@ -326,6 +326,7 @@ export const CodexInstances = props => {
   );
 
   return html`<${RowCards}
+      card
       caption=${`Instances of ${pool.name}`}
       columns=${[props.active ? SELECT_COLUMN : null, 'Instance', 'State', 'Login', 'Desired', { label: 'Seen', class: 'wide-only' }, ACTIONS_COLUMN]}
     >

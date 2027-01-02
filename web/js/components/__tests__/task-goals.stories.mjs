@@ -267,7 +267,7 @@ const open =
       sent: [],
       ...state,
     });
-    navigate('/tasks?view=table', { replace: true });
+    navigate('/tasks?state=goals', { replace: true });
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input), window.location.href);
       const method = init?.method ?? 'GET';
@@ -334,10 +334,10 @@ export const Goals = {
       within(shop).getByRole('button', { name: /^Resume/ })
     ).toBeVisible();
     await expect(
-      canvas.getByRole('heading', { name: 'No goal' })
-    ).toBeVisible();
+      canvas.queryByRole('heading', { name: 'No goal' })
+    ).not.toBeInTheDocument();
     await expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
-      'Planned5'
+      'Goals'
     );
     await userEvent.click(within(site).getByRole('button', { name: /^Pause/ }));
     await waitFor(() =>
@@ -390,7 +390,11 @@ export const StartGoal = {
 export const NewGoal = {
   beforeEach: open({ goals: [] }),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', { name: 'New goal' });
+    const menu = await canvas.findByRole('button', {
+      name: 'More ways to add tasks',
+    });
+    await userEvent.click(menu);
+    const button = canvas.getByRole('button', { name: 'New goal' });
     // Enabled once the projects are read.
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);

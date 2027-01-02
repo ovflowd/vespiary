@@ -187,30 +187,32 @@ export const PoolCard = ({
     }
   };
 
-  return html`<${Card}
-    class="stack pool-card"
-    title=${bare ? undefined : html`${check}<span>${name} (${view.label})</span>`}
-    label=${pool.name}
-    actions=${bare ? undefined : html`<${StateBadge} state=${pool.status?.state} startedAt=${pool.status?.startedAt} />`}
-  >
-    ${view.Note ? html`<${view.Note} pool=${pool} node=${node} />` : null}
-    <${TermsStatus}
-      item=${{ id: `runner:${pool.id}`, kind: pool.kind === 'github' ? 'github-actions' : pool.kind, acceptance: pool.acceptance }}
-      reload=${reload}
-    />
-    <div class="stack">
-      <${PoolFacts} pool=${pool} node=${node} kind=${kind} view=${view} />
-      <${PoolActions}
-        pool=${pool}
-        kind=${kind}
-        run=${run}
-        remove=${remove}
-        configure=${configure}
-        onTest=${onTest}
+  return html`<div class="stack">
+    <${Card}
+      class="stack pool-card"
+      title=${bare ? undefined : html`${check}<span>${name} (${view.label})</span>`}
+      label=${pool.name}
+      actions=${bare ? undefined : html`<${StateBadge} state=${pool.status?.state} startedAt=${pool.status?.startedAt} />`}
+    >
+      ${view.Note ? html`<${view.Note} pool=${pool} node=${node} />` : null}
+      <${TermsStatus}
+        item=${{ id: `runner:${pool.id}`, kind: pool.kind === 'github' ? 'github-actions' : pool.kind, acceptance: pool.acceptance }}
+        reload=${reload}
       />
-    </div>
+      <div class="stack">
+        <${PoolFacts} pool=${pool} node=${node} kind=${kind} view=${view} />
+        <${PoolActions}
+          pool=${pool}
+          kind=${kind}
+          run=${run}
+          remove=${remove}
+          configure=${configure}
+          onTest=${onTest}
+        />
+      </div>
+    <//>
     ${pool.slots?.length > 0 && html`${slots?.bar}<${view.Units} active=${slots?.active} check=${slots?.check} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
-  <//>`;
+  </div>`;
 };
 
 /** @param {Parameters<typeof PoolCard>[0]} props - Pool and its controls

@@ -54,7 +54,7 @@ export const reviewHold = async (deps, candidate, paused) => {
  * @param {number} now - Snapshot time
  * @returns {NodeInfo[]} Executors with a recent heartbeat.
  */
-const liveNodes = (nodes, now) =>
+export const liveNodes = (nodes, now) =>
   nodes.filter(
     node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
   );
@@ -340,7 +340,7 @@ const queuedRows = async (deps, query) => {
  * @param {Awaited<ReturnType<typeof providerLimits>> & {paused:boolean,now:number,fallbacks:string[]}} snapshot - Scheduling state
  * @returns {Promise<Hold|null>} Why it waits
  */
-async function holdReason(deps, row, fleet, { paused, ...policy }) {
+export async function holdReason(deps, row, fleet, { paused, ...policy }) {
   const review = await reviewHold(deps, row, paused);
   if (review) {
     return { reason: review };
@@ -373,7 +373,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
  * hookedOn: ReturnType<typeof hookReader> }>} The provider and
  * account limits of this snapshot.
  */
-async function providerLimits(deps, now) {
+export async function providerLimits(deps, now) {
   const { offerOf, hookedOn } = deps.shared;
   const accounts = await deps.accounts.list();
   const limited = new Set(

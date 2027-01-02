@@ -14,7 +14,7 @@ import { FormActions } from './fields/form-actions.mjs';
 export const bulkQuantity = (count, noun, plural = `${noun}s`) =>
   count === 1 ? noun : `${count.toLocaleString('en-US')} ${plural}`;
 
-/** @typedef {BulkReview & {title:string,confirmLabel:string,scope?:Markup,children?:Markup,danger?:boolean,role?:'alertdialog',busy?:boolean,disabled?:boolean,error?:string,dismissLabel?:string,close:()=>void,submit:(event:SubmitEvent)=>void}} BulkConfirmationProps */
+/** @typedef {BulkReview & {title:string,confirmLabel:Markup,scope?:Markup,children?:Markup,danger?:boolean,role?:'alertdialog',busy?:boolean,disabled?:boolean,error?:string,dismissLabel?:string,close:()=>void,submit:(event:SubmitEvent)=>void}} BulkConfirmationProps */
 
 /**
  * @param {{items?:BulkItem[],count?:number,heading?:string}} props - Items in the reviewed scope

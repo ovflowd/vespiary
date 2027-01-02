@@ -1,10 +1,10 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { loopStatus } from '../components/autopilot.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import { safeHref } from '../components/markdown/urls.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { SkeletonText } from '../components/skeleton.mjs';
-import { TabBar } from '../components/tab-bar.mjs';
 import { TabPanel } from '../components/tabs.mjs';
 import { Toggletip } from '../components/tooltip.mjs';
 import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
@@ -16,28 +16,38 @@ import { Time } from '../components/ui/time.mjs';
 import { api } from '../lib/api.mjs';
 import { plural, sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { deniedReason } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { MAX_SEARCH } from './queue/query.mjs';
-import { ViewRow, WithBoards, useWritten } from './tasks/boards.mjs';
+import { BoardTabs, EVERY_TASK, useWritten } from './tasks/boards.mjs';
 import { LeftOut, NoTasks } from './tasks/empty.mjs';
-import { TaskFilterBar, filterBy } from './tasks/filter-bar.mjs';
+import { TaskFilterBar } from './tasks/filter-bar.mjs';
+import { TaskGroup } from './tasks/group.mjs';
 import { TasksHeader, WrittenDialogs } from './tasks/header.mjs';
-import { ViewSwitch } from './tasks/planned-filters.mjs';
-import { PlannedTasks } from './tasks/planned.mjs';
-import { groupsShown } from './tasks/use-planned.mjs';
+import { addIssueTask } from './tasks/issue-dialog.mjs';
+import { PlannedTasks, useOpened } from './tasks/planned.mjs';
 import { taskKey, useTasks } from './tasks/use-tasks.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 /** @import { TaskFilters } from './tasks/use-tasks.mjs' */
 
-const TABS = [
-  { id: 'planned', label: 'Planned', icon: 'tasks' },
-  { id: 'in-progress', label: 'In progress', icon: 'play' },
-  { id: 'needs-attention', label: 'Needs attention', icon: 'alert' },
-  { id: 'finished', label: 'Finished', icon: 'check' },
-  { id: 'all', label: 'All', icon: 'layers' },
+const ISSUE_COLUMNS = [
+  'Issue',
+  'Job',
+  'Project',
+  'State',
+  { label: 'Last activity', class: 'nowrap' },
+  'Task',
 ];
+
+const ISSUES = new Set([
+  'issues',
+  'in-progress',
+  'needs-attention',
+  'finished',
+  'all',
+]);
 
 /** What a job says that a merge queue has but has not landed. */
 const LANDING = /** @type {Record<string, string>} */ ({
@@ -48,9 +58,6 @@ const LANDING = /** @type {Record<string, string>} */ ({
   failed: 'Landing failed',
 });
 
-/** The states whose tab holds more than one kind of row. */
-const MIXED = new Set(['finished', 'all']);
-
 /**
  * Reads the tab and the filters from the URL.
  *
@@ -59,9 +66,10 @@ const MIXED = new Set(['finished', 'all']);
 const readFilters = () => {
   const { query } = location.value;
   const state = query.get('state');
+  const fallback = state === 'goals' ? 'goals' : 'planned';
 
   return {
-    state: TABS.find(tab => tab.id === state)?.id ?? 'planned',
+    state: ISSUES.has(state ?? '') ? 'issues' : fallback,
     project: query.get('project') ?? '',
     q: (query.get('q') ?? '').trim().slice(0, MAX_SEARCH),
     goal: query.get('goal') ?? '',
@@ -110,7 +118,7 @@ const TaskState = ({ task: { state, landed } }) => {
   })[state];
 
   return html`<${Badge} tone=${tone}
-    >${sentenceCase(state.replaceAll('-', ' '))}<//
+    >${state === 'needs-attention' ? 'Needs you' : sentenceCase(state.replaceAll('-', ' '))}<//
   >`;
 };
 
@@ -164,11 +172,11 @@ const TaskJob = ({ task: { jobs, jobCount } }) => {
 /**
  * One issue and how far the work on it got.
  *
- * @param {{ task: any, project: any, mixed: boolean }} props - The task, its
- * project, and whether the row says which state it is in
+ * @param {{ task: any, project: any, onOpen:(task:any)=>void,reload:()=>unknown }} props - The task, its
+ * project, and how to open or add it
  * @returns {Markup} The table row
  */
-const TaskRow = ({ task, project, mixed }) => {
+const TaskRow = ({ task, project, onOpen, reload }) => {
   const { key, title, issueState } = task;
   const detail = title
     ? issueState && sentenceCase(issueState)
@@ -197,8 +205,29 @@ const TaskRow = ({ task, project, mixed }) => {
     <td class="job-project">
       <${ProjectLink} project=${project} fallback=${task.projectId} />
     </td>
-    ${mixed && html`<td class="nowrap"><${TaskState} task=${task} /></td>`}
+    <td class="nowrap"><${TaskState} task=${task} /></td>
     <td class="small nowrap"><${Time} at=${task.lastActivityAt} /></td>
+    <td class="actions-cell">
+      ${
+        task.taskId
+          ? html`<${ActionButton}
+              class="small"
+              opensDialog
+              onClick=${() => onOpen({ id: task.taskId })}
+              >Open task<//
+            >`
+          : html`<${ActionButton}
+              class="small"
+              disabled=${!project || task.issueState === 'closed'}
+              denied=${deniedReason('request', project)}
+              onClick=${async () => {
+                await addIssueTask(project.name, task);
+                await reload();
+              }}
+              >Add as task<//
+            >`
+      }
+    </td>
   </tr>`;
 };
 
@@ -206,183 +235,180 @@ const TaskRow = ({ task, project, mixed }) => {
  * The tasks of a tab, or why there are none.
  *
  * @param
- * {{ filters: TaskFilters, tasks: ReturnType<typeof useTasks>, projects?: any[] }}
+ * {{ filters: TaskFilters, tasks: ReturnType<typeof useTasks>, open:(task:any)=>void, projects?: any[] }}
  * props - The tab and the filters, the page of tasks, and the projects once
  * they are loaded
  * @returns {Markup} The table
  */
-const TaskTable = ({ filters, tasks, projects }) => {
-  const { data, loading, footer } = tasks;
+const TaskTable = ({ filters, tasks, projects, open }) => {
+  const { data, loading, footer, reload } = tasks;
+  const [done, setDone] = useState(false);
 
   if (!loading && !data) {
     return null;
   }
 
   if (data && !data.tasks.length) {
-    return html`<${Card}
-      ><${NoTasks}
-        filters=${filters}
-        data=${data}
-        noProjects=${projects?.length === 0}
-      />${footer}<//
-    >`;
-  }
-
-  const mixed = MIXED.has(filters.state);
-
-  return html`<${DataTable}
-    class="card flush table-wrap stacked-table task-table"
-    card=${loading}
-    detail
-    busy=${loading}
-    footer=${footer}
-    caption="Tasks"
-    columns=${['Issue', 'Job', 'Project', mixed ? 'State' : null, { label: 'Last activity', class: 'nowrap' }]}
-  >
-    ${data?.tasks.map(
-      (/** @type {any} */ task) =>
-        html`<${TaskRow}
-          key=${taskKey(task)}
-          task=${task}
-          project=${projects?.find(item => item.id === task.projectId)}
-          mixed=${mixed}
-        />`
-    )}
-  <//>`;
-};
-
-/**
- * The counts of the tabs, kept while another tab loads, or the tabs would jump.
- *
- * @param {any} tasks - The page of the issues' tab
- * @param {any} planned - The page of the written tasks
- * @param {number} grouped - The open tasks of goals, which that page leaves out
- * @returns {Record<string, number>} How many each tab has
- */
-const useTabCounts = (tasks, planned, grouped) => {
-  const counts = useRef(/** @type {Record<string, number>} */ ({}));
-
-  if (tasks) {
-    const states = tasks.counts;
-    const all = Object.values(states).reduce((sum, count) => sum + count, 0);
-    counts.current = { ...counts.current, ...states, all };
-  }
-
-  if (planned) {
-    counts.current = { ...counts.current, planned: planned.open + grouped };
-  }
-
-  return counts.current;
-};
-
-/**
- * @param {ReturnType<typeof useWritten>} written - The written tasks
- * @param {TaskFilters} filters - The tab and the filters
- * @returns {number} How many open tasks of goals the list of the written ones
- * leaves out
- */
-const groupedOpen = (written, filters) =>
-  groupsShown(filters) ? (written.goals.data?.grouped.open ?? 0) : 0;
-
-/**
- * The filters and the list of the tab shown.
- *
- * @param {{ written: ReturnType<typeof useWritten>, tasks: ReturnType<typeof useTasks> | null, projects?: any[], adding: any, setAdding: (adding: any) => void }}
- * props - The written tasks and boards, the tasks of issues when their tab
- * shows, the projects once loaded, and what the add dialog is open for
- * @returns {Markup} The content of the tab
- */
-const TabContent = ({ written, tasks, projects, adding, setAdding }) => {
-  const filters = written.filters;
-  const shown = tasks ?? written.page;
-  const listed = html`${
-      !tasks && html`<${ViewRow} written=${written}><${ViewSwitch} /><//>`
-    }
-    ${shown.anchor}<${TaskFilterBar}
+    return html`<${EmptyIssues}
       filters=${filters}
-      projects=${projects ?? []}
-      board=${written.board}
-      goals=${written.goals.data?.goals}
-    />
-    <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
-    ${
-      tasks
-        ? html`<${TaskTable}
-              filters=${filters}
-              tasks=${tasks}
-              projects=${projects}
-            />
-            <${LeftOut} data=${tasks.data} />`
-        : html`<${ErrorNotice}
-              error=${written.error}
-              retry=${written.reloadBoards}
-            />
-            <${PlannedTasks}
-              filters=${filters}
-              written=${written}
-              projects=${projects}
-              adding=${adding}
-              onAdded=${() => setAdding(false)}
-              onAddTask=${setAdding}
-            />`
-    }`;
-
-  return tasks ? listed : html`<${WithBoards} written=${written}>${listed}<//>`;
+      data=${data}
+      projects=${projects}
+      footer=${footer}
+    />`;
+  }
+  if (loading) {
+    return html`<${DataTable}
+      busy
+      card
+      detail
+      caption="Issues"
+      columns=${ISSUE_COLUMNS}
+    />`;
+  }
+  return html`<${Card} flush class="issue-groups table-wrap"
+    ><div class="page-scroll">
+      ${issueGroups(data).map(
+        ({ state, label, rows }) =>
+          html`<${IssueGroup}
+            key=${state}
+            ...${{ state, label, rows, open, reload, projects, done, setDone }}
+          />`
+      )}
+    </div>
+    ${footer}<//
+  >`;
 };
 
-/**
- * The tasks somebody wrote down, and the issues that jobs work on by how far
- * the work got.
- *
- * @returns {Markup} The page
- */
+/** @returns {Markup} The Tasks page */
 export const TasksPage = () => {
-  const asked = readFilters();
-  const isWritten = asked.state === 'planned';
-  const tasks = useTasks(asked);
-  // A goal, when the new task is to go into it.
   const [adding, setAdding] = useState(/** @type {any} */ (false));
   const projects = useResource(signal => api.get('/projects', { signal }), []);
-  const written = useWritten(asked, projects.data?.projects);
-  // A board may leave the project filter of the address out.
-  const filters = written.filters;
-  /** @type {any[]} */
+  const written = useWritten(readFilters(), projects.data?.projects);
+  const { filters, board, goals } = written;
+  const issues = filters.state === 'issues';
+  const tasks = useTasks(filters);
+  const editor = useOpened(goals.data?.goals ?? []);
+  const value =
+    filters.state === 'planned' ? (board?.id ?? EVERY_TASK) : filters.state;
+  const shown = issues ? tasks : written.page;
   const projectList = projects.data?.projects ?? [];
-  const counts = useTabCounts(
-    tasks.data,
-    written.planned.data,
-    groupedOpen(written, filters)
-  );
+  /** @returns {Promise<unknown>} Refresh tasks after an import */
+  const refresh = () => Promise.all([written.reload(), tasks.reload()]);
   return html`<${TasksHeader}
-      written=${isWritten}
       projects=${projectList}
       chosen=${filters.project}
-      board=${written.board}
+      board=${board}
       onAdd=${() => setAdding(true)}
       onGoal=${() => written.setGoalDialog({})}
-      onImported=${written.reload}
+      onImported=${refresh}
     />
-    <${TabBar}
-      label="Task states"
-      value=${filters.state}
-      onChange=${filterBy('state')}
-      tabs=${TABS.map(tab => ({ ...tab, count: counts[tab.id] }))}
-    />
-    <${TabPanel} id=${filters.state} class="stack">
-      <${TabContent}
-        written=${written}
-        tasks=${isWritten ? null : tasks}
+    <${BoardTabs} written=${written} issues=${tasks.data} value=${value} />
+    <${TabPanel} id=${value} class="stack">
+      ${issues && tasks.anchor}
+      <${TaskFilterBar}
+        filters=${filters}
+        projects=${projectList}
+        board=${board}
+        goals=${goals.data?.goals}
+      />
+
+      <${ErrorNotice} error=${written.error} retry=${written.reloadBoards} />
+      <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
+      ${
+        issues &&
+        html`<${TaskTable}
+            filters=${filters}
+            tasks=${tasks}
+            open=${editor.open}
+            projects=${projects.data?.projects}
+          />
+          <${LeftOut} data=${tasks.data} /> `
+      }
+      <${PlannedTasks}
+        filters=${filters}
+        written=${{ ...written, reload: refresh }}
+        editor=${editor}
         projects=${projects.data?.projects}
         adding=${adding}
-        setAdding=${setAdding}
+        onAdded=${() => setAdding(false)}
+        onAddTask=${setAdding}
       />
     <//>
-    ${
-      isWritten &&
-      html`<${WrittenDialogs}
-        written=${written}
-        projects=${projectList}
-        chosen=${filters.project}
-      />`
-    }`;
+    <${WrittenDialogs}
+      written=${written}
+      projects=${projectList}
+      chosen=${filters.project}
+    /> `;
 };
+
+/**
+ * @param {any} data - The page of job-linked issues
+ * @returns {{state:string,label:string,rows:any[]}[]} Nonempty groups
+ */
+const issueGroups = data => {
+  return Object.entries({
+    'in-progress': 'In progress',
+    'needs-attention': 'Needs you',
+    finished: 'Done',
+  })
+    .map(([state, label]) => ({
+      state,
+      label,
+      rows:
+        data?.tasks.filter((/** @type {any} */ task) => task.state === state) ??
+        [],
+    }))
+    .filter(group => group.rows.length);
+};
+
+/**
+ * @param {{filters:TaskFilters,data:any,projects?:any[],footer:Markup}} props - The empty page
+ * @returns {Markup} Why the list has no rows
+ */
+const EmptyIssues = ({ filters, data, projects, footer }) =>
+  html`<${Card}
+    ><${NoTasks}
+      filters=${filters}
+      data=${data}
+      noProjects=${projects?.length === 0}
+    />${footer}<//
+  >`;
+
+/**
+ * @param {{state:string,label:string,rows:any[],projects?:any[],open:(task:any)=>void,reload:()=>unknown,done:boolean,setDone:(show:boolean)=>void}} props - Issue rows and the disclosure kept across pages
+ * @returns {Markup} Issues with the same status
+ */
+const IssueGroup = ({
+  state,
+  label,
+  rows,
+  projects,
+  open,
+  reload,
+  done,
+  setDone,
+}) =>
+  html`<${TaskGroup}
+    label=${label}
+    total=${rows.length}
+    folded=${state === 'finished' && !done}
+    onToggle=${state === 'finished' ? setDone : undefined}
+  >
+    <${DataTable}
+      class="table-wrap stacked-table task-table"
+      detail
+      caption=${`Issues · ${label}`}
+      columns=${ISSUE_COLUMNS}
+    >
+      ${rows.map(
+        (/** @type {any} */ task) =>
+          html`<${TaskRow}
+            key=${taskKey(task)}
+            task=${task}
+            project=${projects?.find(item => item.id === task.projectId)}
+            onOpen=${open}
+            reload=${reload}
+          />`
+      )}
+    <//><//
+  >`;

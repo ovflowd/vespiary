@@ -6,6 +6,7 @@ import { reportProblem } from '#src/review/contract.mjs';
 import { endAlerts } from '../alert-lifecycle.mjs';
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
 import { noRefusalTarget } from '../queue/refusal-targets.mjs';
+import { waitingForRetry } from '../queue/retry-cause.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
 import { latestPinnedReview, reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
@@ -24,6 +25,20 @@ const policyRefusal =
 // stderr after a colon. Only test the diagnostic immediately after the prefix.
 const runnerDiagnostic =
   /^(?:the agent reported an error: (?:exit code \d+: )?|exit code \d+: )((?:error: )?[^:\r\n]+)(?:: |$)/i;
+
+/**
+ * @param {Context} ctx - Current work
+ * @returns {boolean} Whether the review loop should handle this failed fix.
+ */
+export function shouldRecoverFix({ work, root }) {
+  return (
+    ['failed', 'cancelled'].includes(work.state) ||
+    (work.id !== root.id &&
+      work.state === 'parked' &&
+      !waitingForRetry(work) &&
+      ['attempts', 'target'].includes(String(work.metadata.parkReason)))
+  );
+}
 
 /** @param {Job} job - Failed or invalid review
  * @param {string|undefined} report - Complete reply, if stored
@@ -54,6 +69,9 @@ const noIndependentModel = job =>
  */
 export async function failedReview(ctx, job, round, report = round?.report) {
   const { data, deps } = ctx;
+  if (waitingForRetry(job)) {
+    return;
+  }
   if (noIndependentModel(job)) {
     await retireParked(ctx, job);
     delete data.triageId;

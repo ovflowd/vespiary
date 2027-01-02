@@ -84,7 +84,10 @@ export const queueControlTools = [
      */
     async run(args, call) {
       await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
-      const job = await call.services.queue.park(args.id, call.actor);
+      const job = await call.services.queue.park(args.id, {
+        ...call.actor,
+        agentHold: call.auth.role === 'orchestrator',
+      });
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.park', job.id);
 
@@ -132,7 +135,7 @@ export const queueControlTools = [
     name: 'queue_resume',
     title: 'Resume a parked job',
     description:
-      'Put a parked or cancelled job back in the queue at its old place, with its attempts reset.',
+      'Resume a parked or cancelled job in place. Orchestrators may release their own holds or give an offered job one attempt with its current account settings.',
     access: 'steer',
     input: jobAccountInput,
     annotations: { destructiveHint: false, openWorldHint: false },
@@ -146,9 +149,11 @@ export const queueControlTools = [
     async run(args, call) {
       await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       checkAccount(call, choice(args));
-      const job = await counted(call, args.id, () =>
-        call.services.queue.resume(args.id, call.actor, choice(args))
-      );
+      const action =
+        call.auth.role === 'orchestrator'
+          ? call.services.queue.agentResume
+          : call.services.queue.resume;
+      const job = await action(args.id, call.actor, choice(args));
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.resume', job.id);
 

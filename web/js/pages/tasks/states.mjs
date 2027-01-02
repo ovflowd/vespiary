@@ -65,13 +65,6 @@ export const TASK_EVENTS = [
 ];
 
 /** What the table can be narrowed to. */
-export const SHOWN = [
-  { value: 'open', label: 'Open' },
-  ...BOARD.map(({ id, label }) => ({ value: id, label })),
-  { value: DONE.id, label: DONE.label },
-  { value: 'left-out', label: 'Left out' },
-];
-
 export const SORTS = [
   { value: 'order', label: 'Project order' },
   { value: 'updated', label: 'Last changed' },

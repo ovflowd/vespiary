@@ -249,15 +249,19 @@ and what ends by itself.
 An alert is **Stale** when nothing new came in for a day, or for 30 minutes for a single event in a
 job. Stale alerts move to the end of **All** and expire after a week.
 
-Owners can select alerts and choose **Actions → Dismiss for everyone**, which also closes their
-earlier repeats. The next repeat is a new alert. Search looks in title, subject, detail and the
-reason in History. Logs keeps the individual events.
+Owners can use **Select** above the alerts table and choose **Actions → Dismiss for everyone**,
+which also closes their earlier repeats. The next repeat is a new alert. Search looks in title,
+subject, detail and the reason in History. Logs keeps the individual events.
 
 ## Queue and jobs
 
 The Active tab lists running, queued and parked jobs, History the finished ones. Both search titles,
 prompts, job ids and branches, and the address keeps filters and search. Clear the search before you
 clear the queue, since that affects all waiting jobs in scope.
+
+For a parked job, the queue and job page show when Vespiary can first
+[consider a retry](architecture.md#the-queue), whether the orchestrator has been offered
+the job, or why it will stay parked. The start time depends on runner and provider availability.
 
 The sidebar's Queue link counts the active jobs and, for owners, the waiting merges. The merge badge
 is amber when a merge needs a decision or its queue is paused, and red when one failed. On a phone
@@ -302,30 +306,35 @@ shows the original log, which may contain credentials that the transcript masks.
 
 ## Tasks
 
-The page opens on **Planned**, with the [tasks somebody wrote down](tasks.md). **Add task** writes
-one and **From issues** [adds open issues](tasks.md#tasks-from-issues). Choose a title to read or
+The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-board).
+**Add task** writes one task. Its menu offers **From issues** for [open issues](tasks.md#tasks-from-issues),
+**Add many** for a list of titles and **New goal** for a group of tasks. Choose a title to read or
 change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
-jobs](tasks.md#jobs-of-a-task). The menu links a job, marks the task done, moves it or leaves it
-out. On a board, [drag a card or use its handle](tasks.md#moving-cards); on a phone the other
-filters fold behind **Filters**. You see only what you [may do](tasks.md#who-may-do-what).
+jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
+out. On a board, [drag a card or use its handle](tasks.md#moving-cards). On a phone the other
+filters fold behind **Filters**.
 
-Switch between [**Table** and **Board**](tasks.md#table-and-board), which the browser remembers,
-filter by project, search titles and texts, and sort. A job's page names its task. **New board**
-makes [a board of your own](tasks.md#boards-of-your-own), shown as a tab beside **All tasks**.
+**New board** makes [a board of your own](tasks.md#boards-of-your-own). Choose **Board** or
+**Table** for its layout. To change it later, select the board's tab and choose **Change layout to
+table** or **Change layout to board** in its menu. A count on a tab shows how much work needs you.
+If you only have read access, **New board** is hidden and **Add task** explains why it is disabled.
 
-**New goal** groups tasks. Each [goal](tasks.md#goals) has a card above the table with how far it
-is, **Start**, **Pause** or **Resume**, and its tasks in order when unfolded.
+**Goals** and **Issues** follow the boards when there are goals or job-linked issues to show.
+Each [goal](tasks.md#goals) has a card with its progress, **Start**, **Pause** or **Resume**,
+and its tasks in order when unfolded.
 
-The other tabs, **In progress**, **Needs attention**, **Finished** and **All**, show the [issues
-that at least one job was given](issues.md#tasks), each with a count. A row has the issue's number
+**Issues** groups [issues given to jobs](issues.md#tasks) by status. Use **Add as task** for an
+open issue or **Open task** for one that already has a task. A row has the issue's number
 and whether it is open, a job and where it stands, the project and the last activity. The job is the
 newest one, unless another still goes on or waits for somebody, and a number such as **+2** lists
 the others. A row says why the merge queue holds the work up, such as **Merge queue is paused**.
 With a merge queue, finished work shows **Landed** or **Not landed**, and **Finished** only for a
 read-only job or when [the job that landed was deleted](issues.md#tasks).
 
-On these tabs the search looks in the issue number, the address and the job titles. The address
-keeps tab, view, filters and page. States update by themselves. Titles, and whether an issue is
+On **Issues** the search looks in the issue number, the address and the job titles. The address
+keeps the tab, filters and page. Old links with `state=in-progress`, `state=needs-attention`,
+`state=finished` or `state=all` open **Issues**. The page ignores `view`, `show` and `column`.
+States update by themselves. Titles, and whether an issue is
 open, are read from the Git host as you browse, and a slow host fills them in a few at a time.
 **Details unavailable** means that the host gave no answer ([reasons](issues.md#tasks)). An issue
 the project's Git account cannot read is left out but counted, and a line under the table says how
@@ -423,8 +432,11 @@ decisions made by a rule, and the audit log records owner, rule and request.
 
 On **Approvals → Pending**, select requests, or **Select all** for the other pages too, choose
 **Approve selected** and confirm with your passkey, unless a confirmation [still
-counts](security.md#sensitive-actions). Each takes its default option. The page lists what it
-skipped and why. Decisions without a default need your own choice.
+counts](security.md#sensitive-actions). Each takes its default option. Decisions without a default
+need your own choice. After a bulk decision or **Approve all waiting landings**, follow a request
+reference to see its details. Skipped items come first with their reasons. When more than three
+items succeed, expand **Successful items** to see them. Bulk review loop dismissals also link
+back to the affected jobs.
 
 ## Usage
 
@@ -489,8 +501,9 @@ hours](cluster.md#satellites) if unused.
 ## Tunnel
 
 Owners find **Tunnel** below **Nodes** in the sidebar, and in the Nodes header once satellites
-joined or errors occurred. The badge counts connected satellites, and a warning sign says that a
-tunnel needs attention.
+joined or errors occurred. The sidebar counts connected satellites and shows a warning when the
+tunnel needs attention. The header icon opens **Tunnel** and shows its state by shape and colour.
+Its tooltip names the state and gives the connected satellite count when available.
 
 On the primary, copy the endpoint, choose **Add node** or open **Tunnel settings**. The tiles
 summarize the listener and the last hour, above traffic over the last hour and day and recent
@@ -841,6 +854,10 @@ chat under **Integrations**, add repositories on **Projects** and invite people 
 
 ## People and passkeys
 
+People shows nine cards per page. Search by name or alias across all pages.
+Open **⋯** for the full description, roles and available account actions.
+Select a name to open the full profile. **All people** returns to the same search and page.
+
 Owners can open **Manage groups** for [permission groups](messaging.md#groups). **New group** starts
 with read access or copies a built-in group, after you review the permissions that carry over.
 Changes apply to all members at once. Remove everyone from a group before you delete it.
@@ -853,10 +870,10 @@ Whoever has `manage` for every project opens this page too, to add and remove pe
 [roles](messaging.md#choosing-roles). Passkeys, invites, chat identities and names are an owner's.
 
 **Chat accounts** cannot be typed in: [each person links their own](messaging.md#people-and-identities).
-**Link** or **Link code** on your own card makes a code to send to the bot from that account. An
-owner also sees it on the card of somebody who has no passkey, and can remove any linked account.
+**Link** or **Link code** in your profile makes a code to send to the bot from that account. An
+owner also sees it in the profile of somebody who has no passkey, and can remove any linked account.
 
-- **More devices of yours:** Add a passkey here, on your own card, registers one on this device.
+- **More devices of yours:** Add a passkey here, in your profile, registers one on this device.
 - **Someone else, or your other device:** Invite a person picks someone listed, or adds someone new
   with a name and roles, and makes a link that adds one passkey for them, once, within 1 hour to 7
   days. It is shown once. `vespiary people invite <name>` does the same, `--role` adds them first.
@@ -873,7 +890,7 @@ owner also sees it on the card of somebody who has no passkey, and can remove an
 Git hosts_, and a sign-in there shows that the account is theirs
 ([linked Git accounts](security.md#linked-git-accounts)). What that account writes in an issue then
 counts as theirs ([issue text](security.md#issue-text-from-outside-vespiary)). An owner sees them on
-each person's card and can remove one.
+each person's profile and can remove one.
 
 Each chat identity shows with its platform's mark.
 

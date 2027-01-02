@@ -12,6 +12,7 @@ import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { PushBadge } from '../queue/push-badge.mjs';
+import { retryPlan } from '../queue/retry-plan.mjs';
 import { HeaderParents } from './header-parents.mjs';
 import { JobTask } from './task-link.mjs';
 
@@ -45,6 +46,7 @@ export const JobHeader = ({
       <h1 id=${titleId} tabindex="-1">${title}</h1>
     <//>
     <${HeaderParents} key=${job.id} job=${job} />
+    ${retryPlan(job.retryPlan)}
     <div class="job-header-actions control-row" data-size="small">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
       <${StateBadge} state=${job.state} startedAt=${job.startedAt} />

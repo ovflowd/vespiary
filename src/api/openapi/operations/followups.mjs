@@ -22,7 +22,9 @@ export const FOLLOWUP_OPERATIONS = [
     roles: ADMIN,
     person: 'may `steer` in the project',
     body: jobInput,
-    summary: 'Queue one job for open review follow-ups in one project',
+    summary: 'Queue a job for each compatible group of review follow-ups',
+    description:
+      'With `preview: true`, returns an array of finding ID arrays without queueing. Send it as `expected` to reject changed groups. Each job gets the same optional note. One group returns `jobId` and `count`. For multiple groups, `count` counts assigned findings and `groups` lists each group’s `ids` and either `jobId` or `error`, in selection order. Check every group even on HTTP 200.',
   },
   {
     method: 'POST',

@@ -169,6 +169,32 @@ describe('GET /tasks', () => {
     assert.equal(page.tasks[0].links, undefined);
   });
 
+  it('links a written task by project and issue even before titles load', async t => {
+    const project = projects.alpha;
+    await work(project, ['71', '72']);
+    const url = 'https://github.com/acme/alpha/issues/71';
+    t.mock.method(d.services.issues, 'resolve', async () => ({
+      issues: [
+        {
+          kind: 'issue',
+          url,
+          key: '71',
+          path: 'acme/alpha',
+          projectId: project.id,
+        },
+      ],
+    }));
+    const task = await d.services.tasks.add(
+      { project: project.id, title: 'A written task', issue: '#71' },
+      { by: 'cli', personId: null, steer: true }
+    );
+    const page = await read('?titles=0');
+    assert.deepEqual(
+      page.tasks.map((/** @type {any} */ item) => item.taskId),
+      [task.id, null]
+    );
+  });
+
   it('asks only about the issues it shows', async () => {
     await work(projects.alpha, ['1', '2', '3']);
     host = { 1: 'one', 2: 'two', 3: 'three' };

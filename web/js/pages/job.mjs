@@ -5,6 +5,7 @@ import { ActionButton } from '../components/buttons/action-button.mjs';
 import { ChildList } from '../components/child-list.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { valueOf } from '../components/fields/field.mjs';
+import { Icon } from '../components/icons.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
@@ -354,7 +355,7 @@ function MergeAction({ job }) {
       const confirmed = await confirmAction({
         title: `Add to the queue for ${base}?`,
         body: `${source} Landing on ${base} requires a person to approve this candidate.`,
-        confirmLabel: 'Add to merge queue',
+        confirmLabel: html`<${Icon} name="git-merge" />Add to merge queue`,
       });
       if (!confirmed) {
         return;
@@ -384,7 +385,7 @@ function MergeAction({ job }) {
       `
     }
     <${ActionButton} onClick=${change}
-      >${job.merge ? 'Remove from merge queue' : 'Add to merge queue'}<//
+      >${job.merge ? 'Remove from merge queue' : html`<${Icon} name="git-merge" />Add to merge queue`}<//
     >`;
 }
 

@@ -4,6 +4,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { decideApproval } from './decide-approval.mjs';
+import { Icon } from './icons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /**
@@ -25,7 +26,7 @@ export function OwnerActions({ approval, reload }) {
     }
   };
   return html` ${choices.includes('another') && html`<${ActionButton} class="small primary" opensDialog onClick=${() => decide('approve')}>Run another round<//>`}
-  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}>Accept findings<//>`}
+  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}><${Icon} name="git-merge" />Accept findings<//>`}
   ${approval && dismiss && html`<${ActionButton} class="small ghost" opensDialog title="Close it without answering. Nothing is approved" onClick=${() => decide('dismiss')}>Dismiss<//>`}`;
 }
 

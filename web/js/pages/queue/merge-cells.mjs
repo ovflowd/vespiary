@@ -1,6 +1,7 @@
 import { CheckNotes } from '../../components/check-history.mjs';
 import { CheckPlan } from '../../components/check-plan.mjs';
 import { CiChip, CommitHash } from '../../components/ci.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ChangeLink } from '../../components/landing-change.mjs';
 import { Tooltip, useTruncated } from '../../components/tooltip.mjs';
@@ -313,6 +314,6 @@ export function commitCell({ e, lane, history }) {
       ${!history && reviewBadge(e)}
       <${CiChip} ci=${e.ci} />
     </div>
-    ${decision && html`<div class="small muted">${decision}</div>`}
+    ${decision && html`<div class="merge-line small muted"><${Icon} name="git-merge" />${decision}</div>`}
   </td>`;
 }

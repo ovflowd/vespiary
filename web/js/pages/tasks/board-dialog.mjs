@@ -38,6 +38,7 @@ const FIRST = /** @type {[string, string[]][]} */ ([
   ['In progress', ['queued', 'running', 'review', 'landing']],
   ['Needs you', ['needs-you']],
   ['Done', ['done']],
+  ['Left out', ['left-out']],
 ]);
 
 /**
@@ -436,21 +437,21 @@ export const BoardDialog = ({
       maxlength=${60}
       autofocus=${true}
     />
-    <${ScopeFields} ...${{ draft, board, projects, change }} />
-    <${ColumnFields} columns=${draft.columns} onChange=${change('columns')} />
-    <${HoldFields}
-      columns=${draft.columns}
-      holds=${draft.holds}
-      onChange=${change('holds')}
-    />
     <${SelectField}
-      label="Opens as"
+      label="Layout"
       value=${draft.layout}
       onChange=${change('layout')}
       options=${[
         { value: 'board', label: 'Board' },
         { value: 'table', label: 'Table' },
       ]}
+    />
+    <${ScopeFields} ...${{ draft, board, projects, change }} />
+    <${ColumnFields} columns=${draft.columns} onChange=${change('columns')} />
+    <${HoldFields}
+      columns=${draft.columns}
+      holds=${draft.holds}
+      onChange=${change('holds')}
     />
     ${submission.error && html`<p class="error" role="alert">${submission.error}</p>`}
     <${FormActions}>

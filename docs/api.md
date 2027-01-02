@@ -333,7 +333,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `POST /jobs/:id/push`           | admin         | Push a finished job's branch                                    |
 | `DELETE /jobs/:id`              | admin         | Delete a finished job from the history                          |
 | `POST /jobs/delete`             | admin         | Delete finished jobs from the history                           |
-| `POST /followups/job`           | admin         | Queue one job for open review follow-ups in one project         |
+| `POST /followups/job`           | admin         | Queue a job for each compatible group of review follow-ups      |
 | `POST /followups/clean-up`      | admin         | Queue one job that checks and fixes up to 20 related follow-ups |
 | `GET /followups`                | read          | List registered review follow-ups                               |
 | `GET /followups/:id`            | read          | Read one review follow-up                                       |

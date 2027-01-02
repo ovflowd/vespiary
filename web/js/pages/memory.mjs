@@ -37,7 +37,7 @@ import { location, navigate } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
-import { useMemoryPages } from './memory/pages.mjs';
+import { useMemoryPages, useSuggestionStatus } from './memory/pages.mjs';
 import { Retrieval } from './memory/retrieval.mjs';
 
 /** @import { Markup, Resource } from '../types.d.ts' */
@@ -145,6 +145,9 @@ const useMemoryPage = () => {
   const [revision, setRevision] = useState(0);
   const data = useMemoryData(filters);
   const { summary, list, query } = data;
+  useSuggestionStatus(summary.data?.facets?.counts, filters.status, () => {
+    updateFilters({ status: 'active' });
+  });
   /** Refresh visible rows even when the changed note is beyond page one. */
   const refresh = async () => {
     setRevision(value => value + 1);

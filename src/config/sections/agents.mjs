@@ -196,6 +196,7 @@ export const swarmSchema = z
     defaultMode: z.enum(['rw', 'ro']).default('rw'),
     jobTimeoutMin: positiveInt.max(7 * 24 * 60).default(240),
     stallTimeoutMin: stallTimeoutMin.default(45),
+    parkedRetryHours: nonNegativeInt.max(720).default(6),
     review: z
       .strictObject({
         enabled: z.boolean().default(true),

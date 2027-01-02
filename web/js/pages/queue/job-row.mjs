@@ -18,6 +18,7 @@ import { href, jobPath } from '../../lib/router.mjs';
 import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { JobMore } from './job-more.mjs';
 import { PushBadge } from './push-badge.mjs';
+import { retryPlan } from './retry-plan.mjs';
 
 /** @import { Project } from '../../components/project-link.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -101,6 +102,7 @@ const JobLine = ({ job, project }) => {
   return html`<div class="job-line">
       <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
     </div>
+    ${retryPlan(job.retryPlan)}
     ${
       relations || base || job.priority || attempt > 1 || cpu
         ? html`<div class="queue-job-meta small muted">

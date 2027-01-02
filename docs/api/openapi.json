@@ -4608,7 +4608,7 @@
           "Jobs"
         ],
         "summary": "List the issues jobs work on",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne task per issue and project, latest activity first. `state` is `in-progress` while a linked job, its review or its merge queue entry is under way, `needs-attention` when the newest work failed, was cancelled or parked, or its review or its landing stopped, or when any of the work waits for a decision or to be resumed, and else `finished`. For finished work `landed` says whether the merge queue landed it; it is null when the project has no merge queue, the job was read-only, or a later job landed and was deleted, so that nobody can tell whether this work landed with it. `jobs` has up to 5 as `{ id, title, state, reviewStatus, landing }`, first the one the state comes from, then the newest, and `jobCount` counts them all; a review, an automatic fix or a merge queue job counts as the job it serves. Pull requests are left out. An issue found only in commit text joins a task but does not make one.\n\n`landing` is where the merge queue has a job: `moving`, `paused` with its queue, `undecided` until somebody approves the landing, `unverified` when the queue could not tell whether it landed, `failed`, `landed`, or null when no queue has it or the job or its review goes on.\n\n`counts` has the tasks in each state under the other filters, and `total` those that match all of them. `q` looks in the issue's number and address and in the titles of its jobs, not in its own title. `truncated` is true when more than 1,000 jobs have links: older jobs are then not included.\n\n`title` and `issueState` (`open` or `closed`) are read from the Git host for each page, for at most two seconds, and are null when it gave no answer or an error. An issue it no longer shows to the project's account is left out of `tasks`, though still counted. An `orchestrator` token always gets null. With `titles=0` the host is not asked: both are null, and issues it would not show are in `tasks` too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne task per issue and project, latest activity first. `taskId` names the written task for that issue in the same project, or is null when there is none. `state` is `in-progress` while a linked job, its review or its merge queue entry is under way, `needs-attention` when the newest work failed, was cancelled or parked, or its review or its landing stopped, or when any of the work waits for a decision or to be resumed, and else `finished`. For finished work `landed` says whether the merge queue landed it; it is null when the project has no merge queue, the job was read-only, or a later job landed and was deleted, so that nobody can tell whether this work landed with it. `jobs` has up to 5 as `{ id, title, state, reviewStatus, landing }`, first the one the state comes from, then the newest, and `jobCount` counts them all; a review, an automatic fix or a merge queue job counts as the job it serves. Pull requests are left out. An issue found only in commit text joins a task but does not make one.\n\n`landing` is where the merge queue has a job: `moving`, `paused` with its queue, `undecided` until somebody approves the landing, `unverified` when the queue could not tell whether it landed, `failed`, `landed`, or null when no queue has it or the job or its review goes on.\n\n`counts` has the tasks in each state under the other filters, and `total` those that match all of them. `q` looks in the issue's number and address and in the titles of its jobs, not in its own title. `truncated` is true when more than 1,000 jobs have links: older jobs are then not included.\n\n`title` and `issueState` (`open` or `closed`) are read from the Git host for each page, for at most two seconds, and are null when it gave no answer or an error. An issue it no longer shows to the project's account is left out of `tasks`, though still counted. An `orchestrator` token always gets null. With `titles=0` the host is not asked: both are null, and issues it would not show are in `tasks` too.",
         "parameters": [
           {
             "name": "state",
@@ -6291,7 +6291,7 @@
           "Tasks"
         ],
         "summary": "List the boards of tasks",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nYour own private boards and the shared ones whose projects you can all read, by name. A board has a `name`, `membership` (`matching` shows what its `projects` and `filter` find, `added` what somebody adds), up to 12 `columns` with the `states` each holds, and the `layout` it opens with, `board` or `table`. `mine` marks the ones you made and `editable` those you may change. An orchestrator gets no names and no words of a filter.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nYour own private boards and the shared ones whose projects you can all read, by name. A board has a `name`, `membership` (`matching` shows what its `projects` and `filter` find, `added` what somebody adds), up to 12 `columns` with the `states` each holds, and the `layout` it opens with, `board` or `table`. `mine` marks the ones you made and `editable` those you may change. The board list includes `needsYou`, the count of open tasks needing attention within the board and your readable projects. An orchestrator gets no count, names or words of a filter.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7474,8 +7474,8 @@
         "tags": [
           "Jobs"
         ],
-        "summary": "Queue one job for open review follow-ups in one project",
-        "description": "Roles: `admin`, or a person who may `steer` in the project.",
+        "summary": "Queue a job for each compatible group of review follow-ups",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nWith `preview: true`, returns an array of finding ID arrays without queueing. Send it as `expected` to reject changed groups. Each job gets the same optional note. One group returns `jobId` and `count`. For multiple groups, `count` counts assigned findings and `groups` lists each group’s `ids` and either `jobId` or `error`, in selection order. Check every group even on HTTP 200.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7496,6 +7496,23 @@
                     "description": "Your decision, for the agent",
                     "type": "string",
                     "maxLength": 2000
+                  },
+                  "preview": {
+                    "type": "boolean"
+                  },
+                  "expected": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "minItems": 1,
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -10353,6 +10370,12 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10080
+                      },
+                      "parkedRetryHours": {
+                        "default": 6,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 720
                       },
                       "review": {
                         "default": {},

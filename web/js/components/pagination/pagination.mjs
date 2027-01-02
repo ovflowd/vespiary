@@ -60,7 +60,20 @@ const pageButton = ({ target, page, last, icon, name, onClick }) => {
 };
 
 /**
- * @param {{page:number,size:number,total:number,change:(page:number,size:number)=>void,loading?:boolean,label?:string,resized?:boolean}} props - Page state and navigation
+ * @param {number} size - Current rows per page
+ * @param {(event: Event) => void} resize - Start again at the selected size
+ * @returns {Markup} Page size selector for adjustable lists
+ */
+const sizeSelector = (size, resize) =>
+  html`<label
+    ><span>Rows</span>
+    <select aria-label="Rows per page" value=${size} onChange=${resize}>
+      ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
+    </select></label
+  >`;
+
+/**
+ * @param {{page:number,size:number,total:number,change:(page:number,size:number)=>void,loading?:boolean,label?:string,fixed?:boolean,resized?:boolean}} props - Page state and navigation
  * @returns {Markup} Markup for “Rows per page”, or no content when hidden.
  */
 export const Pagination = ({
@@ -70,6 +83,7 @@ export const Pagination = ({
   change,
   loading,
   label = 'Pagination',
+  fixed = false,
   resized = false,
 }) => {
   const changedSize = useRef(false);
@@ -124,11 +138,6 @@ export const Pagination = ({
         ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
       </div>`
     }
-    <label
-      ><span>Rows</span>
-      <select aria-label="Rows per page" value=${size} onChange=${resize}>
-        ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
-      </select></label
-    >
+    ${!fixed && sizeSelector(size, resize)}
   </nav>`;
 };

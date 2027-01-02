@@ -25,6 +25,11 @@ import { list, page, queuedProviders } from './queue/listing.mjs';
 import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
 import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
+import {
+  agentResume,
+  considerParked,
+  explainRetries,
+} from './queue/parked-retry.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
 import { runnerFit } from './queue/runner-fit.mjs';
@@ -61,7 +66,8 @@ const defaultBackoffMs = attempt =>
  * @param {Pick<Services, 'settings'|'projects'|'accounts'|'issues'|'people'|'approvals'>}
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
- * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
+ * @returns {BoundOperations<{ agentResume: typeof agentResume, considerParked: typeof considerParked,
+ * explainRetries: typeof explainRetries, setModel: typeof setModel, setNode: typeof
  * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page, queuedProviders: typeof queuedProviders,
  * holds: typeof holds, jobHold: typeof jobHold, releaseLanded: typeof
  * releaseLanded, landingWait: typeof landingWait, landingWaiting: typeof
@@ -88,6 +94,9 @@ export const createQueueService = (deps, services, options = {}) =>
       backoffMs: options.backoffMs ?? defaultBackoffMs,
     },
     {
+      agentResume,
+      considerParked,
+      explainRetries,
       setModel,
       setNode,
       enqueue,

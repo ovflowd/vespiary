@@ -1,6 +1,8 @@
+import { useId } from 'preact/hooks';
+
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { Disclosure } from '../../components/disclosure.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
@@ -17,58 +19,114 @@ import { toast } from '../../lib/toast.mjs';
  */
 
 /**
- * One address a token was used from, with what the caller calls itself.
+ * A compact entry point to token activity.
  *
- * @param {{ source: TokenSource }} props - The address
- * @returns {Markup} The two
+ * @param {{ summary: Markup, title: string, children: Markup }} props - The
+ * visible summary, panel title and details
+ * @returns {Markup} The trigger and its panel
  */
-const Source = ({ source }) =>
-  html`<code>${source.address}</code>${
-      source.client ? html` <span class="muted">${source.client}</span>` : null
-    }`;
+const ActivityPopover = ({ summary, title, children }) => {
+  const id = useId();
+  return html`<button
+      type="button"
+      class="ghost token-activity-trigger"
+      popovertarget=${id}
+      aria-controls=${id}
+    >
+      ${summary}<${Icon} name="down" />
+    </button>
+    <div
+      id=${id}
+      class="token-activity"
+      popover="auto"
+      role="group"
+      aria-labelledby=${`${id}-title`}
+    >
+      <div class="row between">
+        <strong id=${`${id}-title`}>${title}</strong>
+        <button
+          type="button"
+          class="small icon ghost"
+          aria-label="Close token activity"
+          popovertarget=${id}
+          popovertargetaction="hide"
+        >
+          <${Icon} name="close" />
+        </button>
+      </div>
+      ${children}
+    </div>`;
+};
 
 /**
- * Where a token was used from, the latest address first, and what the guard
- * noted of it without holding it.
+ * The most relevant count to show alongside the time.
  *
- * @param {{ used?: TokenUse }} props - What was seen of the token
- * @returns {Markup | null} The addresses, nothing for a token not seen
+ * @param {number} held - Requests the guard refused
+ * @param {number} noted - Requests it only reported
+ * @param {number} addresses - Recent source addresses
+ * @returns {string} A short activity label
  */
-export const UsedFrom = ({ used }) => {
-  const [latest, ...others] = used?.sources ?? [];
-  const noted = used?.activity.wouldHold ?? 0;
+const activityCount = (held, noted, addresses) => {
+  if (held) {
+    return `${held} held`;
+  }
+  if (noted) {
+    return `${noted} flagged`;
+  }
+  return `${addresses} ${addresses === 1 ? 'address' : 'addresses'}`;
+};
 
-  if (!latest) {
-    return null;
+/**
+ * The token's last use, with addresses and guard activity in a popover.
+ *
+ * @param {{ token: SeenToken & { lastUsedAt: number | null }, onAllowed?: () => unknown }} props
+ * - The token and what to do once an address is allowed
+ * @returns {Markup} The last use and any details
+ */
+export const TokenActivity = ({ token, onAllowed }) => {
+  const { lastUsedAt, used } = token;
+  const time = html`<${Time} at=${lastUsedAt} compact />`;
+  const { sources = [], held: holds = [], activity } = used ?? {};
+  const held = holds.length;
+  const noted = activity?.wouldHold ?? 0;
+
+  if (!sources.length && !held && !noted) {
+    return time;
   }
 
-  return html`<div class="token-sources">
-    <div><${Source} source=${latest} /></div>
+  const count = activityCount(held, noted, sources.length);
+
+  return html`<${ActivityPopover}
+    summary=${html`${time}<${Badge} plain tone=${held || noted ? 'warn' : 'neutral'}>${count}<//>`}
+    title=${`Activity for ${token.label}`}
+  >
+    <${HeldRequests} list=${[token]} onAllowed=${onAllowed} />
     ${
-      others.length > 0
-        ? html`<${Disclosure} label=${`${others.length} more`}>
-            <ul>
-              ${others.map(
-                source =>
-                  html`<li>
-                    <${Source} source=${source} />,
-                    <${Time} at=${source.lastSeen} />
-                  </li>`
-              )}
-            </ul>
-          <//>`
-        : null
+      sources.length > 0 &&
+      html`<div>
+        <strong>Recent addresses</strong>
+        <ul class="token-sources">
+          ${sources.map(
+            ({ address, client, lastSeen }) =>
+              html`<li>
+                <code>${address}</code> · <${Time} at=${lastSeen} compact />
+                ${client && html`<div class="muted">${client}</div>`}
+              </li>`
+          )}
+        </ul>
+      </div>`
     }
     ${
-      noted > 0
-        ? html`<${Badge}
-            tone="warn"
-            detail="The guard let these requests of the last 30 days through and only reported them. The audit log says why."
-            >${noted} would be held<//
-          >`
-        : null
+      noted > 0 &&
+      html`<div>
+        <${Badge} tone="warn">${noted} would be held<//>
+        <p>
+          The guard let these requests of the last 30 days through and only
+          reported them. The audit log says why.
+        </p>
+      </div>`
     }
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -84,7 +142,8 @@ const allow = async (token, { address, client, line, tried }) => {
     title: 'Allow this token?',
     body: html`<p class="muted small">
         This lets the token take sensitive actions from this address, including
-        the held request. Allow only if you or your software tried it.
+        the held request. Allow only if you or your software tried it, and
+        otherwise revoke the token.
       </p>
       <dl class="kv">
         <dt>Token</dt>
@@ -114,11 +173,11 @@ const allow = async (token, { address, client, line, tried }) => {
  * What the guard held of the listed tokens, each with the way to allow it.
  * Nothing runs later by itself.
  *
- * @param {{ list: SeenToken[], onAllowed: () => unknown }} props - The tokens,
+ * @param {{ list: SeenToken[], onAllowed?: () => unknown }} props - The tokens,
  * and what to do once one was allowed
  * @returns {Markup | null} The notice, nothing where nothing was held
  */
-export const HeldRequests = ({ list, onAllowed }) => {
+const HeldRequests = ({ list, onAllowed }) => {
   // The tokens of one signed-in client share what was held.
   const held = [
     ...new Map(
@@ -139,12 +198,13 @@ export const HeldRequests = ({ list, onAllowed }) => {
     <p>These were refused, and changed nothing.</p>
     <ul class="token-held">
       ${held.map(({ token, hold }) => {
-        const { address, tried, line, at } = hold;
+        const { address, client, tried, line, at } = hold;
 
         return html`<li>
           <span
-            ><strong>${token.label}</strong> from <code>${address}</code>,${' '}
-            <${Time} at=${at} />: ${tried || line}</span
+            ><strong>${token.label}</strong> from <code>${address}</code>,
+            <${Time} at=${at} />: ${tried || line}
+            ${client && html`<span class="muted"> · ${client}</span>`}</span
           >
           <${ActionButton}
             class="small"
@@ -154,7 +214,7 @@ export const HeldRequests = ({ list, onAllowed }) => {
               const allowed = await allow(token, hold);
 
               if (allowed) {
-                await onAllowed();
+                await onAllowed?.();
               }
             }}
             >Allow<//
@@ -164,6 +224,25 @@ export const HeldRequests = ({ list, onAllowed }) => {
     </ul>
   <//>`;
 };
+
+/**
+ * Keeps held requests reachable when their token is outside the visible rows.
+ *
+ * @param {{ list: SeenToken[], onAllowed: () => unknown }} props - Tokens
+ * outside the page and what to do once an address is allowed
+ * @returns {Markup | null} The entry point to those requests
+ */
+export const OtherHeldRequests = ({ list, onAllowed }) =>
+  list.some(token => token.used?.held?.length)
+    ? html`<div>
+        <${ActivityPopover}
+          summary=${html`<${Badge} tone="warn">Other held requests<//>`}
+          title="Other held requests"
+        >
+          <${HeldRequests} list=${list} onAllowed=${onAllowed} />
+        <//>
+      </div>`
+    : null;
 
 /** How many addresses the notice names: each caller may be another. */
 const NAMED = 5;

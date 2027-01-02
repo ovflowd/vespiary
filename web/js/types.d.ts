@@ -366,7 +366,7 @@ export interface ConfirmOptions {
   title: string;
   body?: Markup;
   bulk?: import('./components/bulk-confirmation.d.ts').BulkReview;
-  confirmLabel?: string;
+  confirmLabel?: Markup;
   danger?: boolean;
   /** The user must type this text to confirm (destructive actions). */
   typed?: string;

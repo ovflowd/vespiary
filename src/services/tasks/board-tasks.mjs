@@ -213,6 +213,43 @@ const conditionsOf = (board, { scope, personId, blind }, query) => {
 
 /**
  * @param {TaskDeps} deps - The store
+ * @param {BoardViewer} viewer - The reader
+ * @param {Board[]} boards - Boards visible to the reader
+ * @returns {Promise<number[]>} Open tasks needing attention on each board
+ */
+export const boardWarnings = async ({ store }, viewer, boards) => {
+  if (!boards.length || viewer.blind) {
+    return [];
+  }
+  // Shared boards can take the list past SQLite's compound SELECT limit.
+  const totals = [];
+  for (let start = 0; start < boards.length; start += 50) {
+    const batch = boards.slice(start, start + 50);
+    const queries = batch.map(board =>
+      whereClause([
+        ...conditionsOf(board, viewer, {}),
+        ["stage = 'open' AND state = 'needs-you'"],
+      ])
+    );
+    const counts = await store.all(
+      queries
+        .map(
+          ({ where }, index) =>
+            `SELECT ${index} AS position, COUNT(*) AS n FROM tasks ${where}`
+        )
+        .join(' UNION ALL '),
+      queries.flatMap(query => query.params)
+    );
+    const byIndex = new Map(
+      counts.map(row => [Number(row.position), Number(row.n)])
+    );
+    totals.push(...batch.map((_, index) => byIndex.get(index) ?? 0));
+  }
+  return totals;
+};
+
+/**
+ * @param {TaskDeps} deps - The store
  * @param {Place} place - The column of a row, in SQL
  * @param {SqlCondition[]} conditions - The tasks on the board
  * @returns {Promise<Map<number, number>>} How many each column has, and under

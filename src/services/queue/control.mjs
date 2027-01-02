@@ -112,7 +112,7 @@ export const cancel = async (deps, id, actor) => {
  *
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
- * @param {Actor} actor - Who held it
+ * @param {Actor & {agentHold?:boolean}} actor - Who held it
  * @returns {Promise<Job>} The parked job
  */
 export const park = async (deps, id, actor) => {
@@ -127,7 +127,15 @@ export const park = async (deps, id, actor) => {
       );
     }
 
-    const metadata = { ...fromJson(row.metadata, {}), parkReason: 'held' };
+    const previous = fromJson(row.metadata, {});
+    if (actor.agentHold && previous.retryingParked) {
+      throw conflict('Only a person may interrupt an automatic retry.');
+    }
+    const metadata = {
+      ...previous,
+      parkReason: 'held',
+      agentHold: actor.agentHold,
+    };
 
     await store.run(
       "UPDATE jobs SET state = 'parked', updated_at = ?, metadata = ? WHERE id = ? AND state = 'queued'",
@@ -153,7 +161,7 @@ export const park = async (deps, id, actor) => {
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
  * @param {Actor} actor - Who resumed it
- * @param {ReleaseOptions} [options] - Whether the caller may release a job
+ * @param {ReleaseOptions & {retryCause?: string}} [options] - Whether the caller may release a job
  * held for a runner approval
  * @returns {Promise<Job>} The queued job
  */
@@ -179,17 +187,33 @@ export const resume = async (deps, id, actor, options = {}) => {
       unfinishedWork(row, clock.now(), options.startFresh)
     );
     metadata.requeuedBy = requeuers(metadata, actor);
+    if (options.retryCause) {
+      const previous = fromJson(row.metadata, {});
+      metadata.retryingParked = true;
+      metadata.parkedRetries = [
+        ...(previous.parkedRetries ?? []),
+        options.retryCause,
+      ];
+      metadata.lostOn = previous.lostOn;
+      metadata.baseRequeues = previous.baseRequeues;
+    }
 
     await store.run(
-      `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, started_at = NULL, finished_at = NULL,
+      `UPDATE jobs SET state = 'queued', attempts = ?, available_at = NULL, error = NULL, started_at = NULL, finished_at = NULL,
          lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
        WHERE id = ? AND state = ?`,
-      [clock.now(), toJson(metadata), id, row.state]
+      [
+        options.retryCause ? Number(row.max_attempts) - 1 : 0,
+        clock.now(),
+        toJson(metadata),
+        id,
+        row.state,
+      ]
     );
     await tx.append('job.requeued', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,
-      reason: 'resume',
+      reason: options.retryCause ? 'parked-retry' : 'resume',
       by: actor.by,
     });
 

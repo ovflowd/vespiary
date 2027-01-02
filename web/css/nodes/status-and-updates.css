@@ -58,6 +58,16 @@
 
 /* Nodes */
 
+.tunnel-status-link[data-state='idle'] {
+  color: var(--muted);
+}
+.tunnel-status-link[data-state='listening'] {
+  color: var(--ok);
+}
+.tunnel-status-link[data-state='degraded'] {
+  color: var(--warn);
+}
+
 /* Card content with even spacing, paragraphs included. */
 .card-flow {
   display: grid;
@@ -448,4 +458,20 @@ td .error {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
+}
+
+.node-limits,
+.node-limits .form {
+  gap: 0.75rem;
+}
+.node-limits p {
+  margin: 0;
+}
+.node-limits .form-grid {
+  padding-block: 0.5rem 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.node-limits .actions {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
 }

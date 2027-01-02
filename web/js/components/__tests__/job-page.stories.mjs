@@ -847,6 +847,7 @@ const addOnBuiltBranch = address => ({
     });
     await expect(picker).toHaveValue(address);
     const button = canvas.getByRole('button', { name: 'Add to merge queue' });
+    await expect(button.querySelectorAll('svg path')).toHaveLength(2);
     const original = window.location.href;
     const originalRoute = location.value;
     try {
@@ -1396,3 +1397,14 @@ export const CopyWorktreeWithChat1100 = copyWorktreeWithChat(1100);
 
 /** @type {StoryObj<typeof JobHeader>} */
 export const CopyWorktreeWithChat1280 = copyWorktreeWithChat(1280);
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ParkedRetry = {
+  render: () =>
+    html`<${JobHeader}
+      job=${{ ...JOB, state: 'parked', retryPlan: { note: 'Vespiary tried again but the same problem kept this job parked (network failure).' } }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Vespiary tried again/)).toBeVisible();
+  },
+};

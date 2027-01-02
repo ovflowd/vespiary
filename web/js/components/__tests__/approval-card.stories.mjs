@@ -108,6 +108,8 @@ export const ReviewLoop = {
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }
+    const land = canvas.getByRole('button', { name: 'Accept findings' });
+    await expect(land.querySelectorAll('svg path')).toHaveLength(2);
   },
 };
 

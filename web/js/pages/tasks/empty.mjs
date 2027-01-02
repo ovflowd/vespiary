@@ -7,13 +7,6 @@ import { href, setQuery } from '../../lib/router.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { TaskFilters } from './use-tasks.mjs' */
 
-/** What the empty tabs say. */
-const NONE = /** @type {Record<string, string>} */ ({
-  'in-progress': 'Nothing is in progress',
-  'needs-attention': 'Nothing needs attention',
-  finished: 'No finished tasks',
-});
-
 /** Gives a job an issue, in lines that fit a phone. */
 const LINK_COMMAND = String.raw`vespiary queue add -p web \
   --issue '#12' 'Fix it'`;
@@ -57,11 +50,7 @@ const FirstTask = ({ noProjects }) => {
  * tab, the filters, the answer, and whether there is no project yet
  * @returns {Markup} The empty state
  */
-export const NoTasks = ({
-  filters: { state, project, q },
-  data,
-  noProjects,
-}) => {
+export const NoTasks = ({ filters: { project, q }, data, noProjects }) => {
   if (data.total > 0) {
     return html`<${Empty} title="The Git host shows none of these issues"
       ><p>The project's Git account cannot read them.</p><//
@@ -85,10 +74,6 @@ export const NoTasks = ({
         Reset filters
       </button>
     <//>`;
-  }
-
-  if (Object.values(data.counts).some(Boolean)) {
-    return html`<${Empty} title=${NONE[state]} />`;
   }
 
   return html`<${FirstTask} noProjects=${noProjects} />`;
