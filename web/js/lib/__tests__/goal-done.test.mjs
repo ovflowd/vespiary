@@ -34,7 +34,9 @@ mock.module('../../pages/tasks/start.mjs', {
 
 const { updateStage } = await import('../../pages/tasks/planned-actions.mjs');
 const done = () =>
-  updateStage({ id: 't1', goalId: 'g1', revision: 1 }, 'done', () => {}, false);
+  updateStage({ id: 't1', goalId: 'g1', revision: 1 }, 'done', () => {}, {
+    steer: false,
+  });
 
 it('asks before a done task starts the ones waiting for it', async () => {
   const changed = await done();

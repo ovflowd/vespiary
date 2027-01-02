@@ -1,6 +1,7 @@
 import { forbidden } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutText, truncate } from '#core/text.mjs';
+import { issueUrl } from '#src/githosts/adapters.mjs';
 
 import { forgeUpdate } from './forge-update.mjs';
 import { writersOf } from './forge-writers.mjs';
@@ -28,13 +29,14 @@ const plural = { issue: 'issues', pull: 'pulls', commit: 'commits', repo: '' };
  */
 export const urlFor = (repo, kind, key) => {
   const base = `https://${repo.domain}/${repo.webPath ?? repo.path}`;
+  if (kind === 'issue') {
+    return issueUrl(repo.host, base, key);
+  }
   if (kind === 'repo') {
     return base;
   }
   const pull = { github: 'pull', gitlab: 'merge_requests', gitea: 'pulls' };
-  const path = { issue: 'issues', pull: pull[repo.host], commit: 'commit' }[
-    kind
-  ];
+  const path = { pull: pull[repo.host], commit: 'commit' }[kind];
   return `${base}/${repo.host === 'gitlab' ? '-/' : ''}${path}/${key}`;
 };
 

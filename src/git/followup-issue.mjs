@@ -3,6 +3,7 @@ import { createKeyedLocks } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 import { followupText } from '#services/review/followups.mjs';
+import { issueUrl } from '#src/githosts/adapters.mjs';
 
 import { httpsToken } from './credentials.mjs';
 import { resolveProject } from './grant.mjs';
@@ -134,7 +135,7 @@ export async function deliverIssue(
   if (!Number.isSafeInteger(id) || id < 1) {
     throw conflict('Host did not return an issue number');
   }
-  return `${host.web}/${host.github ? '' : '-/'}issues/${id}`;
+  return issueUrl(host.github ? 'github' : 'gitlab', host.web, String(id));
 }
 
 /** A timed-out POST can still succeed. Reconcile before any explicit retry.

@@ -17,6 +17,7 @@ import {
 } from './hygiene.mjs';
 import { access, fetchHistory } from './land.mjs';
 import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
+import { digest } from './policy.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
 import { movedBranch, remoteHeads } from './remote-heads.mjs';
 import { retireFailed, tidy } from './retention.mjs';
@@ -96,6 +97,7 @@ export async function contains(options, target, entry) {
   const { source, tip, tree, here } = target;
   const { head, reviewedBase } = entry;
   delete entry.overlap;
+  delete entry.pathKeys;
   if (tip === head) {
     return true;
   }
@@ -119,6 +121,12 @@ export async function contains(options, target, entry) {
     return false;
   }
   const covered = await coverage(options, { base: reviewedBase, head, tip });
+  const { paths, files, contained } = covered ?? {
+    paths: [],
+    files: 0,
+    contained: 0,
+  };
+  entry.pathKeys = paths.map(path => digest(path).slice(0, 16));
   if (covered?.files === 0) {
     return false;
   }
@@ -135,9 +143,8 @@ export async function contains(options, target, entry) {
     }
     return false;
   });
-  const { files = 0, contained = 0 } = covered ?? {};
   if (!found && contained < files && contained * 2 > files) {
-    entry.overlap = covered;
+    entry.overlap = { files, contained };
   }
   return found;
 }
@@ -188,6 +195,7 @@ async function boundaries(ctx, p, lane, entries) {
     }
     if (entry.reviewedBase !== base) {
       delete entry.settled;
+      delete entry.pathKeys;
       delete entry.inspected;
     }
     entry.reviewedBase = base;

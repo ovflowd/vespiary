@@ -342,8 +342,10 @@ these units yet.
   and slot should run, Vespiary retries after 30 seconds, then doubles the wait up to 15 minutes.
   Each retry uses the installed slot unit. An empty start file deliberately fails the credential
   check before the listener starts, so systemd runs the cleanup hook. A failed start with
-  `start file refused: empty` in the slot log is expected during a retry. Only a fresh success
-  report from root releases the slot. Normal registration and capacity checks still apply.
+  `start file refused: empty` in the slot log is expected during a retry. A daemon restart can
+  resume a retry that left its empty start file behind. Only a successful report root publishes
+  after the retry was dispatched releases the slot. Normal registration and capacity checks
+  still apply.
 - **No metadata services.** The unit and the slot user's slice deny `169.254.0.0/16` (the AWS, GCP
   and Azure metadata service at 169.254.169.254), `168.63.129.16` (Azure's wire server), IPv6
   link-local and the [other clouds' addresses](security.md#cloud-metadata). Jobs cannot bind the
@@ -580,8 +582,8 @@ vespiary runners start github-<satellite name>
   satellite keeps the last start's id beside the start file, so one resent after its daemon
   restarted is answered as done too. A start that fails backs that slot off, and its registration
   is deleted. A cleanup retry uses `ci.start` with `cleanupOnly` and no credentials. Upgrade
-  satellites before the primary. Older satellites refuse this request and the slot stays out
-  of service until a retry succeeds.
+  satellites before the primary so they can identify which root report was present when the
+  retry was dispatched. The slot stays out of service until the primary can confirm a retry.
 - **Root's install on the satellite is the ceiling.** The satellite starts and stops only the
   GitHub slots its root wrote into `/etc/vespiary/runners.json` (`vespiary install runners`), and
   refuses a slot that still runs. The `runners` capability is a switch the primary sets, not a

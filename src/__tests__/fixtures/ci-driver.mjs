@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -65,7 +65,8 @@ const activeOf = (alive, end) => {
  * options - The install, a directory for control files, and the clock the
  * cleanup stamps its outcome with
  * @returns {UnitDriver & { calls: string[], failCleanup: Set<number>,
- * running: Map<number, ChildProcess>, exited(n: number): Promise<void>,
+ * missingCleanup: Set<number>, running: Map<number, ChildProcess>,
+ * exited(n: number): Promise<void>,
  * stopAll(): Promise<void> }} The driver
  */
 export const createCiDriver = ({ manifest, dir, now }) => {
@@ -80,6 +81,8 @@ export const createCiDriver = ({ manifest, dir, now }) => {
   const calls = [];
   /** @type {Set<number>} */
   const failCleanup = new Set();
+  /** @type {Set<number>} */
+  const missingCleanup = new Set();
 
   /**
    * What ExecStopPost=+slot-cleanup records.
@@ -88,14 +91,20 @@ export const createCiDriver = ({ manifest, dir, now }) => {
    * @returns {Promise<boolean>} Whether it failed
    */
   const cleanup = async n => {
+    if (missingCleanup.has(n)) {
+      return true;
+    }
+
     const failed = failCleanup.has(n);
     const path = layout.ciState(n);
 
     await mkdir(dirname(path), { recursive: true });
     await writeFile(
-      path,
+      `${path}.tmp`,
       `${failed ? 'failed' : 'ok'} ${Math.floor(now() / 1000)}${failed ? ' docker' : ''}\n`
     );
+
+    await rename(`${path}.tmp`, path);
 
     return failed;
   };
@@ -103,6 +112,7 @@ export const createCiDriver = ({ manifest, dir, now }) => {
   return {
     calls,
     failCleanup,
+    missingCleanup,
     running,
     async show(units) {
       /** @type {Map<string, UnitState>} */

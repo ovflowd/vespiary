@@ -561,3 +561,24 @@ export const StandingApproval = {
     }
   },
 };
+
+/** @type {StoryObj} */
+export const QueuedCheck = {
+  parameters: {
+    entries: [entry('j_9', 'checking', { title: 'Group the settings' })],
+    extra: {
+      front: {
+        id: 'j_9',
+        text: 'Required check “build” queued for 17 minutes · 8 workflow runs queued in this repository',
+      },
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByText(
+        /Group the settings.*queued for 17 minutes.*8 workflow runs/
+      )
+    ).toBeVisible();
+    await expectNoOverflow(canvasElement);
+  },
+};

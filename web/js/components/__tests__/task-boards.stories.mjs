@@ -28,7 +28,7 @@ const PROJECTS = [
   {
     id: 'p_api',
     name: 'api',
-    source: 'https://github.com/acme/api.git',
+    source: 'https://git.example/acme/api.git',
     sourceKind: 'git',
   },
 ];
@@ -104,9 +104,19 @@ const task = (title, columnId, fields = {}) => ({
 
 const underWay = { startable: false, jobId: 'j_1', workId: 'j_1' };
 
+const apiIssue = {
+  key: '58',
+  url: 'https://git.example/acme/api/issues/58',
+  path: 'acme/api',
+};
+
 const TASKS = [
   task('Add a dark mode to the settings page', 'bc_later'),
-  task('Write the migration guide', 'bc_later', { projectId: 'p_api' }),
+  task('Write the migration guide', 'bc_later', {
+    projectId: 'p_api',
+    issue: apiIssue,
+    issueLink: { ...apiIssue, project: 'api', label: 'Gitea', mark: 'gitea' },
+  }),
   task('Show the total of an order before it is paid', 'bc_doing', {
     ...underWay,
     state: 'running',
@@ -520,6 +530,24 @@ export const NoBoard = {
       canvas.findByRole('button', { name: 'New board' })
     ).resolves.toBeVisible();
     await expect(canvas.getAllByRole('tab')).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const LinkedIssue = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: 'Open issue #58 of api on Gitea (new tab)',
+    });
+    await expect(link).toHaveAttribute('href', apiIssue.url);
+    await expect(link.querySelector('svg.brand-icon')).toBeVisible();
+    await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      innerWidth <= 768 ? 32 : 24
+    );
+    await expect(
+      canvas.getAllByRole('link', { name: /Open issue/ })
+    ).toHaveLength(1);
   },
 };
 
@@ -1716,5 +1744,108 @@ export const LongColumn = {
       within(column).findByText('Task number 1')
     ).resolves.toBeVisible();
     await expect(route.value.query.has('view')).toBe(false);
+  },
+};
+
+const tableBoards = [{ ...WITH_SOMEDAY[0], layout: 'table' }];
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const DragRows = {
+  beforeEach: moving({ boards: tableBoards }),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await expect(
+      canvas.getAllByRole('button', { name: /^Move / })
+    ).toHaveLength(3);
+    await expect(drag(grip, canvas.getByText('Blocked'))).toBe(false);
+    await expect(drag(grip, canvas.getByText(TASKS[1].title))).toBe(false);
+    await expect(drag(grip, canvas.getByText(TO_MOVE[1].title))).toBe(true);
+    await waitFor(() =>
+      expect(told()).toEqual([
+        ['POST', `${DARK_PATH}/move`, { after: TO_MOVE[1].id }],
+      ])
+    );
+    await waitFor(() => expect(grip).toHaveFocus());
+    await userEvent.keyboard('{ArrowUp}');
+    await waitFor(() =>
+      expect(told().at(-1)).toEqual([
+        'POST',
+        `${DARK_PATH}/move`,
+        { before: TO_MOVE[1].id },
+      ])
+    );
+    await waitFor(() =>
+      expect(canvas.getAllByRole('row')[1]).toHaveTextContent(DARK)
+    );
+    await waitFor(() => expect(grip).toHaveFocus());
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const PlaceRow = {
+  beforeEach: moving({ boards: tableBoards }),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await expect(drag(grip, canvas.getByText('Someday'))).toBe(true);
+    const group = canvas.getByText('Someday').parentElement;
+    await waitFor(() => expect(group).toHaveTextContent(DARK));
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const AllTasksStart = {
+  beforeEach: open('', { listPlanned: true, tasks: [TASKS[0]] }),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    grip.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Start this task?',
+    });
+    await expect(told()).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(told()).toEqual([]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const RowToDone = {
+  tags: ['touch'],
+  beforeEach: moving({
+    boards: tableBoards,
+    tasks: [
+      task(DARK, 'bc_later', { personId: 'person_other', startable: false }),
+      ...TASKS.slice(2),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const grip = await handle(canvas);
+    await expect(drag(grip, canvas.getByText('Doing'))).toBe(false);
+    await expect(drag(grip, canvas.getByText('Shipped'))).toBe(true);
+    const dialog = await canvas.findByRole('dialog', { name: 'Mark as done?' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(told()).toEqual([]);
+    await userEvent.click(grip);
+    await expect(
+      canvas.queryByRole('button', { name: 'Move to Doing' })
+    ).toBeNull();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Move to Shipped' })
+    );
+    const confirm = await canvas.findByRole('dialog', {
+      name: 'Mark as done?',
+    });
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Mark as done' })
+    );
+    await waitFor(() =>
+      expect(told()).toEqual([
+        ['PATCH', DARK_PATH, { revision: 1, stage: 'done' }],
+      ])
+    );
   },
 };

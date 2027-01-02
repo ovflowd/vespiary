@@ -129,6 +129,13 @@ const PLAN = {
       id: 'tk_form',
       title: 'Sign-up form',
       body: 'Name and email.',
+      issueLink: {
+        key: '7',
+        project: 'web',
+        label: 'GitHub',
+        mark: 'github',
+        url: 'https://github.com/acme/web/issues/7',
+      },
       issue: { key: '7', url: 'https://github.com/acme/web/issues/7' },
       after: [],
       note: null,
@@ -368,7 +375,9 @@ export const StartGoal = {
     await expect(dialog).toHaveTextContent('Sign-up form');
     await expect(dialog).toHaveTextContent('After Sign-up form');
     await expect(
-      within(dialog).getByRole('link', { name: 'Issue #7' })
+      within(dialog).getByRole('link', {
+        name: 'Open issue #7 of web on GitHub (new tab)',
+      })
     ).toBeVisible();
     await expect(dialog).toHaveTextContent('comment on its linked issue');
     await expect(dialog).toHaveTextContent('you vouch for this text');

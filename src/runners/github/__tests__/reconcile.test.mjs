@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import {
   chmod,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
+  readlink,
   rename,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -550,7 +554,8 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(fault.state, 'out-of-service');
     assert.equal(fault.cleanupRetryAt, t.clock.now() + 30 * SECOND_MS);
 
-    driver.failCleanup.add(1);
+    driver.missingCleanup.add(1);
+    await writeFile(record, `ok ${Math.floor(t.clock.now() / 1000)}\n`);
     await tick(current, 29 * SECOND_MS);
     assert.equal(envFiles.length, 1);
     const resumed = createReconciler(ctx, deps);
@@ -558,7 +563,6 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(envFiles[1], '');
     const retry = await slot(pool.id);
     assert.equal(retry.cleanupRetryAt, t.clock.now() + 60 * SECOND_MS);
-    await writeFile(record, 'ok 1\n');
     await tick(resumed, 59 * SECOND_MS);
     assert.equal(envFiles.length, 2);
     assert.equal(fake.jitBodies.length, 1);
@@ -567,7 +571,7 @@ describe('GitHub Actions runner pools', () => {
     await tick(resumed, SECOND_MS);
     assert.equal(envFiles.length, 2);
     workers.delete(1);
-    driver.failCleanup.delete(1);
+    driver.missingCleanup.delete(1);
     await tick(resumed, 120 * SECOND_MS);
     assert.equal(envFiles[2], '');
     assert.equal(fake.jitBodies.length, 1);
@@ -578,19 +582,69 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(restored.cleanupRetryAt, null);
   });
 
-  it('preserves pending starts and leaves stopped slots alone when repairing older faults', async () => {
+  for (const entry of [
+    'empty 0600 file',
+    'pending credential',
+    'wrong mode',
+    'hard link',
+    'symbolic link',
+  ]) {
+    it(`retries an interrupted cleanup dispatch with ${entry} at the start path`, async () => {
+      const pool = await addRunning();
+      await tick();
+      const name = await online(pool.id);
+      driver.failCleanup.add(1);
+      await tell(name, { exit: 0 });
+      await driver.exited(1);
+      await tick();
+
+      const file = runnerLayout(manifest).ciEnv(1);
+      const target = join(dir, 'link-target');
+      const body = entry === 'pending credential' ? 'pending' : '';
+
+      if (entry === 'symbolic link' || entry === 'hard link') {
+        await writeFile(target, '', { mode: 0o600 });
+        const makeLink = entry === 'symbolic link' ? symlink : link;
+
+        await makeLink(target, file);
+      } else {
+        await writeFile(file, body, {
+          mode: entry === 'wrong mode' ? 0o400 : 0o600,
+        });
+      }
+      const original = await lstat(file);
+      const resumed = createReconciler(ctx, deps);
+
+      await tick(resumed);
+      driver.failCleanup.delete(1);
+      await tick(resumed, 60 * SECOND_MS);
+
+      if (entry === 'empty 0600 file') {
+        assert.deepEqual(envFiles.slice(1), ['', '']);
+        await assertAccessible(file, false);
+        await tick(resumed);
+        assert.equal(fake.jitBodies.length, 2);
+      } else {
+        assert.equal(envFiles.length, 1);
+        const preserved = await lstat(file);
+        assert.equal(preserved.ino, original.ino);
+        if (entry === 'symbolic link') {
+          const destination = await readlink(file);
+          assert.equal(destination, target);
+        }
+        const remaining = await readFile(file, 'utf8');
+        assert.equal(remaining, body);
+        assert.equal(fake.jitBodies.length, 1);
+      }
+    });
+  }
+
+  it('leaves stopped slots alone when repairing older faults', async () => {
     const pool = await addRunning();
     await t.services.runners.recordSlotStatus(pool.id, 1, {
       state: 'out-of-service',
       outOfService: 'cleanup failed (docker)',
     });
-    const file = runnerLayout(manifest).ciEnv(1);
-    await writeFile(file, 'pending');
-    await tick();
-    const pending = await readFile(file, 'utf8');
-    assert.equal(pending, 'pending');
-    assert.equal(envFiles.length, 0);
-    await rm(file);
     await t.services.runners.setDesired(pool.id, {
       slot: 1,
       desired: 'stopped',

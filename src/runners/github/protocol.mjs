@@ -30,10 +30,16 @@ const unit = z.strictObject({
   exitStatus: z.number().int().nullable().optional(),
 });
 
+// Strict older peers accept arbitrary call IDs but reject extra result
+// fields. Only send receipt identities when the caller uses this prefix.
+export const CI_RECEIPT_CALL_PREFIX = 'receipt:';
+
+const receipt = z.string().regex(/^\d{1,20}$/);
 const cleanup = z.strictObject({
   ok: z.boolean(),
   at: z.number().int().min(0),
   detail: z.string().max(200),
+  receipt: receipt.optional(),
 });
 
 // A JIT config is base64, a few KiB; root accepts a start file of 64 KiB.
@@ -124,7 +130,10 @@ export const CI_OP_RESULTS = Object.freeze({
       )
       .max(MAX_SLOTS),
   }),
-  'ci.start': z.strictObject({ started: z.literal(true) }),
+  'ci.start': z.strictObject({
+    started: z.literal(true),
+    cleanupBefore: receipt.nullable().optional(),
+  }),
   'ci.stop': z.strictObject({ stopped: z.literal(true) }),
   'ci.release': z.strictObject({
     // The version in the node's cache, and whether it still fetches one.

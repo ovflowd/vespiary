@@ -146,7 +146,7 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
     ) {
       break;
     }
-    const next = candidateFor(lane, fits);
+    const next = candidateFor(lane, fits, units);
     if (!next) {
       const until = batch.opened + policy.batchWaitSeconds * 1000;
       if (now < until) {

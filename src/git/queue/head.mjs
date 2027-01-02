@@ -1,0 +1,231 @@
+import { z } from 'zod';
+
+import { MINUTE_MS } from '#core/constants.mjs';
+import { onOneLine } from '#core/text.mjs';
+
+import { connect } from '../ci/client.mjs';
+import { hostDeps } from '../host-deps.mjs';
+import { previewHead } from './check-reports.mjs';
+import { isAside, needsReconciliation } from './edit-entry.mjs';
+import { activeWork } from './entry-work.mjs';
+import { failureText } from './summary.mjs';
+
+/** @import { Entry, Lane } from './types.d.ts' */
+/** @import { Work } from './entry-work.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+
+/** @import { Policy } from './retry.mjs' */
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{lane:Lane,entry:Entry,old:Lane}} work - This turn and the previous one
+ * @param {Policy} policy - Queue requirements */
+export async function prioritizeHead(ctx, p, { lane, entry, old }, policy) {
+  if (
+    !entry.batch &&
+    entry.state === 'checking' &&
+    !lane.waitingCheck &&
+    policy.preparationConcurrency > 1 &&
+    lane.entries.some(e => e.state === 'waiting') &&
+    entry.checkedHead !== entry.candidate
+  ) {
+    const previous = old.waitingCheck;
+    if (
+      previous?.entry === entry.id &&
+      previous.candidate === entry.candidate &&
+      previous.sampled !== undefined &&
+      ctx.clock.now() - previous.sampled < MINUTE_MS
+    ) {
+      lane.waitingCheck = { ...previous };
+    } else if (
+      previous ||
+      old.entries.find(e => e.id === entry.id)?.candidate !== entry.candidate
+    ) {
+      await previewHead(ctx, p, { lane, entry }, policy);
+    }
+  }
+  await updateBacklog(ctx, p, lane, { previous: old.waitingCheck });
+}
+
+/** How long a queued required check of the first entry holds back the rest. */
+const HEAD_HOLD_MS = 30 * MINUTE_MS;
+
+const count = z.object({ total_count: z.int().nonnegative() });
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader
+ * @returns {Lane['waitingCheck']} Observation for the exact prefix under test */
+function observed(lane, entry) {
+  const { waitingCheck: check } = lane;
+  if (
+    !check ||
+    check.entry !== entry.id ||
+    !['checking', 'approved', 'needs decision'].includes(entry.state)
+  ) {
+    return;
+  }
+  const { batch } = entry;
+  const last = batch?.ids[(batch.probe ?? batch.ids.length) - 1];
+  const tip = last ? lane.entries.find(e => e.id === last) : entry;
+  return tip?.candidate === check.candidate ? check : undefined;
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - First entry
+ * @param {number} [now] - The time, where a long wait no longer counts: a check
+ * that gets no runner must not hold the entries behind for GitHub's day
+ * @returns {boolean} Whether a required check is queued */
+export const queuedHead = (lane, entry, now) => {
+  const check = observed(lane, entry);
+
+  return (
+    check?.state === 'queued' &&
+    (now === undefined || now - check.since < HEAD_HOLD_MS)
+  );
+};
+
+/** @param {Lane['waitingCheck']} previous - Last observation
+ * @param {NonNullable<Lane['waitingCheck']>} check - Current report
+ * @returns {boolean} Whether the same run has stayed queued */
+function sameRun(previous, check) {
+  return (
+    previous?.entry === check.entry &&
+    previous.candidate === check.candidate &&
+    previous.id === check.id &&
+    previous.name === check.name &&
+    previous.state === check.state
+  );
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Repository
+ * @param {Lane} lane - Just polled
+ * @param {{previous?:Lane['waitingCheck'],host?:ReturnType<typeof hostDeps>}} options - Last observation and GitHub transport */
+export async function updateBacklog(ctx, project, lane, { previous, host }) {
+  const check = lane.waitingCheck;
+  if (!check || check.state !== 'queued') {
+    return;
+  }
+  const entry = lane.entries.find(e => e.id === check.entry);
+  if (!entry || !queuedHead(lane, entry) || isAside(entry) || lane.paused) {
+    return;
+  }
+  const now = ctx.clock.now();
+  if (previous && sameRun(previous, check)) {
+    check.since = previous.since;
+    if (previous.sampled !== undefined && now - previous.sampled < MINUTE_MS) {
+      check.sampled = previous.sampled;
+      check.backlog = previous.backlog;
+      return;
+    }
+  }
+  check.sampled = now;
+  try {
+    const client = await connect(
+      { ...ctx, host: host ?? hostDeps(ctx) },
+      project
+    );
+    const runs = await client.get(
+      '/actions/runs?status=queued&per_page=1',
+      count
+    );
+    check.backlog = runs.total_count;
+  } catch {
+    // Actions access is independent of permission to read required checks.
+    delete check.backlog;
+  }
+}
+
+/** @param {NonNullable<Lane['waitingCheck']>} check - Current report
+ * @param {number} now - Server time
+ * @returns {string} Observed wait, without implying a position in a runner pool */
+function checkText(check, now) {
+  const label = `Required check “${check.name}”`;
+  if (check.state !== 'queued') {
+    return `${label} is ${check.state}`;
+  }
+  const minutes = Math.max(0, Math.floor((now - check.since) / MINUTE_MS));
+  const duration = minutes
+    ? `${minutes} minute${minutes === 1 ? '' : 's'}`
+    : 'less than a minute';
+  const n = check.backlog;
+  const backlog =
+    n === undefined
+      ? 'repository backlog unknown'
+      : `${n} workflow run${n === 1 ? '' : 's'} queued in this repository`;
+  return `${label} queued for ${duration} · ${backlog}`;
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} e - Next work
+ * @param {Work|undefined} work - Local worker
+ * @param {number} now - Server time
+ * @returns {string} What holds the front of the queue */
+function describe(lane, e, work, now) {
+  if (needsReconciliation(e)) {
+    return 'Waiting for a person to verify the landing';
+  }
+  if ((e.retryAt ?? 0) > now) {
+    return e.reason ?? 'Waiting to retry';
+  }
+  if (e.checksWait?.missingAt !== undefined) {
+    return (
+      e.checksWait.missingReason ??
+      e.reason ??
+      'Waiting for a required check to report'
+    );
+  }
+  if (work && activeWork(work)) {
+    return work.kind === 'checks'
+      ? `Local ${work.text.toLowerCase()}`
+      : work.text;
+  }
+  const check = observed(lane, e);
+  if (check) {
+    return checkText(check, now);
+  }
+  return stage(e);
+}
+
+/** @param {Entry} e - Next work
+ * @returns {string} Progress when no worker or check is running */
+function stage(e) {
+  if (e.ready || e.state === 'landing') {
+    return 'Landing';
+  }
+  if (e.state === 'needs decision') {
+    return 'Waiting for a person to approve the landing';
+  }
+  if (e.batch && !e.batch.sealed) {
+    return 'Preparing a batch';
+  }
+  if (e.reason) {
+    return e.reason;
+  }
+  if (e.state === 'checking') {
+    return 'Waiting for check results';
+  }
+  return e.state === 'waiting' ? 'Next to start' : 'Preparing the candidate';
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry|undefined} next - Next eligible leader
+ * @param {Map<string,{work?:Work}>} efforts - Local worker reports
+ * @param {number} now - Server time
+ * @returns {{id:string,text:string}|undefined} The entry holding the lane */
+export function headStatus(lane, next, efforts, now) {
+  const entry =
+    lane.entries.find(needsReconciliation) ??
+    next ??
+    lane.entries.find(isAside);
+  if (!entry || (lane.paused && !needsReconciliation(entry))) {
+    return;
+  }
+  return {
+    id: entry.id,
+    text: onOneLine(
+      failureText(describe(lane, entry, efforts.get(entry.id)?.work, now))
+    ),
+  };
+}

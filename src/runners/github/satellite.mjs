@@ -6,6 +6,7 @@ import { scrubText } from '#core/scrub.mjs';
 
 import { INACTIVE_UNIT } from '../constants.mjs';
 import { CI_START_TIMEOUT_MS } from './constants.mjs';
+import { CI_RECEIPT_CALL_PREFIX } from './protocol.mjs';
 import { runnerDownload } from './registrar.mjs';
 
 /** @import { NodeInfo } from '#services/types.d.ts' */
@@ -59,7 +60,7 @@ const UNREACHABLE_STATE = {
 const remoteCiHost = async (tunnel, node, slots) => {
   const since = tunnel.info?.(node.id).since ?? null;
   const seen = await tunnel.call(node.id, 'ci.observe', {
-    passId: randomUUID(),
+    passId: `${CI_RECEIPT_CALL_PREFIX}${randomUUID()}`,
     slots,
   });
 
@@ -159,15 +160,19 @@ const remoteCiHost = async (tunnel, node, slots) => {
      *
      * @param {number} n - The slot
      * @param {CiStart} start - Its start
-     * @returns {Promise<void>}
+     * @returns {Promise<string | null | undefined>} The prior receipt for
+     * a cleanup retry when the satellite supports it
      */
     async start(n, start) {
-      await tunnel.call(
+      const prefix = start.cleanupOnly ? CI_RECEIPT_CALL_PREFIX : '';
+      const answer = await tunnel.call(
         node.id,
         'ci.start',
-        { slot: n, startId: randomUUID(), ...start },
+        { slot: n, startId: `${prefix}${randomUUID()}`, ...start },
         { timeoutMs: CI_START_TIMEOUT_MS }
       );
+
+      return answer.cleanupBefore;
     },
     /**
      * Stops a slot's unit on the node.

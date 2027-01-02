@@ -307,6 +307,16 @@ for (const driver of DRIVERS) {
       );
 
       assert.equal(task.issue?.key, '12');
+      const detail = await tasks.view(task.id);
+      const board = await tasks.list({ scope: null, view: 'board' });
+      assert.deepEqual(detail.issueLink, {
+        key: '12',
+        url: 'https://github.com/acme/demo/issues/12',
+        label: 'GitHub',
+        mark: 'github',
+        project: 'demo',
+      });
+      assert.deepEqual(board.tasks[0].issueLink, detail.issueLink);
       await assert.rejects(
         tasks.add({ project: demo.id, title: 'two', issue: '#12' }, cli),
         { code: 'E_CONFLICT' }
@@ -326,6 +336,8 @@ for (const driver of DRIVERS) {
         cli
       );
       assert.equal(unlinked.issue, null);
+      const after = await tasks.view(task.id);
+      assert.equal(after.issueLink, null);
     });
 
     it('stops at the most open tasks a project can have', async () => {

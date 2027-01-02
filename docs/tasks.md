@@ -194,7 +194,8 @@ serve the dashboard and keep the store run this version.
 ## Table and board
 
 **All tasks** opens as a table grouped by **To do**, **In progress**, **Needs you** and
-**Done**. Expand **Done** to see completed tasks. **Left out** works the same way and appears
+**Done**. Each row shows its status. **In progress** groups queued, running, in review and landing
+tasks. Expand **Done** to see the tasks counted there. **Left out** works the same way and appears
 only when it has tasks. To write several tasks at once, choose **Add many** in the **Add task**
 menu, pick a project and enter one title per line.
 
@@ -202,7 +203,7 @@ A task whose work just landed stays under **In progress**, marked **Done**, and 
 within a minute. On a narrow screen, swipe sideways to see more board columns.
 
 **Sort** orders by project order, last change or title. In project order, a task's menu moves it to
-the top, and in the table also up or down. On a board you can also [move cards](#moving-cards).
+the top, and in the table also up or down. You can also [move rows and cards](#moving-cards) with their handles.
 
 ```sh
 vespiary tasks planned --state needs-you --sort updated
@@ -241,9 +242,9 @@ column. Done and left-out tasks show only in a column that holds them, and a col
 stays folded. A new board has the columns of the list of all tasks. A column shows 25 cards, more on
 demand, and **Next** and **Previous** for groups over 100.
 
-The order is the project's, grouped by project, on every board. In the table, a board that leaves
-tasks of a project out offers only **Move to top**, as a step up or down could pass a task it does
-not show.
+The order is the project's, grouped by project, on every board. When a table leaves tasks of a
+project out, the task menu offers only **Move to top** for ordering. The handle still moves a row
+beside another visible task in its group, which can take it past hidden tasks.
 
 **Private and shared.** A board is yours alone unless you share it. A shared board names its
 projects, and only who can read every one of them sees it, its name included. Sharing or changing it
@@ -256,26 +257,24 @@ word filter is not applied for it.
 
 ## Moving cards
 
-On a board, with or without a name, only a task that nobody started moves by hand. Work moves the
-others, so a card at work, or one that needs you, has no handle. A card's handle moves it in three
-ways:
+In **All tasks** and on saved boards, only tasks nobody has started have a move handle.
+You can move a table row just like a card. Each table group corresponds to a board column.
 
-- **Drag** it to another column, or onto a card of the same project to take its place.
-- **Arrow keys** on the handle: up and down change the order, left and right go to the next column
-  that takes the card.
-- **Move to**: press or tap the handle and choose from the list. This is the way on a phone.
+- Drag the handle onto a group heading, even when folded, or onto another unstarted task of the
+  same project in that group to reorder them.
+- Focus the handle and press **Up** or **Down** to reorder. **Left** and **Right** move to the
+  previous or next group that accepts the task.
+- On a phone, tap the handle to open **Move to**. You can also press **Enter** on the handle
+  and choose any available move.
 
-| Where to                     | What happens                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| A column that holds no state | The card stays there. Nothing else changes                                      |
-| A column that holds done     | It is marked done immediately. Choose **Undo** if you can reopen tasks          |
-| A column of work under way   | You are asked **Start this task?**, and it [starts](#starting-a-task) like that |
-| Another card of its project  | It takes that card's place in the project's order                               |
+A group that holds no status keeps the task where you put it. Moving to a group that holds queued
+or running asks **Start this task?** and [starts the job](#starting-a-task) if you agree. Vespiary
+never starts a task assigned to a person. Groups holding only in review, landing, needs you or
+left out accept no moves.
 
-A column of work under way holds queued or running. A column that holds only in review, landing,
-needs you or left out takes no card. Starting work still asks first. A move is
-offered only with the [permission](#who-may-do-what) for it, and the order changes only while
-**Sort** is on project order.
+Moving a row to **Done** asks **Mark as done?**. Moving a board card there marks it done immediately
+unless other tasks could start. Choose **Undo** if you can reopen tasks. Each move requires the
+usual [permission](#who-may-do-what). Reordering requires **Project order** under **Sort**.
 
 A card put in a column of a board of your own stays there for as long as no column holds its state,
 and returns there when its task goes back to **To do**. Other boards are not affected. Moving a card

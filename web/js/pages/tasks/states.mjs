@@ -29,8 +29,7 @@ export const BOARD = [
   {
     id: 'active',
     label: 'In progress',
-    // `done` until the task is settled, which moves it to the last column.
-    states: [...WORK_STATES, 'done'],
+    states: WORK_STATES,
   },
   { id: 'needs-you', label: 'Needs you', states: ['needs-you'] },
 ];

@@ -1,7 +1,7 @@
-import { writeFile } from 'node:fs/promises';
+import { lstat, writeFile } from 'node:fs/promises';
 
 import { conflict, invalid } from '#core/errors.mjs';
-import { readTextFile } from '#core/fs.mjs';
+import { isNotFound, openNoFollow } from '#core/file-entry.mjs';
 
 import { ALIVE_UNIT_STATES, INACTIVE_UNIT } from '../constants.mjs';
 import { ciUnit, runnerLayout } from '../manifest.mjs';
@@ -9,6 +9,7 @@ import { renderCiEnv } from './environment.mjs';
 import { takeEvents } from './jobs.mjs';
 import { githubInstall } from './slot-scripts.mjs';
 
+/** @import { BigIntStats } from 'node:fs' */
 /** @import { Logger } from 'pino' */
 /**
  * @import {
@@ -29,6 +30,43 @@ import { githubInstall } from './slot-scripts.mjs';
  */
 
 /**
+ * Fingerprints a publication of root's receipt. Root renames a new file
+ * over the old one, so even identical reports have different identities.
+ *
+ * @param {BigIntStats} info - The receipt's metadata
+ * @returns {string} The identity, compared only for equality
+ */
+const receiptId = info => String(info.ino);
+
+/**
+ * Creates the empty cleanup start, or resumes one left before dispatch.
+ *
+ * @param {string} file - The slot's start file
+ * @returns {Promise<void>}
+ */
+const stageCleanup = async file => {
+  try {
+    await writeFile(file, '', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') {
+      throw error;
+    }
+
+    const info = await lstat(file);
+
+    if (
+      !info.isFile() ||
+      info.uid !== process.getuid?.() ||
+      (info.mode & 0o7777) !== 0o600 ||
+      info.nlink !== 1 ||
+      info.size !== 0
+    ) {
+      throw error;
+    }
+  }
+};
+
+/**
  * Reads what the last cleanup of a slot recorded.
  *
  * @param {string} path - The state file root writes
@@ -36,18 +74,36 @@ import { githubInstall } from './slot-scripts.mjs';
  * recorded
  */
 const readCleanup = async path => {
-  const text = await readTextFile(path, { maxBytes: 512 }).catch(() => null);
-  const match = /^(ok|failed) (\d+) ?([\w -]*)$/.exec(text?.trim() ?? '');
+  try {
+    const opened = await openNoFollow(path, 'file');
 
-  if (!match || !Number.isSafeInteger(Number(match[2]) * 1000)) {
+    if (!opened) {
+      return null;
+    }
+
+    await using handle = opened.handle;
+    const buffer = Buffer.alloc(Math.min(opened.size, 512));
+
+    await handle.read(buffer, 0, buffer.length, 0);
+    const match = /^(ok|failed) (\d+) ?([\w -]*)$/.exec(
+      buffer.toString('utf8').trim()
+    );
+
+    if (!match || !Number.isSafeInteger(Number(match[2]) * 1000)) {
+      return null;
+    }
+
+    const info = await handle.stat({ bigint: true });
+
+    return {
+      receipt: receiptId(info),
+      ok: match[1] === 'ok',
+      at: Number(match[2]) * 1000,
+      detail: (match[3] ?? '').trim(),
+    };
+  } catch {
     return null;
   }
-
-  return {
-    ok: match[1] === 'ok',
-    at: Number(match[2]) * 1000,
-    detail: (match[3] ?? '').trim(),
-  };
 };
 
 /**
@@ -108,9 +164,10 @@ export const requireCiSlot = (manifest, n) => {
  * log: Logger, marker?: { path: string, id: string } }} target - The
  * install, the slot, its start, the log, and where to note the id of a
  * satellite's start once the unit started
- * @returns {Promise<void>}
+ * @returns {Promise<string | null | undefined>} The receipt at dispatch
+ * for a cleanup retry, null if absent, or undefined for a runner start
  */
-export const startCiSlot = async (deps, target) => {
+const dispatch = async (deps, target) => {
   const { manifest, n, start } = target;
 
   requireCiSlot(manifest, n);
@@ -125,6 +182,7 @@ export const startCiSlot = async (deps, target) => {
 
   const file = runnerLayout(manifest).ciEnv(n);
   const env = start.cleanupOnly ? null : renderCiEnv(start);
+  let before;
 
   if (env === null) {
     const worker = await deps.host.workerAlive(n);
@@ -141,7 +199,17 @@ export const startCiSlot = async (deps, target) => {
     // slot-credential refuses an empty file in ExecStartPre. systemd then
     // runs only ExecStopPost, under the same unit lock as a normal start.
     // Never replace a pending start or follow a link at its path.
-    await writeFile(file, '', { flag: 'wx', mode: 0o600 });
+    const info = await lstat(runnerLayout(manifest).ciState(n), {
+      bigint: true,
+    }).catch(error => {
+      if (isNotFound(error)) {
+        return null;
+      }
+
+      throw error;
+    });
+    before = info ? receiptId(info) : null;
+    await stageCleanup(file);
   }
 
   const marker = target.marker;
@@ -167,6 +235,33 @@ export const startCiSlot = async (deps, target) => {
     // Once it runs: a start lost between the two is refused when resent,
     // and the primary deletes its registration, as for any failed start.
     await deps.files.write(marker.path, `${marker.id}\n`, 0o600);
+  }
+
+  return before;
+};
+
+const starting = new Set();
+
+/**
+ * Serializes local dispatch so only a later call can resume a staged file.
+ *
+ * @type {typeof dispatch}
+ */
+export const startCiSlot = async (deps, target) => {
+  const file = runnerLayout(target.manifest).ciEnv(target.n);
+
+  if (starting.has(file)) {
+    throw conflict(`GitHub Actions slot ${target.n} has a start in progress`);
+  }
+
+  starting.add(file);
+
+  try {
+    const before = await dispatch(deps, target);
+
+    return before;
+  } finally {
+    starting.delete(file);
   }
 };
 
@@ -251,7 +346,8 @@ export const localCiHost = (deps, manifest, log) => {
      *
      * @param {number} n - The slot
      * @param {CiStart} start - Its start
-     * @returns {Promise<void>}
+     * @returns {Promise<string | null | undefined>} The prior receipt for
+     * a cleanup retry
      */
     start: (n, start) => startCiSlot(deps, { manifest, n, start, log }),
     /**

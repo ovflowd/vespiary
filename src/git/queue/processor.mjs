@@ -24,6 +24,7 @@ import { sweep } from './equivalence.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { awaitsNode, needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
+import { prioritizeHead } from './head.mjs';
 import { retire } from './hygiene.mjs';
 import { confirmLanding, current } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
@@ -248,6 +249,7 @@ async function processLane(ctx, p, { base, id, heads }) {
     old = structuredClone(lane);
   }
   try {
+    delete lane.waitingCheck;
     assertReady(entry);
     await advance(ctx, p, { lane, entry, cleanup, waiting });
   } catch (error) {
@@ -261,6 +263,7 @@ async function processLane(ctx, p, { base, id, heads }) {
     park({ lane, entry }, policy, error, ctx.clock.now());
   }
   restack(lane);
+  await prioritizeHead(ctx, p, { lane, entry, old }, policy);
   // A batch prepares its own followers.
   if (nextEntry(lane, waiting) === entry && !entry.batch) {
     await prepareFollowers(

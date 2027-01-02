@@ -75,6 +75,7 @@ describe('GitHub Actions pools on a satellite', () => {
   /** @type {string[]} */
   let installs;
   let online = true;
+  let cleanupClockOffset = 0;
   /** @type {string | null} */
   let fetchFails = null;
   /** The satellite's last runner fetch, which runs in the background. */
@@ -153,6 +154,7 @@ describe('GitHub Actions pools on a satellite', () => {
     await mkdir(control);
     await mkdir(join(dir, 'home', 'runners', 'github'), { recursive: true });
     online = true;
+    cleanupClockOffset = 0;
     fetchFails = null;
     hooks = {};
     connectedAt = 1;
@@ -235,7 +237,11 @@ describe('GitHub Actions pools on a satellite', () => {
   };
   /** Only the satellite owns a local installation. */
   const attachSatellite = () => {
-    driver = createCiDriver({ manifest, dir: control, now: t.clock.now });
+    driver = createCiDriver({
+      manifest,
+      dir: control,
+      now: () => t.clock.now() + cleanupClockOffset,
+    });
 
     captureEnvironment(driver, manifest, envFiles, mode =>
       assert.equal(mode, '600')
@@ -456,6 +462,51 @@ describe('GitHub Actions pools on a satellite', () => {
     await tick();
     assert.equal(fake.jitBodies.length, 2);
   });
+
+  for (const offset of [-60_000, 60_000]) {
+    it(`accepts a cleanup retry receipt after the satellite clock offset changes from 3600000 to ${offset} ms`, async () => {
+      const pool = await addRunning();
+      const name = await started(pool.id);
+      const record = runnerLayout(manifest).ciState(1);
+      cleanupClockOffset = 3_600_000;
+      driver.failCleanup.add(1);
+      await tell(name, { exit: 0 });
+      await driver.exited(1);
+      const failedReport = await readFile(record, 'utf8');
+      const failedAt = Number(failedReport.split(' ')[1]);
+      await tick();
+      const fault = await slot(pool.id);
+      assert.equal(fault.state, 'out-of-service');
+
+      // Keep the cutoff an older primary would have persisted.
+      await t.services.runners.recordSlotStatus(pool.id, 1, {
+        ...fault,
+        cleanupAfter: failedAt * SECOND_MS,
+      });
+      // A previous success is still stale. Root has yet to publish a retry.
+      await writeFile(`${record}.old`, `ok ${failedAt + 1}\n`);
+      await rename(`${record}.old`, record);
+      await tick(0);
+      const waiting = await slot(pool.id);
+      assert.equal(waiting.state, 'out-of-service');
+      assert.equal(starts(), 1);
+
+      cleanupClockOffset = offset;
+      driver.failCleanup.delete(1);
+      await tick();
+      assert.equal(envFiles[1], '');
+      assert.equal(fake.jitBodies.length, 1);
+
+      attachPrimary();
+      ops = nodeCiOps(satCtx);
+      await tick(0);
+      assert.equal(fake.jitBodies.length, 2);
+      const restored = await slot(pool.id);
+      assert.equal(restored.outOfService, null);
+      assert.equal(restored.cleanupBefore, undefined);
+      assert.equal(restored.cleanupAfter, undefined);
+    });
+  }
 
   it('mints on the primary and starts the runner on the satellite, which never sees the credential', async () => {
     const pool = await addRunning();

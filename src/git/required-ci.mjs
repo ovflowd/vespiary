@@ -103,6 +103,7 @@ const runs = z.object({
       name: z.string(),
       app: z.object({ id: z.number() }),
       conclusion: z.string().nullable(),
+      status: z.unknown().optional(),
     })
   ),
 });
@@ -167,7 +168,7 @@ export async function resultsFor(get, { path, schema }, items, identity) {
 }
 
 /** @typedef {z.infer<typeof requirements>['checks'][number]} Requirement */
-/** @typedef {{missing:Requirement[], reported:Requirement[], any:boolean}} Observation */
+/** @typedef {{missing:Requirement[], reported:Requirement[], any:boolean, pending?:{name:string,id?:number,state:'queued'|'running'|'pending'}}} Observation */
 
 /** @param {Requirement} check - Required name and optional app
  * @param {z.infer<typeof runs>['check_runs'][number]} run - Candidate report
@@ -241,7 +242,25 @@ function observeResults(
     reported.push(
       ...checkRuns.map(run => ({ context: run.name, app_id: run.app.id }))
     );
-    observe({ missing, reported, any: reported.length > 0 });
+    const active = checkRuns.filter(
+      run =>
+        run.conclusion === null && checks.some(check => matchesRun(check, run))
+    );
+    const run = active.find(item => item.status === 'queued') ?? active[0];
+    const state = run?.status === 'in_progress' ? 'running' : 'pending';
+    observe({
+      missing,
+      reported,
+      any: reported.length > 0,
+      ...(run &&
+        !presenceOnly && {
+          pending: {
+            name: run.name,
+            id: run.id,
+            state: run.status === 'queued' ? 'queued' : state,
+          },
+        }),
+    });
   }
   return presenceOnly && missing.length > 0;
 }
@@ -275,7 +294,7 @@ export async function requiredContexts(get, base, sha, options = false) {
     get,
     { path: `commits/${sha}/check-runs`, schema: runs },
     page => page.check_runs,
-    run => run.id ?? JSON.stringify(run)
+    ({ status: _status, ...run }) => run.id ?? JSON.stringify(run)
   );
   const legacy = await resultsFor(
     get,

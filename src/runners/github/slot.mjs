@@ -18,7 +18,6 @@ import { mintJit, registrationToken } from './registrar.mjs';
 /**
  * @import {
  *   CiStart,
- *   CleanupRecord,
  *   GithubOptions,
  *   GithubScope,
  *   GithubSlotStatus,
@@ -130,26 +129,14 @@ const checkCleanup = async (pass, n, next) => {
     return;
   }
 
-  next.cleanupAfter = Math.max(pass.now, cleanup?.at ?? 0);
+  delete next.cleanupBefore;
+  delete next.cleanupAfter;
   next.cleanupRetryAt = pass.now + backoff(1);
 };
 
 /**
- * @param {CleanupRecord | null} record - Root's last report
- * @param {number | undefined} after - Last known fault
- * @param {number} now - This pass
- * @returns {boolean} Whether cleanup succeeded since the fault
- */
-const cleanedSince = (record, after, now) =>
-  record !== null &&
-  record.ok &&
-  after !== undefined &&
-  record.at > after &&
-  record.at <= now;
-
-/**
- * Only root's newer success can release a quarantined slot. Older daemons
- * stored no timestamp, so those slots must go through a new cleanup.
+ * Releases a quarantined slot only after root publishes a successful
+ * receipt in place of the one present when a cleanup retry was dispatched.
  *
  * @param {GithubPass} pass - The pass
  * @param {{ slot: RunnerSlot, next: GithubSlotStatus, unit: UnitState,
@@ -174,10 +161,16 @@ export const retryCleanup = async (pass, target) => {
 
   const record = await pass.host.cleanup(n);
 
-  if (cleanedSince(record, next.cleanupAfter, pass.now)) {
+  if (
+    record?.ok &&
+    record.receipt !== undefined &&
+    next.cleanupBefore !== undefined &&
+    record.receipt !== next.cleanupBefore
+  ) {
     next.outOfService = null;
     next.cleanupAttempts = 0;
     next.cleanupRetryAt = null;
+    delete next.cleanupBefore;
     delete next.cleanupAfter;
     return;
   }
@@ -190,14 +183,16 @@ export const retryCleanup = async (pass, target) => {
     return;
   }
 
-  // Root records whole seconds. A legacy fault has no timestamp to
-  // compare against, so exclude any record already present on this pass.
-  next.cleanupAfter ??= Math.max(record?.at ?? 0, pass.now - 1000);
+  delete next.cleanupAfter;
   next.cleanupAttempts = (next.cleanupAttempts ?? 0) + 1;
   next.cleanupRetryAt = pass.now + backoff(next.cleanupAttempts + 1);
 
   try {
-    await pass.host.start(n, { cleanupOnly: true });
+    const before = await pass.host.start(n, { cleanupOnly: true });
+
+    if (before !== undefined) {
+      next.cleanupBefore = before;
+    }
   } catch (error) {
     pass.log.warn(
       { err: scrubError(error), slot: n },

@@ -94,7 +94,10 @@ export interface GithubSlotStatus {
   outOfService?: string | null;
   cleanupRetryAt?: number | null;
   cleanupAttempts?: number;
+  /** Legacy cutoff, removed when retrying or clearing a fault. */
   cleanupAfter?: number;
+  /** The root receipt present when a cleanup-only start was dispatched. */
+  cleanupBefore?: string | null;
   github?: { status: string; busy: boolean } | null;
   idleSince?: number | null;
   /** When the daemon first saw this runner's `Runner.Worker`. */
@@ -137,6 +140,7 @@ export interface CleanupRecord {
   ok: boolean;
   at: number;
   detail: string;
+  receipt?: string;
 }
 
 /** A persistent runner's registration inputs for `config.sh`. */
@@ -187,8 +191,8 @@ export interface CiHost {
     client: GithubClient,
     scope: GithubScope
   ): Promise<string | null>;
-  /** Hands a slot its start and starts its unit. */
-  start(slot: number, start: CiStart): Promise<void>;
+  /** Starts the unit and returns the prior receipt identity for a retry. */
+  start(slot: number, start: CiStart): Promise<string | null | undefined>;
   /** Stops a slot's unit; root cleans it. */
   stop(slot: number): Promise<void>;
   /**

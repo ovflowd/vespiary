@@ -9,6 +9,7 @@ import { ciUnit, runnerLayout } from '../manifest.mjs';
 import { nodeRunnerDeps } from '../node-deps.mjs';
 import { localCiHost, requireCiSlot, startCiSlot } from './ci-host.mjs';
 import { CI_STARTS_KEPT } from './constants.mjs';
+import { CI_RECEIPT_CALL_PREFIX } from './protocol.mjs';
 import { cachedVersion, pinnedDownload } from './release.mjs';
 import { githubInstall } from './slot-scripts.mjs';
 
@@ -105,11 +106,11 @@ const unitView = unit => ({
  * record, worker and memory, the free disk and the cached runner.
  *
  * @param {ModuleContext} ctx - The node's module context
- * @param {{ slots: number[], log: Logger }} input - The slots the pool has
+ * @param {{ slots: number[], log: Logger, receipts: boolean }} input - The slots the pool has
  * and the log
  * @returns {Promise<object>} The observation
  */
-const observe = async (ctx, { slots, log }) => {
+const observe = async (ctx, { slots, log, receipts }) => {
   const { deps, manifest } = await nodeInstall(ctx);
 
   if (!manifest?.github) {
@@ -124,6 +125,7 @@ const observe = async (ctx, { slots, log }) => {
   for (const n of ns) {
     const events = await host.events(n);
     const cleanup = await host.cleanup(n);
+    const { receipt, ...record } = cleanup ?? {};
     const worker = await host.workerAlive(n);
     const memory = await host.memoryOf(n);
     seen.push({
@@ -131,7 +133,11 @@ const observe = async (ctx, { slots, log }) => {
       unit: unitView(units.get(n) ?? INACTIVE_UNIT),
       events,
       cleanup: cleanup
-        ? { ...cleanup, detail: cutText(cleanup.detail, MAX_DETAIL) }
+        ? {
+            ...record,
+            detail: cutText(cleanup.detail, MAX_DETAIL),
+            ...(receipts ? { receipt } : {}),
+          }
         : null,
       worker,
       memory: memory === null ? null : Math.trunc(memory),
@@ -246,7 +252,7 @@ export const nodeCiOps = ctx => {
   const log = ctx.log.child({ component: 'runners' });
   /** @type {{ passId: string, answer: Promise<object> } | null} */
   let last = null;
-  /** @type {Map<string, Promise<{ started: true }>>} */
+  /** @type {Map<string, Promise<{ started: true, cleanupBefore?: string | null }>>} */
   const starts = new Map();
 
   /**
@@ -257,7 +263,7 @@ export const nodeCiOps = ctx => {
    * @param {number} n - The slot
    * @param {CiStart} start - Its start
    * @param {string} startId - The primary's id for it
-   * @returns {Promise<{ started: true }>} The answer
+   * @returns {Promise<{ started: true, cleanupBefore?: string | null }>} The answer
    */
   const startSlot = async (n, start, startId) => {
     const { deps, manifest } = await githubInstalled(ctx);
@@ -265,16 +271,20 @@ export const nodeCiOps = ctx => {
     requireCiSlot(manifest, n);
 
     const marker = startMarker(manifest, n);
-    const before = await readTextFile(marker, { maxBytes: 256 });
+    const lastStart = await readTextFile(marker, { maxBytes: 256 });
 
-    if (before?.trim() !== startId) {
-      await startCiSlot(deps, {
+    if (lastStart?.trim() !== startId) {
+      const before = await startCiSlot(deps, {
         manifest,
         n,
         start,
         log,
         marker: { path: marker, id: startId },
       });
+
+      if (before !== undefined && startId.startsWith(CI_RECEIPT_CALL_PREFIX)) {
+        return { started: true, cleanupBefore: before };
+      }
     }
 
     return { started: true };
@@ -290,7 +300,14 @@ export const nodeCiOps = ctx => {
      */
     async 'ci.observe'({ passId, slots }) {
       if (last?.passId !== passId) {
-        last = { passId, answer: observe(ctx, { slots, log }) };
+        last = {
+          passId,
+          answer: observe(ctx, {
+            slots,
+            log,
+            receipts: passId.startsWith(CI_RECEIPT_CALL_PREFIX),
+          }),
+        };
       }
 
       const answer = await last.answer;
@@ -304,7 +321,7 @@ export const nodeCiOps = ctx => {
      *
      * @param {{ slot: number, startId: string } & CiStart} params - The
      * slot, the primary's id for this start, and the start
-     * @returns {Promise<{ started: true }>} The answer
+     * @returns {Promise<{ started: true, cleanupBefore?: string | null }>} The answer
      */
     async 'ci.start'({ slot, startId, ...start }) {
       let started = starts.get(startId);
