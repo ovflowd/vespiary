@@ -124,7 +124,7 @@ export async function compareTarget(context, workspace, job, target) {
     pending: pending?.trim(),
   });
   const conflicts = await openConflicts(
-    args => context.run(args, options),
+    (args, input) => context.run(args, { ...options, input }),
     target,
     work
   );

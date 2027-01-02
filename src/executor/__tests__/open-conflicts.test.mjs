@@ -117,7 +117,11 @@ for (const [name, { base, target, work, open }] of Object.entries(cases)) {
     const head = await commit(work);
     const options = { cwd, env: gitEnv(process.env) };
     const before = process.cpuUsage();
-    const found = await openConflicts(args => run(args, options), main, head);
+    const found = await openConflicts(
+      (args, input) => run(args, { ...options, input }),
+      main,
+      head
+    );
     const { user } = process.cpuUsage(before);
     assert.ok(user < 10e6, `${user / 1e6} s`);
     assert.deepEqual(found, open);

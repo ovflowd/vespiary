@@ -271,9 +271,10 @@ export async function prepareReview(context, workspace, job, remote) {
   const options = worktreeOptions(context, workspace);
   /**
    * @param {string[]} args - Git command
+   * @param {string} [input] - Text to pass on stdin
    * @returns {Promise<string>} Git output from the scratch review export.
    */
-  const run = args => context.run(args, options);
+  const run = (args, input) => context.run(args, { ...options, input });
   // A full id can be that of an annotated tag.
   const peeled = await run(['rev-parse', `${remote.target}^{commit}`]);
   const target = peeled.trim();

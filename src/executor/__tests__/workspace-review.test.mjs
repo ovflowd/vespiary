@@ -13,7 +13,10 @@ import { git } from '#test/executor.mjs';
 import { report } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { compareTarget } from '../base-freshness.mjs';
 import { promptText } from '../prompt.mjs';
+import { prepareReview } from '../review-base.mjs';
+import { createWorkspaceContext } from '../workspace-context.mjs';
 import { job, project, setup } from './workspace-fixture.mjs';
 
 it('leases a queued review after main advances without changing the reviewed diff', async t => {
@@ -106,6 +109,42 @@ const commit = async (dir, files) => {
   git(dir, ['commit', '-m', 'edit']);
   return git(dir, ['rev-parse', 'HEAD']);
 };
+
+for (const path of ['review preparation', 'finished-work comparison']) {
+  it(`reports a moved-target conflict containing � during ${path}`, async t => {
+    const { source, manager, deps } = await setup(t);
+    const task = job('j_work');
+    const workspace = await manager.prepare(task, project(source));
+    const reviewCommit = await commit(workspace.root, {
+      'README.md': 'work �\n',
+    });
+    const target = await commit(source, { 'README.md': 'target �\n' });
+    const trusted = createWorkspaceContext({ ...deps, isolated: false });
+    /** @type {typeof trusted} */
+    const context = {
+      ...trusted,
+      run: (args, options) =>
+        trusted.run(
+          args,
+          args[0] === 'hash-object' ? { ...options, timeoutMs: 1000 } : options
+        ),
+    };
+
+    if (path === 'review preparation') {
+      const review = job('j_review', { metadata: { reviewCommit } });
+      await assert.rejects(
+        prepareReview(context, workspace, review, { target }),
+        /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
+      );
+    } else {
+      const result = await compareTarget(context, workspace, task, target);
+      assert.deepEqual(result, {
+        tested: workspace.baseCommit,
+        conflicts: ['README.md'],
+      });
+    }
+  });
+}
 
 for (const conflict of [false, true]) {
   it(`reviews only a fix's own changes after it took in the target (conflict ${conflict})`, async t => {
