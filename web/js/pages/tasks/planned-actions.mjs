@@ -1,4 +1,5 @@
 import { ActionMenu } from '../../components/action-menu.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -24,14 +25,59 @@ const change = async (request, reload) => {
 };
 
 /**
+ * Whether marking a task done would start others: Undo cannot take a queued
+ * job back.
+ *
+ * @param {any} task - A task
+ * @returns {Promise<boolean>} True too when its goal cannot be read
+ */
+const startsOthers = async task => {
+  if (!task.goalId) {
+    return false;
+  }
+
+  try {
+    const { goal } = await api.get(`/tasks/goals/${task.goalId}`);
+
+    return (
+      goal.stage === 'open' &&
+      goal.tasks.some(
+        (/** @type {any} */ other) =>
+          other.stage === 'open' && other.needs?.includes(task.id)
+      )
+    );
+  } catch {
+    return true;
+  }
+};
+
+/**
  * Only people who can steer the task may reopen it. Use the revision from
  * the write so Undo cannot overwrite a subsequent edit.
  * @param {any} task - Task as seen before the change
  * @param {string} stage - Requested stage
  * @param {()=>unknown} reload - Refresh after Undo
  * @param {boolean} steer - May reopen tasks
+ * @returns {Promise<boolean>} False where the person decided against it
  */
 export async function updateStage(task, stage, reload, steer) {
+  let starts = false;
+
+  if (stage === 'done') {
+    starts = await startsOthers(task);
+  }
+
+  if (starts) {
+    const sure = await confirmAction({
+      title: 'Mark as done? Tasks waiting for it then start.',
+      confirmLabel: 'Mark as done',
+    });
+
+    if (!sure) {
+      return false;
+    }
+  }
+
   const result = await api.patch(`/tasks/planned/${task.id}`, {
     revision: task.revision,
     stage,
@@ -45,6 +91,8 @@ export async function updateStage(task, stage, reload, steer) {
       await reload();
     });
   }
+
+  return true;
 }
 
 /** @typedef {[boolean, string, string, () => unknown]} Entry */

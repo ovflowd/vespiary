@@ -55,8 +55,8 @@ const kindOf = (column, can) => {
  */
 const carryOut = async (task, { column, kind, steer }, boardId, reload) => {
   if (kind === 'done') {
-    await updateStage(task, 'done', reload, steer);
-    return true;
+    const changed = await updateStage(task, 'done', reload, steer);
+    return changed;
   }
 
   if (kind === 'start') {
