@@ -7,7 +7,11 @@ import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fingerprint } from '#services/ci.mjs';
 import { knownFindings } from '#services/review/followup-filing.mjs';
-import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
+import {
+  followupOutcomes,
+  KEEPER,
+  refOf,
+} from '#services/review/followup-rules.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { CommitUnknown, StoreAway } from '#store/errors.mjs';
 import {
@@ -2056,9 +2060,13 @@ for (const [entry, base] of /** @type {const} */ ([
   });
 }
 
-for (const entry of ['batch', 'single', 'cleanup']) {
-  it(`only queues current-source follow-ups (${entry})`, async () => {
-    await using t = await createTestServices();
+for (const [entry, driver] of DRIVERS.flatMap(storeDriver =>
+  ['batch', 'single', 'project clean-up', 'scheduled clean-up'].map(
+    caller => /** @type {const} */ ([caller, storeDriver])
+  )
+)) {
+  it(`only counts and queues current-source follow-ups (${entry}, ${driver})`, async () => {
+    await using t = await createTestServices({ driver });
     const { projects, followups } = t.services;
     const project = await projects.create({
       name: 'demo',
@@ -2073,6 +2081,15 @@ for (const entry of ['batch', 'single', 'cleanup']) {
       'https://example.test/owner/replacement.git',
       project.id,
     ]);
+    const actor = entry === 'scheduled clean-up' ? { by: KEEPER } : by;
+    if (entry.endsWith('clean-up')) {
+      const overview = await followups.cleanUps(all, actor.by);
+      assert.deepEqual(overview, []);
+      await assert.rejects(
+        followups.cleanUp(all, 'demo', actor),
+        /Nothing to clean up/
+      );
+    }
     await reviewed(t, [outside('newer')], { branch: 'other' });
     const [current, stale] = await listed(t);
     if (entry === 'batch') {
@@ -2089,8 +2106,13 @@ for (const entry of ['batch', 'single', 'cleanup']) {
         /project source changed/
       );
     } else {
-      const result = await followups.cleanUp(all, 'demo', by);
+      const [overview] = await followups.cleanUps(all, actor.by);
+      assert.equal(overview.open, 1);
+      const result = await followups.cleanUp(all, 'demo', actor);
       assert.equal(result.count, 1);
+      const [running] = await followups.cleanUps(all, actor.by);
+      assert.equal(running.open, 0);
+      assert.equal(running.jobId, result.jobId);
     }
     const [fresh, old] = await listed(t);
     assert.equal(Boolean(fresh.jobId), entry !== 'single');

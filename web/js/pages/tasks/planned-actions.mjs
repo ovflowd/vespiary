@@ -83,19 +83,22 @@ const startsOthers = async task => {
  * @param {any} task - Task as seen before the change
  * @param {string} stage - Requested stage
  * @param {()=>unknown} reload - Refresh after Undo
- * @param {boolean} steer - May reopen tasks
+ * @param {{steer:boolean, confirmDone?:boolean}} options - May reopen tasks and whether to confirm a move to Done
  * @returns {Promise<boolean>} False where the person decided against it
  */
-export async function updateStage(task, stage, reload, steer) {
+export async function updateStage(task, stage, reload, { steer, confirmDone }) {
   let starts = false;
 
   if (stage === 'done') {
     starts = await startsOthers(task);
   }
 
-  if (starts) {
+  if (starts || confirmDone) {
     const sure = await confirmAction({
-      title: 'Mark as done? Tasks waiting for it then start.',
+      title: starts
+        ? 'Mark as done? Tasks waiting for it then start.'
+        : 'Mark as done?',
+      body: html`<p class="task-start-title">${task.title}</p>`,
       confirmLabel: 'Mark as done',
     });
 
@@ -253,7 +256,7 @@ export const TaskActions = ({
    * @returns {Promise<void>} Once it did
    */
   const set = stage =>
-    change(() => updateStage(task, stage, reload, rights.steer), reload);
+    change(() => updateStage(task, stage, reload, rights), reload);
   /**
    * @param {Record<string, string>} where - Where in the list
    * @returns {Promise<void>} Once it moved
@@ -276,6 +279,7 @@ export const TaskActions = ({
   /** @returns {Promise<void>} Once the publication dialog closes */
   const publish = () => change(() => makeIssue(task.id), reload);
   return html`${
+      !task.personId &&
       task.startable &&
       rights.start &&
       html`<${RowAction}

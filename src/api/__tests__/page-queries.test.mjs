@@ -82,11 +82,6 @@ const GROWS = [
     why: 'the project of each approval, for somebody who sees some projects only',
   },
   {
-    pages: /^\/followups/,
-    sql: /^SELECT id, state, review_status FROM jobs WHERE id=\?$/,
-    why: 'the work of each finding on the page, at most 50',
-  },
-  {
     pages: /^\/cluster\/status/,
     sql: /FROM runner_slots/,
     why: 'the runners of each node, and there are few nodes',

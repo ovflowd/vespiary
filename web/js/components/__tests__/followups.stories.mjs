@@ -1324,6 +1324,105 @@ function retainedDecision(outcome) {
 export const AllFailedDecision = retainedDecision('failed');
 export const PartialDecision = retainedDecision('partial');
 
+/** @param {'missing'|'edited'|'cleared'} retry - Existing decision for the remaining group
+ * @param {'failed'|'unknown'} [remaining] - Which open group to retry after refresh
+ * @returns {StoryObj} A smaller retry can reuse the batch decision */
+function decisionAfterUnknownCommit(retry, remaining = 'failed') {
+  const reader = {
+    ...item,
+    id: 'c'.repeat(64),
+    finding: { ...item.finding, location: { file: 'reader.mjs', line: 12 } },
+  };
+  const groups = [[item.id], [writer.id], [reader.id]];
+  const open = remaining === 'failed' ? writer : reader;
+  const refreshedItems = remaining === 'failed' ? [writer] : [writer, reader];
+  const { file, line } = open.finding.location;
+  const note = 'Keep both formats.';
+  const retryNote = 'Keep the writer format.';
+  return {
+    beforeEach: () => {
+      const post = spyOn(api, 'post')
+        .mockResolvedValueOnce(groups)
+        .mockResolvedValueOnce({
+          count: 1,
+          groups: [
+            { ids: groups[0], jobId: 'j_edit' },
+            { ids: groups[1], error: 'Queue unavailable' },
+            { ids: groups[2], error: 'Lost commit reply', unknown: true },
+          ],
+        });
+      return () => post.mockRestore();
+    },
+    render: () => {
+      const [refreshed, setRefreshed] = useState(false);
+      return html`<${FollowupsList}
+        items=${refreshed ? refreshedItems : [item, writer, reader]}
+        refresh=${() => setRefreshed(true)}
+      />`;
+    },
+    play: async ({ canvas, userEvent }) => {
+      /** Open the group that remains after the refresh. */
+      const openRetry = async () => {
+        const button = await canvas.findByRole('button', {
+          name: `Fix with an agent ${file}:${line}`,
+        });
+        await userEvent.click(button);
+      };
+      if (retry !== 'missing') {
+        await openRetry();
+        const field = canvas.getByLabelText('Your decision (optional)');
+        await userEvent.type(field, retryNote);
+        if (retry === 'cleared') {
+          await userEvent.clear(field);
+        }
+        await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+      }
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      await userEvent.click(canvas.getByLabelText('Select page'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(
+        canvas.getByRole('menuitem', { name: /Fix with an agent/ })
+      );
+      const queue = await canvas.findByRole('button', { name: 'Queue 3 jobs' });
+      await userEvent.type(
+        canvas.getByLabelText('Your decision (optional)'),
+        note
+      );
+      await userEvent.click(queue);
+      const result = await canvas.findByRole('dialog', {
+        name: '1 of 3 jobs queued',
+      });
+      await expect(result).toHaveTextContent('Outcome unknown');
+      await userEvent.click(
+        within(result).getByRole('button', { name: 'Done' })
+      );
+      await expect(
+        canvas.queryByRole('link', { name: 'editor.mjs:12' })
+      ).toBeNull();
+      if (remaining === 'failed') {
+        await expect(
+          canvas.queryByRole('link', { name: 'reader.mjs:12' })
+        ).toBeNull();
+      }
+      await openRetry();
+      await expect(
+        canvas.getByLabelText('Your decision (optional)')
+      ).toHaveValue({ missing: note, edited: retryNote, cleared: '' }[retry]);
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    },
+  };
+}
+
+export const RetryAfterUnknownCommit = decisionAfterUnknownCommit('missing');
+export const EditedRetryAfterUnknownCommit =
+  decisionAfterUnknownCommit('edited');
+export const ClearedRetryAfterUnknownCommit =
+  decisionAfterUnknownCommit('cleared');
+export const RetryUnconfirmedGroup = decisionAfterUnknownCommit(
+  'missing',
+  'unknown'
+);
+
 /** @param {'page-clamp'|'empty-registry'} refresh - What the live reload removes
  * @returns {StoryObj} The result survives the registry refresh */
 function partialQueueAfterLiveRefresh(refresh) {

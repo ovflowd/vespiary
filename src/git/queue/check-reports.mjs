@@ -17,6 +17,7 @@ import { failureText } from './summary.mjs';
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
+/** @import { Policy } from './retry.mjs' */
 /** @import { Clock } from '#core/types.d.ts' */
 
 const hint =
@@ -67,11 +68,62 @@ function remember(lane, reported) {
 }
 
 /** @param {Lane} lane - Current queue
+ * @param {string} entry - Leader
+ * @param {string} candidate - Exact tip
+ * @param {{pending:NonNullable<Observation['pending']>,clock:Clock}} report - Active required check */
+function noteCheck(lane, entry, candidate, { pending, clock }) {
+  lane.waitingCheck = {
+    ...pending,
+    entry,
+    candidate,
+    name: onOneLine(failureText(pending.name)),
+    since: clock.now(),
+  };
+}
+
+/** Before a new integration can compete for a runner, look for queued CI
+ * even if the local jobs have yet to finish. This read supplies no proof.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Repository
+ * @param {{lane:Lane,entry:Entry}} work - Newly prepared head
+ * @param {Policy} policy - Queue requirements */
+export async function previewHead(ctx, project, { lane, entry }, policy) {
+  const { candidate } = entry;
+  const { requiredChecks: selected, waitForRequiredCI: protectedCI } = policy;
+  const named = Boolean(lane.grant);
+  if (!candidate || !(named || protectedCI || selected?.length)) {
+    return;
+  }
+  try {
+    const read = await checkReader(ctx, project, lane.base);
+    await read(candidate, named, selected, {
+      advisory: true,
+      protectedCI,
+      /** @param {Observation} result - Current candidate reports */
+      observe: ({ pending }) => {
+        if (pending?.state === 'queued') {
+          noteCheck(lane, entry.id, candidate, { pending, clock: ctx.clock });
+        }
+      },
+    });
+  } catch {
+    // The usual read after local checks handles missing and failed checks.
+  }
+}
+
+/** @param {Lane} lane - Current queue
  * @param {Entry} entry - Leader of the tested work
  * @param {{candidate:string,clock:Clock,named?:boolean}} target - Exact tip and grant requirement
  * @returns {(result:Observation)=>void} Record absence only after a complete read */
 export function observeChecks(lane, entry, { candidate, clock, named }) {
-  return ({ missing, reported, any }) => {
+  return ({ missing, reported, any, pending }) => {
+    if (
+      pending &&
+      !entry.aside &&
+      (!missing.length || pending.state === 'queued')
+    ) {
+      noteCheck(lane, entry.id, candidate, { pending, clock });
+    }
     remember(lane, reported);
     resetCheckWait(entry, candidate);
     if (!missing.length) {

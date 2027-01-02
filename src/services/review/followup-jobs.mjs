@@ -2,11 +2,12 @@ import { DAY_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { inProjects, whereClause } from '#store/sql.mjs';
+import { inProjects, readInSteps, sqlList, whereClause } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
 import { ACTIVE_STATES, FOLLOWUP_CLEAN_UPS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
+import { projectSource } from '../project-model.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
@@ -52,6 +53,7 @@ import { activeSeries } from './state.mjs';
  * } from '../types.d.ts'
  */
 /** @import {Finding} from '#src/review/contract.mjs' */
+/** @import {Row} from '#store/types.d.ts' */
 /** @import {Followup,Scope} from './followups.mjs' */
 /** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
 /** @typedef {(input:Parameters<QueueService['enqueue']>[0],actor:Actor)=>Promise<Job>} Enqueue */
@@ -107,7 +109,7 @@ export async function claim(
 ) {
   const sourceDigest = digest(targets.project.source);
   const stale = 'The project source changed since these findings were filed.';
-  if (items.some(item => item.sourceDigest !== sourceDigest)) {
+  if (items.some(item => !sameSource(sourceDigest, item.sourceDigest))) {
     throw conflict(stale);
   }
   const baseRef = sharedBase(targets, items);
@@ -224,6 +226,15 @@ export function related(items, bases, named) {
     .map(({ item }) => item);
 }
 
+/** @param {Row|undefined} job - The project's last clean-up job
+ * @returns {boolean} Whether the job or its review still runs */
+const isRunning = job =>
+  Boolean(
+    job &&
+    (['queued', 'parked', ...ACTIVE_STATES].includes(job.state) ||
+      activeSeries.includes(job.review_status))
+  );
+
 /** The project's clean-up job while it or its review still runs.
  * @param {ServiceDeps} deps - Job store
  * @param {string|undefined} id - Last clean-up job
@@ -233,11 +244,7 @@ async function running({ store }, id) {
     'SELECT id, state, review_status FROM jobs WHERE id=?',
     [id ?? '']
   );
-  return job &&
-    (['queued', 'parked', ...ACTIVE_STATES].includes(job.state) ||
-      activeSeries.includes(job.review_status))
-    ? String(job.id)
-    : null;
+  return job && isRunning(job) ? String(job.id) : null;
 }
 
 /** What a clean-up may take: nothing that waits for a person's decision or
@@ -256,6 +263,11 @@ const candidates = ({ store }, by) =>
     .filter(Boolean)
     .join(' AND ');
 
+/** @param {string} current - Current project source digest
+ * @param {unknown} filed - Source digest when the finding was filed
+ * @returns {boolean} Whether the finding still applies to the project's source */
+const sameSource = (current, filed) => current === filed;
+
 /** What a job noticed may be worded by a page it read. A caller that gives
  * `include` takes it only by id, which `followups_list` shows with the whole
  * text. Such a caller is an agent, and Pause holds only the repairs of tests
@@ -265,7 +277,7 @@ const candidates = ({ store }, by) =>
  * @param {string} source - Current project source digest
  * @returns {Followup[]} What the clean-up may claim */
 function allowed(items, include, source) {
-  const current = items.filter(item => item.sourceDigest === source);
+  const current = items.filter(item => sameSource(source, item.sourceDigest));
   if (!include) {
     return current;
   }
@@ -297,25 +309,51 @@ const makeOverview =
       ['(open.total>0 OR k.value IS NOT NULL)'],
     ]);
     const rows = await deps.store.all(
-      `SELECT p.id, p.name, open.total, k.value AS last FROM projects p
-       LEFT JOIN (SELECT f.project_id, COUNT(*) AS total FROM review_followups f
-         WHERE ${candidates(deps, by)} ${scope.private ? '' : 'AND f.private_context=0'} GROUP BY f.project_id
+      `SELECT p.id, p.name, p.source, p.source_kind,
+         open.source_digest, open.total, k.value AS last FROM projects p
+       LEFT JOIN (SELECT f.project_id, f.source_digest, COUNT(*) AS total FROM review_followups f
+         WHERE ${candidates(deps, by)} ${scope.private ? '' : 'AND f.private_context=0'}
+         GROUP BY f.project_id, f.source_digest
        ) open ON open.project_id=p.id
        LEFT JOIN kv k ON k.namespace='${FOLLOWUP_CLEAN_UPS}' AND k.key=p.id ${where} ORDER BY p.name`,
       params
     );
-    const list = [];
-    for (const row of rows) {
-      const { jobId: id, at = 0 } = fromJson(row.last, {});
-      const jobId = await running(deps, id);
-      list.push({
-        projectId: String(row.id),
-        project: String(row.name),
-        open: Number(row.total ?? 0),
+    const projects = Array.from(
+      Map.groupBy(rows, row => row.id).values(),
+      sources => {
+        const [row] = sources;
+        const current = digest(projectSource(row));
+        const open = sources.find(candidate =>
+          sameSource(current, candidate.source_digest)
+        );
+        const { jobId: lastJob, at = 0 } = fromJson(row.last, {});
+        return {
+          projectId: String(row.id),
+          project: String(row.name),
+          open: Number(open?.total ?? 0),
+          lastJob,
+          at,
+        };
+      }
+    );
+    const ids = [
+      ...new Set(projects.map(({ lastJob }) => lastJob).filter(Boolean)),
+    ];
+    const jobs = await readInSteps(ids, part =>
+      deps.store.all(
+        `SELECT id, state, review_status FROM jobs WHERE id IN ${sqlList(part)}`,
+        part
+      )
+    );
+    const active = new Set(jobs.filter(isRunning).map(job => String(job.id)));
+    const list = projects.map(({ lastJob, at, ...project }) => {
+      const jobId = active.has(lastJob) ? String(lastJob) : null;
+      return {
+        ...project,
         jobId,
         due: !jobId && deps.clock.now() - at >= DAY_MS,
-      });
-    }
+      };
+    });
     return list.filter(({ open, jobId }) => open || jobId);
   };
 

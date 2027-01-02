@@ -23,6 +23,14 @@ export const pushesBranches = (project, mode) =>
   project.pushBranches ||
   (mode !== 'standalone' && project.sourceKind === 'git');
 
+/** Use the same source identity for projects read through aggregate queries.
+ * @param {Row} row - Row containing the stored source fields
+ * @returns {string} The source exposed by the project service */
+export const projectSource = row =>
+  row.source_kind === 'git' && !safeRemote(row.source)
+    ? scrubText(row.source, Infinity)
+    : row.source;
+
 /**
  * Maps a `projects` row.
  *
@@ -35,10 +43,7 @@ export const toProject = (row, includeLegacyCi = false) => {
     id: row.id,
     name: row.name,
     sourceKind: row.source_kind,
-    source:
-      row.source_kind === 'git' && !safeRemote(row.source)
-        ? scrubText(row.source, Infinity)
-        : row.source,
+    source: projectSource(row),
     defaultBranch: row.default_branch ?? null,
     setupCommand: row.setup_command ?? null,
     reviewInstall: fromFlag(row.review_install),

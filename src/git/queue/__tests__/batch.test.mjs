@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { follower } from '../batch.mjs';
 import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
@@ -442,3 +443,66 @@ it('shows which entries land together', async () => {
   assert.match(rows[0].status, /checking · batch 1 of 2/);
   assert.match(rows[1].status, /checking · batch 2 of 2/);
 });
+
+it('compares all members while respecting priority, retries and unknown paths', () => {
+  const first = {
+    id: 'a',
+    head: 'a',
+    reviewedAt: 0,
+    review: 'review',
+    priority: 1,
+    depends: [],
+    state: 'waiting',
+    pathKeys: ['one'],
+  };
+  const second = { ...first, id: 'b', pathKeys: ['two'] };
+  const next = { ...second, id: 'c' };
+  const other = { ...first, id: 'd', pathKeys: ['three'] };
+  const units = [first, second];
+  const ready = Boolean;
+  assert.equal(follower([next, other], ready, units), other);
+  assert.equal(follower([next, { ...other, priority: 0 }], ready, units), next);
+  assert.equal(
+    follower([next, other], item => item !== other, units),
+    next
+  );
+  const retry = { ...next, attempt: 1 };
+  assert.equal(follower([retry, other], ready, units), retry);
+  const unknown = { ...next, pathKeys: undefined };
+  assert.equal(follower([unknown, other], ready, units), unknown);
+});
+
+for (const batchSize of [1, 2]) {
+  it(`prepares independent work before overlapping followers at batch size ${batchSize}`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, {
+      ...policy,
+      batchSize,
+      preparationConcurrency: 2,
+    });
+    const ids = await submitAll(repo, ['a', 'b', 'c', 'd'], {
+      a: { shared: 'first\n' },
+      b: { shared: 'second\n' },
+      c: { shared: 'third\n' },
+    });
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return Boolean(entries.get(ids.a)?.checks?.length);
+    });
+    const entries = await entriesOf(repo);
+    assert.equal(entries.get(ids.d)?.stackedOn, ids.a);
+    assert.equal(entries.get(ids.b)?.deferred, undefined);
+    assert.equal(entries.get(ids.c)?.deferred, undefined);
+    await settle(repo, async () => {
+      const current = await entriesOf(repo);
+      return current.get(ids.d)?.state === 'landed';
+    });
+    const landed = await entriesOf(repo);
+    assert.equal(landed.get(ids.a)?.state, 'landed');
+    assert.equal(landed.get(ids.d)?.base, landed.get(ids.a)?.candidate);
+    assert.equal(
+      landed.get(ids.d)?.leader,
+      batchSize === 2 ? ids.a : undefined
+    );
+  });
+}

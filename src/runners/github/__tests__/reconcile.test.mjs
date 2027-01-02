@@ -485,7 +485,7 @@ describe('GitHub Actions runner pools', () => {
     await assertAccessible(join(control, `${name}.cancelled`), false);
   });
 
-  it('takes a slot out of service when its cleanup fails, alerts once, and brings it back on restart', async () => {
+  it('takes a slot out of service when its cleanup fails, repeats the warning, and retries on restart', async () => {
     const pool = await addRunning();
     await tick();
     const name = await online(pool.id);
@@ -514,8 +514,19 @@ describe('GitHub Actions runner pools', () => {
     );
     assert.equal(alerts.length, 1);
 
+    t.clock.advance(30 * 60 * SECOND_MS);
+    await watchRunners(ctx);
+    await watchRunners(ctx);
+    assert.equal(
+      t.recorded.filter(event => event.data?.kind === 'runner.github.cleanup')
+        .length,
+      2
+    );
+
     driver.failCleanup.delete(1);
     await t.services.runners.setDesired(pool.id, { restart: true });
+    await tick();
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
     await tick();
     assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
     assert.ok(driver.calls.includes(`reset-failed ${ciUnit(1)}`));
@@ -524,6 +535,102 @@ describe('GitHub Actions runner pools', () => {
       event => event.data?.kind === 'runner.github.recovered'
     );
     assert.equal(recovery?.data.resolves, 'runner.github.cleanup');
+  });
+
+  it('retries missing cleanup with persisted backoff and requires a fresh success before minting', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    await tell(name, { exit: 0 });
+    await driver.exited(1);
+    const record = runnerLayout(manifest).ciState(1);
+    await rm(record);
+    await tick();
+    const fault = await slot(pool.id);
+    assert.equal(fault.state, 'out-of-service');
+    assert.equal(fault.cleanupRetryAt, t.clock.now() + 30 * SECOND_MS);
+
+    driver.failCleanup.add(1);
+    await tick(current, 29 * SECOND_MS);
+    assert.equal(envFiles.length, 1);
+    const resumed = createReconciler(ctx, deps);
+    await tick(resumed, SECOND_MS);
+    assert.equal(envFiles[1], '');
+    const retry = await slot(pool.id);
+    assert.equal(retry.cleanupRetryAt, t.clock.now() + 60 * SECOND_MS);
+    await writeFile(record, 'ok 1\n');
+    await tick(resumed, 59 * SECOND_MS);
+    assert.equal(envFiles.length, 2);
+    assert.equal(fake.jitBodies.length, 1);
+
+    workers.add(1);
+    await tick(resumed, SECOND_MS);
+    assert.equal(envFiles.length, 2);
+    workers.delete(1);
+    driver.failCleanup.delete(1);
+    await tick(resumed, 120 * SECOND_MS);
+    assert.equal(envFiles[2], '');
+    assert.equal(fake.jitBodies.length, 1);
+    await tick(resumed);
+    assert.equal(fake.jitBodies.length, 2);
+    const restored = await slot(pool.id);
+    assert.equal(restored.outOfService, null);
+    assert.equal(restored.cleanupRetryAt, null);
+  });
+
+  it('preserves pending starts and leaves stopped slots alone when repairing older faults', async () => {
+    const pool = await addRunning();
+    await t.services.runners.recordSlotStatus(pool.id, 1, {
+      state: 'out-of-service',
+      outOfService: 'cleanup failed (docker)',
+    });
+    const file = runnerLayout(manifest).ciEnv(1);
+    await writeFile(file, 'pending');
+    await tick();
+    const pending = await readFile(file, 'utf8');
+    assert.equal(pending, 'pending');
+    assert.equal(envFiles.length, 0);
+    await rm(file);
+    await t.services.runners.setDesired(pool.id, {
+      slot: 1,
+      desired: 'stopped',
+    });
+    await tick(current, 120 * SECOND_MS);
+    assert.equal(envFiles.length, 0);
+    await t.services.runners.setDesired(pool.id, {
+      slot: 1,
+      desired: 'running',
+    });
+    await tick();
+    assert.deepEqual(envFiles, ['']);
+    await tick();
+    assert.equal(fake.jitBodies.length, 1);
+  });
+
+  it('caps cleanup backoff and lets each slot recover independently', async () => {
+    const pool = await addRunning({}, 2);
+    for (const n of [1, 2]) {
+      await t.services.runners.recordSlotStatus(pool.id, n, {
+        state: 'out-of-service',
+        outOfService: 'cleanup failed (docker)',
+      });
+    }
+    driver.failCleanup.add(1);
+    await tick();
+    await tick(current, 0);
+    const healthy = await slot(pool.id, 2);
+    assert.ok(healthy.runnerName);
+    for (const delay of [60, 120, 240, 480, 900, 900]) {
+      const failed = await slot(pool.id);
+      assert.equal(failed.state, 'out-of-service');
+      assert.equal(failed.cleanupRetryAt, t.clock.now() + delay * SECOND_MS);
+      await tick(current, failed.cleanupRetryAt - t.clock.now());
+    }
+    assert.equal(fake.jitBodies.length, 1);
+    driver.failCleanup.delete(1);
+    await tick(current, 900 * SECOND_MS);
+    await tick();
+    assert.equal(fake.jitBodies.length, 2);
   });
 
   it('backs off on a rate limit, calling GitHub again only once retry-after passed', async () => {

@@ -1,5 +1,6 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { newApprovalRef } from '#core/ids.mjs';
+import { FOLLOWUP_CLEAN_UPS } from '#services/constants.mjs';
 
 import { testSession } from '../../auth/__tests__/session-case.mjs';
 
@@ -511,6 +512,12 @@ export const fillEverything = async (api, count) => {
     await addJobs(api, each, index =>
       String(projects[index % 2 ? 0 : index % projects.length])
     );
+    for (const index of each.filter(position => position % 2 === 0)) {
+      await services.kv.set(FOLLOWUP_CLEAN_UPS, projects[index], {
+        jobId: idAt('j_queued', index),
+        at: now,
+      });
+    }
     await addHistory(api, each, projectId);
     await addRequests(api, each, ids);
     await addBoards(api, projectId, count);

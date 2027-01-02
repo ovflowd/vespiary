@@ -88,27 +88,27 @@ function useDecision(ids) {
   const note = drafts.value.get(key) ?? '';
   /** @param {string} text - Edited decision */
   const setNote = text => {
-    const next = new Map(drafts.peek());
-    if (text) {
-      next.set(key, text);
-    } else {
-      next.delete(key);
-    }
-    drafts.value = next;
+    // An explicitly cleared note also takes precedence over a batch note.
+    drafts.value = new Map(drafts.peek()).set(key, text);
   };
   /** @param {JobResult[]} [groups] - Batch outcomes once the request completes */
   const saved = groups => {
     const unsaved = groups?.filter(group => !group.jobId) ?? [];
     const current = drafts.peek();
-    if (unsaved.length) {
-      const retry = decisionKey(unsaved.flatMap(group => group.ids));
-      const retained = current.get(key);
-      if (retained && retry !== key && !current.has(retry)) {
-        drafts.value = new Map(current).set(retry, retained);
+    const retained = current.get(key);
+    const next = new Map(current);
+    if (unsaved.length && retained) {
+      const retries = unsaved.map(group => decisionKey(group.ids));
+      retries.push(decisionKey(unsaved.flatMap(group => group.ids)));
+      for (const retry of retries) {
+        if (!next.has(retry)) {
+          next.set(retry, retained);
+        }
       }
-    } else if (current.get(key) === note) {
-      setNote('');
+    } else if (!unsaved.length && retained === note) {
+      next.delete(key);
     }
+    drafts.value = next;
   };
   return { note, setNote, saved };
 }

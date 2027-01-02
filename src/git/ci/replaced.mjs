@@ -40,3 +40,25 @@ export async function replaced(kv, { id: project, source }, branch, sha) {
     // Best effort only. Never retry a publication because CI was unavailable.
   }
 }
+
+/** Prefer new pushes over retries whose cooldown has ended.
+ * @param {KvService} kv - Shared store
+ * @param {number} now - Host clock
+ * @returns {Promise<{key:string,raw:any}|undefined>} Next available receipt */
+export async function nextReceipt(kv, now) {
+  const keys = await kv.keys(pending);
+  let retry;
+  for (const key of keys) {
+    const raw = await kv.get(pending, key);
+    if (!raw) {
+      continue;
+    }
+    if (!raw.retryAt) {
+      return { key, raw };
+    }
+    if (raw.retryAt <= now) {
+      retry ??= { key, raw };
+    }
+  }
+  return retry;
+}

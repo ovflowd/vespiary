@@ -92,6 +92,9 @@ export interface GithubSlotStatus {
   backoffUntil?: number | null;
   deregisteredAt?: number | null;
   outOfService?: string | null;
+  cleanupRetryAt?: number | null;
+  cleanupAttempts?: number;
+  cleanupAfter?: number;
   github?: { status: string; busy: boolean } | null;
   idleSince?: number | null;
   /** When the daemon first saw this runner's `Runner.Worker`. */
@@ -151,6 +154,7 @@ export interface PersistentStart {
  * registration, and the pool's limits (the install's when unset).
  */
 export interface CiStart {
+  cleanupOnly?: true;
   jitConfig?: string;
   persistent?: PersistentStart;
   memory?: string | null;

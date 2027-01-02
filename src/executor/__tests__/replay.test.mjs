@@ -628,3 +628,33 @@ for (const mergeMethod of ['squash', 'keep']) {
     );
   });
 }
+
+it('reports the size of oversized conflicts without exposing the text', async t => {
+  const { apply, command, root } = await fixture(t);
+  await writeFile(join(root, 'change.txt'), 'private'.repeat(9000));
+  command('commit', '-qam', 'large target');
+  await assert.rejects(apply(), {
+    message:
+      /^Conflict exceeds repair budget.*1\/64 hunks.*\d+\/60000.*1 file.*$/,
+  });
+});
+
+it('counts small hunks across the replay separately from report size', async t => {
+  const { apply, command, root } = await fixture(t);
+  /** @param {string} side - Version of each conflicting line
+   * @returns {Promise<string>} Commit with the edits */
+  async function version(side) {
+    const text = Array.from(
+      { length: 65 },
+      (_, i) => `${side}\n${i}\nunchanged\n`
+    ).join('');
+    await writeFile(join(root, 'change.txt'), text);
+    command('commit', '-qam', side);
+    return command('rev-parse', 'HEAD');
+  }
+  const reviewedBase = await version('original');
+  const mergeHead = await version('incoming');
+  command('switch', '-qc', 'destination', reviewedBase);
+  await version('target');
+  await assert.rejects(apply({ reviewedBase, mergeHead }), /65\/64 hunks/);
+});
