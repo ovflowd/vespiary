@@ -464,7 +464,7 @@ counts](security.md#sensitive-actions). Each takes its default option. Decisions
 need your own choice. After a bulk decision or **Approve all waiting landings**, follow a request
 reference to see its details. Skipped items come first with their reasons. When more than three
 items succeed, expand **Successful items** to see them. Bulk review loop dismissals also link
-back to the affected jobs.
+back to the affected jobs, even when the last active loops were dismissed.
 
 ## Usage
 
