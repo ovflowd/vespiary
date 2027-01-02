@@ -489,3 +489,24 @@ for (const ref of ['ONE', 'one', 'ap_0123456789abcdefghjkmn']) {
     ]);
   });
 }
+
+it('prints the front of the queue above its rows', () => {
+  const front = { id: 'j_1', text: 'Local checks running' };
+  const lines = compact([
+    {
+      front,
+      name: 'demo',
+      base: 'main',
+      paused: false,
+      entries: [
+        {
+          id: front.id,
+          category: 'Landing',
+          state: 'checking',
+          status: 'Checking',
+        },
+      ],
+    },
+  ]);
+  assert.equal(lines[1], 'First · j_1 · Local checks running');
+});

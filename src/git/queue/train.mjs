@@ -2,6 +2,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 
 import { settleBatches } from './batch.mjs';
 import { isAside, resetEntry } from './edit-entry.mjs';
+import { queuedHead } from './head.mjs';
 import { check, integrate } from './integration.mjs';
 import { nextEntry } from './merge.mjs';
 import { transient } from './retry.mjs';
@@ -137,6 +138,7 @@ export async function prepareFollowers(
   const eligible = lane.entries.filter(
     e =>
       e !== entry &&
+      !(e.state === 'waiting' && queuedHead(lane, entry)) &&
       ['waiting', 'checking', 'rebasing'].includes(e.state) &&
       e.depends.every(id => landed.has(id))
   );

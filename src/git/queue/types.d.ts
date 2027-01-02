@@ -248,6 +248,16 @@ export type GrantEnd = {
 };
 
 export type Lane = {
+  waitingCheck?: {
+    entry: string;
+    candidate: string;
+    name: string;
+    id?: number;
+    state: 'queued' | 'running' | 'pending';
+    since: number;
+    sampled?: number;
+    backlog?: number;
+  };
   reportedChecks?: string[];
   yieldCheckPoll?: boolean;
   project: string;

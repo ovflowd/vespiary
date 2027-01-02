@@ -18,8 +18,10 @@ import { accountSecret } from '../credentials.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
+import { updateBacklog } from '../queue/head.mjs';
 import { defaultBranchKey, laneKey } from '../queue/policy.mjs';
 
+/** @import { Lane } from '../queue/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { FetchLike } from '../types.d.ts' */
@@ -1424,6 +1426,50 @@ it('keeps a commit that a live merge queue still needs', async () => {
     calls.some(s => s.startsWith('POST')),
     false
   );
+});
+
+it('samples the repository backlog at most once a minute with read access', async () => {
+  await using t = await createTestServices();
+  const { ctx, project, calls, api } = await setup(t);
+  /** @type {Lane} */
+  const lane = {
+    project: project.id,
+    key: 'k',
+    base: 'main',
+    terms: '',
+    name: 'test',
+    paused: false,
+    entries: [
+      {
+        id: job,
+        state: 'checking',
+        candidate: sha,
+        head: sha,
+        review: 'r',
+        reviewedAt: 0,
+        priority: 0,
+        depends: [],
+      },
+    ],
+    waitingCheck: {
+      entry: job,
+      candidate: sha,
+      state: 'queued',
+      name: 'build',
+      since: t.clock.now(),
+    },
+  };
+  await updateBacklog(ctx, project, lane, { host: ctx.host });
+  assert.equal(lane.waitingCheck?.backlog, 1);
+  const previous = structuredClone(lane.waitingCheck);
+  await updateBacklog(ctx, project, lane, { previous, host: ctx.host });
+  const read = 'undefined /actions/runs?status=queued&per_page=1';
+  assert.deepEqual(calls, [read]);
+  t.clock.advance(60_000);
+  api.set('/actions/runs', { total_count: -1 });
+  await updateBacklog(ctx, project, lane, { previous, host: ctx.host });
+  assert.equal(lane.waitingCheck?.backlog, undefined);
+  assert.deepEqual(calls, [read, read]);
 });
 
 it('cancels a running push with finished, running and queued jobs', async () => {

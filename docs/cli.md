@@ -57,7 +57,9 @@ before choosing an empty check list.
 
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
-how many retries and repairs they used. Add `--json` for lock details and retired entries.
+how many retries and repairs they used. The first line below each active queue names the job
+at the front and explains its wait. When available, `--json` includes `front.id` and `front.text`.
+Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
 A command that acts on an existing entry uses its active queue when you omit `--base`.
