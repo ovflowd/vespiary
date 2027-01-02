@@ -610,7 +610,7 @@ export const LandOwnWorkOnly = landings(2, async canvas => {
 const mainAnswers = row =>
   Array.from(
     row.querySelectorAll('.approval-actions .primary'),
-    answer => answer.textContent?.trim() ?? ''
+    answer => answer.getAttribute('aria-label') ?? ''
   );
 
 /** Every answer is plain in the list. The one request that is open shows its
@@ -633,13 +633,13 @@ export const OneOpen = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Details of A100' })
     );
-    await expect(mainAnswers(first)).toEqual(['Approve']);
+    await expect(mainAnswers(first)).toEqual(['Approve A100']);
     await expect(mainAnswers(second)).toEqual([]);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Details of A101' })
     );
     await expect(mainAnswers(first)).toEqual([]);
-    await expect(mainAnswers(second)).toEqual(['Approve']);
+    await expect(mainAnswers(second)).toEqual(['Approve A101']);
     await expect(
       canvas.getByRole('button', { name: 'Details of A100' })
     ).toHaveAttribute('aria-expanded', 'false');

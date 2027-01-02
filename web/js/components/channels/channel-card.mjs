@@ -10,6 +10,7 @@ import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { Entry, KeyValues } from '../key-values.mjs';
+import { RowAction } from '../row-actions.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { StateBadge } from '../ui/state-badge.mjs';
 import { Time } from '../ui/time.mjs';
@@ -184,9 +185,12 @@ const ChannelControls = ({
   return html`<div class="row control-row end" data-size="small">
     ${
       main &&
-      html`<${ActionButton} class="small" onClick=${() => run(main.action)}
-        ><${Icon} name=${ACTION_ICONS[main.action]} />${main.label}<//
-      >`
+      html`<${RowAction}
+        icon=${ACTION_ICONS[main.action]}
+        title=${main.label}
+        label=${`${main.label} ${channel.label || channel.id}`}
+        onClick=${() => run(main.action)}
+      />`
     }
     <${ActionMenu} label=${`More actions for ${channel.label || channel.id}`}>
       ${menu.map(

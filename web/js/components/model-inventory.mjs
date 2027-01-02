@@ -70,12 +70,13 @@ const ModelActions = ({ row, admin, choose }) => {
       admin &&
       html`<${SplitButton}
         small
+        iconOnly
         label=${`Use for swarm: ${row.name}`}
         menuLabel=${`Use options for ${row.name}`}
         onClick=${() => choose('Use for swarm', row)}
         menu=${['Use for swarm', 'Use for orchestrator', 'Use for a project'].map(use => option(use))}
-        >Use<//
-      >`
+        ><${Icon} name="check"
+      /><//>`
     }
     <${ActionMenu} label=${`More actions for ${row.name}`}>
       ${option('Details', 'info')}

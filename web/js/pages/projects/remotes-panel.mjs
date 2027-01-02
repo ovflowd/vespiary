@@ -4,6 +4,7 @@ import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { RowAction } from '../../components/row-actions.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Card } from '../../components/ui/card.mjs';
@@ -96,21 +97,32 @@ const removeRemote = async remote => {
 /**
  * The Pin button of an SSH remote and its dialog.
  *
- * @param {{ remote: any, check?:Markup,reload: () => Promise<void> }} props - The remote and
+ * @param {{ remote: any, iconOnly?:boolean,reload: () => Promise<void> }} props - The remote and
  * how to refresh the list
  * @returns {Markup} The button and dialog
  */
-export const PinAction = ({ remote, reload }) => {
+export const PinAction = ({ remote, reload, iconOnly }) => {
   const [pinning, setPinning] = useState(false);
 
-  return html`<button
-      type="button"
-      class="small"
-      aria-label=${`Pin the host key of ${remote.name}`}
-      onClick=${() => setPinning(true)}
-    >
-      Pin
-    </button>
+  const label = `Pin the host key of ${remote.name}`;
+  return html`${
+      iconOnly
+        ? html`<${RowAction}
+            label=${label}
+            title="Pin host key"
+            icon="pin"
+            opensDialog
+            onClick=${() => setPinning(true)}
+          />`
+        : html`<button
+            type="button"
+            class="small"
+            aria-label=${label}
+            onClick=${() => setPinning(true)}
+          >
+            Pin
+          </button>`
+    }
     <${Modal}
       open=${pinning}
       title=${`Pin the host key of ${remote.name}`}
@@ -151,13 +163,13 @@ const RemoteActions = ({ remote, reload }) => {
   };
 
   return html`<div class="row-actions control-row" data-size="small">
-    ${remote.kind === 'smb' ? null : html`<${PinAction} remote=${remote} reload=${reload} />`}
+    ${remote.kind === 'smb' ? null : html`<${PinAction} iconOnly remote=${remote} reload=${reload} />`}
     <${ActionButton}
-      class="small"
+      class="small icon ghost"
       label=${`Test ${remote.name}`}
       onClick=${() => testRemote(remote)}
-      >Test<//
-    >
+      ><${Icon} name="check"
+    /><//>
     <${ActionButton}
       class="small icon danger"
       label=${`Remove ${remote.name}`}

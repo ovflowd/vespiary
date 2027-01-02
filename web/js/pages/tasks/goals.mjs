@@ -84,7 +84,6 @@ const GoalTask = ({
         task=${task}
         project=${project}
         beside=${beside}
-        compact=${true}
         onEdit=${onOpen}
         onJobs=${onJobs}
         reload=${reload}

@@ -641,7 +641,7 @@ export const LongReason = tab(
     );
     await expect(
       canvas.getByRole('button', { name: /^Queue fix/ })
-    ).toHaveTextContent('Queue fix');
+    ).toHaveTextContent(/^$/);
     summary.focus();
     const focused = await canvas.findByRole('tooltip');
     await expect(focused).toHaveTextContent(rejection);

@@ -257,12 +257,13 @@ const ItemAction = ({ node, item, busy, reload, guidance }) => {
     };
 
     return html`<${ActionButton}
-      class="small"
+      class="small icon ghost"
+      label=${`Update ${item.label}`}
       disabled=${busy}
-      title=${busy ? 'An update is already pending on this node' : undefined}
+      title=${busy ? 'An update is already pending on this node' : 'Update'}
       onClick=${update}
-      ><${Icon} name="updates" />Update<//
-    >`;
+      ><${Icon} name="updates"
+    /><//>`;
   }
 
   const steps =
@@ -271,8 +272,7 @@ const ItemAction = ({ node, item, busy, reload, guidance }) => {
   if (steps) {
     return html`<${Toggletip}
       label=${`How to update ${item.label}`}
-      icon=${'How to update'}
-      triggerClass="small"
+      icon=${html`<${Icon} name="info" />`}
       class="update-guidance"
       ><${Instructions}
         item=${item}

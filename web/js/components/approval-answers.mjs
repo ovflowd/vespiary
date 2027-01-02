@@ -17,7 +17,7 @@ export const ANSWER_LOOKS = {
   land: 'danger',
 };
 
-/** @typedef {[Decision, string, string, string?]} Answer - Command, label, effect and the icon of its menu row */
+/** @typedef {[Decision, string, string, string]} Answer - Command, label, effect and the icon of its menu row */
 
 /** The answers to a review loop, the one the row shows first.
  * @param {string[]} choices - What the loop offers
@@ -71,21 +71,23 @@ export const reviewAnswers = choices => {
  * @returns {Markup} Markup for the control.
  */
 export const ReviewAnswers = ({ answers, main, refused, onDecide }) => {
-  const [[decision, label, help, primaryIcon], ...rest] = answers;
+  const [[decision, label, help, icon], ...rest] = answers;
   const reason = reasonFor(decision, refused);
   const look = main ? ANSWER_LOOKS[decision] : undefined;
   if (!rest.length) {
     return html`<${ActionButton}
-      class=${classes('small', look)}
+      class=${classes('small icon', look ?? 'ghost')}
+      label=${label}
       denied=${reason}
       opensDialog
       title=${help}
       onClick=${() => onDecide?.(decision)}
-      >${primaryIcon === 'git-merge' && html`<${Icon} name=${primaryIcon} />`}${label}<//
-    >`;
+      ><${Icon} name=${icon}
+    /><//>`;
   }
   return html`<${SplitButton}
     small
+    iconOnly
     variant=${look}
     label=${label}
     menuLabel="Other answers"
@@ -93,7 +95,7 @@ export const ReviewAnswers = ({ answers, main, refused, onDecide }) => {
     denied=${reason}
     onClick=${() => onDecide?.(decision)}
     menu=${rest.map(
-      ([other, name, effect, icon]) =>
+      ([other, name, effect, menuIcon]) =>
         html`<${ActionButton}
           key=${other}
           class="small ghost"
@@ -101,9 +103,9 @@ export const ReviewAnswers = ({ answers, main, refused, onDecide }) => {
           opensDialog
           title=${effect}
           onClick=${() => onDecide?.(other)}
-          ><${Icon} name=${icon} />${name}<//
+          ><${Icon} name=${menuIcon} />${name}<//
         >`
     )}
-    >${primaryIcon === 'git-merge' && html`<${Icon} name=${primaryIcon} />`}${label}<//
-  >`;
+    ><${Icon} name=${icon}
+  /><//>`;
 };

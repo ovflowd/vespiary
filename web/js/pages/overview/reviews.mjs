@@ -1,10 +1,13 @@
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { useBulkResults } from '../../components/bulk-results.mjs';
-import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { FreshReview } from '../../components/review-decisions.mjs';
-import { ActionsCell, RowActions } from '../../components/row-actions.mjs';
+import {
+  ActionsCell,
+  RowAction,
+  RowActions,
+} from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
@@ -130,13 +133,13 @@ function dismissal({ items, reload, report }) {
 /** @param {{item:ReviewLoop,reload:()=>Promise<void>}} props - Single loop
  * @returns {Markup} Row action */
 function Dismiss({ item, reload }) {
-  return html`<${ActionButton}
-    class="link small"
+  return html`<${RowAction}
+    icon="archive"
+    title="Dismiss"
     label=${`Dismiss ${workTitle(item.title)}`}
     opensDialog
     onClick=${dismissal({ items: [item], reload })}
-    >Dismiss<//
-  >`;
+  />`;
 }
 
 /** @type {Record<string,string>} */
@@ -153,7 +156,11 @@ const guidance = {
  */
 function LoopRunAgain({ item, reload }) {
   if (item.refusedReviewId && may('queue', { id: item.projectId })) {
-    return html`<${FreshReview} id=${item.refusedReviewId} reload=${reload} />`;
+    return html`<${FreshReview}
+      iconOnly
+      id=${item.refusedReviewId}
+      reload=${reload}
+    />`;
   }
   return html`<${RelatedRunAgain} id=${item.refusedReviewId ?? item.id} />`;
 }

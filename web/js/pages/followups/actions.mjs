@@ -70,17 +70,10 @@ const exportDenied = items => {
 };
 
 /** One finding exports from its menu, several from a button.
- * @param {{items:any[],refresh:()=>void,bulk?:{enter?:()=>void,clear:()=>void,page:Markup,everything?:()=>Promise<void>},labelled?:boolean,name?:string,group?:any}} props - Open findings, whether the main action shows its name, and which finding the buttons name
+ * @param {{items:any[],refresh:()=>void,bulk?:{enter?:()=>void,clear:()=>void,page:Markup,everything?:()=>Promise<void>},name?:string,group?:any}} props - Open findings, which finding the buttons name
  * @returns {Markup} Controls for fixing, exporting, or dismissing a finding
  */
-export function FindingActions({
-  items,
-  refresh,
-  bulk,
-  labelled = false,
-  name,
-  group,
-}) {
+export function FindingActions({ items, refresh, bulk, name, group }) {
   const key = group ? groupDraftKey(group) : `finding:${items[0]?.id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
 
@@ -103,7 +96,6 @@ export function FindingActions({
     />`;
   }
   return html`<${RowAction}
-      labelled=${labelled}
       label=${about('Fix with an agent')}
       title="Fix with an agent"
       icon="robot"
