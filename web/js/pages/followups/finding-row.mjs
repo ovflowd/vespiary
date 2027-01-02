@@ -174,7 +174,7 @@ export function FindingRow({
       </td>
       ${!decide && html`<td class="finding-age"><${Time} at=${item.createdAt} /></td>`}
       <${ActionsCell}>
-        ${open && html`<${FindingActions} items=${[item]} name=${file} labelled=${decide} refresh=${refresh} />`}
+        ${open && html`<${FindingActions} items=${[item]} name=${file} refresh=${refresh} />`}
         ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
         <${MoreActions} item=${item} refresh=${open ? refresh : undefined} />
         <${DetailsButton}

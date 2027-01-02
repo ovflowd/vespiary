@@ -427,7 +427,7 @@ export const ManageGrok = {
     />`,
   play: async ({ canvas }) => {
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Allowed commands' })
+      canvas.getByRole('button', { name: 'Allowed commands for Grok' })
     );
     const dialog = await within(document.body).findByRole('dialog');
     const form = within(dialog);

@@ -1670,7 +1670,9 @@ export const GithubPool = {
     await expect(canvas.queryByText(/vespiary install runners/)).toBeNull();
 
     server.integrations = INTEGRATIONS;
-    await userEvent.click(canvas.getByRole('button', { name: 'Test' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: `Test ${CI.name}` })
+    );
     await expect(api.post).toHaveBeenCalledWith('/integrations/ci%3Arn_2/test');
     await waitFor(() =>
       expect(canvas.queryByText(/GitHub refused the token/)).toBeNull()
@@ -1787,7 +1789,7 @@ export const DisableWhileEditing = {
       })
     );
     loading.resolve();
-    await canvas.findByRole('button', { name: 'Enable' });
+    await canvas.findByRole('button', { name: 'Enable Ops' });
     await expect(commands).not.toBeChecked();
     await expect(canvas.queryByText(/changed elsewhere/)).toBeNull();
     await expect(server.channels[0]?.enabled).toBe(false);
@@ -2187,9 +2189,12 @@ export const PoolForOperator = {
     navigate('/integrations/runners/rn_2', { replace: true });
     await canvas.findByRole('tab', { name: 'Logs' });
     await expect(canvas.queryByRole('tab', { name: 'Settings' })).toBeNull();
-    await expect(canvas.queryByRole('button', { name: 'Test' })).toBeNull();
-    const [drain] = canvas.getAllByRole('button', { name: 'Drain' });
-    await userEvent.click(/** @type {HTMLElement} */ (drain));
+    await expect(
+      canvas.queryByRole('button', { name: `Test ${CI.name}` })
+    ).toBeNull();
+    await userEvent.click(
+      canvas.getByRole('button', { name: `Drain ${CI.name}` })
+    );
     await expect(api.post).toHaveBeenCalledWith(`/runners/${CI.name}/drain`, {
       force: false,
     });

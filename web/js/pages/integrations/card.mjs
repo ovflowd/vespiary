@@ -12,6 +12,7 @@ import {
   providerActions,
 } from '../../components/agent-default.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { IconButton } from '../../components/buttons/icon-button.mjs';
 import { CardAction, CardActions } from '../../components/card-actions.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -20,6 +21,7 @@ import { InlineCode } from '../../components/markdown.mjs';
 import { ProviderListSetting } from '../../components/model-picker.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -197,23 +199,25 @@ export const pairsHere = item =>
  */
 const NextStep = ({ item, onPair }) => {
   if (pairsHere(item)) {
-    return html`<button
-      type="button"
-      class="small"
-      aria-label=${`Pair ${item.name}`}
+    return html`<${IconButton}
+      class="primary"
+      bordered
+      icon="qr"
+      label=${`Pair ${item.name}`}
+      aria-haspopup="dialog"
       onClick=${() => onPair(item)}
-    >
-      <${Icon} name="qr" />Pair
-    </button>`;
+    />`;
   }
 
   return item.status === 'needs_setup'
-    ? html`<a
-        class="button small"
-        href=${href(integrationPath(item))}
-        aria-label=${`Set up ${item.name}`}
-        >Set up</a
-      >`
+    ? html`<${Tooltip} content=${`Set up ${item.name}`} toggleOnClick=${false}>
+        <a
+          class="button small icon primary"
+          href=${href(integrationPath(item))}
+          aria-label=${`Set up ${item.name}`}
+          ><${Icon} name="settings"
+        /></a>
+      <//>`
     : null;
 };
 
@@ -302,7 +306,7 @@ const renewAction = (item, onSignIn) =>
  */
 export const SignInAction = ({ item, onSignIn }) =>
   signInPlace(item).leads
-    ? html`<${SignInButton} account=${item} onLogin=${onSignIn} />`
+    ? html`<${SignInButton} iconOnly account=${item} onLogin=${onSignIn} />`
     : renewAction(item, onSignIn);
 
 /**

@@ -360,6 +360,16 @@ export const Planned = {
     await expect(
       canvas.getAllByRole('button', { name: /^Start / })
     ).toHaveLength(1);
+    const start = canvas.getByRole('button', {
+      name: `Start ${TASKS[0].title}`,
+    });
+    await expect(start).toHaveClass('icon', 'primary');
+    await expect(start).toHaveTextContent(/^$/);
+    await expect(start).toHaveAttribute('aria-haspopup', 'dialog');
+    start.focus();
+    const tooltip = await canvas.findByRole('tooltip');
+    await expect(tooltip).toHaveTextContent('Start');
+    await userEvent.keyboard('{Escape}');
   },
 };
 

@@ -309,8 +309,8 @@ shows the original log, which may contain credentials that the transcript masks.
 The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-board).
 **Add task** writes one task. Its menu offers **From issues** for [open issues](tasks.md#tasks-from-issues),
 **Add many** for a list of titles and **New goal** for a group of tasks. Choose a title to read or
-change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
-jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
+change a task, the **Start** play icon to [queue its job](tasks.md#starting-a-task), and **All
+jobs** for [its jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
 out. On a board, [drag a card or use its handle](tasks.md#moving-cards). On a phone the other
 filters fold behind **Filters**.
 
@@ -320,7 +320,7 @@ table** or **Change layout to board** in its menu. A count on a tab shows how mu
 If you only have read access, **New board** is hidden and **Add task** explains why it is disabled.
 
 **Goals** and **Issues** follow the boards when there are goals or job-linked issues to show.
-Each [goal](tasks.md#goals) has a card with its progress, **Start**, **Pause** or **Resume**,
+Each [goal](tasks.md#goals) has a card with its progress, an icon for **Start**, **Pause** or **Resume**,
 and its tasks in order when unfolded.
 
 **Issues** groups [issues given to jobs](issues.md#tasks) by status. Use **Add as task** for an

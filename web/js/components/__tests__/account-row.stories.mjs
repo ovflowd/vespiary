@@ -93,7 +93,9 @@ export const SignedIn = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByText('a1')).toBeNull();
-    await expect(canvas.queryByText('Sign in')).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /^Sign in to / })
+    ).toBeNull();
     await fits(canvasElement);
     await expect(canvas.getByText('3.0%')).toBeVisible();
     await expect(canvas.getByText('resets in 5 d')).toBeVisible();
@@ -139,7 +141,9 @@ export const NeedsSignIn = {
   args: { account: { ...account, lastVerifiedAt: null } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('Sign in')).toHaveClass('primary');
+    await expect(
+      canvas.getByRole('button', { name: /^Sign in to / })
+    ).toHaveClass('primary', 'icon');
     await expect(
       canvas.queryByRole('button', { name: /Sign in again/ })
     ).toBeNull();
@@ -206,7 +210,7 @@ export const Failing = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Error')).toBeVisible();
-    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Sign in/ })).toBeNull();
     await fits(canvasElement);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Replace key for Work' })
@@ -241,7 +245,9 @@ export const Disabled = {
     await expect(
       canvas.getByRole('button', { name: 'Enable Work' })
     ).toBeVisible();
-    await expect(canvas.queryByText('Sign in')).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /^Sign in to / })
+    ).toBeNull();
   },
 };
 
@@ -343,9 +349,11 @@ export const NetworkFailure = {
 export const PendingReview = {
   args: { onReview: fn().mockResolvedValue(true) },
   play: async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByText('Review terms'));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Review terms for Work' })
+    );
     await expect(args.onReview).toHaveBeenCalled();
-    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Sign in/ })).toBeNull();
   },
 };
 
@@ -353,7 +361,7 @@ export const PendingReview = {
 export const Reader = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
   play: async ({ canvas }) => {
-    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Sign in/ })).toBeNull();
   },
 };
 
@@ -398,7 +406,9 @@ export const ClusterLogin = {
     await expect(
       canvas.getByText('vespiary accounts add claude --cli-login --login')
     ).toBeVisible();
-    await expect(canvas.getByText('Sign in')).toHaveClass('primary');
+    await expect(
+      canvas.getByRole('button', { name: /^Sign in to / })
+    ).toHaveClass('primary', 'icon');
   },
 };
 
@@ -474,14 +484,14 @@ export const InventoryRetry = {
   render: () => html`<${IntegrationsPage} section="agents" />`,
   play: async ({ canvas }) => {
     await canvas.findByRole('button', { name: 'Test Work' });
-    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Sign in/ })).toBeNull();
     // The rows can show before the page asks for its inventory.
     await waitFor(() =>
       expect(api.get).toHaveBeenCalledWith('/integrations', expect.anything())
     );
     inventory.reject(new Error('Inventory unavailable'));
     await canvas.findByText('Inventory unavailable');
-    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Sign in/ })).toBeNull();
     inventory = Promise.withResolvers();
     inventory.resolve({
       integrations: [
@@ -490,7 +500,7 @@ export const InventoryRetry = {
       ],
     });
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
-    await canvas.findByText('Review terms');
+    await canvas.findByRole('button', { name: 'Review terms for Work' });
     await expect(
       canvas.queryByRole('button', { name: /Sign in.* to Work/ })
     ).toBeNull();

@@ -100,11 +100,12 @@ const Dismiss = ({ onClick, disabled, denied }) =>
     onClick=${onClick}
     disabled=${disabled}
     denied=${denied}
-    class="small ghost"
+    class="small icon ghost"
+    label="Dismiss"
     opensDialog
     title="Close it without answering. Nothing is approved"
-    >Dismiss<//
-  >`;
+    ><${Icon} name="close"
+  /><//>`;
 
 /** Where the server says who may dismiss, only they are shown the button;
  * without its word, only whoever may land the work.

@@ -3,7 +3,7 @@ import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
-import { RowActions } from '../../components/row-actions.mjs';
+import { RowAction, RowActions } from '../../components/row-actions.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { StateBadge } from '../../components/ui/state-badge.mjs';
@@ -97,19 +97,17 @@ const PoolActions = ({ pool, kind, run, remove, configure, onTest }) => {
         </p>`;
   }
 
+  const running = pool.desired === 'running';
+  const verb = running ? 'Drain' : 'Start';
   return html`<${RowActions}>
-    ${onTest ? html`<${ActionButton} class="small" onClick=${onTest}>Test<//>` : null}
-    ${
-      pool.desired === 'running'
-        ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
-              ><${Icon} name="pause" />Drain<//
-            ><${ActionButton} class="small" onClick=${() => run('restart')}
-              ><${Icon} name="refresh" />${kind.restartLabel}<//
-            >`
-        : html`<${ActionButton} class="small" onClick=${() => run('start')}
-            ><${Icon} name="play" />Start<//
-          >`
-    }
+    ${onTest ? html`<${RowAction} label=${`Test ${pool.name}`} title="Test" icon="check" onClick=${onTest} />` : null}
+    <${RowAction}
+      label=${`${verb} ${pool.name}`}
+      title=${verb}
+      icon=${running ? 'pause' : 'play'}
+      onClick=${() => run(running ? 'drain' : 'start')}
+    />
+    ${running && html`<${RowAction} label=${`${kind.restartLabel} ${pool.name}`} title=${kind.restartLabel} icon="refresh" onClick=${() => run('restart')} />`}
     ${
       (admin || !stopped) &&
       html`<${ActionMenu} label=${label}>
