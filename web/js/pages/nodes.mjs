@@ -26,7 +26,11 @@ import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { loadSection } from '../lib/settings.mjs';
 import { status } from '../lib/status.mjs';
-import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
+import {
+  TunnelContext,
+  tunnelConnectedCount,
+  tunnelState,
+} from '../lib/tunnel.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
@@ -301,8 +305,8 @@ export const NodesHeader = ({ description, admin, mode, onAdd }) => {
   const tunnel = useContext(TunnelContext);
   const view = tunnel?.data;
   const state = tunnelState(view, tunnel?.error);
-  const connected = view?.connected;
-  const label = `Tunnel: ${state}${Number.isInteger(connected) ? `, ${connected} connected` : ''}`;
+  const connected = tunnelConnectedCount(view, tunnel?.error);
+  const label = `Tunnel: ${state}${connected === null ? '' : `, ${connected} connected`}`;
   const canAdd = admin && mode && mode !== 'satellite';
   return html`<${PageHeader}
     title="Nodes"

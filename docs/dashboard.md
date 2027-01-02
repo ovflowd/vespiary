@@ -503,7 +503,8 @@ hours](cluster.md#satellites) if unused.
 Owners find **Tunnel** below **Nodes** in the sidebar, and in the Nodes header once satellites
 joined or errors occurred. The sidebar counts connected satellites and shows a warning when the
 tunnel needs attention. The header icon opens **Tunnel** and shows its state by shape and colour.
-Its tooltip names the state and gives the connected satellite count when available.
+Its tooltip names the state and gives the connected satellite count when available. If a refresh
+fails, the sidebar, tooltip and Tunnel page hide the count until a refresh succeeds.
 
 On the primary, copy the endpoint, choose **Add node** or open **Tunnel settings**. The tiles
 summarize the listener and the last hour, above traffic over the last hour and day and recent
