@@ -230,10 +230,24 @@ vespiary tasks planned --state needs-you --sort updated
 
 ## Boards of your own
 
-Beside the list of all tasks, which stays as above, you can make boards. **New board** on the
-[Tasks page](dashboard.md#tasks) asks for a name, which tasks it shows and its columns. Each board
-keeps the **Board** or **Table** layout you choose. To change the layout or columns, open the menu
-on the selected tab and choose **Edit board**. The same columns become groups in a table.
+On the [Tasks page](dashboard.md#tasks), choose **New board**, enter a name and choose **Board**
+or **Table**. The new board starts private. In **Board options** on the selected tab, **Layout**
+switches everyone between cards and a table grouped by the same columns. **Fields** and **Sort**
+are personal choices saved in this browser for each board.
+
+If you can edit the board, its menu also lets you rename or delete it. Deleting a board keeps
+its tasks. **Duplicate** makes a private copy of the saved filters, layout and columns. Boards
+filled by hand cannot be duplicated.
+
+Use **Board filters** in the filter bar to choose projects, a person, a goal, membership and
+sharing. On a phone, open **Filters** first. On a matching board, you can also narrow to a
+project or search by title or text. Check the preview and choose **Save** to change the board
+or **Discard** to return to its saved filters. Project and search limits in a link still apply
+temporarily. A preview only shows tasks in projects you can read.
+
+Use the plus after the last column to add another. Open a column's menu to rename, move or
+delete it. Under **Work states**, checking a state moves it from its previous column when you
+choose **Save**. Before deleting a column, check where its tasks will go. Press Escape to cancel.
 
 ```sh
 vespiary tasks boards add 'Release' --project web --project api --shared

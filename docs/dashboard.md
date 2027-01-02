@@ -347,8 +347,8 @@ handle](tasks.md#moving-cards). Moving a row to **Done** asks for confirmation. 
 what you [may do](tasks.md#who-may-do-what).
 
 **New board** makes [a board of your own](tasks.md#boards-of-your-own). Choose **Board** or
-**Table** for its layout. To change it later, select the board's tab and choose **Change layout to
-table** or **Change layout to board** in its menu. A count on a tab shows how much work needs you.
+**Table** for its layout. Use **Board options** on the selected tab to change the layout,
+visible fields or sort order. Use **Board filters** to preview and save which tasks appear. A count on a tab shows how much work needs you.
 If you only have read access, **New board** is hidden and **Add task** explains why it is disabled.
 
 **Goals** and **Issues** follow the boards when there are goals or job-linked issues to show.

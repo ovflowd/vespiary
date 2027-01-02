@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 
+import { forbidden, invalid } from '#core/errors.mjs';
 import { TASK_SORTS } from '#services/constants.mjs';
 import { boardCandidates, boardPlace } from '#services/tasks/board-tasks.mjs';
 import {
@@ -28,6 +29,13 @@ import { assertWrites, projectOfTask } from './planned-tasks.mjs';
 
 export const boardTasksQuery = z.strictObject({
   view: z.enum(['board']).optional(),
+  preview: z
+    .string()
+    .max(8000)
+    .describe(
+      'JSON draft of membership, projects and filter, for board editors'
+    )
+    .optional(),
   column: z.string().min(1).max(MAX_ID_LENGTH).optional(),
   project: z.string().min(1).optional(),
   q: jobSearchQuery,
@@ -316,6 +324,39 @@ const removeBoard = async (ctx, request) => {
   return { removed: true };
 };
 
+const previewFields = z.strictObject({
+  membership: boardPatch.shape.membership,
+  projects: boardPatch.shape.projects,
+  filter: boardPatch.shape.filter,
+});
+
+/**
+ * @param {RouteContext} ctx - Request services
+ * @param {Auth} auth - Reader
+ * @param {Board} board - Saved settings
+ * @param {string} text - Unsaved filters
+ * @returns {Promise<Board>} The board for this read only
+ */
+const previewOf = async (ctx, auth, board, text) => {
+  const project = await namedProjects(ctx);
+  if (!editable(auth, board, project)) {
+    throw forbidden('You cannot edit this board');
+  }
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw invalid('Expected board filters as JSON');
+  }
+  const draft = validate(previewFields, raw, 'preview');
+  const projects = await projectIds(ctx, auth, draft.projects);
+  return {
+    ...board,
+    ...draft,
+    projects: projects === undefined ? board.projects : projects,
+  };
+};
+
 /**
  * Cards and counts are cut to what the caller reads, and an orchestrator gets
  * no titles or texts, as in the list of tasks.
@@ -327,7 +368,15 @@ const removeBoard = async (ctx, request) => {
 const listTasks = async (ctx, request) => {
   const id = validate(idParams, request.params, 'params').id;
   const { auth, viewer, board } = await reading(ctx, authOf(request), id);
-  const query = validate(boardTasksQuery, request.query, 'query');
+  const { preview, ...query } = validate(
+    boardTasksQuery,
+    request.query,
+    'query'
+  );
+  let shown = board;
+  if (preview !== undefined) {
+    shown = await previewOf(ctx, auth, board, preview);
+  }
   const blind = viewer.blind;
   let only;
 
@@ -336,7 +385,7 @@ const listTasks = async (ctx, request) => {
   }
 
   const page = await ctx.services.tasks.boardTasks(
-    { board, viewer },
+    { board: shown, viewer },
     { ...query, project: only?.id, ...(blind && { sort: 'order' }) }
   );
 

@@ -13,7 +13,7 @@ import { TaskMeta } from './task-meta.mjs';
 /**
  * One task.
  *
- * @param {{ task: any, project: any, move: RowMove, ordered: boolean, beside?: ReturnType<typeof neighbours>, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * @param {{ hidden?:string[],task: any, project: any, move: RowMove, ordered: boolean, beside?: ReturnType<typeof neighbours>, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, whether
  * the list is in project order, its displayed neighbours,
  * how to open it and its jobs, how to read the
@@ -22,6 +22,7 @@ import { TaskMeta } from './task-meta.mjs';
  */
 const PlannedRow = ({
   task,
+  hidden = [],
   project,
   ordered,
   move,
@@ -40,12 +41,15 @@ const PlannedRow = ({
           ${task.title}
         </button>
       </div>
-      <${TaskMeta} task=${task} onJobs=${onJobs} />
+      <${TaskMeta} hidden=${hidden} task=${task} onJobs=${onJobs} />
     </td>
-    <td class="nowrap"><${Badge} tone=${tone}>${words}<//></td>
-    <td class="job-project">
-      <${ProjectLink} project=${project} fallback=${task.projectId} />
-    </td>
+    ${!hidden.includes('State') && html`<td class="nowrap"><${Badge} tone=${tone}>${words}<//></td>`}
+    ${
+      !hidden.includes('Project') &&
+      html`<td class="job-project">
+        <${ProjectLink} project=${project} fallback=${task.projectId} />
+      </td>`
+    }
     <td class="actions-cell">
       <div class="row-actions control-row" data-size="small">
         ${move.grip}
@@ -67,13 +71,14 @@ const PlannedRow = ({
 /**
  * The written tasks as a table.
  *
- * @param {{ planned: any, moveFor: (task:any)=>RowMove, projects: any[], ordered: boolean | 'top', onOpen: (task: any) => void, onJobs: (task: any) => void, take?: (task: any) => unknown }}
+ * @param {{ hidden?:string[],planned: any, moveFor: (task:any)=>RowMove, projects: any[], ordered: boolean | 'top', onOpen: (task: any) => void, onJobs: (task: any) => void, take?: (task: any) => unknown }}
  * props - The loaded page, the projects, whether it is in project order, how to open a task and its jobs, and how
  * to take one off a board filled by hand
  * @returns {Markup} The table
  */
 export const PlannedTable = ({
   planned,
+  hidden = [],
   moveFor,
   projects,
   ordered,
@@ -90,12 +95,13 @@ export const PlannedTable = ({
     busy=${loading}
     footer=${footer}
     caption="Planned tasks"
-    columns=${['Task', 'State', 'Project', ACTIONS_COLUMN]}
+    columns=${['Task', ...['State', 'Project'].filter(field => !hidden.includes(field)), ACTIONS_COLUMN]}
   >
     ${data?.tasks.map(
       (/** @type {any} */ task) =>
         html`<${PlannedRow}
           key=${task.id}
+          hidden=${hidden}
           move=${moveFor(task)}
           task=${task}
           project=${projects.find(item => item.id === task.projectId)}

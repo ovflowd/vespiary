@@ -142,29 +142,6 @@ button.link-button:is(:hover, :focus-visible) {
   min-width: 0;
 }
 
-/* The columns of a board in its form: one line each. */
-.board-columns {
-  display: grid;
-  /* Else the input's own width would push the buttons out of the dialog. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.35rem;
-  margin: 0 0 0.5rem;
-  padding: 0;
-  list-style: none;
-}
-.board-columns li {
-  flex-wrap: nowrap;
-}
-.board-columns input {
-  flex: 1;
-  min-width: 0;
-}
-/* Seven short choices, side by side also on a phone. */
-.form-grid.board-holds {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
-  gap: 0.5rem;
-}
-
 /*
  * A board somebody made has up to twelve columns, which share the width and
  * scroll sideways past it. A folded one takes its heading's room.
@@ -465,6 +442,86 @@ button.link-button:is(:hover, :focus-visible) {
 
 .task-tabs .task-tab-name {
   max-width: min(40vw, 18rem);
+}
+.board-options {
+  position: fixed;
+  width: min(18rem, 100vw - 1rem);
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--dialog-shadow);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+@supports (position-try-fallbacks: flip-block) {
+  .board-options {
+    inset: auto;
+    position-anchor: auto;
+    margin: 0.35rem 0;
+    top: anchor(bottom);
+    left: clamp(0.5rem, anchor(center) - 9rem, 100vw - 18.5rem);
+    position-try-fallbacks: flip-block, --center-question;
+  }
+}
+.board-options:popover-open,
+.board-options form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+}
+.board-options .row {
+  justify-content: flex-end;
+}
+.board-options hr {
+  width: 100%;
+  margin: 0.1rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.board-options > button.ghost {
+  justify-content: flex-start;
+}
+.board-options summary,
+.board-options label.check {
+  cursor: pointer;
+  padding: 0.4rem;
+}
+.board-options summary:hover {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.board-options summary {
+  font-weight: 600;
+}
+.board-group {
+  position: relative;
+  min-width: 0;
+}
+.board-group > button {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.board-group summary {
+  padding-right: 2.5rem;
+  overflow-wrap: anywhere;
+}
+.task-column-head {
+  align-items: center;
+  gap: 0.35rem;
+}
+.task-column-head h2 {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.task-board.made > button {
+  flex: none;
+  align-self: flex-start;
+  scroll-snap-align: end;
 }
 
 .task-issue-link {

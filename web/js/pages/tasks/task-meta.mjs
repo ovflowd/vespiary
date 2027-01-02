@@ -34,23 +34,28 @@ export const IssueLink = ({ task }) => {
  * What a task says under its title: why it waits, who does it, its issue and
  * its jobs.
  *
- * @param {{ task: any, onJobs: () => void }} props - The task, and how to list
+ * @param {{ hidden?:string[],task: any, onJobs: () => void }} props - The task, and how to list
  * its jobs
  * @returns {Markup} The line
  */
-export const TaskMeta = ({ task, onJobs }) => {
+export const TaskMeta = ({ task, hidden = [], onJobs }) => {
   const { title, reason, personId, workId, fromIssue, goalName } = task;
   const people = usePeople(Boolean(personId));
   const who =
     personId === me() ? 'You' : (people?.get(personId)?.name ?? 'A person');
 
+  /** @param {string} field - Display preference
+   * @param {unknown} value - Available detail
+   * @returns {boolean} Whether to show it */
+  const visible = (field, value) => !hidden.includes(field) && Boolean(value);
   return html`<div class="queue-job-meta small muted">
-    ${goalName && html`<span class="truncate">Goal: ${goalName}</span>`}
-    ${fromIssue && html`<${Badge}>From issue<//>`}
+    ${visible('Goal', goalName) && html`<span class="truncate">Goal: ${goalName}</span>`}
+    ${visible('Issue', fromIssue) && html`<${Badge}>From issue<//>`}
     ${reason && html`<span>${reason}</span>`}
-    ${personId && html`<span>${who} ${who === 'You' ? 'do' : 'does'} it</span>`}
-    <${IssueLink} task=${task} />
+    ${visible('Person', personId) && html`<span>${who} ${who === 'You' ? 'do' : 'does'} it</span>`}
+    ${!hidden.includes('Issue') && html`<${IssueLink} task=${task} />`}
     ${
+      !hidden.includes('Jobs') &&
       workId &&
       html`<a href=${href(jobPath(workId))}>Open job</a>
         <button

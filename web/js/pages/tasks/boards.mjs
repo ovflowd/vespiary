@@ -2,11 +2,8 @@
 
 import { useState } from 'preact/hooks';
 
-import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton } from '../../components/buttons/action-button.mjs';
-import { Icon } from '../../components/icons.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { TabBar } from '../../components/tab-bar.mjs';
+import { Tabs } from '../../components/tabs.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
@@ -16,8 +13,9 @@ import { location, setQuery } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { AddToBoard } from './board-add.mjs';
 import { BoardColumns } from './board-columns.mjs';
-import { useBoardTasks, useBoards } from './board-data.mjs';
-import { BoardDialog } from './board-dialog.mjs';
+import { useBoardTasks, useBoards, useBoardView } from './board-data.mjs';
+import { BoardMenu, BoardPopover, NewBoard } from './board-menu.mjs';
+/** @import {Panel} from './board-menu.mjs' */
 import { BOARD, DONE } from './states.mjs';
 import { useGoal, useGoals } from './use-goals.mjs';
 import { taskSort, usePlanned } from './use-planned.mjs';
@@ -86,7 +84,10 @@ export const useWritten = (asked, projects) => {
   const boards = useBoards();
   const id = location.value.query.get('board');
   const list = /** @type {any[]} */ (boards.data?.boards ?? []);
-  const board = (wanted && list.find(item => item.id === id)) || null;
+  const board = useBoardView(
+    (wanted && list.find(item => item.id === id)) || null,
+    boards.reload
+  );
   // Until the boards are read, the page does not know which one it shows.
   const waiting = Boolean(wanted && id && boards.loading);
   // A pasted address may name a project the board does not have.
@@ -131,17 +132,8 @@ export const useWritten = (asked, projects) => {
  * @returns {Markup} The boards and nonempty lists
  */
 export const BoardTabs = ({ written, issues, value }) => {
-  const { boards, board, open, setDialog } = written;
+  const { boards, board, open } = written;
   const tabs = tabsOf(written, issues, value);
-  const table = board?.layout === 'table';
-  /** @returns {Promise<void>} Save the new layout for everyone who sees this board */
-  const changeLayout = async () => {
-    await api.patch(`/tasks/boards/${board.id}`, {
-      revision: board.revision,
-      layout: table ? 'board' : 'table',
-    });
-    await written.reloadBoards();
-  };
   /** @param {string} id - The selected tab */
   const choose = id => {
     if (id === 'issues' || id === 'goals') {
@@ -157,32 +149,12 @@ export const BoardTabs = ({ written, issues, value }) => {
       open(boards.find(item => item.id === id) ?? null);
     }
   };
-  /** @returns {void} Opens the board form */
-  const newBoard = () => setDialog('new');
   return html`<div class="task-tabs">
-    <${TabBar}
-      label="Boards"
-      value=${value}
-      onChange=${choose}
-      tabs=${tabs}
-      action=${may('request') ? { label: 'New board', icon: 'plus', onClick: newBoard } : null}
-    />
-    ${
-      board?.editable &&
-      html`<span class="board-menu"
-        ><${ActionMenu} label="Board options">
-          ${board.membership === 'added' && html`<${ActionButton} opensDialog onClick=${() => setDialog('add')}><${Icon} name="plus" />Add to board<//>`}
-          <${ActionButton} onClick=${changeLayout}
-            ><${Icon}
-              name=${table ? 'layers' : 'table'}
-            />${table ? 'Change layout to board' : 'Change layout to table'}<//
-          >
-          <${ActionButton} opensDialog onClick=${() => setDialog('edit')}
-            ><${Icon} name="edit" />Edit board<//
-          >
-        <//></span
-      >`
-    }
+    <div class="tab-bar">
+      <${Tabs} label="Boards" value=${value} onChange=${choose} tabs=${tabs} />
+      ${may('request') && html`<${NewBoard} written=${written} />`}
+    </div>
+    ${board && html`<span class="board-menu"><${BoardPopover} key=${board.id + board.editable} label="Board options" icon="down">${(/** @type {Panel} */ panel) => html`<${BoardMenu} written=${written} panel=${panel} />`}<//></span>`}
   </div>`;
 };
 
@@ -244,12 +216,11 @@ const BoardNotes = ({ board, data, filters: { project, q } }) => {
  * @returns {boolean | 'top'} How its table offers to move a task
  */
 const movesOf = (board, data, { q, goal }) => {
-  const sort = taskSort();
+  const sort = board?.sort ?? taskSort();
   const narrowed =
+    board?.filters?.preview ||
     board?.membership === 'added' ||
-    board?.filter.person ||
-    board?.filter.q ||
-    board?.filter.goal ||
+    Object.values(board?.filter ?? {}).some(Boolean) ||
     q ||
     goal ||
     data.unplaced > 0;
@@ -294,7 +265,7 @@ export const BoardListed = ({
       data=${board ? data : allGroups(data)}
       filters=${filters}
       ordered=${movesOf(board, data, filters)}
-      cards=${{ named, goals: visible, projects: projectsOf(board, projects), onOpen, onJobs, reload, take }}
+      cards=${{ named, goals: visible, projects, destinations: projectsOf(board, projects), onOpen, onJobs, reload, take }}
     />`;
 };
 
@@ -329,16 +300,16 @@ const allGroups = data => ({
 });
 
 /**
- * The form of a board, and the one that adds tasks to it.
+ * Add tasks to a hand-filled board.
  *
  * @param {{ written: ReturnType<typeof useWritten>, projects: any[] }}
  * props - The boards and the projects
  * @returns {Markup | false} The dialog that is open
  */
 export const BoardDialogs = ({ written, projects }) => {
-  const { board, dialog, setDialog, reloadBoards, reload, open } = written;
+  const { board, dialog, setDialog, reload } = written;
 
-  if (dialog === 'add' && board) {
+  if (dialog === 'add' && board?.editable && board.membership === 'added') {
     return html`<${AddToBoard}
       board=${board}
       projects=${projectsOf(board, projects)}
@@ -349,27 +320,7 @@ export const BoardDialogs = ({ written, projects }) => {
     />`;
   }
 
-  if (dialog !== 'new' && !(dialog === 'edit' && board)) {
-    return false;
-  }
-
-  /**
-   * @param {any} next - The board to show, or null for all tasks
-   * @returns {Promise<void>} Once the boards are read and it shows
-   */
-  const finish = async next => {
-    await reloadBoards();
-    setDialog('');
-    open(next);
-  };
-
-  return html`<${BoardDialog}
-    board=${dialog === 'edit' ? board : undefined}
-    projects=${projects}
-    onClose=${() => setDialog('')}
-    onSaved=${finish}
-    onDeleted=${() => finish(null)}
-  />`;
+  return false;
 };
 
 /**
