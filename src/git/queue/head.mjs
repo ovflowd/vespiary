@@ -5,7 +5,11 @@ import { onOneLine } from '#core/text.mjs';
 
 import { connect } from '../ci/client.mjs';
 import { hostDeps } from '../host-deps.mjs';
-import { hasCheckWaitReason, previewHead } from './check-reports.mjs';
+import {
+  hasCheckWaitReason,
+  previewHead,
+  previewRequirements,
+} from './check-reports.mjs';
 import { isAside, needsReconciliation } from './edit-entry.mjs';
 import { activeWork } from './entry-work.mjs';
 import { failureText } from './summary.mjs';
@@ -17,35 +21,46 @@ import { failureText } from './summary.mjs';
 
 /** @import { Policy } from './retry.mjs' */
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Project
- * @param {{lane:Lane,entry:Entry,old:Lane,previousCheck:Lane['waitingCheck']}} work - This turn and the previous one
+/** @param {Entry} entry - Current work
+ * @returns {boolean} Whether a single candidate is still in local checks */
+const awaitingLocalChecks = entry =>
+  !entry.batch &&
+  entry.state === 'checking' &&
+  entry.checkedHead !== entry.candidate;
+
+/** Discard reports for obsolete candidates and previews whose checks no longer
+ * apply. Until local checks finish, a single candidate has only preview reports.
+ * @param {Lane} lane - Current queue
  * @param {Policy} policy - Queue requirements */
-export async function prioritizeHead(
-  ctx,
-  p,
-  { lane, entry, old, previousCheck },
-  policy
-) {
+export function pruneHeadCheck(lane, policy) {
   const owner = lane.entries.find(e => e.id === lane.waitingCheck?.entry);
-  if (!owner || !observed(lane, owner)) {
+  if (
+    !owner ||
+    !observed(lane, owner) ||
+    (awaitingLocalChecks(owner) && !previewRequirements(lane, policy))
+  ) {
     delete lane.waitingCheck;
   }
+}
+
+/** Refresh runner priority immediately before preparing a waiting follower.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{lane:Lane,entry:Entry}} work - Head and its lane
+ * @param {Policy} policy - Queue requirements */
+export async function prioritizeHead(ctx, p, { lane, entry }, policy) {
   const check = observed(lane, entry);
   if (
-    !entry.batch &&
-    entry.state === 'checking' &&
-    policy.preparationConcurrency > 1 &&
-    lane.entries.some(e => e.state === 'waiting') &&
-    entry.checkedHead !== entry.candidate &&
+    awaitingLocalChecks(entry) &&
     (check?.sampled === undefined ||
       ctx.clock.now() - check.sampled >= MINUTE_MS)
   ) {
+    const previous = lane.waitingCheck;
     await previewHead(ctx, p, { lane, entry }, policy);
-  }
-  // An unavailable poll leaves the existing report and its sample intact.
-  if (lane.waitingCheck !== previousCheck) {
-    await updateBacklog(ctx, p, lane, { previous: old.waitingCheck });
+    // An unavailable poll leaves the existing report and its sample intact.
+    if (lane.waitingCheck !== previous) {
+      await updateBacklog(ctx, p, lane, { previous });
+    }
   }
 }
 

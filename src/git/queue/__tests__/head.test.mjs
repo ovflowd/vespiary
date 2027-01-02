@@ -13,9 +13,29 @@ import { readLane } from '../state.mjs';
 import { addFile, setup } from './train-fixture.mjs';
 
 /** @import {Lane,Entry} from '../types.d.ts' */
+/** @import {LeasedJob} from '#services/models.d.ts' */
 
-for (const state of /** @type {const} */ (['queued', 'running'])) {
-  it(`reads required CI for a late follower while the head check is leased (${state})`, async () => {
+/** Lease the head's pending check.
+ * @param {Awaited<ReturnType<typeof createTestServices>>} t - Queue fixture
+ * @returns {Promise<LeasedJob>} The head's check lease */
+async function leaseCheck(t) {
+  await t.services.nodes.register({
+    id: 'build-node',
+    name: 'build-node',
+    role: 'standalone',
+    version: '1',
+  });
+  const worker = await t.services.queue.lease({ nodeId: 'build-node' });
+  assert.ok(worker);
+  return worker;
+}
+
+for (const { state, dependent } of /** @type {const} */ ([
+  { state: 'queued', dependent: false },
+  { state: 'running', dependent: false },
+  { state: 'running', dependent: true },
+])) {
+  it(`refreshes advisory CI only for an eligible late follower (${state}, depends on head: ${dependent})`, async () => {
     await using t = await createTestServices();
     const repo = await setup(t, {
       checks: [['true']],
@@ -24,7 +44,7 @@ for (const state of /** @type {const} */ (['queued', 'running'])) {
     });
     const { add, step, ctx, base } = repo;
     const second = await addFile(repo, base, 'second');
-    await add();
+    const first = await add();
     let reads = 0;
     ctx.requiredChecks = async () => async (_sha, _named, _picked, options) => {
       assert.equal(options?.advisory, true);
@@ -39,19 +59,104 @@ for (const state of /** @type {const} */ (['queued', 'running'])) {
     };
     const head = await step();
     assert.equal(head.state, 'checking', head.reason);
-    await t.services.nodes.register({
-      id: 'build-node',
-      name: 'build-node',
-      role: 'standalone',
-      version: '1',
-    });
-    const worker = await t.services.queue.lease({ nodeId: 'build-node' });
-    assert.ok(worker);
+    await leaseCheck(t);
     assert.equal(reads, 0);
-    const follower = await add(second, 'second');
+    const follower = await add(second, 'second', base, {
+      depends: dependent ? [first] : [],
+    });
     const after = await step(follower);
-    assert.equal(reads, 1);
-    assert.equal(after.state === 'waiting', state === 'queued');
+    assert.equal(after.state === 'waiting', dependent || state === 'queued');
+    if (dependent) {
+      for (let tick = 0; tick < 3; tick++) {
+        const row = await step(follower);
+        assert.equal(row.state, 'waiting');
+      }
+    }
+    assert.equal(reads, dependent ? 0 : 1);
+  });
+}
+
+for (const { requirement, finishLocal } of [
+  { requirement: 'grant only', finishLocal: false },
+  { requirement: 'grant only', finishLocal: true },
+  { requirement: 'mandatory protected CI', finishLocal: false },
+  { requirement: 'selected CI', finishLocal: false },
+]) {
+  it(`rechecks an advisory hold after revocation (${requirement}, local result returned: ${finishLocal})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      checks: [['true']],
+      approvalMode: 'standing',
+      waitForRequiredCI: requirement === 'mandatory protected CI',
+      requiredChecks: requirement === 'selected CI' ? ['build'] : undefined,
+      preparationConcurrency: 2,
+    });
+    const { add, step, ctx, p, base } = repo;
+    const [before] = await lanes(ctx);
+    await control(
+      ctx,
+      { action: 'grant', id: p.id, scope: before.scope },
+      'person:operator',
+      true
+    );
+    const second = await addFile(repo, base, 'second');
+    const first = await add();
+    await step();
+    const worker = await leaseCheck(t);
+    const follower = await add(second, 'second');
+    let reads = 0;
+    let available = true;
+    ctx.requiredChecks =
+      async () => async (_sha, named, _selected, options) => {
+        assert.equal(options?.advisory, true);
+        assert.equal(named, available);
+        reads++;
+        if (!available) {
+          throw unavailable('GitHub returned HTTP 503');
+        }
+        options.observe?.({
+          missing: [],
+          reported: [{ context: 'build', app_id: 1 }],
+          any: true,
+          pending: { id: 1, name: 'build', state: 'queued' },
+        });
+        return false;
+      };
+    const held = await step(follower);
+    assert.equal(held.state, 'waiting');
+    const { waitingCheck: initial } = await readLane(ctx, p);
+    assert.equal(initial?.entry, first);
+    await control(ctx, { action: 'revoke', id: p.id }, 'person:operator', true);
+    if (finishLocal) {
+      // The view reads a finished worker before the scheduler judges it.
+      await t.services.queue.complete(worker.id, worker.leaseToken, {
+        resultSummary: 'Passed',
+      });
+      const [lane] = await lanes(ctx);
+      assert.deepEqual(lane.front, {
+        id: first,
+        text: 'Waiting for check results',
+      });
+      assert.equal(reads, 1);
+      return;
+    }
+    available = false;
+    t.clock.advance(MINUTE_MS);
+    const after = await step(follower);
+    const { waitingCheck } = await readLane(ctx, p);
+    if (requirement === 'grant only') {
+      assert.equal(waitingCheck, undefined);
+      assert.notEqual(after.state, 'waiting');
+      assert.equal(reads, 1);
+    } else {
+      assert.deepEqual(waitingCheck, initial);
+      assert.equal(after.state, 'waiting');
+      assert.equal(reads, 2);
+    }
+    const [lane] = await lanes(ctx);
+    assert.equal(lane.grant, undefined);
+    assert.equal(lane.front?.id, first);
+    assert.match(String(lane.front?.text), /^Local checks /);
   });
 }
 

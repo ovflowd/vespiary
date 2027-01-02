@@ -24,7 +24,7 @@ import { sweep } from './equivalence.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { awaitsNode, needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
-import { prioritizeHead } from './head.mjs';
+import { pruneHeadCheck, updateBacklog } from './head.mjs';
 import { retire } from './hygiene.mjs';
 import { confirmLanding, current } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
@@ -225,6 +225,7 @@ async function processLane(ctx, p, { base, id, heads }) {
   flushDigest(lane, ctx.clock.now());
   await sweep(ctx, p, lane, { ...policy, heads });
   await withdrawEnded(ctx, lane);
+  pruneHeadCheck(lane, policy);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
   await findCauses(ctx, p, lane, { policy, stopped });
@@ -262,15 +263,13 @@ async function processLane(ctx, p, { base, id, heads }) {
     park({ lane, entry }, policy, error, ctx.clock.now());
   }
   restack(lane);
-  await prioritizeHead(ctx, p, { lane, entry, old, previousCheck }, policy);
+  pruneHeadCheck(lane, policy);
+  if (lane.waitingCheck !== previousCheck) {
+    await updateBacklog(ctx, p, lane, { previous: old.waitingCheck });
+  }
   // A batch prepares its own followers.
   if (nextEntry(lane, waiting) === entry && !entry.batch) {
-    await prepareFollowers(
-      ctx,
-      p,
-      { entry, lane, cleanup },
-      policy.preparationConcurrency
-    );
+    await prepareFollowers(ctx, p, { entry, lane, cleanup }, policy);
   }
   delete entry.inFlight;
   await persist(ctx, p, old, { lane, entry, cleanup });

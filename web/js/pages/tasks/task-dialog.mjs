@@ -10,7 +10,7 @@ import { html } from '../../lib/html.mjs';
 import { may } from '../../lib/rights.mjs';
 import { TaskFields } from './task-fields.mjs';
 import { IssueLink } from './task-meta.mjs';
-import { taskRights } from './task-rights.mjs';
+import { rememberProject, taskRights } from './task-rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { Draft } from './task-fields.mjs' */
@@ -103,17 +103,34 @@ const save = (task, draft) => {
 /**
  * The form of a task.
  *
- * @param {{ task?: any, goal?: any, projects: any[], chosen: string, onClose: () => void, onSaved: () => void }}
+ * @param {{ task?: any, goal?: any, projects: any[], chosen: string, initial?:Partial<Draft>, onClose: () => void, onSaved: (answer:any) => void }}
  * props - The task to change, the goal a new one is added to, the projects, the
  * one the list shows, and what follows
  * @returns {Markup} The dialog
  */
-const TaskForm = ({ task, goal, projects, chosen, onClose, onSaved }) => {
+const TaskForm = ({
+  task,
+  goal,
+  projects,
+  chosen,
+  initial,
+  onClose,
+  onSaved,
+}) => {
   const open = projects.filter(project => may('request', project));
-  const [draft, setDraft] = useState(() =>
-    draftOf(task, open, { chosen, goal })
+  const [draft, setDraft] = useState(() => ({
+    ...draftOf(task, open, { chosen, goal }),
+    ...initial,
+  }));
+  const submission = useDialogSubmit(
+    () => save(task, draft),
+    answer => {
+      if (!task) {
+        rememberProject(draft.project);
+      }
+      onSaved(answer);
+    }
   );
-  const submission = useDialogSubmit(() => save(task, draft), onSaved);
   const project = projects.find(
     ({ id, name }) => id === task?.projectId || name === draft.project
   );
@@ -151,7 +168,7 @@ const TaskForm = ({ task, goal, projects, chosen, onClose, onSaved }) => {
 /**
  * One task: its form for whoever may change it, else what it says.
  *
- * @param {{ task?: any, goal?: any, projects: any[], chosen: string, onClose: () => void, onSaved: () => void }}
+ * @param {{ task?: any, goal?: any, projects: any[], chosen: string, initial?:Partial<Draft>, onClose: () => void, onSaved: (answer:any) => void }}
  * props - The task, or nothing to add one, and the form's needs
  * @returns {Markup} The dialog
  */

@@ -2,7 +2,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 
 import { follower, settleBatches } from './batch.mjs';
 import { isAside, needsReconciliation, resetEntry } from './edit-entry.mjs';
-import { queuedHead } from './head.mjs';
+import { prioritizeHead, queuedHead } from './head.mjs';
 import { check, integrate } from './integration.mjs';
 import { transient } from './retry.mjs';
 
@@ -10,6 +10,7 @@ import { transient } from './retry.mjs';
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
 /** @import { Entry, Lane } from './types.d.ts' */
+/** @import { Policy } from './retry.mjs' */
 
 /** Nothing is built on work that waits for a person or for a check that never
  * reported.
@@ -141,12 +142,12 @@ function nextFollower(lane, eligible, units, parent) {
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork} work - Front of queue
- * @param {number} limit - Depth including the front */
+ * @param {Policy} policy - Requirements and depth including the front */
 export async function prepareFollowers(
   ctx,
   p,
   { lane, entry, cleanup },
-  limit
+  policy
 ) {
   if (entry.inFlight || !entry.candidate) {
     return;
@@ -158,19 +159,32 @@ export async function prepareFollowers(
   );
   let parent = entry;
   const units = [entry];
+  let refreshed = false;
   const eligible = lane.entries.filter(
     e =>
       e !== entry &&
-      !(e.state === 'waiting' && queuedHead(lane, entry, ctx.clock.now())) &&
       ['waiting', 'checking', 'rebasing'].includes(e.state) &&
       e.depends.every(id => landed.has(id))
   );
-  for (let depth = 1; depth < limit && parent.candidate; depth++) {
+  for (
+    let depth = 1;
+    depth < policy.preparationConcurrency && parent.candidate;
+    depth++
+  ) {
     const e =
       eligible.find(row => row.stackedOn === parent.id) ??
       nextFollower(lane, eligible, units, parent);
     if (!e || e.retryAt || e.unverified || e.deferred === parent.candidate) {
       break;
+    }
+    if (e.state === 'waiting') {
+      if (!refreshed) {
+        await prioritizeHead(ctx, p, { lane, entry }, policy);
+        refreshed = true;
+      }
+      if (queuedHead(lane, entry, ctx.clock.now())) {
+        break;
+      }
     }
     if (e.state !== 'checking') {
       const ready = await prepare(ctx, p, { lane, entry: e, cleanup }, parent);

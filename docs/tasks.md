@@ -16,6 +16,25 @@ does it. Vespiary does not start a task that a person does. Open tasks have an o
 which you can change. A task opened again goes to its end. Nothing starts until somebody starts the
 task or its goal.
 
+## Add tasks in place
+
+Choose **+ Add task** under **To do** or at the bottom of a board column or table group that
+holds no states. Type a title and press **Enter**, or tap **Add** on a phone. The field stays
+ready for another task. Press **Escape** to close it.
+
+The row starts with the filtered project, the board’s only project or the last project you used
+in this browser. Select the project name to change it. A person or goal filter fills in that
+part of the task. You need permission to assign work to add a task under a person filter.
+
+Type **#** to find [open issues](#tasks-from-issues) by number or words. Use the arrow keys
+and **Enter**, or press an issue to add it. On a phone, search in the sheet that opens.
+Outside issue text remains untrusted.
+
+Use **+** beside the input to **Create with details**, **Add from repository** or **Add many**.
+Pasting several lines opens **Add many** for review, one title per line. On a board filled by
+hand, **Add existing tasks** also lets you pick tasks already written. Work already under way
+follows its state.
+
 ## States
 
 A task's jobs set its state. You only mark a task done or leave it out.

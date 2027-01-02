@@ -103,6 +103,17 @@ export function clearDefinitiveCheck(lane, entry, error) {
   return true;
 }
 
+/** @param {Lane} lane - Current queue
+ * @param {Policy} policy - Queue requirements
+ * @returns {{named:boolean,protectedCI:boolean,selected?:string[]}|undefined} Checks applicable during local work */
+export function previewRequirements(lane, policy) {
+  const { requiredChecks: selected, waitForRequiredCI: protectedCI } = policy;
+  const named = Boolean(lane.grant);
+  if (named || protectedCI || selected?.length) {
+    return { named, protectedCI, selected };
+  }
+}
+
 /** Before a new integration can compete for a runner, look for queued CI
  * even if the local jobs have yet to finish. This read supplies no proof.
  * @param {ModuleContext} ctx - Leader
@@ -111,11 +122,12 @@ export function clearDefinitiveCheck(lane, entry, error) {
  * @param {Policy} policy - Queue requirements */
 export async function previewHead(ctx, project, { lane, entry }, policy) {
   const { candidate } = entry;
-  const { requiredChecks: selected, waitForRequiredCI: protectedCI } = policy;
-  const named = Boolean(lane.grant);
-  if (!candidate || !(named || protectedCI || selected?.length)) {
+  const requirements = previewRequirements(lane, policy);
+  if (!candidate || !requirements) {
+    clearCheck(lane, entry);
     return;
   }
+  const { named, protectedCI, selected } = requirements;
   try {
     const read = await checkReader(ctx, project, lane.base);
     /** @type {Observation['pending']} */

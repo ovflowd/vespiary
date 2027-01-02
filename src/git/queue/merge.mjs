@@ -12,7 +12,7 @@ import { landingRange } from './batch.mjs';
 import { asRepairing, effortsOf } from './entry-work.mjs';
 import { grantEnd } from './grant-basis.mjs';
 import { grantReason } from './grant-cover.mjs';
-import { headStatus } from './head.mjs';
+import { headStatus, pruneHeadCheck } from './head.mjs';
 import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import { switchedOn } from './orchestrator-approval.mjs';
@@ -125,6 +125,7 @@ export async function lanes(ctx) {
     for (const base of defaults.enabled ? laneBases(defaults) : []) {
       const { lane, policy, basis } = await laneWithPolicy(ctx, p, base);
       await endGrant(ctx, lane);
+      pruneHeadCheck(lane, policy);
       const lease = await ctx.services.kv.get(
         'merge.leases',
         leaseKey(p.source, base)
