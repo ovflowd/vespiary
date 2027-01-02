@@ -10,9 +10,11 @@ import { onOneLine } from '#core/text.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { sqlList } from '#store/sql.mjs';
 
+import { taskLink } from '../issues/task-links.mjs';
 import { insert } from './write.mjs';
 
 /** @import { Task } from '../issues/types.d.ts' */
+/** @import { TaskIssueLink } from '../issues/task-links.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { PlannedTask, TaskDeps, TaskWriter } from './types.d.ts' */
 
@@ -63,13 +65,14 @@ export const openIssues = async (deps, input) => {
   const tasks = new Map(rows.map(row => [row.issue_url, String(row.id)]));
 
   return {
-    issues: issues.map(({ key, url, title, labels, updatedAt }) => ({
-      key,
-      url,
-      title: onOneLine(title),
-      labels,
-      updatedAt,
-      taskId: tasks.get(url) ?? null,
+    issues: issues.map(issue => ({
+      issueLink: taskLink(issue, project.name, issue),
+      key: issue.key,
+      url: issue.url,
+      title: onOneLine(issue.title),
+      labels: issue.labels,
+      updatedAt: issue.updatedAt,
+      taskId: tasks.get(issue.url) ?? null,
     })),
     page,
     more,
@@ -117,9 +120,9 @@ export const addIssue = async (deps, input, writer) => {
 /**
  * @param {TaskDeps} deps - The store
  * @param {Task[]} page - Job-linked issues in readable projects
- * @returns {Promise<(Task & { taskId: string | null })[]>} The page with links to written tasks
+ * @returns {Promise<(Task & { issueLink: TaskIssueLink | null, taskId: string | null })[]>} The page with links to written tasks
  */
-export const withTaskIds = async ({ store }, page) => {
+export const withTaskIds = async ({ store, issues }, page) => {
   if (!page.length) {
     return [];
   }
@@ -130,7 +133,11 @@ export const withTaskIds = async ({ store }, page) => {
   const ids = new Map(
     links.map(row => [`${row.project_id} ${row.issue_url}`, String(row.id)])
   );
-  return page.map(task => ({
+  const addresses = await issues.taskLinks(
+    page.map(task => ({ projectId: task.projectId, issue: task }))
+  );
+  return page.map((task, index) => ({
+    issueLink: addresses[index],
     ...task,
     taskId: ids.get(`${task.projectId} ${task.url}`) ?? null,
   }));

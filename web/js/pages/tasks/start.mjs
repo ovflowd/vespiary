@@ -50,15 +50,17 @@ const Words = ({ preview, changed }) =>
   }
   ${
     preview.issue
-      ? html`<${IssueWords} preview=${preview} />`
+      ? html`<${IssueLink} task=${preview} /><${IssueWords}
+            preview=${preview}
+          />`
       : html`<p class="task-start-title">${preview.title}</p>`
   }
   ${preview.body && html`<p class="task-text">${preview.body}</p>`}
   ${
     preview.linked &&
     html`<p class="small">
-      <${IssueLink} issue=${preview.linked} /> is linked. Where you are an
-      owner, the job may comment on it and close it, as the project is set up.
+      <${IssueLink} task=${preview} /> is linked. Where you are an owner, the
+      job may comment on it and close it, as the project is set up.
     </p>`
   }
   ${

@@ -28,7 +28,7 @@ const PROJECTS = [
   {
     id: 'p_api',
     name: 'api',
-    source: 'https://github.com/acme/api.git',
+    source: 'https://git.example/acme/api.git',
     sourceKind: 'git',
   },
 ];
@@ -104,9 +104,19 @@ const task = (title, columnId, fields = {}) => ({
 
 const underWay = { startable: false, jobId: 'j_1', workId: 'j_1' };
 
+const apiIssue = {
+  key: '58',
+  url: 'https://git.example/acme/api/issues/58',
+  path: 'acme/api',
+};
+
 const TASKS = [
   task('Add a dark mode to the settings page', 'bc_later'),
-  task('Write the migration guide', 'bc_later', { projectId: 'p_api' }),
+  task('Write the migration guide', 'bc_later', {
+    projectId: 'p_api',
+    issue: apiIssue,
+    issueLink: { ...apiIssue, project: 'api', label: 'Gitea', mark: 'gitea' },
+  }),
   task('Show the total of an order before it is paid', 'bc_doing', {
     ...underWay,
     state: 'running',
@@ -520,6 +530,24 @@ export const NoBoard = {
       canvas.findByRole('button', { name: 'New board' })
     ).resolves.toBeVisible();
     await expect(canvas.getAllByRole('tab')).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const LinkedIssue = {
+  beforeEach: open('?board=bd_release'),
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: 'Open issue #58 of api on Gitea (new tab)',
+    });
+    await expect(link).toHaveAttribute('href', apiIssue.url);
+    await expect(link.querySelector('svg.brand-icon')).toBeVisible();
+    await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      innerWidth <= 768 ? 32 : 24
+    );
+    await expect(
+      canvas.getAllByRole('link', { name: /Open issue/ })
+    ).toHaveLength(1);
   },
 };
 

@@ -332,6 +332,10 @@ shows the original log, which may contain credentials that the transcript masks.
 
 ## Tasks
 
+On cards, in tables and in the task panel, select the GitHub, GitLab or Gitea mark and number to
+open the issue in a new tab. The same link appears on **Issues**, even while the title loads. If
+the project no longer connects to the same repository, only the number appears.
+
 The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-board).
 **Add task** writes one task. Its menu offers **From issues** for [open issues](tasks.md#tasks-from-issues),
 **Add many** for a list of titles and **New goal** for a group of tasks. Choose a title to read or

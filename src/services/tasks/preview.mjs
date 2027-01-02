@@ -50,6 +50,7 @@ export const startPreview = async (deps, id) => {
   const issue = task.fromIssue ? task.issue : null;
   const link = task.fromIssue ? null : task.issue;
   const shown = {
+    ...(task.issueLink && { issueLink: task.issueLink }),
     revision,
     startable,
     title: showUnseen(title),
