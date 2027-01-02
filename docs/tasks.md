@@ -66,6 +66,18 @@ vespiary tasks show <task>
 - Opening a done or left-out task again unlinks its jobs. With linked jobs, that takes the
   permission to steer, also for your own task.
 
+## Make an issue
+
+On an unlinked task, choose **Make an issue** or run `vespiary tasks make-issue <id>` in a
+terminal. You need permission to steer work in the project, a connected GitHub or GitLab account
+and [issue writes](issues.md#issue-writes) enabled. Review the repository and its visibility, the title and
+the full text before confirming. **Anyone can read an issue in a public repository.**
+
+Vespiary masks credentials and adds a hidden comment to identify the issue. It links the new
+issue to this task alone. If the reply is lost, repeat the action. Vespiary looks for that
+comment and leaves the task unlinked if it cannot tell whether the issue exists. You can also
+link the issue by its address using **Edit**.
+
 ## Tasks from issues
 
 **From issues** lists the open issues of the project's own repository, searchable by words or
@@ -256,12 +268,12 @@ ways:
 | Where to                     | What happens                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------- |
 | A column that holds no state | The card stays there. Nothing else changes                                      |
-| A column that holds done     | You are asked, then it is marked done                                           |
+| A column that holds done     | It is marked done immediately. Choose **Undo** if you can reopen tasks          |
 | A column of work under way   | You are asked **Start this task?**, and it [starts](#starting-a-task) like that |
 | Another card of its project  | It takes that card's place in the project's order                               |
 
 A column of work under way holds queued or running. A column that holds only in review, landing,
-needs you or left out takes no card. Nothing is started or closed without the question. A move is
+needs you or left out takes no card. Starting work still asks first. A move is
 offered only with the [permission](#who-may-do-what) for it, and the order changes only while
 **Sort** is on project order.
 
@@ -324,6 +336,7 @@ landing](merge-queue.md), the task shows **Needs you** until somebody approves.
 | Start or resume a goal                      | Steer and change the queue |
 | Mark a task assigned to you as done         | Post requests              |
 | List open issues and add one as a task      | Post requests              |
+| Make an issue                               | Steer                      |
 | Change, order, assign, close or reopen any  | Steer                      |
 | Start, link a job or unlink one             | Steer and change the queue |
 | Make or change a board of your own          | Post requests              |

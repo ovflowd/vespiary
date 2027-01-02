@@ -1104,6 +1104,81 @@ for (const driver of DRIVERS) {
       await assert.rejects(tasks.goalView(goal), { code: 'E_NOT_FOUND' });
     });
 
+    for (const stage of /** @type {const} */ (['open', 'dropped', 'done'])) {
+      it(`shows Start consistently with a prerequisite in stage ${stage}`, async () => {
+        await using t = await open(driver);
+        const project = await repository(t);
+        const { tasks } = t.services;
+        const goal = await goalIn(t, project);
+        const first = await taskIn(t, goal, 'First');
+        const next = await taskIn(t, goal, 'Next', { needs: [first] });
+        if (stage !== 'open') {
+          await tasks.update({ id: first, input: { revision: 1, stage } }, cli);
+        }
+        const viewer = { by: 'cli', personId: null, scope: null };
+        const board = await tasks.addBoard({ name: 'Saved' }, viewer);
+        const grouped = await tasks.list({ scope: null, view: 'board' });
+        const column = await tasks.list({ scope: null, state: 'todo' });
+        const saved = await tasks.boardTasks(
+          { board, viewer },
+          { view: 'board' }
+        );
+        const detail = await tasks.goalView(goal);
+        for (const page of [grouped, column, saved, detail]) {
+          assert.equal(
+            page.tasks.find(task => task.id === next)?.startable,
+            stage === 'done'
+          );
+        }
+        const preview = await tasks.startPreview(next);
+        assert.equal(preview.startable, stage === 'done');
+      });
+    }
+
+    it('counts goal warnings beyond the first 100 goals within the requested scope', async () => {
+      await using t = await open(driver);
+      const alpha = await repository(t, 'alpha');
+      const bravo = await repository(t, 'bravo');
+      const hidden = await goalIn(t, bravo);
+      const warning = await taskIn(t, hidden, 'Needs attention');
+      await t.store.run("UPDATE tasks SET state = 'needs-you' WHERE id = ?", [
+        warning,
+      ]);
+      for (let index = 0; index < 100; index += 1) {
+        t.clock.advance(1);
+        await goalIn(t, alpha, cli, `Goal ${index}`);
+      }
+
+      for (const [
+        label,
+        scope,
+        project,
+        offset,
+        expected,
+      ] of /** @type {const} */ ([
+        ['all projects, first page', null, undefined, 0, 1],
+        ['all projects, second page', null, undefined, 100, 1],
+        ['scope limited to alpha', [alpha.id], undefined, 0, 0],
+        ['filter to alpha', null, alpha.id, 0, 0],
+        ['filter to bravo', null, bravo.id, 0, 1],
+      ])) {
+        const page = await t.services.tasks.goals({
+          scope,
+          project,
+          offset,
+          limit: 100,
+        });
+        assert.equal(page.needsYou, expected, label);
+        if (!scope && !project) {
+          assert.equal(
+            page.goals.some(goal => goal.id === hidden),
+            offset === 100,
+            label
+          );
+        }
+      }
+    });
+
     it('lists goals with their numbers, and tasks and boards by goal', async () => {
       await using t = await open(driver);
       const project = await repository(t);

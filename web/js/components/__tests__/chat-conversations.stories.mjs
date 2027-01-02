@@ -194,7 +194,7 @@ export const Switching = {
 
     await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
     const question = await canvas.findByRole('alertdialog', {
-      name: 'Clear “Release planning”?',
+      name: 'Permanently clear this chat’s messages?',
     });
     await userEvent.click(
       within(question).getByRole('button', { name: 'Cancel' })
@@ -239,7 +239,7 @@ export const Edits = {
     await userEvent.click(menu);
     await userEvent.click(canvas.getByRole('button', { name: 'Delete' }));
     const question = await canvas.findByRole('alertdialog', {
-      name: 'Delete “Hiring”?',
+      name: 'Delete this chat and all its messages?',
     });
     await userEvent.click(
       within(question).getByRole('button', { name: 'Delete' })

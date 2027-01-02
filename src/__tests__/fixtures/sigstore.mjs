@@ -81,7 +81,7 @@ const certificate = ({ subject, key, signer, extensions = [], from }) => {
   const signature = sign('sha256', body, signer);
   const whole = der(48, body, ECDSA_SHA256, der(3, [0], signature));
 
-  return `-----BEGIN CERTIFICATE-----\n${whole.toString('base64').replaceAll(/.{64}/g, '$&\n')}\n-----END CERTIFICATE-----\n`;
+  return `-----BEGIN CERTIFICATE-----\n${whole.toString('base64').replaceAll(/.{64}(?=.)/g, '$&\n')}\n-----END CERTIFICATE-----\n`;
 };
 
 /**

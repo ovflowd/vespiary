@@ -17,7 +17,7 @@ import { revokeInstallationToken } from './minting.mjs';
 import { digest } from './queue/policy.mjs';
 import { repoWebUrl } from './remote.mjs';
 
-/** @import { FetchLike, GitAccount, RepoRef } from './types.d.ts' */
+/** @import { FetchLike, GitAccount, GitAccountRecord, RepoRef } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Followup} from '#services/review/followups.mjs' */
 
@@ -41,6 +41,42 @@ async function publishIssue(ctx, item, scope, confirmedMissing) {
       'Issue export requires a connected GitHub or GitLab account and a project follow-up without personal context'
     );
   }
+  const marker = `<!-- vespiary-followup:${item.id} -->`;
+  const title = truncate(
+    scrubText(
+      `${item.finding.class} in ${item.finding.location.file}`,
+      Infinity
+    ),
+    160
+  );
+  const description = `${scrubText(followupText(item), Infinity)}\n\n${marker}`;
+  return withIssueHost(ctx, { repo, account, marker }, async dest => {
+    const create = await services.followups.beginExport(scope, item.id);
+    return deliverIssue(
+      dest,
+      { title, body: description },
+      {
+        create,
+        confirmedMissing,
+        /** @returns {Promise<void>} Once a rejected claim is released */
+        reject: () => services.followups.rejectExport(item.id),
+      }
+    );
+  });
+}
+
+/** @typedef {{github:boolean,url:string,web:string,fetch:FetchLike,token:string,marker:string}} Destination */
+
+/**
+ * Keep repository credentials scoped to a single operation.
+ * @template T
+ * @param {ModuleContext} ctx - Daemon
+ * @param {{repo:RepoRef, account:GitAccountRecord, marker:string}} target - Verified repository
+ * @param {(dest:Destination)=>Promise<T>} run - Operation
+ * @returns {Promise<T>} Its result
+ */
+export async function withIssueHost(ctx, { repo, account, marker }, run) {
+  const { services } = ctx;
   const host = hostDeps(ctx);
   const base = requireApi(account);
   const repository = installationRepository(installationBase(account), repo);
@@ -57,43 +93,53 @@ async function publishIssue(ctx, item, scope, confirmedMissing) {
     ? `repos/${repository.split('/').map(encodeURIComponent).join('/')}`
     : `projects/${encodeURIComponent(repository)}`;
   try {
-    const create = await services.followups.beginExport(scope, item.id);
-    const dest = {
+    return await run({
       github,
-      url: `${base}/${path}/issues`,
+      url: `${base}/${path}`,
+      web: repoWebUrl(repo),
       fetch: apiHost.fetch,
       token,
-      marker: `<!-- vespiary-followup:${item.id} -->`,
-    };
-    let issue;
-    if (!create) {
-      issue = await findIssue(dest, confirmedMissing);
-    }
-    if (!issue) {
-      issue = await sendIssue(item, dest, services.followups);
-    }
-    const id = github ? issue?.number : issue?.iid;
-    if (!Number.isSafeInteger(id) || id < 1) {
-      throw conflict('Host did not return an issue number');
-    }
-    return `${repoWebUrl(repo)}/${github ? '' : '-/'}issues/${id}`;
+      marker,
+    });
   } finally {
     if (minted) {
       await revokeInstallationToken(apiHost, base, token).catch(() => {
-        ctx.log.warn(
-          { projectId: project.id },
-          'Could not revoke follow-up issue token'
-        );
+        ctx.log.warn({ accountId: account.id }, 'Could not revoke issue token');
       });
     }
   }
 }
 
-/** @typedef {{github:boolean,url:string,fetch:FetchLike,token:string,marker:string}} Destination */
+/**
+ * A durable claim allows one POST. Other callers only reconcile by marker.
+ * @param {Destination} host - Repository
+ * @param {{title:string,body:string}} draft - Exact issue, including its marker
+ * @param {{create:boolean, confirmedMissing?:boolean,reject:()=>Promise<void>}} claim - Delivery rights
+ * @returns {Promise<string>} Canonical issue URL
+ */
+export async function deliverIssue(
+  host,
+  draft,
+  { create, confirmedMissing, reject }
+) {
+  const dest = { ...host, url: `${host.url}/issues` };
+  let issue;
+  if (!create) {
+    issue = await findIssue(dest, confirmedMissing);
+  }
+  if (!issue) {
+    issue = await sendIssue(draft, dest, reject);
+  }
+  const id = host.github ? issue?.number : issue?.iid;
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw conflict('Host did not return an issue number');
+  }
+  return `${host.web}/${host.github ? '' : '-/'}issues/${id}`;
+}
 
 /** A timed-out POST can still succeed. Reconcile before any explicit retry.
  * @param {Destination} dest - Verified destination
- * @param {boolean} confirmedMissing - Owner verified no issue exists
+ * @param {boolean | undefined} confirmedMissing - Owner verified no issue exists
  * @returns {Promise<any>}
  * The matching issue, or undefined when absence has been confirmed.
  */
@@ -107,7 +153,7 @@ async function findIssue(
       `${url}?state=all&per_page=100&page=${page}`,
       { token, verifyEndpoint: true }
     );
-    expectOk(response, 'Find follow-up issue');
+    expectOk(response, 'Find issue');
     const issues = response.body;
     if (!Array.isArray(issues)) {
       throw conflict('Invalid issue list from host');
@@ -123,6 +169,11 @@ async function findIssue(
     if (issues.length < 100) {
       break;
     }
+  }
+  if (confirmedMissing === undefined) {
+    throw conflict(
+      'Issue delivery is uncertain. Retry to check the repository again.'
+    );
   }
   if (!confirmedMissing) {
     throw conflict(
@@ -155,31 +206,24 @@ function beforeDelivery(error) {
   );
 }
 
-/** @param {Followup} item - Finding
+/**
+ * @param {{title:string,body:string}} draft - Exact issue
  * @param {Destination} dest - Verified destination
- * @param {ModuleContext['services']['followups']} followups - Export intents
- * @returns {Promise<any>} The accepted host response body.
+ * @param {()=>Promise<void>} reject - Release a definitely failed attempt
+ * @returns {Promise<any>} The accepted host response body
  */
 async function sendIssue(
-  item,
-  { github, url, fetch, token, marker },
-  followups
+  { title, body: description },
+  { github, url, fetch, token },
+  reject
 ) {
-  const title = truncate(
-    scrubText(
-      `${item.finding.class} in ${item.finding.location.file}`,
-      Infinity
-    ),
-    160
-  );
-  const description = `${scrubText(followupText(item), Infinity)}\n\n${marker}`;
   const response = await hostRequest(
     async (endpoint, init) => {
       try {
         return await fetch(endpoint, init);
       } catch (error) {
         if (beforeDelivery(error)) {
-          await followups.rejectExport(item.id);
+          await reject();
         }
         throw error;
       }
@@ -197,9 +241,9 @@ async function sendIssue(
     response.status < 500 &&
     response.status !== 408
   ) {
-    await followups.rejectExport(item.id);
+    await reject();
   }
-  expectOk(response, 'Create follow-up issue');
+  expectOk(response, 'Create issue');
   return response.body;
 }
 

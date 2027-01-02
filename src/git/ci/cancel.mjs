@@ -14,9 +14,15 @@ import {
   requiredChecks,
   resultsFor,
 } from '../required-ci.mjs';
-import { pending, replacement, repositoryKey } from './replaced.mjs';
+import { Limited } from './client.mjs';
+import {
+  nextReceipt,
+  pending,
+  replacement,
+  repositoryKey,
+} from './replaced.mjs';
 import { repositoryProjects } from './repository-projects.mjs';
-import { optionalWorkflow, scanner } from './workflow.mjs';
+import { optionalWorkflow, scanner, workflowPath } from './workflow.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Lane } from '../queue/types.d.ts' */
@@ -40,7 +46,7 @@ const run = z.object({
   run_attempt: id,
   head_repository: z.object({ full_name: name }),
 });
-const runs = z.object({
+export const runs = z.object({
   total_count: z.int().nonnegative(),
   workflow_runs: z.array(z.object({ id }).loose()),
 });
@@ -57,33 +63,17 @@ const jobs = z.object({
     })
   ),
 });
-/** A workflow path may include an @ref suffix. Only the file goes to Contents.
- * @param {string} value - GitHub workflow path
- * @param {string} branch - Displaced branch
- * @returns {string|undefined} Validated repository-relative workflow path */
-function workflowPath(value, branch) {
-  const match = /^(\.github\/workflows\/[\w.-]+\.ya?ml)(?:@([^@]+))?$/.exec(
-    value
-  );
-  if (match) {
-    const [, path, ref] = match;
-    if (ref === undefined || ref === branch || ref === `refs/heads/${branch}`) {
-      return path;
-    }
-  }
-}
-
 /** The API filters are hints. Only first-attempt pushes from this repository
  * can belong to the update. A manual rerun keeps the original event.
  * @param {unknown} raw - GitHub run
  * @param {Move} move - Displaced commit
  * @param {string} repositoryPath - Repository
- * @returns {z.infer<typeof run>|undefined} A queued push candidate */
-function eligible(raw, { branch, sha }, repositoryPath) {
+ * @returns {z.infer<typeof run>|undefined} An active push candidate */
+export function eligible(raw, { branch, sha }, repositoryPath) {
   const { data: r } = run.safeParse(raw);
   if (
     r &&
-    r.status === 'queued' &&
+    ['queued', 'in_progress'].includes(r.status) &&
     r.event === 'push' &&
     r.run_attempt === 1 &&
     r.head_branch === branch &&
@@ -141,7 +131,7 @@ async function protectedNames(ctx, projects, get) {
 
 /** Never cancel a whole workflow based on its title alone.
  * @param {Client['get']} get - Repository API
- * @param {z.infer<typeof run>} item - Queued push
+ * @param {z.infer<typeof run>} item - Active push
  * @param {Set<string>} required - Required check names
  * @returns {Promise<boolean>} Whether every job can be dropped */
 async function optional(get, item, required) {
@@ -165,7 +155,9 @@ async function optional(get, item, required) {
       job =>
         job.run_id === item.id &&
         job.head_sha === item.head_sha &&
-        job.status === 'queued' &&
+        (job.status === 'queued' ||
+          (item.status === 'in_progress' &&
+            ['in_progress', 'completed'].includes(job.status))) &&
         !required.has(job.name) &&
         !scanner.test(job.name) &&
         !job.steps?.some(step => scanner.test(step.name))
@@ -196,7 +188,11 @@ async function inQueue({ services: { kv } }, projects, sha) {
       lane.entries.some(
         e =>
           (e.inFlight || group(e) !== 'Retired') &&
-          (e.head === sha || e.candidate === sha)
+          (e.head === sha ||
+            e.candidate === sha ||
+            e.base === sha ||
+            e.checkedHead === sha ||
+            e.checkedBase === sha)
       )
     ) {
       return true;
@@ -205,33 +201,51 @@ async function inQueue({ services: { kv } }, projects, sha) {
   return false;
 }
 
+/** @param {Context} ctx - Leader
+ * @param {Client} client - Bound account
+ * @param {Move} move - Displaced commit
+ * @returns {Promise<boolean>} Whether this account still serves the project */
+async function stillBound(ctx, { account }, move) {
+  const project = await ctx.services.projects.get(move.project);
+  if (repositoryKey(project.source) !== move.repository) {
+    return false;
+  }
+  const live = await resolveProject(ctx.services, project);
+  return (
+    live.account?.id === account.id &&
+    live.account.updatedAt === account.updatedAt &&
+    live.account.connectionRevision === account.connectionRevision
+  );
+}
+
 /** Recheck immediately before the request. A run can still finish in between.
  * @param {Context} ctx - Leader
  * @param {Client} client - Bound repository
  * @param {Move} move - Displaced commit
- * @param {z.infer<typeof run>} item - Workflow whose jobs were inspected */
-async function cancelQueued(ctx, { get, repo, account }, move, item) {
-  const project = await ctx.services.projects.get(move.project);
-  if (repositoryKey(project.source) !== move.repository) {
-    return;
-  }
-  const live = await resolveProject(ctx.services, project);
-  if (
-    live.account?.id !== account.id ||
-    live.account.updatedAt !== account.updatedAt ||
-    live.account.connectionRevision !== account.connectionRevision
-  ) {
-    return;
-  }
+ * @param {{item:z.infer<typeof run>,projects:Project[]}} inspected - Workflow and projects */
+async function cancelActive(ctx, client, move, { item, projects }) {
+  const { sha } = move;
+  const { get, repo } = client;
   const url = `/actions/runs/${item.id}`;
   const detail = await get(url);
   const fresh = eligible(detail, move, repo.path);
   if (
     fresh?.id === item.id &&
+    fresh.status === item.status &&
     fresh.path === item.path &&
     fresh.name === item.name &&
     ctx.isLeader()
   ) {
+    // A restore or a landing can make this SHA current again.
+    const heads = await get(`/commits/${sha}/branches-where-head`);
+    if (!Array.isArray(heads) || heads.length) {
+      return;
+    }
+    const needed = await inQueue(ctx, projects, sha);
+    const bound = await stillBound(ctx, client, move);
+    if (needed || !bound || !ctx.isLeader()) {
+      return;
+    }
     try {
       await get(`${url}/cancel`, 'POST');
     } catch (error) {
@@ -243,48 +257,53 @@ async function cancelQueued(ctx, { get, repo, account }, move, item) {
 }
 
 /** @param {Context} ctx - Leader
+ * @param {Client} client - Bound repository
+ * @param {string} project - Publication project
+ * @returns {Promise<{projects:Project[],required:Set<string>}|undefined>} All shared protections */
+export async function cancellationScope(ctx, client, project) {
+  const projects = await repositoryProjects(ctx.services, client);
+  if (projects?.some(p => p.id === project)) {
+    const required = await protectedNames(ctx, projects, client.get);
+    return { projects, required };
+  }
+}
+
+/** @param {Context} ctx - Leader
  * @param {Client} client - Account scoped to the repository
- * @param {Move} move - Confirmed update or deletion */
+ * @param {Move} move - Published commit that may have been displaced */
 async function cancel(ctx, client, move) {
   const { get, repo } = client;
   const { branch, sha } = move;
-  const path = `/actions/runs?branch=${encodeURIComponent(branch)}&head_sha=${sha}&status=queued&event=push`;
+  const path = `/actions/runs?branch=${encodeURIComponent(branch)}&head_sha=${sha}&event=push`;
   const listed = await resultsFor(
     get,
     { path, schema: runs },
     page => page.workflow_runs,
     r => r.id
   );
-  /** @type {Project[]} */
-  let projects = [];
-  let required;
+  let scope;
   for (const raw of listed) {
     const item = eligible(raw, move, repo.path);
     if (!item) {
       continue;
     }
-    if (!required) {
-      const shared = await repositoryProjects(ctx.services, client);
-      if (!shared?.some(project => project.id === move.project)) {
+    if (!scope) {
+      // Most runs in a backlog can still be current. Avoid inspecting every
+      // workflow on those tips, then check again just before cancellation.
+      const heads = await get(`/commits/${sha}/branches-where-head`);
+      if (!Array.isArray(heads) || heads.length) {
         return;
       }
-      projects = shared;
-      required = await protectedNames(ctx, projects, get);
+      scope = await cancellationScope(ctx, client, move.project);
+      if (!scope) {
+        return;
+      }
     }
-    const safe = await optional(get, item, required);
+    const safe = await optional(get, item, scope.required);
     if (!safe) {
       continue;
     }
-    // A restore or a landing can make this SHA current again.
-    const heads = await get(`/commits/${sha}/branches-where-head`);
-    if (!Array.isArray(heads) || heads.length) {
-      return;
-    }
-    const needed = await inQueue(ctx, projects, sha);
-    if (needed) {
-      return;
-    }
-    await cancelQueued(ctx, client, move, item);
+    await cancelActive(ctx, client, move, { item, projects: scope.projects });
   }
 }
 
@@ -319,8 +338,9 @@ function permissionRefused(error) {
 /** Remember a refusal until the account changes. Unrelated GitHub errors and
  * shared rate limits must not disable later attempts.
  * @param {Context} ctx - Leader
- * @param {Move} move - Claimed publication */
-async function processMove(ctx, move) {
+ * @param {Pick<Move,'project'|'repository'>} move - Repository binding
+ * @param {(client:Client,project:Project)=>Promise<void>} work - Scoped requests */
+export async function withRepository(ctx, move, work) {
   const { services, log } = ctx;
   const { kv } = services;
   const project = await services.projects.get(move.project);
@@ -348,7 +368,7 @@ async function processMove(ctx, move) {
         client.account.updatedAt === account.updatedAt &&
         client.account.connectionRevision === account.connectionRevision
       ) {
-        await cancel(ctx, client, move);
+        await work(client, project);
       }
       return;
     } catch (error) {
@@ -361,35 +381,39 @@ async function processMove(ctx, move) {
   if (first) {
     log.warn(
       { account: account.id, project: project.id },
-      'Queued runs left alone. Grant GitHub Actions write, Contents read and Administration read access for cancellation.'
+      'Active runs left alone. Grant GitHub Actions write, Contents read and Administration read access for cancellation.'
     );
   }
 }
 
-/** Claim each move once, independently of CI observation and landing.
- * @param {Context} ctx - Daemon */
+/** Claim one publication per tick. While GitHub is throttling an account,
+ * leave its receipts available to a later leader.
+ * @param {Context} ctx - Daemon
+ * @returns {Promise<boolean>} Whether a receipt was available */
 export async function cancelReplaced(ctx) {
   if (!ctx.isLeader()) {
-    return;
+    return false;
+  }
+  const receipt = await nextReceipt(ctx.services.kv, ctx.host.now());
+  if (!receipt || !ctx.isLeader()) {
+    return false;
   }
   const { kv } = ctx.services;
-  const keys = await kv.keys(pending);
-  for (const key of keys.slice(0, 20)) {
-    if (!ctx.isLeader()) {
-      return;
-    }
-    const raw = await kv.get(pending, key);
-    if (!raw) {
-      continue;
-    }
-    const claimed = await kv.compareAndSet(pending, key, raw, undefined);
-    if (!claimed) {
-      continue;
-    }
+  const { key, raw } = receipt;
+  const claimed = await kv.compareAndSet(pending, key, raw, undefined);
+  if (claimed) {
     try {
-      await processMove(ctx, replacement.parse(raw));
-    } catch {
-      ctx.log.warn('Could not check queued runs for a replaced commit');
+      const move = replacement.parse(raw);
+      await withRepository(ctx, move, client => cancel(ctx, client, move));
+    } catch (error) {
+      if (error instanceof Limited) {
+        await kv.compareAndSet(pending, key, undefined, {
+          ...raw,
+          retryAt: error.until,
+        });
+      }
+      ctx.log.warn('Could not check active runs for a replaced commit');
     }
   }
+  return true;
 }

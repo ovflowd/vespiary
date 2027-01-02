@@ -1,5 +1,4 @@
 import { ActionButton } from '../../components/buttons/action-button.mjs';
-import { confirmAction } from '../../components/dialog.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -24,18 +23,6 @@ export const WizardAction = ({ action }) => {
   const restart = action === 'restart';
   /** Reopening changes only the wizard, never the existing settings. */
   const run = async () => {
-    if (action !== 'finish') {
-      const confirmed = await confirmAction({
-        title: `${label}?`,
-        body: restart
-          ? 'Reopen the wizard for owners and keep all current settings.'
-          : 'Close setup for this instance. You can run it again under Settings → Instance → Advanced.',
-        confirmLabel: label,
-      });
-      if (!confirmed) {
-        return;
-      }
-    }
     const wizard = await api.post('/auth/wizard', {
       action: restart ? 'restart' : 'finish',
     });
@@ -47,7 +34,6 @@ export const WizardAction = ({ action }) => {
   };
   return html`<${ActionButton}
     class=${{ finish: 'primary', skip: 'ghost flush-start', restart: 'small' }[action]}
-    opensDialog=${action !== 'finish'}
     onClick=${run}
     >${label}<//
   >`;

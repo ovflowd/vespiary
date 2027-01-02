@@ -279,6 +279,29 @@ const TaskTable = ({ filters, tasks, projects, open }) => {
   >`;
 };
 
+/**
+ * @param {{ written: ReturnType<typeof useWritten>, issues: ReturnType<typeof useTasks> }} props - The board and discovery reads
+ * @returns {Markup} Read failures and their retries, even when discovered off-tab
+ */
+const TaskReadErrors = ({ written, issues }) => {
+  const { filters, goals } = written;
+  const shown = filters.state === 'planned' ? written.page : null;
+  return html`
+    <${ErrorNotice} error=${written.error} retry=${written.reloadBoards} />
+    <${ErrorNotice} error=${shown?.error} retry=${shown?.reload} />
+    <${ErrorNotice}
+      title="Could not load Goals"
+      error=${goals.error}
+      retry=${goals.reload}
+    />
+    <${ErrorNotice}
+      title="Could not load Issues"
+      error=${issues.error}
+      retry=${issues.reload}
+    />
+  `;
+};
+
 /** @returns {Markup} The Tasks page */
 export const TasksPage = () => {
   const [adding, setAdding] = useState(/** @type {any} */ (false));
@@ -290,7 +313,6 @@ export const TasksPage = () => {
   const editor = useOpened(goals.data?.goals ?? []);
   const value =
     filters.state === 'planned' ? (board?.id ?? EVERY_TASK) : filters.state;
-  const shown = issues ? tasks : written.page;
   const projectList = projects.data?.projects ?? [];
   /** @returns {Promise<unknown>} Refresh tasks after an import */
   const refresh = () => Promise.all([written.reload(), tasks.reload()]);
@@ -302,7 +324,7 @@ export const TasksPage = () => {
       onGoal=${() => written.setGoalDialog({})}
       onImported=${refresh}
     />
-    <${BoardTabs} written=${written} issues=${tasks.data} value=${value} />
+    <${BoardTabs} written=${written} issues=${tasks} value=${value} />
     <${TabPanel} id=${value} class="stack">
       ${issues && tasks.anchor}
       <${TaskFilterBar}
@@ -312,8 +334,7 @@ export const TasksPage = () => {
         goals=${goals.data?.goals}
       />
 
-      <${ErrorNotice} error=${written.error} retry=${written.reloadBoards} />
-      <${ErrorNotice} error=${shown.error} retry=${shown.reload} />
+      <${TaskReadErrors} written=${written} issues=${tasks} />
       ${
         issues &&
         html`<${TaskTable}

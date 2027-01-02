@@ -244,7 +244,9 @@ job. Cases that build on different fixes go to separate jobs, as do different pr
 and base branches. Private findings stay apart from shared ones. Repairs of flaky or slow tests
 keep their own approval requirements. Every job gets the same optional note, so include only what
 you want to share with all of them. If a job cannot be queued, the dialog says why. The other
-jobs keep their findings. Select only the open findings when you retry.
+jobs keep their findings. If the outcome is unknown, refresh and check whether those findings
+already have a job. Select only open findings when you retry. The decision note stays available
+for findings whose jobs could not be confirmed.
 
 **For agents** has the rest. **Clean up** queues one job for up to 20 related follow-ups of a
 project. It checks each against the target, closes what is already fixed with evidence and fixes the

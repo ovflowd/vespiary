@@ -398,3 +398,45 @@ dialog button:not(.icon, .badge, .control-row > *) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+[data-confirm-anchor] {
+  anchor-name: --confirm;
+}
+.confirm-popover {
+  position: fixed;
+  inset: auto;
+  top: var(--tooltip-top, 40%);
+  left: var(--tooltip-left, max(0.5rem, 50vw - 9.5rem));
+  margin: 0;
+  width: min(19rem, 100vw - 1rem);
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
+  padding: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--dialog-shadow);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.confirm-popover:popover-open {
+  display: grid;
+  gap: 1rem;
+}
+.confirm-popover button {
+  white-space: normal;
+}
+@position-try --center-question {
+  inset: 0;
+  margin: auto;
+}
+@supports (position-try-fallbacks: flip-block) {
+  .confirm-popover {
+    position-anchor: --confirm;
+    top: anchor(bottom, 40%);
+    left: clamp(0.5rem, anchor(center, 50%) - 9.5rem, 100vw - 19.5rem);
+    margin-block: 0.4rem;
+    position-try-fallbacks: flip-block, --center-question;
+  }
+}

@@ -24,6 +24,7 @@ const workflow = z.object({
       name: name.optional(),
       uses: z.never().optional(),
       permissions: permissions.optional(),
+      environment: z.unknown().optional(),
     })
   ),
 });
@@ -70,6 +71,26 @@ export function optionalWorkflow(raw, required) {
   return (
     required.size === 0 &&
     definitions.length > 0 &&
-    definitions.every(([key, job]) => !scanner.test(job.name ?? key))
+    // A deployment cut half way is worse than a wasted run.
+    definitions.every(
+      ([key, job]) =>
+        job.environment === undefined && !scanner.test(job.name ?? key)
+    )
   );
+}
+
+/** A workflow path may include an @ref suffix. Only the file goes to Contents.
+ * @param {string} value - GitHub workflow path
+ * @param {string} branch - Displaced branch
+ * @returns {string|undefined} Validated repository-relative workflow path */
+export function workflowPath(value, branch) {
+  const match = /^(\.github\/workflows\/[\w.-]+\.ya?ml)(?:@([^@]+))?$/.exec(
+    value
+  );
+  if (match) {
+    const [, path, ref] = match;
+    if (ref === undefined || ref === branch || ref === `refs/heads/${branch}`) {
+      return path;
+    }
+  }
 }

@@ -115,8 +115,3 @@
     column-gap: 0.25rem;
   }
 }
-.review-cancel {
-  width: min(22rem, 90vw);
-  color: var(--text);
-  white-space: normal;
-}

@@ -228,6 +228,8 @@ const VESPIARY_ADMIN = [
   'signer',
   'swarm (?:attempts|max-jobs|mode|review|stall|timeout|use)',
   'swarm fallbacks set',
+  // Publishes text to a Git host.
+  'tasks make-issue',
   'tokens',
   'updates (?:apply|cancel)',
   String.raw`updates cluster\b[^|;&]*\s["']?(?:cancel|pause|resume|start)`,

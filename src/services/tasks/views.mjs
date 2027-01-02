@@ -1,5 +1,6 @@
 /** Tasks as they are read: with how far they are, listed or as a board. */
 
+import { neededBy, unmet } from './goal-holds.mjs';
 import {
   columnHeads,
   findTask,
@@ -40,10 +41,12 @@ const SHOWN_JOBS = 20;
  * @param {ReturnType<typeof toTask>[]} tasks - Stored tasks
  * @param {(task: ReturnType<typeof toTask>, index: number) => Standing} standingOf
  * - How far each is
+ * @param {Awaited<ReturnType<typeof neededBy>>} [prerequisites] - Dependencies already read
  * @returns {Promise<TaskView[]>} Each with that, and its place in its project
  */
-const placed = async (deps, tasks, standingOf) => {
+const placed = async (deps, tasks, standingOf, prerequisites) => {
   const open = tasks.filter(task => task.stage === 'open');
+  const needed = await (prerequisites ?? neededBy(deps, open));
   const ends = await openEnds(deps, [
     ...new Set(open.map(task => task.projectId)),
   ]);
@@ -52,9 +55,12 @@ const placed = async (deps, tasks, standingOf) => {
     const { writers: _writers, rank, ...task } = stored;
     const end = task.stage === 'open' ? ends.get(task.projectId) : undefined;
 
+    const standing = standingOf(stored, index);
+
     return {
       ...task,
-      ...standingOf(stored, index),
+      ...standing,
+      startable: standing.startable && unmet(task, needed).length === 0,
       first: end?.first === rank,
       last: end?.last === rank,
     };
@@ -67,35 +73,41 @@ const placed = async (deps, tasks, standingOf) => {
  *
  * @param {TaskDeps} deps - The store
  * @param {Row[]} rows - Stored tasks
+ * @param {Awaited<ReturnType<typeof neededBy>>} [prerequisites] - Dependencies already read
  * @returns {Promise<TaskView[]>} Them as a list shows them
  */
-export const listed = async (deps, rows) => {
+export const listed = async (deps, rows, prerequisites) => {
   const tasks = rows.map(toTask);
   const runs = await runsOf(
     deps,
     tasks.filter(task => task.stage !== 'open')
   );
 
-  return placed(deps, tasks, (task, index) => {
-    if (task.stage !== 'open') {
-      const own = runs.get(task.id) ?? [];
-      const at = /** @type {NonNullable<ReturnType<typeof settled>>} */ (
-        settled(task, own)
-      );
+  return placed(
+    deps,
+    tasks,
+    (task, index) => {
+      if (task.stage !== 'open') {
+        const own = runs.get(task.id) ?? [];
+        const at = /** @type {NonNullable<ReturnType<typeof settled>>} */ (
+          settled(task, own)
+        );
 
-      return { ...at, startable: false };
-    }
+        return { ...at, startable: false };
+      }
 
-    const row = /** @type {Row} */ (rows[index]);
+      const row = /** @type {Row} */ (rows[index]);
 
-    return {
-      state: /** @type {TaskProgress} */ (row.state),
-      reason: row.state_reason === null ? null : String(row.state_reason),
-      workId: row.work_id === null ? null : String(row.work_id),
-      // An older member may have given it to a person since.
-      startable: Boolean(row.startable) && !task.personId,
-    };
-  });
+      return {
+        state: /** @type {TaskProgress} */ (row.state),
+        reason: row.state_reason === null ? null : String(row.state_reason),
+        workId: row.work_id === null ? null : String(row.work_id),
+        // An older member may have given it to a person since.
+        startable: Boolean(row.startable) && !task.personId,
+      };
+    },
+    prerequisites
+  );
 };
 
 /**

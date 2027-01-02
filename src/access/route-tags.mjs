@@ -161,6 +161,8 @@ const ROUTE_ENTRIES = [
     'POST /projects/:id/ci/leave',
     'POST /projects/:id/pull',
     'POST /tasks/planned/:id/move',
+    'GET /tasks/planned/:id/issue',
+    'POST /tasks/planned/:id/issue',
     'GET /tasks/planned/:id/jobs',
     'POST /tasks/planned/:id/jobs',
     'DELETE /tasks/planned/:id/jobs/:jobId',

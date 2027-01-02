@@ -221,31 +221,51 @@ export const boardWarnings = async ({ store }, viewer, boards) => {
   if (!boards.length || viewer.blind) {
     return [];
   }
-  // Shared boards can take the list past SQLite's compound SELECT limit.
+  // The number of readable projects can make even 50 boards bind too much.
+  // Keep below SQLite's parameter limit and the compound SELECT limit.
   const totals = [];
-  for (let start = 0; start < boards.length; start += 50) {
-    const batch = boards.slice(start, start + 50);
-    const queries = batch.map(board =>
-      whereClause([
-        ...conditionsOf(board, viewer, {}),
-        ["stage = 'open' AND state = 'needs-you'"],
-      ])
-    );
-    const counts = await store.all(
-      queries
-        .map(
-          ({ where }, index) =>
-            `SELECT ${index} AS position, COUNT(*) AS n FROM tasks ${where}`
-        )
-        .join(' UNION ALL '),
-      queries.flatMap(query => query.params)
-    );
-    const byIndex = new Map(
-      counts.map(row => [Number(row.position), Number(row.n)])
-    );
-    totals.push(...batch.map((_, index) => byIndex.get(index) ?? 0));
+  let batch = [];
+  let bindings = 0;
+  for (const board of boards) {
+    const query = whereClause([
+      ...conditionsOf(board, viewer, {}),
+      ["stage = 'open' AND state = 'needs-you'"],
+    ]);
+    if (
+      batch.length &&
+      (batch.length === 50 || bindings + query.params.length > 32_766)
+    ) {
+      const counts = await warningCounts(store, batch);
+      totals.push(...counts);
+      batch = [];
+      bindings = 0;
+    }
+    batch.push(query);
+    bindings += query.params.length;
   }
-  return totals;
+  const last = await warningCounts(store, batch);
+  return [...totals, ...last];
+};
+
+/**
+ * @param {TaskDeps['store']} store - The store
+ * @param {ReturnType<typeof whereClause>[]} batch - One query per board
+ * @returns {Promise<number[]>} Counts in the same order as the boards
+ */
+const warningCounts = async (store, batch) => {
+  const counts = await store.all(
+    batch
+      .map(
+        ({ where }, index) =>
+          `SELECT ${index} AS position, COUNT(*) AS n FROM tasks ${where}`
+      )
+      .join(' UNION ALL '),
+    batch.flatMap(query => query.params)
+  );
+  const byIndex = new Map(
+    counts.map(row => [Number(row.position), Number(row.n)])
+  );
+  return batch.map((_, index) => byIndex.get(index) ?? 0);
 };
 
 /**

@@ -269,10 +269,11 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`. Use `followups job <id>,<id> --note "Keep both formats"`
   for several findings. Each job gets that note. When they need separate jobs, check each entry
-  in `groups` for its finding IDs and either a job ID or an error. Retry only failed groups.
+  in `groups` for its finding IDs and either a job ID or an error. For a group with `unknown: true`, check whether
+  its findings already have a job before retrying.
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
-  `candidates`, `link`, `unlink`, `issues`, `add-issue`, and
+  `candidates`, `link`, `unlink`, `issues`, `add-issue`, `make-issue <id>` (interactive confirmation), and
   [`boards`](tasks.md#boards-of-your-own). `ls` lists
   [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
@@ -758,9 +759,9 @@ and each project picks one of each (or takes its host's defaults). They live on 
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
 
-Use `vespiary git hosts disable-ci-write <id>` to turn off queued run cancellation
+Use `vespiary git hosts disable-ci-write <id>` to turn off cancellation of queued and running workflows
 for a managed GitHub connection.
-Use `vespiary git hosts enable-ci-write <id>` on the server to allow queued run cancellation
+Use `vespiary git hosts enable-ci-write <id>` on the server to allow cancellation of queued and running workflows
 with an existing [managed GitHub App](git-hosts.md#inspect-and-renew-a-connection).
 
 For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)
