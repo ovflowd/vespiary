@@ -55,10 +55,10 @@ export const issuesOnto = board => ({
 });
 
 /**
- * @param {{ board: any, projects: any[] }} props - The board and the projects
+ * @param {{ board: any, projects: any[], column?:string }} props - The board and the projects
  * @returns {Markup} The open tasks not on it, a page at a time
  */
-const OpenTasks = ({ board, projects }) => {
+export const OpenTasks = ({ board, projects, column }) => {
   const [added, setAdded] = useState(() => new Set());
   /**
    * @param {string} q - The search
@@ -78,7 +78,7 @@ const OpenTasks = ({ board, projects }) => {
   /** @param {any} task - The task to add */
   const add = async task => {
     try {
-      await putOnBoard(board, task.id);
+      await keepOnBoard(board, task, column, true);
       setAdded(known => new Set(known).add(task.id));
     } catch (error) {
       toastError(/** @type {Error} */ (error));
@@ -149,3 +149,84 @@ export const AddToBoard = ({ board, projects, onClose }) => {
     }
   <//>`;
 };
+
+/**
+ * Existing tasks already under way follow their state.
+ * @param {any} board - Destination board
+ * @param {any} task - The new or existing card
+ * @param {string} [column] - The chosen free column
+ */
+const placeOnBoard = async (board, task, column) => {
+  if (!column) {
+    return;
+  }
+  let state = task.state;
+  if (!state) {
+    const answer = await api.get(`/tasks/planned/${task.id}`);
+    state = answer.task.state;
+  }
+  if (state === 'todo') {
+    await api.post(`/tasks/boards/${board.id}/tasks/${task.id}/move`, {
+      column,
+    });
+  }
+};
+
+/**
+ * A task written while a board filled by hand shows is put on it.
+ *
+ * @param {any} board - The board shown, or null
+ * @param {any} task - The task just written
+ * @param {string} [column] - A specific destination on this board
+ * @param {boolean} [existing] - Propagate membership errors to the picker
+ * @returns {Promise<void>} Once it is there, or the error shown
+ */
+export const keepOnBoard = async (board, task, column, existing = false) => {
+  if (!board?.editable) {
+    return;
+  }
+
+  if (existing) {
+    await putOnBoard(board, task.id);
+  }
+  try {
+    if (!existing && board.membership === 'added') {
+      await putOnBoard(board, task.id);
+    }
+    await placeOnBoard(board, task, column);
+  } catch (error) {
+    toastError(/** @type {Error} */ (error));
+  }
+};
+
+/**
+ * The issue endpoint alone marks imported text. Apply board defaults only
+ * to a newly imported task, never to an existing one.
+ * @param {{board:any,column?:string,defaults:{person?:string,goal?:string}}} props - Board and column
+ * @returns {(destination:string,issue:any)=>Promise<void>} Import into this group
+ */
+export const importer =
+  ({ board, column, defaults }) =>
+  async (destination, issue) => {
+    if (board?.membership === 'added' && issue.taskId) {
+      await keepOnBoard(board, { id: issue.taskId }, column, true);
+      return;
+    }
+    const task = await addIssueTask(destination, issue);
+    if (defaults.person || defaults.goal) {
+      try {
+        await api.patch(`/tasks/planned/${task.id}`, {
+          revision: task.revision,
+          ...defaults,
+        });
+      } catch (error) {
+        toastError(
+          new Error(
+            `Task created, but the board filters could not be applied. ${/** @type {Error} */ (error).message}`
+          )
+        );
+        return;
+      }
+    }
+    await keepOnBoard(board, task, column);
+  };

@@ -10,6 +10,7 @@ import { Column, TaskCard } from './board.mjs';
 import { useCardMoves } from './card-moves.mjs';
 import { TaskGroup } from './group.mjs';
 import { PlannedTable } from './planned-table.mjs';
+import { QuickAdd } from './quick-add.mjs';
 import { BOARD_LIMIT, COLUMN_STEP, TASK_EVENTS } from './states.mjs';
 import { taskSort } from './use-planned.mjs';
 
@@ -109,6 +110,7 @@ const isClosed = ({ states }) =>
 /**
  * @typedef {object} CardsOfBoard
  * @property {(task:any)=>any} named - Adds goal information
+ * @property {any[]} goals - Visible goals
  * @property {any[]} projects - The projects
  * @property {(task: any) => void} onOpen - Opens a task
  * @property {(task: any) => void} onJobs - Lists the jobs of a task
@@ -174,6 +176,9 @@ const TableGroup = ({
         />
         ${shown.tasks.length > 0 && html`<${MoreCards} column=${column} shown=${shown} />`}`
     }
+    <${QuickAdd}
+      ...${{ board, column, filters, projects: cards.projects, goals: cards.goals, reload }}
+    />
   <//> `;
 };
 
@@ -239,6 +244,9 @@ const BoardColumn = ({ board, column, filters, first, cards, moves }) => {
       </ul>`
     }
     ${listed && html`<${MoreCards} column=${column} shown=${shown} />`}
+    <${QuickAdd}
+      ...${{ board, column, filters, projects: cards.projects, goals: cards.goals, reload }}
+    />
   <//>`;
 };
 
@@ -260,7 +268,12 @@ export const BoardColumns = ({ board, data, filters, cards, ordered }) => {
     place: board?.editable,
   });
 
-  return html`<div class=${table ? 'stack' : 'task-board made'}>
+  return html`<div
+    class=${table ? 'stack' : 'task-board made'}
+    role=${table ? undefined : 'region'}
+    aria-label=${table ? undefined : board.name}
+    tabindex=${table ? undefined : 0}
+  >
     ${data.columns.map(
       (/** @type {any} */ column) =>
         !(
