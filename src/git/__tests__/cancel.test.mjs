@@ -13,7 +13,12 @@ import { watchPush } from '../branches/ownership.mjs';
 import { cancellationWorker } from '../ci/cancel-worker.mjs';
 import { cancelReplaced } from '../ci/cancel.mjs';
 import { connect, Limited } from '../ci/client.mjs';
-import { pending, replaced, repositoryKey } from '../ci/replaced.mjs';
+import {
+  nextReceipt,
+  pending,
+  replaced,
+  repositoryKey,
+} from '../ci/replaced.mjs';
 import { accountSecret } from '../credentials.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { hostDeps } from '../host-deps.mjs';
@@ -1506,6 +1511,41 @@ it('retries a throttled receipt after the shared cooldown without another push',
   await cancelReplaced(ctx);
   assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
 });
+
+for (const { preferRetry, dueRetry, readLimit } of [
+  { preferRetry: false, dueRetry: true, readLimit: 2 },
+  { preferRetry: true, dueRetry: false, readLimit: 4 },
+  { preferRetry: true, dueRetry: true, readLimit: 4 },
+]) {
+  it(`batches receipt reads with 1000 fresh pushes, preferRetry=${preferRetry}, dueRetry=${dueRetry}`, async test => {
+    await using t = await createTestServices();
+    const { kv } = t.services;
+    const now = t.clock.now();
+    const fresh = { project: 'demo', repository: 'repo', branch, sha };
+    const due = { ...fresh, retryAt: now };
+    await kv.transaction(async () => {
+      await kv.set(pending, '0000', { ...fresh, retryAt: now + 1 });
+      for (let i = 1; i <= 1000; i++) {
+        await kv.set(pending, String(i).padStart(4, '0'), fresh);
+      }
+      if (dueRetry) {
+        await kv.set(pending, '1001', due);
+      }
+    });
+
+    const get = test.mock.method(t.store, 'get');
+    const all = test.mock.method(t.store, 'all');
+    const receipt = await nextReceipt(kv, now, preferRetry);
+
+    assert.deepEqual(
+      receipt,
+      preferRetry && dueRetry
+        ? { key: '1001', raw: due }
+        : { key: '0001', raw: fresh }
+    );
+    assert.ok(get.mock.callCount() + all.mock.callCount() <= readLimit);
+  });
+}
 
 for (const freshPerTick of [1, 3]) {
   it(`retries a due receipt with ${freshPerTick} fresh pushes per worker tick`, async () => {

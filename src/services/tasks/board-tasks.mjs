@@ -433,7 +433,7 @@ const assertTakesCards = board => {
  * @param {TaskDeps} deps - The store
  * @param {{ board: Board, viewer: BoardViewer }} read - The board
  * @param {z.input<typeof boardCandidates>} query - The search and the page
- * @returns {Promise<{ tasks: { id: string, projectId: string, title: string }[], page: number, more: boolean }>}
+ * @returns {Promise<{ tasks: { id: string, projectId: string, title: string, issueLink: TaskView['issueLink'] }[], page: number, more: boolean }>}
  * The open tasks of its projects that are not on it
  */
 export const candidatesFor = async (deps, { board, viewer }, query) => {
@@ -452,11 +452,14 @@ export const candidatesFor = async (deps, { board, viewer }, query) => {
     `SELECT * FROM tasks ${where} ORDER BY ${ORDERS.order} LIMIT ? OFFSET ?`,
     [...params, CANDIDATES + 1, (page - 1) * CANDIDATES]
   );
-  const tasks = rows.slice(0, CANDIDATES).map(row => {
-    const { id, projectId, title } = toTask(row);
-
-    return { id, projectId, title };
-  });
+  const found = rows.slice(0, CANDIDATES).map(toTask);
+  const links = await deps.issues.taskLinks(found);
+  const tasks = found.map(({ id, projectId, title }, index) => ({
+    id,
+    projectId,
+    title,
+    issueLink: links[index],
+  }));
 
   return { tasks, page, more: rows.length > CANDIDATES };
 };

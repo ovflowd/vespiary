@@ -2,13 +2,14 @@ import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
-import { safeHref } from '../../components/markdown/urls.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { may } from '../../lib/rights.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { Picker } from './picker.mjs';
+import { IssueLink } from './task-meta.mjs';
+import { rememberProject } from './task-rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -29,6 +30,7 @@ export const addIssueTask = async (project, issue) => {
     issue: issue.url,
   });
 
+  rememberProject(project);
   return answer.task;
 };
 
@@ -37,23 +39,17 @@ export const addIssueTask = async (project, issue) => {
  * issue, whether it has a task, and how to add one
  * @returns {Markup} Its row
  */
-const IssueRow = ({ issue: { key, url, title }, added, onAdd }) =>
+const IssueRow = ({ issue, added, onAdd }) =>
   html`<li>
-    <span class="muted small">#${key}</span>
-    <a
-      class="truncate"
-      href=${safeHref(url)}
-      target="_blank"
-      rel="noopener noreferrer"
-      >${title}</a
-    >
+    <${IssueLink} task=${issue} />
+    <span class="truncate">${issue.title}</span>
     ${
       added
         ? html`<${Badge}>Added<//>`
         : html`<button
             type="button"
             class="small ghost"
-            aria-label=${`Add issue #${key}`}
+            aria-label=${`Add issue #${issue.key}`}
             onClick=${onAdd}
           >
             Add
@@ -66,7 +62,7 @@ const IssueRow = ({ issue: { key, url, title }, added, onAdd }) =>
  * @returns {(q: string, page: number, signal: AbortSignal) => Promise<{ items: any[], more: boolean }>}
  * Reads its open issues
  */
-const issuesOf = project => async (q, page, signal) => {
+export const issuesOf = project => async (q, page, signal) => {
   const query = new URLSearchParams({ project, q, page: String(page) });
   const answer = await api.get(`/tasks/planned/issues?${query}`, { signal });
 

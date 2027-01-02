@@ -231,8 +231,8 @@ const clear = async ({ store }, namespace) => {
  * key: string, value: unknown, options?: { encrypt?: boolean }) =>
  * Promise<void>, compareAndSet: (namespace: string, key: string, expected:
  * unknown, value: unknown) => Promise<boolean> } & BoundOperations<{ get:
- * typeof getValue, delete: typeof deleteKey, keys: typeof keys, prune: typeof
- * prune, clear: typeof clear }>} The store operations bound to these
+ * typeof getValue, getMany: typeof getValues, delete: typeof deleteKey,
+ * keys: typeof keys, prune: typeof prune, clear: typeof clear }>} The store operations bound to these
  * dependencies.
  */
 export const createKvService = deps => ({
@@ -240,6 +240,7 @@ export const createKvService = deps => ({
   transaction: deps.tx.run.bind(deps.tx),
   ...bindOperations(deps, {
     get: getValue,
+    getMany: getValues,
     delete: deleteKey,
     keys,
     prune,

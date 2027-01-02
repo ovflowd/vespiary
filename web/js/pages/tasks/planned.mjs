@@ -4,7 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
-import { putOnBoard } from './board-add.mjs';
+import { keepOnBoard } from './board-add.mjs';
 import { projectsOf } from './boards.mjs';
 import { isStarted } from './goal-actions.mjs';
 import { JobsDialog } from './jobs-dialog.mjs';
@@ -55,25 +55,6 @@ export const useOpened = goals => {
   };
 
   return { named, opened, setOpened, open };
-};
-
-/**
- * A task written while a board filled by hand shows is put on it.
- *
- * @param {any} board - The board shown, or null
- * @param {any} task - The task just written
- * @returns {Promise<void>} Once it is there, or the error shown
- */
-export const keepOnBoard = async (board, task) => {
-  if (board?.membership !== 'added' || !board.editable) {
-    return;
-  }
-
-  try {
-    await putOnBoard(board, task.id);
-  } catch (error) {
-    toastError(/** @type {Error} */ (error));
-  }
 };
 
 /**

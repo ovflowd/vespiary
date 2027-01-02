@@ -263,6 +263,11 @@ for (const hostType of /** @type {const} */ (['github', 'gitlab'])) {
     const recovered = await publish();
     const { task } = await expectJson(recovered, 200);
     assert.equal(task.issue.key, '42');
+    assert.equal(task.issueLink.mark, hostType);
+    assert.equal(
+      task.issueLink.url,
+      `https://${host}/org/demo/${hostType === 'github' ? '' : '-/'}issues/42`
+    );
     assert.equal(task.fromIssue, false);
     assert.equal(task.goalId, goal.id);
     const started = await db.adminFetch(`/api/v1/tasks/planned/${id}/start`, {

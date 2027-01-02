@@ -17,6 +17,7 @@ import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { DELETE_CHUNK } from '#services/constants.mjs';
 import { uploadName } from '#services/web-chat-uploads.mjs';
+import { createManualClock } from '#test/clock.mjs';
 import { signIn, startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
@@ -406,22 +407,38 @@ for (const driver of DRIVERS) {
       });
     });
 
-    it('looks for unknown files without being asked', async () => {
+    it('looks for unknown files without being asked', async test => {
       await using stack = new AsyncDisposableStack();
       const d = await startOn(stack, driver, {
         modules: [],
         intervals: { housekeepingMs: 20 },
       });
       const { ctx } = d.daemon;
+      const clock = createManualClock(ctx.clock.now());
+      test.mock.method(ctx.clock, 'now', clock.now);
       const path = await writeUpload(ctx.paths, 'unknown.txt');
-      await d.services.kv.set(UNKNOWN_UPLOADS_NAMESPACE, ctx.nodeId, {
-        'unknown.txt': 0,
-      });
-      await waitUntil(async () => {
-        const kept = await pathExists(path);
+      await waitUntil(
+        async () => {
+          const seen = await d.services.kv.get(
+            UNKNOWN_UPLOADS_NAMESPACE,
+            ctx.nodeId
+          );
+          return seen?.['unknown.txt'] === clock.now();
+        },
+        { what: 'the periodic scan to record the unknown upload' }
+      );
+      const kept = await pathExists(path);
+      assert.equal(kept, true);
 
-        return !kept;
-      });
+      clock.advance(RETENTION);
+      await waitUntil(
+        async () => {
+          const exists = await pathExists(path);
+
+          return !exists;
+        },
+        { what: 'the periodic scan to remove the expired upload' }
+      );
     });
 
     it('leaves no file of a person removed during the upload, nor a row of one not written', async () => {

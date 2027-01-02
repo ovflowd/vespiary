@@ -8,6 +8,7 @@ import { parseRemote } from '../remote.mjs';
 /** @import { KvService } from '#services/types.d.ts' */
 
 export const pending = 'ci.replaced';
+const RECEIPT_BATCH_SIZE = 500;
 export const replacement = z.object({
   project: z.string().min(1),
   repository: z.string(),
@@ -49,17 +50,22 @@ export async function replaced(kv, { id: project, source }, branch, sha) {
 export async function nextReceipt(kv, now, preferRetry) {
   const keys = await kv.keys(pending);
   let fallback;
-  for (const key of keys) {
-    const raw = await kv.get(pending, key);
-    if (!raw) {
-      continue;
-    }
-    const retry = Boolean(raw.retryAt);
-    if (!retry || raw.retryAt <= now) {
-      if (retry === preferRetry) {
-        return { key, raw };
+  for (let start = 0; start < keys.length; start += RECEIPT_BATCH_SIZE) {
+    const batch = keys.slice(start, start + RECEIPT_BATCH_SIZE);
+    const values = await kv.getMany(pending, batch);
+    // Keep the key order even if the store returns values in a different order.
+    for (const key of batch) {
+      const raw = values.get(key);
+      if (!raw) {
+        continue;
       }
-      fallback ??= { key, raw };
+      const retry = Boolean(raw.retryAt);
+      if (!retry || raw.retryAt <= now) {
+        if (retry === preferRetry) {
+          return { key, raw };
+        }
+        fallback ??= { key, raw };
+      }
     }
   }
   return fallback;

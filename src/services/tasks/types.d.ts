@@ -1,3 +1,4 @@
+import type { TaskIssueLink } from '../issues/task-links.mjs';
 import type { ServiceDeps, Services } from '../types.d.ts';
 
 export type TaskStage = 'open' | 'done' | 'dropped';
@@ -50,6 +51,7 @@ export interface PlannedTask {
 
 /** A task with how far it is, and why it waits. */
 export interface TaskView extends PlannedTask {
+  issueLink: TaskIssueLink | null;
   state: TaskProgress;
   reason: string | null;
   /** The job the state comes from. */
@@ -254,6 +256,7 @@ export type GoalStartPreview = {
     id: string;
     title: string;
     body: string;
+    issueLink: TaskIssueLink | null;
     /** The issue linked to it. */
     issue: { key: string; url: string } | null;
     /** The titles of the tasks it waits for. */
@@ -265,6 +268,7 @@ export type GoalStartPreview = {
 
 /** What Start shows. Characters nobody would see are written out. */
 export type TaskStartPreview = {
+  issueLink?: TaskIssueLink;
   revision: number;
   startable: boolean;
   title: string;

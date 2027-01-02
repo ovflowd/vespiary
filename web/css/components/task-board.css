@@ -466,3 +466,118 @@ button.link-button:is(:hover, :focus-visible) {
 .task-tabs .task-tab-name {
   max-width: min(40vw, 18rem);
 }
+
+.task-issue-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: center;
+  gap: 0.25rem;
+  min-height: 24px;
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.task-issue-link .integration-icon.small {
+  --tile-size: 1rem;
+  border: none;
+  background: none;
+  color: inherit;
+}
+@media (max-width: 48rem), (pointer: coarse) {
+  .task-issue-link {
+    min-height: 32px;
+  }
+}
+
+button.quick-trigger {
+  justify-content: flex-start;
+  color: var(--muted);
+  width: 100%;
+}
+.quick-task {
+  min-width: 0;
+  max-width: 42rem;
+  padding: 0.25rem;
+}
+.quick-line,
+.quick-hint,
+.quick-project {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.quick-line input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.quick-hint {
+  padding-left: 0.4rem;
+  white-space: nowrap;
+}
+.quick-project select {
+  min-width: 0;
+  width: auto;
+  field-sizing: content;
+  max-width: 16rem;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font: inherit;
+  border-color: transparent;
+  background-color: transparent;
+  padding-left: 0.25rem;
+}
+.quick-project select:hover {
+  border-color: var(--border);
+}
+.quick-issues {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 0.5rem;
+}
+.quick-issues p {
+  margin: 0;
+}
+.quick-issues [role='listbox'] {
+  position: relative;
+  max-height: 16rem;
+  overflow: auto;
+}
+.quick-issues button[role='option'] {
+  justify-content: flex-start;
+  width: 100%;
+  white-space: nowrap;
+}
+.quick-issues [aria-selected='true'] {
+  background: color-mix(in oklab, var(--accent) 15%, var(--surface));
+  box-shadow: inset 3px 0 var(--accent);
+}
+dialog.quick-sheet {
+  width: 100%;
+  max-width: 100%;
+  margin: auto 0 0;
+  max-height: 90dvh;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.quick-sheet .quick-issues {
+  border: 0;
+  padding: 0;
+}
+.quick-sheet button[role='option'] {
+  min-height: 2.75rem;
+}
+.quick-hint button {
+  margin-left: auto;
+}
+@media (max-width: 48rem) {
+  .task-board.made > .task-column:has(.quick-task) {
+    flex-basis: min(95%, 21rem);
+  }
+}

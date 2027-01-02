@@ -53,25 +53,26 @@ export const PlannedList = ({ filters, written, shown, onAddTask }) => {
     return null;
   }
   if (filters.state === 'planned') {
-    if (
+    const empty =
       !board &&
       planned.data &&
       !planned.data.open &&
       !planned.data.done &&
-      !planned.data.leftOut
-    ) {
-      return html`<${Card}
-        ><${NothingPlanned}
-          filters=${filters}
-          noProjects=${!shown.projects.length}
-      /><//>`;
-    }
-    return html`<${BoardListed}
-      key=${board?.id}
-      board=${board}
-      page=${page}
-      ...${shown}
-    />`;
+      !planned.data.leftOut;
+    return html`${
+        empty &&
+        html`<${Card}
+          ><${NothingPlanned}
+            filters=${filters}
+            noProjects=${!shown.projects.length}
+        /><//>`
+      }<${BoardListed}
+        key=${board?.id}
+        board=${board}
+        page=${page}
+        goals=${goals.data?.goals ?? []}
+        ...${shown}
+      />`;
   }
 
   const actions = {
