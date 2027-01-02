@@ -2,8 +2,9 @@
 
 The merge queue lands reviewed Git jobs. Find it under **Queue → Merge queue**. Each project and
 base branch has a queue. The leader lands one eligible entry, or one
-[batch](#land-entries-in-batches), at a time, in arrival order within each priority. The integration
-and check jobs run on the executor nodes.
+[batch](#land-entries-in-batches), at a time. The first entry goes by priority and arrival order.
+When preparing work behind it, the queue prefers changes to separate files within each priority.
+The integration and check jobs run on the executor nodes.
 
 A folder project, whose source is a folder on the server, has no merge queue: jobs work in that
 folder too, and the queue does not run Git there. It starts no job for such a project and refuses to
@@ -408,7 +409,9 @@ aside for a person gives way to independent work. The CLI and `GET /api/v1/merge
 same information in `front.id` and `front.text` when there is a first job.
 
 A required check can be queued, running or still to report. Minutes queued start when Vespiary
-first sees that run queued on the candidate or batch tip. While it waits, the leader samples
+first sees that run queued on the candidate or batch tip. For the first 30 minutes the entries
+behind are not prepared, so that the first one's check gets the next runner; after that they are,
+as before. While it waits, the leader samples
 the number of queued GitHub Actions workflow runs in the repository at most once a minute for
 that run. The count includes other branches and runner labels. It cannot tell how many jobs
 are ahead on a particular runner. Without Actions read access on GitHub.com, or if the read
@@ -635,8 +638,15 @@ takes longer. The checks start once the batch is full, nothing else waits, or as
 batch size could not join.
 
 ```sh
-vespiary merge-queue settings --project demo '{"batchSize":4,"batchWaitSeconds":120}'
+vespiary merge-queue settings --project demo '{"batchSize":4,"batchWaitSeconds":0}'
 ```
+
+With these settings a busy queue can check up to four entries together without waiting for new
+arrivals. For both batches and parallel preparation, the queue compares reviewed paths with those
+of all the members already selected. It prefers the first eligible change at the same priority
+with no known paths in common. If the next change has no path list or all choices overlap, it
+keeps queue order. Changes to different parts of a shared file can still land together. The queue
+gets the paths from its existing comparison with the target, for changes of up to 500 files.
 
 An entry can join if its dependencies landed and its change applies cleanly on the members before
 it. Work that conflicts with a member, needed a repair or was returned from an earlier batch lands
@@ -879,6 +889,13 @@ it. Only declared tracked outputs enter the new commit. The default `regenerate`
 lockfile, third-party notices and API docs. Replace the list with records such as
 `{"paths":["docs/index.md"],"command":["npm","run","docs:index"]}`, and use commands only on
 repositories you trust.
+
+When a replay exceeds the repair budget, the error shows the hunk count, report size and number
+of distinct files. The limits are 64 hunks and 60,000 characters of serialized JSON across the
+replayed commits. Even one hunk can exceed the size limit. The report includes the original text,
+both edits, nearby lines, any resolutions and the description of the change. Raising
+`maxRepairAttempts` does not raise either limit. Split the work or use **Queue fix** for a new
+review.
 
 The executor resolves conflicts only in regular files of up to 2 MB, and refuses links and files
 with a second name (hard links). It puts a new file with the same mode in place of the old one.

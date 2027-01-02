@@ -32,7 +32,6 @@ import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { leaseKey, leased } from './lease.mjs';
 import { settleChecks } from './left-out-checks.mjs';
-import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
 import { entryPolicy } from './planned-checks.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
@@ -50,7 +49,7 @@ import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { retryMessages, retryHostMessages } from './subjects.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
-import { restack, prepareFollowers, selectWork } from './train.mjs';
+import { nextEntry, restack, prepareFollowers, selectWork } from './train.mjs';
 
 /** @import { RepairRequest, Lane, Entry, QueuePosition } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -220,6 +219,7 @@ async function processLane(ctx, p, { base, id, heads }) {
   const read = await readLane(ctx, p, base);
   let old = await saveTerms(ctx, read);
   const lane = structuredClone(old);
+  const previousCheck = lane.waitingCheck;
   const policy = await policyFor(ctx, p);
 
   flushDigest(lane, ctx.clock.now());
@@ -230,7 +230,7 @@ async function processLane(ctx, p, { base, id, heads }) {
   await findCauses(ctx, p, lane, { policy, stopped });
   await settleChecks(ctx, p, lane);
   const first = await takeNext(ctx, p, lane, policy);
-  const { entry, waiting } = selectWork(ctx, lane, first);
+  const { entry, waiting } = selectWork(ctx.clock.now(), lane, first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);
@@ -249,7 +249,6 @@ async function processLane(ctx, p, { base, id, heads }) {
     old = structuredClone(lane);
   }
   try {
-    delete lane.waitingCheck;
     assertReady(entry);
     await advance(ctx, p, { lane, entry, cleanup, waiting });
   } catch (error) {
@@ -263,7 +262,7 @@ async function processLane(ctx, p, { base, id, heads }) {
     park({ lane, entry }, policy, error, ctx.clock.now());
   }
   restack(lane);
-  await prioritizeHead(ctx, p, { lane, entry, old }, policy);
+  await prioritizeHead(ctx, p, { lane, entry, old, previousCheck }, policy);
   // A batch prepares its own followers.
   if (nextEntry(lane, waiting) === entry && !entry.batch) {
     await prepareFollowers(

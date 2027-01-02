@@ -81,6 +81,28 @@ function noteCheck(lane, entry, candidate, { pending, clock }) {
   };
 }
 
+/** Clear a report once this entry has a conclusive replacement.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader of the tested work */
+export function clearCheck(lane, entry) {
+  if (lane.waitingCheck?.entry === entry.id) {
+    delete lane.waitingCheck;
+  }
+}
+
+/** Keep the last complete report while the host is unavailable.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader of the tested work
+ * @param {unknown} error - Failed read
+ * @returns {boolean} Whether the failure was definitive */
+export function clearDefinitiveCheck(lane, entry, error) {
+  if (transient(error)) {
+    return false;
+  }
+  clearCheck(lane, entry);
+  return true;
+}
+
 /** Before a new integration can compete for a runner, look for queued CI
  * even if the local jobs have yet to finish. This read supplies no proof.
  * @param {ModuleContext} ctx - Leader
@@ -96,18 +118,25 @@ export async function previewHead(ctx, project, { lane, entry }, policy) {
   }
   try {
     const read = await checkReader(ctx, project, lane.base);
+    /** @type {Observation['pending']} */
+    let active;
     await read(candidate, named, selected, {
       advisory: true,
       protectedCI,
       /** @param {Observation} result - Current candidate reports */
       observe: ({ pending }) => {
-        if (pending?.state === 'queued') {
-          noteCheck(lane, entry.id, candidate, { pending, clock: ctx.clock });
-        }
+        active = pending;
       },
     });
-  } catch {
-    // The usual read after local checks handles missing and failed checks.
+    clearCheck(lane, entry);
+    if (active?.state === 'queued') {
+      noteCheck(lane, entry.id, candidate, {
+        pending: active,
+        clock: ctx.clock,
+      });
+    }
+  } catch (error) {
+    clearDefinitiveCheck(lane, entry, error);
   }
 }
 
@@ -117,6 +146,7 @@ export async function previewHead(ctx, project, { lane, entry }, policy) {
  * @returns {(result:Observation)=>void} Record absence only after a complete read */
 export function observeChecks(lane, entry, { candidate, clock, named }) {
   return ({ missing, reported, any, pending }) => {
+    clearCheck(lane, entry);
     if (
       pending &&
       !entry.aside &&
@@ -319,6 +349,7 @@ export async function holdChecks(ctx, project, target) {
     const ready = await checkReader(ctx, project, lane.base);
     const passed = await checkTip(ready, target, ctx.clock);
     if (passed) {
+      clearCheck(lane, entry);
       for (const item of items) {
         if (
           item.reason?.startsWith(selectedWait) ||
@@ -330,10 +361,10 @@ export async function holdChecks(ctx, project, target) {
       return false;
     }
   } catch (error) {
+    refused = clearDefinitiveCheck(lane, entry, error) && grant;
     if (callersToSettle(target, error)) {
       throw error;
     }
-    refused = grant && !transient(error);
     const why = onOneLine(failureText(error));
     const refusal = target.orchestrator
       ? 'The orchestrator may not approve this, so a person has to'

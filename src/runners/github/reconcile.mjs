@@ -18,6 +18,7 @@ import { fillSlots } from '#runners/github/slot-allocation.mjs';
 import {
   applyEvents,
   nodeTag,
+  retryCleanup,
   settleExit,
   superviseAlive,
 } from '#runners/github/slot.mjs';
@@ -114,7 +115,8 @@ const observeSlot = async (pass, slot, unit, restart) => {
 
   if (restart) {
     Object.assign(next, {
-      outOfService: null,
+      cleanupRetryAt: null,
+      cleanupAttempts: 0,
       backoffUntil: null,
       fastExits: 0,
     });
@@ -125,6 +127,13 @@ const observeSlot = async (pass, slot, unit, restart) => {
     ? { status: registered.status, busy: registered.busy }
     : null;
   next.activeState = unit.activeState;
+
+  if (next.outOfService) {
+    await retryCleanup(pass, { slot, next, unit, effective, usable });
+    next.state = restingState(pass, next, { effective, usable });
+
+    return next;
+  }
 
   if (ALIVE_UNIT_STATES.has(unit.activeState)) {
     await superviseAlive(pass, { slot, next, effective, usable });

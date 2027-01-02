@@ -1,16 +1,15 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 
-import { settleBatches } from './batch.mjs';
-import { isAside, resetEntry } from './edit-entry.mjs';
+import { follower, settleBatches } from './batch.mjs';
+import { isAside, needsReconciliation, resetEntry } from './edit-entry.mjs';
 import { queuedHead } from './head.mjs';
 import { check, integrate } from './integration.mjs';
-import { nextEntry } from './merge.mjs';
 import { transient } from './retry.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import { Entry, Lane } from './merge.mjs' */
+/** @import { Entry, Lane } from './types.d.ts' */
 
 /** Nothing is built on work that waits for a person or for a check that never
  * reported.
@@ -67,11 +66,11 @@ const lastCheckPoll = ({ checksWait }) =>
 /** Let independent work pass an entry whose required check never reported,
  * without building on it. Work that waits for a person has stepped aside before
  * this. A repair counts only on its target, so repaired work holds the branch.
- * @param {ModuleContext} ctx - Leader
+ * @param {number} now - Server time
  * @param {Lane} lane - Leased queue
  * @param {Entry|undefined} first - Next in line
  * @returns {{entry:Entry|undefined,waiting:Set<string>}} Selected work and what it passes */
-export function selectWork(ctx, lane, first) {
+export function selectWork(now, lane, first) {
   /** @type {Set<string>} */
   const waiting = new Set();
   let entry = first;
@@ -86,7 +85,7 @@ export function selectWork(ctx, lane, first) {
     // independent work a turn between polls when there is any.
     if (
       polled === undefined ||
-      !(lane.yieldCheckPoll || ctx.clock.now() - polled < MINUTE_MS)
+      !(lane.yieldCheckPoll || now - polled < MINUTE_MS)
     ) {
       break;
     }
@@ -115,6 +114,29 @@ export function selectWork(ctx, lane, first) {
   return { entry, waiting };
 }
 
+/** End the train after passing older work so it gets the next turn and
+ * restack still visits each predecessor before its followers.
+ * @param {Lane} lane - Current queue
+ * @param {Entry[]} eligible - Work with satisfied dependencies
+ * @param {Entry[]} units - Train so far
+ * @param {Entry} parent - Last candidate
+ * @returns {Entry|undefined} Next entry to prepare */
+function nextFollower(lane, eligible, units, parent) {
+  /** @param {Entry} row - Possible new follower
+   * @returns {boolean} Whether it can start on this parent */
+  const ready = row =>
+    !row.stackedOn &&
+    row.state === 'waiting' &&
+    !row.retryAt &&
+    !row.unverified &&
+    row.deferred !== parent.candidate;
+  const first = eligible.find(ready);
+  if (!first || lane.entries.indexOf(first) < lane.entries.indexOf(parent)) {
+    return;
+  }
+  return follower(eligible, ready, units);
+}
+
 /** Extend the train only while each predecessor has a concrete SHA.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -135,24 +157,19 @@ export async function prepareFollowers(
       .map(e => e.id)
   );
   let parent = entry;
+  const units = [entry];
   const eligible = lane.entries.filter(
     e =>
       e !== entry &&
-      !(e.state === 'waiting' && queuedHead(lane, entry)) &&
+      !(e.state === 'waiting' && queuedHead(lane, entry, ctx.clock.now())) &&
       ['waiting', 'checking', 'rebasing'].includes(e.state) &&
       e.depends.every(id => landed.has(id))
   );
   for (let depth = 1; depth < limit && parent.candidate; depth++) {
     const e =
       eligible.find(row => row.stackedOn === parent.id) ??
-      eligible.find(row => !row.stackedOn);
-    if (
-      !e ||
-      e.retryAt ||
-      e.unverified ||
-      e.deferred === parent.candidate ||
-      (!e.stackedOn && e.state !== 'waiting')
-    ) {
+      nextFollower(lane, eligible, units, parent);
+    if (!e || e.retryAt || e.unverified || e.deferred === parent.candidate) {
       break;
     }
     if (e.state !== 'checking') {
@@ -161,6 +178,7 @@ export async function prepareFollowers(
         break;
       }
     }
+    units.push(e);
     parent = e;
   }
 }
@@ -217,4 +235,58 @@ export async function prepare(
     );
     return false;
   }
+}
+
+/** The states of work that the queue has started on. */
+const working = new Set([
+  'checking',
+  'rebasing',
+  'landing',
+  'approved',
+  'needs decision',
+]);
+
+/**
+ * @param {Lane} lane - Current queue
+ * @param {Set<string>} [waiting] - Work passed over because a check never reported
+ * @returns {Entry | undefined}
+ * The eligible queue entry, or undefined when the lane has no available work.
+ */
+export function nextEntry(lane, waiting = new Set()) {
+  if (lane.paused || lane.entries.some(needsReconciliation)) {
+    return;
+  }
+  // Repaired work counts only on the target it was made for, so approved work
+  // that stood aside does not land past it.
+  const repaired = lane.entries.filter(
+    e => e.repair && !isAside(e) && working.has(e.state)
+  );
+  /** @param {Entry} e - Work that stood aside
+   * @returns {boolean} Whether it lets repaired work go first */
+  const held = e =>
+    repaired.some(other => other !== e && (!other.aside || !e.repair));
+
+  return (
+    lane.entries.find(e => e.inFlight) ??
+    lane.entries.find(e => !e.stackedOn && e.state === 'landing') ??
+    lane.entries.find(
+      e =>
+        !waiting.has(e.id) &&
+        !e.stackedOn &&
+        !isAside(e) &&
+        !(e.aside && held(e)) &&
+        working.has(e.state)
+    ) ??
+    lane.entries.find(
+      e =>
+        !e.stackedOn &&
+        e.state === 'waiting' &&
+        e.depends.every(id =>
+          lane.entries.some(
+            d =>
+              d.id === id && ['landed', 'landed-equivalent'].includes(d.state)
+          )
+        )
+    )
+  );
 }

@@ -276,13 +276,15 @@ export const previewGoal = async (deps, id) => {
   const open = tasks.filter(task => task.stage === 'open');
   const needed = await neededBy(deps, open);
   const refusal = await startRefusal(deps, goal, open);
+  const links = await deps.issues.taskLinks(open);
 
   return {
     plan: planDigest(goal, open),
     refusal,
     title: showUnseen(goal.title),
     body: showUnseen(goal.body),
-    tasks: open.map(task => ({
+    tasks: open.map((task, index) => ({
+      issueLink: links[index],
       id: task.id,
       title: showUnseen(task.title),
       body: showUnseen(task.body),

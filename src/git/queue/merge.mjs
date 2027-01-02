@@ -9,7 +9,6 @@ import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { landingRange } from './batch.mjs';
-import { isAside, needsReconciliation } from './edit-entry.mjs';
 import { asRepairing, effortsOf } from './entry-work.mjs';
 import { grantEnd } from './grant-basis.mjs';
 import { grantReason } from './grant-cover.mjs';
@@ -29,6 +28,9 @@ import { unchanged } from './retry.mjs';
 import { grantReview, grantScope } from './standing-grant.mjs';
 import { laneWithPolicy } from './state.mjs';
 import { summary } from './summary.mjs';
+import { nextEntry, restack, selectWork } from './train.mjs';
+
+export { nextEntry } from './train.mjs';
 
 /** @import { DecisionDetail } from '#services/decision-types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -91,6 +93,18 @@ function reviewFields(lane, entry, now, policy) {
   };
 }
 
+/** Show the work the scheduler would select from the saved queue.
+ * @param {Lane} lane - Current queue
+ * @param {Map<string,{work?:Work}>} efforts - Local worker reports
+ * @param {number} now - Server time
+ * @returns {ReturnType<typeof headStatus>} First entry and its wait */
+function frontOf(lane, efforts, now) {
+  const snapshot = structuredClone(lane);
+  restack(snapshot);
+  const { entry } = selectWork(now, snapshot, nextEntry(snapshot));
+  return headStatus(snapshot, entry, efforts, now);
+}
+
 /**
  * @param {ModuleContext} ctx - Daemon
  * @returns {Promise<{ front?:{id:string,text:string}; digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; grantReview?: 'covered' | 'waiting'; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; orchestratorApproves: boolean; requireSignature: boolean; allowBaselineFailures: boolean; pauseOnRedBase: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; grantEnded?: Lane['grantEnded']; }[]>}
@@ -124,7 +138,7 @@ export async function lanes(ctx) {
       out.push({
         ...lane,
         waitingCheck: undefined,
-        front: headStatus(lane, nextEntry(lane), efforts, now),
+        front: frontOf(lane, efforts, now),
         orchestratorApproves,
         grantEnded: grantEnd(lane, basis, now),
         digest: undefined,
@@ -154,57 +168,4 @@ export async function lanes(ctx) {
     }
   }
   return out;
-}
-/** The states of work that the queue has started on. */
-const working = new Set([
-  'checking',
-  'rebasing',
-  'landing',
-  'approved',
-  'needs decision',
-]);
-
-/**
- * @param {Lane} lane - Current queue
- * @param {Set<string>} [waiting] - Work passed over because a check never reported
- * @returns {QueueEntry | undefined}
- * The eligible queue entry, or undefined when the lane has no available work.
- */
-export function nextEntry(lane, waiting = new Set()) {
-  if (lane.paused || lane.entries.some(needsReconciliation)) {
-    return;
-  }
-  // Repaired work counts only on the target it was made for, so approved work
-  // that stood aside does not land past it.
-  const repaired = lane.entries.filter(
-    e => e.repair && !isAside(e) && working.has(e.state)
-  );
-  /** @param {QueueEntry} e - Work that stood aside
-   * @returns {boolean} Whether it lets repaired work go first */
-  const held = e =>
-    repaired.some(other => other !== e && (!other.aside || !e.repair));
-
-  return (
-    lane.entries.find(e => e.inFlight) ??
-    lane.entries.find(e => !e.stackedOn && e.state === 'landing') ??
-    lane.entries.find(
-      e =>
-        !waiting.has(e.id) &&
-        !e.stackedOn &&
-        !isAside(e) &&
-        !(e.aside && held(e)) &&
-        working.has(e.state)
-    ) ??
-    lane.entries.find(
-      e =>
-        !e.stackedOn &&
-        e.state === 'waiting' &&
-        e.depends.every(id =>
-          lane.entries.some(
-            d =>
-              d.id === id && ['landed', 'landed-equivalent'].includes(d.state)
-          )
-        )
-    )
-  );
 }

@@ -19,6 +19,8 @@ import {
 } from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import {
+  clearCheck,
+  clearDefinitiveCheck,
   hasCheckWaitReason,
   holdChecks,
   keepMissingCheckWait,
@@ -38,7 +40,6 @@ import {
 } from './grant-reviews.mjs';
 import { ApprovalEnded, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
-import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
 import { restingOnGrant } from './tally.mjs';
 
@@ -400,8 +401,8 @@ export async function ciReady(ctx, project, { lane, entry }, outcome = false) {
     }
   } catch (error) {
     if (
+      !clearDefinitiveCheck(lane, entry, error) &&
       !lane.paused &&
-      transient(error) &&
       keepMissingCheckWait(entry, ctx.clock)
     ) {
       return false;
@@ -438,6 +439,7 @@ async function checkCarried(ready, lane, entry, options) {
     if (!(error instanceof NoRequiredChecks)) {
       throw error;
     }
+    clearCheck(lane, leader);
     for (const { item, by } of kept) {
       forgetApprovals(item, [by]);
     }

@@ -20,11 +20,11 @@ import {
 import { approvalsOf, givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { remote } from './land.mjs';
 import { landingDecision, requestLanding } from './landing-decision.mjs';
-import { nextEntry } from './merge.mjs';
 import { accept, plain } from './recall.mjs';
 import { requeue } from './retry.mjs';
 import { ciReady, holdGranted, refusedRecall } from './standing-grant.mjs';
 import { approver } from './tally.mjs';
+import { nextEntry } from './train.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */

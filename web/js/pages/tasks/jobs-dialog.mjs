@@ -9,6 +9,7 @@ import { href, jobPath } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { Picker } from './picker.mjs';
+import { IssueLink } from './task-meta.mjs';
 import { taskRights } from './task-rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -156,6 +157,7 @@ export const JobsDialog = ({ id, projects, onClose }) => {
     size="md"
     onClose=${onClose}
   >
+    <${IssueLink} task=${task} />
     <${ErrorNotice} error=${resource.error} retry=${resource.reload} />
     ${!task && resource.loading && html`<${SkeletonText} />`}
     ${

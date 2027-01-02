@@ -202,6 +202,8 @@ export type Entry = {
   stopped?: { tip: string; times: number; at: number };
   /** Git was stopped while it fetched this together with others. */
   unshared?: boolean;
+  /** Hashed reviewed paths for scheduling only. */
+  pathKeys?: string[];
   overlap?: Coverage;
   /** Commands of the check jobs in `checks`, unless they are every check. */
   ran?: string[][];

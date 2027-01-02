@@ -5,7 +5,7 @@ import { onOneLine } from '#core/text.mjs';
 
 import { connect } from '../ci/client.mjs';
 import { hostDeps } from '../host-deps.mjs';
-import { previewHead } from './check-reports.mjs';
+import { hasCheckWaitReason, previewHead } from './check-reports.mjs';
 import { isAside, needsReconciliation } from './edit-entry.mjs';
 import { activeWork } from './entry-work.mjs';
 import { failureText } from './summary.mjs';
@@ -19,34 +19,38 @@ import { failureText } from './summary.mjs';
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {{lane:Lane,entry:Entry,old:Lane}} work - This turn and the previous one
+ * @param {{lane:Lane,entry:Entry,old:Lane,previousCheck:Lane['waitingCheck']}} work - This turn and the previous one
  * @param {Policy} policy - Queue requirements */
-export async function prioritizeHead(ctx, p, { lane, entry, old }, policy) {
+export async function prioritizeHead(
+  ctx,
+  p,
+  { lane, entry, old, previousCheck },
+  policy
+) {
+  const owner = lane.entries.find(e => e.id === lane.waitingCheck?.entry);
+  if (!owner || !observed(lane, owner)) {
+    delete lane.waitingCheck;
+  }
+  const check = observed(lane, entry);
   if (
     !entry.batch &&
     entry.state === 'checking' &&
-    !lane.waitingCheck &&
     policy.preparationConcurrency > 1 &&
     lane.entries.some(e => e.state === 'waiting') &&
-    entry.checkedHead !== entry.candidate
+    entry.checkedHead !== entry.candidate &&
+    (check?.sampled === undefined ||
+      ctx.clock.now() - check.sampled >= MINUTE_MS)
   ) {
-    const previous = old.waitingCheck;
-    if (
-      previous?.entry === entry.id &&
-      previous.candidate === entry.candidate &&
-      previous.sampled !== undefined &&
-      ctx.clock.now() - previous.sampled < MINUTE_MS
-    ) {
-      lane.waitingCheck = { ...previous };
-    } else if (
-      previous ||
-      old.entries.find(e => e.id === entry.id)?.candidate !== entry.candidate
-    ) {
-      await previewHead(ctx, p, { lane, entry }, policy);
-    }
+    await previewHead(ctx, p, { lane, entry }, policy);
   }
-  await updateBacklog(ctx, p, lane, { previous: old.waitingCheck });
+  // An unavailable poll leaves the existing report and its sample intact.
+  if (lane.waitingCheck !== previousCheck) {
+    await updateBacklog(ctx, p, lane, { previous: old.waitingCheck });
+  }
 }
+
+/** How long a queued required check of the first entry holds back the rest. */
+const HEAD_HOLD_MS = 30 * MINUTE_MS;
 
 const count = z.object({ total_count: z.int().nonnegative() });
 
@@ -58,6 +62,7 @@ function observed(lane, entry) {
   if (
     !check ||
     check.entry !== entry.id ||
+    (isAside(entry) && !hasCheckWaitReason(entry)) ||
     !['checking', 'approved', 'needs decision'].includes(entry.state)
   ) {
     return;
@@ -70,9 +75,17 @@ function observed(lane, entry) {
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} entry - First entry
+ * @param {number} [now] - The time, where a long wait no longer counts: a check
+ * that gets no runner must not hold the entries behind for GitHub's day
  * @returns {boolean} Whether a required check is queued */
-export const queuedHead = (lane, entry) =>
-  observed(lane, entry)?.state === 'queued';
+export const queuedHead = (lane, entry, now) => {
+  const check = observed(lane, entry);
+
+  return (
+    check?.state === 'queued' &&
+    (now === undefined || now - check.since < HEAD_HOLD_MS)
+  );
+};
 
 /** @param {Lane['waitingCheck']} previous - Last observation
  * @param {NonNullable<Lane['waitingCheck']>} check - Current report
@@ -158,6 +171,9 @@ function describe(lane, e, work, now) {
   if ((e.retryAt ?? 0) > now) {
     return e.reason ?? 'Waiting to retry';
   }
+  if (isAside(e) && !hasCheckWaitReason(e)) {
+    return stage(e);
+  }
   if (e.checksWait?.missingAt !== undefined) {
     return (
       e.checksWait.missingReason ??
@@ -184,7 +200,10 @@ function stage(e) {
     return 'Landing';
   }
   if (e.state === 'needs decision') {
-    return 'Waiting for a person to approve the landing';
+    return (
+      (hasCheckWaitReason(e) && e.reason) ||
+      'Waiting for a person to approve the landing'
+    );
   }
   if (e.batch && !e.batch.sealed) {
     return 'Preparing a batch';
@@ -211,10 +230,11 @@ export function headStatus(lane, next, efforts, now) {
   if (!entry || (lane.paused && !needsReconciliation(entry))) {
     return;
   }
+  // The scheduler may reset a speculative follower while passing its parent.
+  const work =
+    entry.state === 'waiting' ? undefined : efforts.get(entry.id)?.work;
   return {
     id: entry.id,
-    text: onOneLine(
-      failureText(describe(lane, entry, efforts.get(entry.id)?.work, now))
-    ),
+    text: onOneLine(failureText(describe(lane, entry, work, now))),
   };
 }

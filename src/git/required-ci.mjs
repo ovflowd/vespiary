@@ -248,18 +248,29 @@ function observeResults(
     );
     const run = active.find(item => item.status === 'queued') ?? active[0];
     const state = run?.status === 'in_progress' ? 'running' : 'pending';
+    const status = commitStatuses.find(
+      item =>
+        item.state === 'pending' &&
+        checks.some(
+          check =>
+            check.context === item.context &&
+            (Number(check.app_id) <= 0 ||
+              checkRuns.some(result => matchesRun(check, result)))
+        )
+    );
+    /** @type {Observation['pending']} */
+    const pending = run
+      ? {
+          name: run.name,
+          id: run.id,
+          state: run.status === 'queued' ? 'queued' : state,
+        }
+      : status && { name: status.context, state: 'pending' };
     observe({
       missing,
       reported,
       any: reported.length > 0,
-      ...(run &&
-        !presenceOnly && {
-          pending: {
-            name: run.name,
-            id: run.id,
-            state: run.status === 'queued' ? 'queued' : state,
-          },
-        }),
+      ...(pending && !presenceOnly && { pending }),
     });
   }
   return presenceOnly && missing.length > 0;
