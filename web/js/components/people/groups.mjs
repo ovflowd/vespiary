@@ -114,7 +114,6 @@ const GroupForm = ({ source, close, saved }) => {
 const removeGroup = async (group, removed) => {
   const ok = await confirmAction({
     title: `Delete ${group.name}?`,
-    body: 'Only groups with no members can be deleted.',
     confirmLabel: 'Delete',
     danger: true,
   });

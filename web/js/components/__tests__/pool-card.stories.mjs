@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { SelectablePool as PoolCard } from '../../pages/runners/pool-card.mjs';
 import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
+import { expectVisibleIconButton } from './visible-icon-button.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { RunnerKind } from '../../pages/runners/types.d.ts' */
@@ -97,7 +98,7 @@ export const States = {
     await expect(canvasElement.querySelector('.primary')).toBeNull();
     await expect(canvasElement).not.toHaveTextContent('n_1');
     const start = canvas.getByRole('button', { name: 'Start spare' });
-    await expect(start).toHaveClass('icon');
+    await expectVisibleIconButton(start);
     await expect(start).toHaveTextContent(/^$/);
     const name = 'More actions for spare';
     await userEvent.click(canvas.getByRole('button', { name }));

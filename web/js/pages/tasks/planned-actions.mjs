@@ -50,6 +50,80 @@ const makeIssue = async id => {
   }
 };
 
+/**
+ * Whether marking a task done would start others: Undo cannot take a queued
+ * job back.
+ *
+ * @param {any} task - A task
+ * @returns {Promise<boolean>} True too when its goal cannot be read
+ */
+const startsOthers = async task => {
+  if (!task.goalId) {
+    return false;
+  }
+
+  try {
+    const { goal } = await api.get(`/tasks/goals/${task.goalId}`);
+
+    return (
+      goal.stage === 'open' &&
+      goal.tasks.some(
+        (/** @type {any} */ other) =>
+          other.stage === 'open' && other.needs?.includes(task.id)
+      )
+    );
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Only people who can steer the task may reopen it. Use the revision from
+ * the write so Undo cannot overwrite a subsequent edit.
+ * @param {any} task - Task as seen before the change
+ * @param {string} stage - Requested stage
+ * @param {()=>unknown} reload - Refresh after Undo
+ * @param {{steer:boolean, confirmDone?:boolean}} options - May reopen tasks and whether to confirm a move to Done
+ * @returns {Promise<boolean>} False where the person decided against it
+ */
+export async function updateStage(task, stage, reload, { steer, confirmDone }) {
+  let starts = false;
+
+  if (stage === 'done') {
+    starts = await startsOthers(task);
+  }
+
+  if (starts || confirmDone) {
+    const sure = await confirmAction({
+      title: starts
+        ? 'Mark as done? Tasks waiting for it then start.'
+        : 'Mark as done?',
+      body: html`<p class="task-start-title">${task.title}</p>`,
+      confirmLabel: 'Mark as done',
+    });
+
+    if (!sure) {
+      return false;
+    }
+  }
+
+  const result = await api.patch(`/tasks/planned/${task.id}`, {
+    revision: task.revision,
+    stage,
+  });
+  if (stage === 'done' && steer && result.task?.stage === 'done') {
+    toast('Task marked as done.', 'ok', async () => {
+      await api.patch(`/tasks/planned/${task.id}`, {
+        revision: result.task.revision,
+        stage: 'open',
+      });
+      await reload();
+    });
+  }
+
+  return true;
+}
+
 /** @typedef {[boolean, string, string, () => unknown]} Entry */
 /** @typedef {{ up?: string, down?: string }} Beside */
 
@@ -183,14 +257,7 @@ export const TaskActions = ({
    * @returns {Promise<void>} Once it did
    */
   const set = stage =>
-    change(
-      () =>
-        api.patch(`/tasks/planned/${task.id}`, {
-          revision: task.revision,
-          stage,
-        }),
-      reload
-    );
+    change(() => updateStage(task, stage, reload, rights), reload);
   /**
    * @param {Record<string, string>} where - Where in the list
    * @returns {Promise<void>} Once it moved
@@ -213,6 +280,7 @@ export const TaskActions = ({
   /** @returns {Promise<void>} Once the publication dialog closes */
   const publish = () => change(() => makeIssue(task.id), reload);
   return html`${
+      !task.personId &&
       task.startable &&
       rights.start &&
       html`<${RowAction}

@@ -403,6 +403,19 @@ The list shows what is next, in progress and blocked with reasons, the other mem
 often the queue tried and the job that works on each entry, such as `[Fix running, 4 min · j_fix]`.
 `--json` has complete records with history.
 
+**First in line** names the job the queue is working on and says what it needs. A job that steps
+aside for a person gives way to independent work. The CLI and `GET /api/v1/merge-queue` show the
+same information in `front.id` and `front.text` when there is a first job.
+
+A required check can be queued, running or still to report. Minutes queued start when Vespiary
+first sees that run queued on the candidate or batch tip. For the first 30 minutes the entries
+behind are not prepared, so that the first one's check gets the next runner; after that they are,
+as before. While it waits, the leader samples
+the number of queued GitHub Actions workflow runs in the repository at most once a minute for
+that run. The count includes other branches and runner labels. It cannot tell how many jobs
+are ahead on a particular runner. Without Actions read access on GitHub.com, or if the read
+fails, the backlog shows as unknown. Opening the page makes no extra requests to GitHub.
+
 The dashboard has the tabs Active, Waiting, Landing, Failed and History. Active shows only what
 moves or needs someone. Failed work is in the Failed tab only, where **Retry all** and **Remove all
 failed** change it all in one confirmed request. Entries that need reconciliation also show in
@@ -495,6 +508,13 @@ first candidate's exact SHA while its checks run. If that commit lands, the seco
 results. If the first job fails, changes or leaves the queue, the followers start over without
 spending retries. A follower that fails to prepare is tried again only when the first job lands or
 its candidate changes. Set 1 to turn parallel preparation off.
+
+To give the first candidate priority, Vespiary holds back new speculative integrations on that
+branch while GitHub reports a required check as queued. Preparation can resume when the check
+starts. Existing jobs and [batches](#land-entries-in-batches) continue. GitHub still assigns
+runners. Vespiary does not reorder, rerun or cancel other workflow runs for priority. The separate
+[cleanup of obsolete runs](git.md#queued-github-actions-runs) keeps runs in repositories with
+required checks.
 
 Without test readers, the queue checks the candidate first. If it passes every check, the target is
 not checked and the entry has no baseline. If it fails, the queue checks the target's tip too, to

@@ -225,6 +225,8 @@ const NEW_CASES = [
   ['Bash', { command: 'vespiary groups add Ops --permissions approve' }, 'ask'],
   ['Bash', { command: 'vespiary groups set g_1 --permissions approve' }, 'ask'],
   ['Bash', { command: 'vespiary groups rm g_1' }, 'ask'],
+  ['Bash', { command: 'vespiary tasks make-issue tk_1' }, 'ask'],
+  ['Bash', { command: 'vespiary tasks issues --project demo' }, null],
   ['Bash', { command: "vespiary memory approve '{}'" }, 'ask'],
   ['Bash', { command: "vespiary memory create '{}'" }, 'ask'],
   ['Bash', { command: "vespiary memory import '{}'" }, 'ask'],

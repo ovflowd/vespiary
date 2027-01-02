@@ -318,7 +318,11 @@ const allGroups = data => ({
   ],
   tasks: data.tasks.map((/** @type {any} */ task) => ({
     ...task,
-    columnId: BOARD.find(group => group.states.includes(task.state))?.id,
+    // Landed work stays active until its task is settled.
+    columnId:
+      task.state === 'done'
+        ? 'active'
+        : BOARD.find(group => group.states.includes(task.state))?.id,
   })),
 });
 

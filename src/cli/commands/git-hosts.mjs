@@ -72,12 +72,12 @@ function ciWriteActions(hosts, io) {
     [
       'enable-ci-write',
       true,
-      'allow queued run cancellation with the current App key',
+      'allow cancellation of queued and running workflows with the current App key',
     ],
     [
       'disable-ci-write',
       false,
-      'turn off queued run cancellation for a managed GitHub connection',
+      'turn off cancellation of queued and running workflows for a managed GitHub connection',
     ],
   ])) {
     const ciWrite = hosts

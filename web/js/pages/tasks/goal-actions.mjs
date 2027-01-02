@@ -60,13 +60,11 @@ const change = async (request, reload) => {
 };
 
 /**
- * @param {any} goal - A goal
  * @returns {Promise<boolean>} Whether the person agreed to delete it
  */
-const confirmDelete = goal =>
+const confirmDelete = () =>
   confirmAction({
     title: 'Delete this goal?',
-    body: `"${goal.title}" goes. Its tasks stay, and jobs at work go on.`,
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -92,7 +90,7 @@ const goalChanges = (goal, reload) => ({
   /** @returns {Promise<void>} Once gone, or once turned down */
   remove: () =>
     change(async () => {
-      const sure = await confirmDelete(goal);
+      const sure = await confirmDelete();
 
       if (sure) {
         await api.del(`/tasks/goals/${goal.id}`);

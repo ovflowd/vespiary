@@ -303,8 +303,14 @@ export async function takeItems({ store }, items, jobId) {
   for (const item of items) {
     const result = await store.run(
       `UPDATE review_followups AS f SET job_id=?, question=NULL, evidence=NULL
-       WHERE f.id=? AND f.seen_at=? AND f.private_context=? AND ${openCondition}`,
-      [jobId, item.id, item.seenAt, Number(item.privateContext)]
+       WHERE f.id=? AND f.seen_at=? AND f.private_context=? AND f.source_digest=? AND ${openCondition}`,
+      [
+        jobId,
+        item.id,
+        item.seenAt,
+        Number(item.privateContext),
+        item.sourceDigest,
+      ]
     );
     // A report meanwhile may have given it other words, or made it private.
     if (!result.changes) {

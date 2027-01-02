@@ -101,7 +101,7 @@ export const LongDocument = {
     // Memory drafts survive closing, so there is nothing to confirm.
     await fireEvent(dialog, new Event('cancel', { cancelable: true }));
     await expect(
-      canvas.queryByRole('button', { name: 'Keep editing' })
+      canvas.queryByRole('alertdialog', { name: 'Discard unsaved changes?' })
     ).toBeNull();
     await expect(body).toHaveValue('Unsaved');
   },

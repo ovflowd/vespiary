@@ -2712,8 +2712,9 @@ them, so Vespiary treats every job as hostile:
   writes for a start reaches root's commands: it is neither an environment file nor a systemd
   credential source.
 - One user per slot, outside the daemon's, the job agents', the signer's, Docker's and the Claude
-  slots' groups. Root cleans everything the slot user left after each job; a failed cleanup takes
-  the slot out of service until an admin restarts the pool.
+  slots' groups. Root cleans everything the slot user left after each job. Failed or missing
+  cleanup keeps the slot out of service until root reports a fresh success. Automatic retries
+  use the same installed unit without a registration. A manual restart also waits for proof.
 - Link-local addresses (cloud metadata at 169.254.169.254) and Azure's wire server
   (168.63.129.16) are denied; rootless Docker is per slot, never the `docker` group.
 - Public repositories are refused, internal ones too unless allowed, checked before registering

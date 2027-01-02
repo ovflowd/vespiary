@@ -2,13 +2,13 @@
 
 import { useRef } from 'preact/hooks';
 
-import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { updateStage } from './planned-actions.mjs';
 import { startShown } from './start.mjs';
 import { STARTED_STATES } from './states.mjs';
 import { taskRights } from './task-rights.mjs';
@@ -18,7 +18,7 @@ import { taskRights } from './task-rights.mjs';
 /** @typedef {{ id: string, name: string, states: string[] }} Column */
 /** @typedef {'done' | 'start' | 'place'} Kind */
 /** @typedef {{ task: any, from: string, peers: any[] }} Held */
-/** @typedef {{ column: Column, kind: Kind }} Target */
+/** @typedef {{ column: Column, kind: Kind, steer:boolean, confirmDone:boolean }} Target */
 
 /**
  * @param {any} task - A card
@@ -48,37 +48,23 @@ const kindOf = (column, can) => {
 
 /**
  * @param {any} task - A card nobody started
- * @returns {Promise<boolean>} Whether it was marked done, once the person
- * agreed
- */
-const finish = async ({ id, title, revision }) => {
-  const agreed = await confirmAction({
-    title: 'Mark this task as done?',
-    body: html`<p class="task-start-title">${title}</p>
-      <p class="muted small">Nothing is started for it.</p>`,
-    confirmLabel: 'Mark as done',
-  });
-
-  if (!agreed) {
-    return false;
-  }
-
-  await api.patch(`/tasks/planned/${id}`, { revision, stage: 'done' });
-
-  return true;
-};
-
-/**
- * @param {any} task - A card nobody started
  * @param {Target} target - The column and what moving there does
  * @param {string | undefined} boardId - The board somebody made
+ * @param {() => unknown} reload - Refresh after undo
  * @returns {Promise<boolean>} Whether anything changed
  */
-const carryOut = async (task, { column, kind }, boardId) => {
+const carryOut = async (
+  task,
+  { column, kind, steer, confirmDone },
+  boardId,
+  reload
+) => {
   if (kind === 'done') {
-    const done = await finish(task);
-
-    return done;
+    const changed = await updateStage(task, 'done', reload, {
+      steer,
+      confirmDone,
+    });
+    return changed;
   }
 
   if (kind === 'start') {
@@ -121,7 +107,7 @@ const focusCard = id => {
     const card = document.querySelector(`[data-card="${CSS.escape(id)}"]`);
     const control =
       card?.querySelector('.task-grip') ??
-      card?.querySelector('.task-card-title');
+      card?.querySelector('.task-card-title, .task-name');
     /** @type {HTMLElement | null | undefined} */ (control)?.focus();
   });
 };
@@ -223,7 +209,7 @@ const onArrow = (event, held, { columns, moving, boardId, reload }) => {
   if (target) {
     void moving.run(
       held.task,
-      () => carryOut(held.task, target, boardId),
+      () => carryOut(held.task, target, boardId, reload),
       reload
     );
   }
@@ -263,8 +249,8 @@ const menuEntries = (held, { moving, boardId, reload }) => {
       key=${target.column.id}
       words=${`Move to ${target.column.name}`}
       icon=${ICONS[target.kind]}
-      opensDialog=${target.kind !== 'place'}
-      onClick=${() => moving.run(task, () => carryOut(task, target, boardId), reload)}
+      opensDialog=${target.kind === 'start' || target.confirmDone}
+      onClick=${() => moving.run(task, () => carryOut(task, target, boardId, reload), reload)}
     />`;
   const steps = /** @type {const} */ ([
     ['Move up', 'up', besideNext(held, -1)],
@@ -316,7 +302,7 @@ const dragOf = (held, dragged) => ({
   /** @param {DragEvent} event - The handle being dragged */
   onDragStart: event => {
     const card = /** @type {Element} */ (event.currentTarget).closest(
-      '.task-card'
+      '[data-card]'
     );
     dragged.current = held;
     event.dataTransfer?.setData('text/plain', held.task.id);
@@ -379,7 +365,7 @@ const dropOnColumn = (column, dragged, { moving, boardId, reload }) => {
       dragged.current = null;
       void moving.run(
         held.task,
-        () => carryOut(held.task, found, boardId),
+        () => carryOut(held.task, found, boardId, reload),
         reload
       );
     },
@@ -449,12 +435,12 @@ const dropOnCard = (task, dragged, { moving, reload }) => {
 };
 
 /**
- * @param {{ columns: Column[], projects: any[], place: boolean }} board - Its
+ * @param {{ columns: Column[], projects: any[], table: boolean, place: boolean }} board - Its
  * columns, the projects, and whether the viewer may place its cards
  * @param {{ current: boolean }} busy - Whether a move is under way
  * @returns {Moving} Where cards can go, and how one is moved
  */
-const movingOf = ({ columns, projects, place }, busy) => ({
+const movingOf = ({ columns, projects, table, place }, busy) => ({
   /**
    * @param {Held} held - A card
    * @returns {Target[]} The columns it can go to
@@ -465,13 +451,22 @@ const movingOf = ({ columns, projects, place }, busy) => ({
     const can = {
       place,
       finish: rights.finish,
-      start: rights.start && task.startable,
+      start: rights.start && task.startable && !task.personId,
     };
 
     return columns.flatMap(column => {
       const kind = column.id === from ? false : kindOf(column, can);
 
-      return kind ? [{ column, kind }] : [];
+      return kind
+        ? [
+            {
+              column,
+              kind,
+              steer: rights.steer,
+              confirmDone: table && kind === 'done',
+            },
+          ]
+        : [];
     });
   },
   /**
@@ -547,7 +542,7 @@ const handleOf = (held, dragged, context) => {
  * How the cards of one board move. A card somebody started, or that needs them,
  * gets no handle.
  *
- * @param {{ columns: Column[], projects: any[], ordered: boolean, boardId?: string, place?: boolean }}
+ * @param {{ columns: Column[], projects: any[], table: boolean, ordered: boolean, boardId?: string, place?: boolean }}
  * board - Its columns, the projects, whether its cards show in project order,
  * and for a board somebody made its id and whether the viewer may place cards
  * @returns {{ column: (column: Column, reload: () => unknown) => Record<string, (event: DragEvent) => void>, card: (task: any, column: Column, shown: any[], reload: () => unknown) => ReturnType<typeof handleOf> }}
@@ -556,13 +551,14 @@ const handleOf = (held, dragged, context) => {
 export const useCardMoves = ({
   columns,
   projects,
+  table,
   ordered,
   boardId,
   place = false,
 }) => {
   const dragged = useRef(/** @type {Held | null} */ (null));
   const busy = useRef(false);
-  const moving = movingOf({ columns, projects, place }, busy);
+  const moving = movingOf({ columns, projects, table, place }, busy);
 
   return {
     /**

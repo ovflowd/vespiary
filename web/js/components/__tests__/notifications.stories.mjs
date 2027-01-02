@@ -599,6 +599,31 @@ async function expectLabelInside(action, singleLine) {
   }
 }
 
+/**
+ * Keep long notification copy readable when icon actions fit beside it.
+ * @param {HTMLElement} title - The notification title
+ * @param {HTMLElement} project - The project link in the same row
+ * @param {HTMLElement[]} controls - The row's action link and buttons
+ */
+async function expectCopyFits(title, project, controls) {
+  const content = title.closest('.inbox-row-content');
+  const width = content?.getBoundingClientRect().width ?? 0;
+  const rem = Number.parseFloat(
+    getComputedStyle(document.documentElement).fontSize
+  );
+  const minimum = Math.min(width, 12 * rem);
+  for (const element of [title, project]) {
+    const copy = element.getBoundingClientRect();
+    await expect(copy.width).toBeGreaterThanOrEqual(minimum - 1);
+    for (const control of controls) {
+      const rect = control.getBoundingClientRect();
+      await expect(rect.left >= copy.right || rect.top >= copy.bottom).toBe(
+        true
+      );
+    }
+  }
+}
+
 /** @type {StoryObj<typeof Inbox>} */
 export const LongActions = {
   ...SmallScreen,
@@ -646,14 +671,19 @@ export const LongActions = {
       const action = scope.getByRole(kind === 'terms' ? 'button' : 'link', {
         name: label,
       });
+      const controls = [
+        ...new Set([action, ...scope.queryAllByRole('button')]),
+      ];
       if (kind === 'terms') {
         await expectLabelInside(action, true);
       } else {
         await expect(action).toHaveClass('icon');
         await expect(action).toHaveTextContent(/^$/);
+        const project = scope.getByRole('link', { name: longProject.name });
+        await expectCopyFits(title, project, controls);
       }
       const bounds = row.getBoundingClientRect();
-      for (const control of [action, ...scope.queryAllByRole('button')]) {
+      for (const control of controls) {
         const rect = control.getBoundingClientRect();
         await expect(rect.left).toBeGreaterThan(bounds.left);
         await expect(rect.right).toBeLessThan(bounds.right);

@@ -57,7 +57,9 @@ before choosing an empty check list.
 
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
-how many retries and repairs they used. Add `--json` for lock details and retired entries.
+how many retries and repairs they used. The first line below each active queue names the job
+at the front and explains its wait. When available, `--json` includes `front.id` and `front.text`.
+Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
 A command that acts on an existing entry uses its active queue when you omit `--base`.
@@ -269,7 +271,8 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`. Use `followups job <id>,<id> --note "Keep both formats"`
   for several findings. Each job gets that note. When they need separate jobs, check each entry
-  in `groups` for its finding IDs and either a job ID or an error. Retry only failed groups.
+  in `groups` for its finding IDs and either a job ID or an error. For a group with `unknown: true`, check whether
+  its findings already have a job before retrying.
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
   `candidates`, `link`, `unlink`, `issues`, `add-issue`, `make-issue <id>` (interactive confirmation), and
@@ -758,9 +761,9 @@ and each project picks one of each (or takes its host's defaults). They live on 
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
 
-Use `vespiary git hosts disable-ci-write <id>` to turn off queued run cancellation
+Use `vespiary git hosts disable-ci-write <id>` to turn off cancellation of queued and running workflows
 for a managed GitHub connection.
-Use `vespiary git hosts enable-ci-write <id>` on the server to allow queued run cancellation
+Use `vespiary git hosts enable-ci-write <id>` on the server to allow cancellation of queued and running workflows
 with an existing [managed GitHub App](git-hosts.md#inspect-and-renew-a-connection).
 
 For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)

@@ -348,8 +348,8 @@ function protectUnfinishedList({
       await userEvent.click(replace);
       let confirmation = await canvas.findByRole('alertdialog');
       let dialog = within(confirmation);
-      await expect(dialog.getByRole('heading')).toHaveTextContent(
-        'Replace lists with unfinished entries?'
+      await expect(confirmation).toHaveAccessibleName(
+        'Replace lists and discard unfinished entries?'
       );
       await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
       await expect(list.getByRole('textbox', { name: field })).toHaveValue(

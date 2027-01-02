@@ -51,12 +51,12 @@ The merge queue reads required checks of a protected branch from GitHub.com and 
 Enterprise Server connections. GitLab pipelines and Gitea Actions can be read, but they do not
 replace GitHub's required contexts.
 
-For [queued run cancellation](git.md#queued-github-actions-runs), select **Allow write access for
+For [cancellation of queued and running workflows](git.md#queued-github-actions-runs), select **Allow write access for
 CI** on a managed GitHub connection. It adds Actions write and Contents read to CI read access, and
 Vespiary reads branch protection with Administration read. Existing read-only selections stay. For a
 GitHub App, Vespiary verifies the permissions with a token scoped to the repository's installation.
 An account without access gets one warning per repository from the leader, which leaves the runs
-alone. After granting access, update the account in Vespiary to resume with future branch changes.
+alone. After granting access, update the account in Vespiary to resume cancellation.
 
 For an existing managed App, choose **Allow CI write** on its account card with a [recent
 passkey](security.md#sensitive-actions), or run `vespiary git hosts enable-ci-write <id>` on the

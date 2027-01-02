@@ -91,13 +91,13 @@ export const ActiveQueue = {
     }
     await userEvent.keyboard('{Enter}');
     const dialog = await within(document.body).findByRole('alertdialog', {
-      name: `Cancel “${job.title}”?`,
+      name: 'Remove this job from the queue?',
     });
     await expect(
       within(dialog).getByRole('button', { name: 'Cancel job' })
     ).toBeVisible();
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Keep job' })
+      within(dialog).getByRole('button', { name: 'Cancel' })
     );
     await waitFor(() => expect(menu ?? cancel).toHaveFocus());
   },
@@ -531,9 +531,9 @@ export const Queued = {
     await userEvent.click(more);
     await userEvent.click(remove);
     const dialog = await canvas.findByRole('alertdialog');
-    await expect(dialog).toHaveTextContent('removes the job from the queue');
+    await expect(dialog).toHaveTextContent('Remove this job from the queue');
     await expect(
-      within(dialog).getByRole('button', { name: 'Keep job' })
+      within(dialog).getByRole('button', { name: 'Cancel' })
     ).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await expect(canvas.queryByRole('alertdialog')).toBeNull();
@@ -750,19 +750,20 @@ export const InDialog = {
     try {
       await userEvent.click(cancel);
       const dialog = await canvas.findByRole('alertdialog', {
-        name: `Cancel “${job.title}”?`,
+        name: 'Cancel this job and stop any running work?',
       });
-      await expect(dialog).toHaveTextContent('stops any running work');
-      await expect(dialog).toHaveTextContent('keeps the job’s branch');
+      await expect(dialog.matches(':popover-open')).toBe(true);
       await expect(
-        within(dialog).getByRole('button', { name: 'Keep running' })
+        within(dialog).getByRole('button', { name: 'Cancel' })
       ).toHaveFocus();
       await userEvent.keyboard('{Enter}');
       await expect(send).not.toHaveBeenCalled();
       await expect(cancel).toHaveFocus();
       await userEvent.click(cancel);
       await userEvent.click(
-        within(dialog).getByRole('button', { name: 'Cancel job' })
+        within(canvas.getByRole('alertdialog')).getByRole('button', {
+          name: 'Cancel job',
+        })
       );
       await expect(send).toHaveBeenCalledExactlyOnceWith(
         '/jobs/j_demo/cancel',

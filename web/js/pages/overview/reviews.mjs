@@ -194,11 +194,10 @@ function LoopStatus({ item, held }) {
 }
 
 /**
- * @param {Selection & {paused?:boolean,summary?:Markup}} props - Work and current loop state
+ * @param {Selection & {paused?:boolean,summary?:Markup,setResults:(items:BulkResult[])=>void}} props - Work and current loop state
  * @returns {Markup} The review loop rows and available bulk controls
  */
-function Chains({ items, reload, all, paused, summary }) {
-  const { report, setResults } = useBulkResults('review loop', 'dismissed');
+function Chains({ items, reload, all, paused, summary, setResults }) {
   const eligible = items.filter(mayDismiss);
   const bulk = useBulk(
     'reviews',
@@ -215,18 +214,17 @@ function Chains({ items, reload, all, paused, summary }) {
       await reload();
     },
   });
-  const toolbar = html`${report}${bulk.bar(
+  const toolbar = bulk.bar(
     [{ label: 'Dismiss', icon: 'archive', run: dismiss }],
     undefined,
     false
-  )}`;
+  );
   if (all) {
     return html`${toolbar}<${LoopTable}
         ...${{ items, paused, reload, active: bulk.active, check: bulk.check }}
       />`;
   }
-  return html`<div class="stack overview-reviews">
-    ${toolbar}
+  return html`${toolbar}
     <${Card}
       title="Review loops"
       actions=${html`<a class="card-link small" href=${href('/review-loops')}>All review loops</a>`}
@@ -255,17 +253,21 @@ function Chains({ items, reload, all, paused, summary }) {
             </ul>`
           : html`<p class="muted small">No active reviews.</p>`
       }
-    <//>
-  </div>`;
+    <//>`;
 }
 
-/** Load the same scoped list on Overview and the review loops page.
- * @returns {Resource<ReviewMetrics>} Current metrics */
+/** Load the scoped list and keep the latest dismissal result while it refreshes.
+ * @returns {Resource<ReviewMetrics> & ReturnType<typeof useBulkResults>} Current metrics and dismissal report */
 function useReviewLoops() {
-  return useResource(signal => api.get('/review/metrics', { signal }), [], {
-    events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'],
-    intervalMs: 30000,
-  });
+  const metrics = useResource(
+    signal => api.get('/review/metrics', { signal }),
+    [],
+    {
+      events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'],
+      intervalMs: 30000,
+    }
+  );
+  return { ...metrics, ...useBulkResults('review loop', 'dismissed') };
 }
 
 /**
@@ -281,23 +283,27 @@ function WaitingSummary({ data }) {
  * @returns {Markup} The overview of waiting review loops, or null when hidden
  */
 export function ReviewOverview() {
-  const { data, reload } = useReviewLoops();
+  const { data, reload, report, setResults } = useReviewLoops();
   if (!data) {
     return null;
   }
-  return html`<${Chains}
-    items=${data.items.slice(0, PREVIEWS)}
-    reload=${reload}
-    paused=${data.paused}
-    summary=${html`<${WaitingSummary} data=${data} />`}
-  />`;
+  return html`<div class="stack overview-reviews">
+    ${report}
+    <${Chains}
+      items=${data.items.slice(0, PREVIEWS)}
+      reload=${reload}
+      paused=${data.paused}
+      summary=${html`<${WaitingSummary} data=${data} />`}
+      setResults=${setResults}
+    />
+  </div>`;
 }
 
 /** List all review loops, including those held by the global pause.
  * @returns {Markup} The review loop registry with its status and actions
  */
 export function ReviewLoopsPage() {
-  const { data, loading, error, reload } = useReviewLoops();
+  const { data, loading, error, reload, report, setResults } = useReviewLoops();
   const followUps = data?.followUpCount ?? 0;
   return html`<${PageHeader} title="Review loops">
       <a href=${href('/followups')}
@@ -310,12 +316,14 @@ export function ReviewLoopsPage() {
       data &&
       html`<div class="stack">
         <${WaitingSummary} data=${data} />
+        ${report}
         ${
           data.items.length
             ? html`<${Chains}
                 items=${data.items}
                 reload=${reload}
                 paused=${data.paused}
+                setResults=${setResults}
                 all
               />`
             : html`<${Card}><${Empty} title="No active reviews" /><//>`

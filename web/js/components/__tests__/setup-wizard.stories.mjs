@@ -1145,16 +1145,19 @@ export const SetupProjectDraftNavigation = projectDraftNavigation('setup');
 export const EditProjectDraftNavigation = projectDraftNavigation('edit');
 export const ManualImportDraftNavigation = projectDraftNavigation('import');
 
+/** @returns {()=>void} Restore the owner after a completed setup. */
+const completedSetup = () => {
+  const restore = setup(FRESH)();
+  authState.value = {
+    ...OWNER,
+    wizard: { step: null, skipped: [], completedAt: 1, completedBy: 'owner' },
+  };
+  return restore;
+};
+
 /** @type {StoryObj<typeof SetupFrame>} */
 export const Completed = {
-  beforeEach: () => {
-    const restore = setup(FRESH)();
-    authState.value = {
-      ...OWNER,
-      wizard: { step: null, skipped: [], completedAt: 1, completedBy: 'owner' },
-    };
-    return restore;
-  },
+  beforeEach: completedSetup,
   parameters: { layout: 'fullscreen' },
   render: () =>
     html`<${Shell}
@@ -1171,7 +1174,14 @@ export const Completed = {
 
 /** @type {StoryObj<typeof SetupFrame>} */
 export const RunAgain = {
-  beforeEach: Completed.beforeEach,
+  beforeEach: () => {
+    const before = location.peek();
+    const restore = completedSetup();
+    return () => {
+      restore();
+      navigate(`${before.path}?${before.query}`, { replace: true });
+    };
+  },
   render: () => html`<${SetupAdvanced} /><${ConfirmHost} />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1179,12 +1189,7 @@ export const RunAgain = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Run setup again' })
     );
-    const dialog = await canvas.findByRole('dialog');
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' })
-    );
-    await expect(
-      canvas.getByRole('button', { name: 'Run setup again' })
-    ).toBeVisible();
+    await waitFor(() => expect(location.value.path).toBe('/setup/providers'));
+    await expect(canvas.queryByRole('dialog')).toBeNull();
   },
 };

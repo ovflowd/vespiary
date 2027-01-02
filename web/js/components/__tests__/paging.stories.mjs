@@ -441,13 +441,13 @@ export const ActiveQueue = {
     }
     await userEvent.keyboard('{Enter}');
     const dialog = await within(document.body).findByRole('alertdialog', {
-      name: `Cancel “${job.title}”?`,
+      name: 'Remove this job from the queue?',
     });
     await expect(
       within(dialog).getByRole('button', { name: 'Cancel job' })
     ).toBeVisible();
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Keep job' })
+      within(dialog).getByRole('button', { name: 'Cancel' })
     );
   },
 };

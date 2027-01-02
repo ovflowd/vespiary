@@ -45,10 +45,9 @@ export function download(name, bundle) {
 
 /** What removing an item deletes, by kind. */
 const REMOVED = /** @type {Record<string, string>} */ ({
-  servers:
-    'Its project settings, tool policies and approval are deleted. To use it again, you must add and approve it again.',
-  skills: 'Its project settings and approval are deleted.',
-  hubs: 'Its address, key and trust setting are deleted. Installed servers and skills stay.',
+  servers: 'its project settings, tool policies and approval',
+  skills: 'its project settings and approval',
+  hubs: 'its address, key and trust setting',
 });
 
 /**
@@ -62,8 +61,7 @@ const REMOVED = /** @type {Record<string, string>} */ ({
 export const confirmRemovals = apply => async input => {
   if (input.action === 'remove') {
     const ok = await confirmAction({
-      title: `Remove ${input.name}?`,
-      body: REMOVED[input.kind],
+      title: `Remove ${input.name} and delete ${REMOVED[input.kind]}?`,
       confirmLabel: 'Remove',
       danger: true,
     });

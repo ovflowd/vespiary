@@ -429,6 +429,34 @@ describe('GitHub Actions pools on a satellite', () => {
   const starts = () =>
     driver.calls.filter(call => call.startsWith('start')).length;
 
+  it('retries cleanup on the satellite without sending a registration or starting a listener', async () => {
+    const params = /** @type {any} */ (OP_PARAMS)['ci.start'];
+    const request = { slot: 1, startId: 'cleanup-only', cleanupOnly: true };
+    assert.equal(
+      params.safeParse({ ...request, jitConfig: 'QUJD' }).success,
+      false
+    );
+    await assert.rejects(
+      ops['ci.start']({ ...request, slot: 9, startId: 'unknown-slot' }),
+      /not a GitHub Actions slot/
+    );
+
+    const pool = await addRunning();
+    const name = await started(pool.id);
+    await assert.rejects(ops['ci.start'](request), /slot 1 still runs/);
+    driver.failCleanup.add(1);
+    await tell(name, { exit: 0 });
+    await driver.exited(1);
+    await tick();
+    driver.failCleanup.delete(1);
+    await tick();
+    assert.equal(envFiles[1], '');
+    assert.equal(driver.running.size, 0);
+    assert.equal(fake.jitBodies.length, 1);
+    await tick();
+    assert.equal(fake.jitBodies.length, 2);
+  });
+
   it('mints on the primary and starts the runner on the satellite, which never sees the credential', async () => {
     const pool = await addRunning();
 

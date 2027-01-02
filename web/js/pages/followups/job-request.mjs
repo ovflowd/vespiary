@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { createContext } from 'preact';
+import { useContext, useState } from 'preact/hooks';
 
 import { BulkTargets } from '../../components/bulk-confirmation.mjs';
 import {
@@ -9,7 +10,7 @@ import {
 import { TextField } from '../../components/fields/text-field.mjs';
 import { LoadingStatus } from '../../components/skeleton.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraftValue } from '../../lib/draft-scope.mjs';
+import { DraftScope, useDraftSlot } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -27,17 +28,44 @@ export const reviewedFinding = item => ({
   detail: item.finding?.suggestion ?? item.project,
 });
 
-/** @typedef {{ids:string[],jobId?:string,error?:string}} JobResult */
+/** @typedef {{ids:string[],jobId?:string,error?:string,unknown?:true}} JobResult */
+
+/** @typedef {{items:any[],refresh:()=>void}} Request */
+const jobRequests = createContext(
+  /** @type {(request:Request)=>void} */ (() => {})
+);
+
+/** Keep the dialog alongside the list so changing its rows cannot close it.
+ * @param {{children:Markup}} props - Follow-up controls that can open a fix
+ * @returns {Markup} The controls and their shared dialog */
+export function JobRequestHost({ children }) {
+  const [request, setRequest] = useState(/** @type {Request|null} */ (null));
+  return html`<${DraftScope} name="followupDismissals"
+    ><${jobRequests.Provider} value=${setRequest}>
+      ${children}
+      ${request && html`<${JobRequest} ...${request} close=${() => setRequest(null)} />`}
+    <//><//
+  >`;
+}
+
+/** @returns {(request:Request)=>void} Opens the shared fix dialog */
+export const useJobRequest = () => useContext(jobRequests);
+
+/** @param {string[]} ids - Selected findings
+ * @returns {string} Key for their decision draft */
+const decisionKey = ids => ids.toSorted().join(',');
 
 /** @param {any[]} items - Reviewed findings
  * @param {JobResult[]} groups - Planned or completed jobs
  * @returns {BulkItem[]} Findings listed under their job */
 function jobRows(items, groups) {
   const selected = new Map(items.map(item => [item.id, item]));
-  return groups.map(({ ids, error, jobId }, index) => {
+  return groups.map(({ ids, error, jobId, unknown }, index) => {
     const findings = ids.map(id => selected.get(id));
     let status = jobId ? ' · Queued' : '';
-    if (error) {
+    if (unknown) {
+      status = ' · Outcome unknown';
+    } else if (error) {
       status = ' · Not queued';
     }
     return {
@@ -48,16 +76,50 @@ function jobRows(items, groups) {
   });
 }
 
+/** Retain the decision for the unsuccessful selection and preserve newer edits.
+ * @param {string[]} ids - Selected findings
+ * @returns {{note:string,setNote:(text:string)=>void,saved:(groups?:JobResult[])=>void}} The draft and its submission handler */
+function useDecision(ids) {
+  const drafts = useDraftSlot(
+    'decisions',
+    () => /** @type {Map<string,string>} */ (new Map())
+  );
+  const key = decisionKey(ids);
+  const note = drafts.value.get(key) ?? '';
+  /** @param {string} text - Edited decision */
+  const setNote = text => {
+    const next = new Map(drafts.peek());
+    if (text) {
+      next.set(key, text);
+    } else {
+      next.delete(key);
+    }
+    drafts.value = next;
+  };
+  /** @param {JobResult[]} [groups] - Batch outcomes once the request completes */
+  const saved = groups => {
+    const unsaved = groups?.filter(group => !group.jobId) ?? [];
+    const current = drafts.peek();
+    if (unsaved.length) {
+      const retry = decisionKey(unsaved.flatMap(group => group.ids));
+      const retained = current.get(key);
+      if (retained && retry !== key && !current.has(retry)) {
+        drafts.value = new Map(current).set(retry, retained);
+      }
+    } else if (current.get(key) === note) {
+      setNote('');
+    }
+  };
+  return { note, setNote, saved };
+}
+
 /**
  * @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form
  * @returns {Markup} The confirmation form for requesting an agent fix
  */
-export function JobRequest({ items, close, refresh }) {
+function JobRequest({ items, close, refresh }) {
   const ids = items.map(item => item.id);
-  const [note, setNote] = useDraftValue(
-    `decision:${ids.toSorted().join(',')}`,
-    ''
-  );
+  const { note, setNote, saved } = useDecision(ids);
   const [results, setResults] = useState(
     /** @type {JobResult[]|null} */ (null)
   );
@@ -65,19 +127,20 @@ export function JobRequest({ items, close, refresh }) {
   const multiple = groups && groups.length > 1;
   const invalid = note.trim().length > 2000;
   const submit = useSubmit(
-    () =>
-      api.post('/followups/job', {
+    async () => {
+      const result = await api.post('/followups/job', {
         ids,
         ...(ids.length > 1 && { expected: groups }),
         ...(note && { note }),
-      }),
+      });
+      const outcomes = /** @type {{groups?:JobResult[]}|undefined} */ (result);
+      saved(outcomes?.groups);
+      return outcomes;
+    },
     {
-      /** Leave any edits made during the request in the draft.
-       * @returns {void} */
-      onSaved: () => setNote(current => (current === note ? '' : current)),
-      /** @param {{groups?:JobResult[]}} result - Outcome of this selection */
+      /** @param {{groups?:JobResult[]}|undefined} result - Queue outcomes */
       onSuccess: result => {
-        if (result?.groups?.some(group => group.error)) {
+        if (result?.groups?.some(group => !group.jobId)) {
           setResults(result.groups);
           return;
         }
