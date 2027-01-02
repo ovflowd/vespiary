@@ -1,6 +1,6 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 
-import { settleBatches } from './batch.mjs';
+import { follower, settleBatches } from './batch.mjs';
 import { isAside, resetEntry } from './edit-entry.mjs';
 import { queuedHead } from './head.mjs';
 import { check, integrate } from './integration.mjs';
@@ -115,6 +115,29 @@ export function selectWork(ctx, lane, first) {
   return { entry, waiting };
 }
 
+/** End the train after passing older work so it gets the next turn and
+ * restack still visits each predecessor before its followers.
+ * @param {Lane} lane - Current queue
+ * @param {Entry[]} eligible - Work with satisfied dependencies
+ * @param {Entry[]} units - Train so far
+ * @param {Entry} parent - Last candidate
+ * @returns {Entry|undefined} Next entry to prepare */
+function nextFollower(lane, eligible, units, parent) {
+  /** @param {Entry} row - Possible new follower
+   * @returns {boolean} Whether it can start on this parent */
+  const ready = row =>
+    !row.stackedOn &&
+    row.state === 'waiting' &&
+    !row.retryAt &&
+    !row.unverified &&
+    row.deferred !== parent.candidate;
+  const first = eligible.find(ready);
+  if (!first || lane.entries.indexOf(first) < lane.entries.indexOf(parent)) {
+    return;
+  }
+  return follower(eligible, ready, units);
+}
+
 /** Extend the train only while each predecessor has a concrete SHA.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -135,6 +158,7 @@ export async function prepareFollowers(
       .map(e => e.id)
   );
   let parent = entry;
+  const units = [entry];
   const eligible = lane.entries.filter(
     e =>
       e !== entry &&
@@ -145,14 +169,8 @@ export async function prepareFollowers(
   for (let depth = 1; depth < limit && parent.candidate; depth++) {
     const e =
       eligible.find(row => row.stackedOn === parent.id) ??
-      eligible.find(row => !row.stackedOn);
-    if (
-      !e ||
-      e.retryAt ||
-      e.unverified ||
-      e.deferred === parent.candidate ||
-      (!e.stackedOn && e.state !== 'waiting')
-    ) {
+      nextFollower(lane, eligible, units, parent);
+    if (!e || e.retryAt || e.unverified || e.deferred === parent.candidate) {
       break;
     }
     if (e.state !== 'checking') {
@@ -161,6 +179,7 @@ export async function prepareFollowers(
         break;
       }
     }
+    units.push(e);
     parent = e;
   }
 }
