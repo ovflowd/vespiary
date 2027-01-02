@@ -1,6 +1,7 @@
 import { ActionMenu } from '../../components/action-menu.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { RowAction } from '../../components/row-actions.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isFileProject } from '../../lib/project-sources.mjs';
@@ -51,14 +52,13 @@ export const ProjectActions = ({ project, onEdit, onRemove }) => {
 
   return html`${
     manages &&
-    html`<button
-      type="button"
-      class="small"
+    html`<${RowAction}
+      label=${`Edit ${project.name}`}
+      title="Edit"
+      icon="edit"
+      opensDialog
       onClick=${() => onEdit(project)}
-      aria-label=${`Edit ${project.name}`}
-    >
-      <${Icon} name="edit" />Edit
-    </button>`
+    />`
   }
   ${
     (manages || pulls || removes) &&

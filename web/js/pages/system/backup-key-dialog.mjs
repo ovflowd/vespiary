@@ -36,7 +36,6 @@ const Key = ({ value }) =>
 const changeKey = async () => {
   const ok = await confirmAction({
     title: 'Change the backup key?',
-    body: 'Backups made until now open only with the old key: keep it as long as you keep them.',
     confirmLabel: 'Change key',
     danger: true,
   });
@@ -80,7 +79,8 @@ export const KeyDialog = ({ info, onClose, onChanged }) => {
   return html`<${Modal} open title="Backup key" onClose=${onClose}>
     <p class="muted small">
       Every backup is locked with this key. This one was made${' '}
-      <${Time} at=${info.createdAt} />.
+      <${Time} at=${info.createdAt} />. If you change it, keep the old key.
+      Existing backups open only with the old key.
     </p>
     ${key && html`<${Key} value=${key} />`}
     <div class="actions control-row">

@@ -4,7 +4,7 @@ import { api } from '../lib/api.mjs';
 import { bytes, spacedDuration, num, plural, DASH } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
-import { TUNNEL_REFRESH_MS } from '../lib/tunnel.mjs';
+import { TUNNEL_REFRESH_MS, tunnelConnectedCount } from '../lib/tunnel.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { CopyValue } from './buttons/copy-value.mjs';
 import { Icon } from './icons.mjs';
@@ -342,11 +342,12 @@ export const Connections = ({
 };
 
 /** Summarize the two rolling windows beside the current connections.
- * @param {{view:any}} props - Hub snapshot
+ * @param {{view:any, error?: Error | null}} props - Hub snapshot and refresh error
  * @returns {Markup} Listener dashboard
  */
-const Hub = ({ view }) => {
+const Hub = ({ view, error }) => {
   const hour = view.traffic?.hour;
+  const connected = tunnelConnectedCount(view, error);
   return html` <div class="stats tunnel-stats">
       <${Stat}
         label="Endpoint"
@@ -354,8 +355,8 @@ const Hub = ({ view }) => {
       />
       <${Stat}
         label="Satellites connected"
-        value=${num(view.connected)}
-        hint=${`of ${view.satellites.length}`}
+        value=${num(connected)}
+        hint=${connected === null ? undefined : `of ${view.satellites.length}`}
       />
       <${Stat}
         label="Calls · last hour"
@@ -382,10 +383,10 @@ const Hub = ({ view }) => {
 };
 
 /** Show local activity without requiring a first join.
- * @param {{view:any,onAdd:()=>void,error?:Markup}} props - Local snapshot and enrollment action
+ * @param {{view:any,onAdd:()=>void,error?:Error|null,retry?:()=>void}} props - Local snapshot, enrollment and refresh
  * @returns {Markup} Tunnel page content
  */
-export const TunnelSummary = ({ view, onAdd, error }) => {
+export const TunnelSummary = ({ view, onAdd, error, retry }) => {
   const add = html`<button type="button" class="primary" onClick=${onAdd}>
     <${Icon} name="plus" />Add node
   </button>`;
@@ -394,8 +395,8 @@ export const TunnelSummary = ({ view, onAdd, error }) => {
   return html`<${PageHeader} title="Tunnel"
       ><${TunnelSettings} />${hub ? add : null}<//
     >
-    ${error}
+    <${ErrorNotice} error=${error} retry=${retry} />
     ${loading ? html`<${SkeletonCard} shape="stat" label="Loading tunnel statistics" grid="stats tunnel-stats" /><${SkeletonRow} count=${6} />` : null}
     ${view && !hub ? html`<p>This satellite uses ${view.transport === 'https' ? 'HTTPS' : `a tunnel (${view.state})`} to reach ${view.primary}. Open Tunnel on the primary to see its listener and satellites.</p>` : null}
-    ${hub ? html`<${Hub} view=${view} />` : null}`;
+    ${hub ? html`<${Hub} view=${view} error=${error} />` : null}`;
 };

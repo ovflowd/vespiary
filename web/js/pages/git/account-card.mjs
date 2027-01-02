@@ -79,11 +79,11 @@ const AccountActions = ({
 
   return html`<div class="row control-row end">
     <${ActionButton}
-      class="small"
+      class="small icon ghost"
       label=${`Test ${account.label}`}
       onClick=${() => onTest(account)}
-      >Test<//
-    >
+      ><${Icon} name="check"
+    /><//>
     ${actions}
     <${ActionMenu} label=${`More actions for ${account.label}`}>
       ${

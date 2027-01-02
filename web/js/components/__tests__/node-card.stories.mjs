@@ -143,6 +143,41 @@ export default {
     </div>`,
 };
 
+/** @type {StoryObj<typeof NodeCard>} */
+export const PauseAssignments = {
+  beforeEach: () => {
+    const models = spyOn(api, 'get').mockResolvedValue({ models: [] });
+    return () => {
+      models.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    const patch = spyOn(api, 'patch').mockResolvedValue({});
+    try {
+      const card = within(canvas.getByRole('article', { name: 'node-2' }));
+      const more = card.queryByRole('button', { name: 'More' });
+      if (more) {
+        await userEvent.click(more);
+      }
+      await userEvent.click(card.getByRole('button', { name: 'Drain node-2' }));
+      await expect(post).toHaveBeenCalledExactlyOnceWith(
+        '/nodes/n_sat/drain',
+        {}
+      );
+      await userEvent.click(card.getByRole('checkbox', { name: 'Agents' }));
+      await expect(patch).toHaveBeenCalledExactlyOnceWith(
+        '/nodes/n_sat/capabilities',
+        { disable: ['agents'] }
+      );
+      await expect(canvas.queryByRole('dialog')).toBeNull();
+    } finally {
+      post.mockRestore();
+      patch.mockRestore();
+    }
+  },
+};
+
 /**
  * Open chat after the cards have already measured their charts. The phone
  * uses a sheet and the desktop gives part of the page's width to the dock.

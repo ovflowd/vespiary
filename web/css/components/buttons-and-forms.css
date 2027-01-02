@@ -135,8 +135,12 @@ button.icon.copy-compact:has(
 button.icon.copy-compact:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
-button[aria-busy='true'] {
+button[aria-busy='true']:not([data-confirm-anchor]) {
   cursor: progress;
+}
+/* Asking is not working: a button keeps its words while its question is open. */
+button[data-confirm-anchor] > .action-progress {
+  display: none;
 }
 /* No room is kept for the spinner: it covers the words, which keep their
    place, their width and their name. Only the glyphs are hidden, so that the
@@ -154,9 +158,10 @@ button[aria-busy='true'] {
 .action-progress:empty {
   display: none;
 }
-button[aria-busy='true']:not(:has(> svg.icon:first-child)):has(
-    > .action-progress
-  ) {
+button[aria-busy='true']:not(
+    [data-confirm-anchor],
+    :has(> svg.icon:first-child)
+  ):has(> .action-progress) {
   -webkit-text-fill-color: transparent;
 }
 /* A leading icon already has space for the spinner. Match its footprint. */
@@ -174,12 +179,21 @@ button[aria-busy='true']:has(> .action-progress) > svg.icon:first-child,
 button[aria-busy='true'] > .spinner + svg.icon {
   display: none;
 }
+button[aria-busy='true'][data-confirm-anchor]:has(> .action-progress)
+  > svg.icon:first-child {
+  display: revert;
+}
 
 .split-button {
   display: inline-flex;
   position: relative;
   align-items: stretch;
-  border-radius: var(--radius-sm);
+  gap: 0;
+  border-radius: var(--control-radius, var(--radius-sm));
+}
+.split-button > :is(.split-button-action, .split-button-toggle) {
+  margin: 0;
+  border-radius: inherit;
 }
 .split-button > button.split-button-action {
   border-start-end-radius: 0;
@@ -187,11 +201,15 @@ button[aria-busy='true'] > .spinner + svg.icon {
   border-inline-end-width: 0;
 }
 .split-button > button.split-button-toggle {
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
+  border-start-start-radius: var(--split-start-radius, 0);
+  border-end-start-radius: var(--split-start-radius, 0);
 }
-.split-button > button.split-button-toggle:not(.ghost) {
-  border-inline-start-color: color-mix(in srgb, currentColor 45%, transparent);
+.split-button:has(> .split-button-action)
+  > button.split-button-toggle[aria-expanded] {
+  border-inline-start-color: var(
+    --split-divider,
+    color-mix(in srgb, currentColor 75%, transparent)
+  );
 }
 .split-button:has(> button:focus-visible) {
   outline: 3px solid var(--focus);

@@ -530,17 +530,15 @@ export const ConfirmInstall = {
         const button = await canvas.findByRole('button', { name });
         await userEvent.click(button);
         const dialog = await canvas.findByRole('dialog', {
-          name: `Install ${model}?`,
+          name: `Install ${model} (${size}) on node-1?`,
         });
-        await expect(dialog).toHaveTextContent(`Download ${size} to node-1.`);
+        await expect(dialog.matches(':popover-open')).toBe(true);
         await expect(pull).toHaveBeenCalledTimes(count);
-        const closed = new Promise(resolve =>
-          dialog.addEventListener('close', resolve, { once: true })
-        );
+
         await userEvent.click(
           within(dialog).getByRole('button', { name: choice })
         );
-        await closed;
+        await waitFor(() => expect(dialog).not.toBeInTheDocument());
         if (choice === 'Install') {
           const terms = await canvas.findByRole('dialog', {
             name: /Review Ollama terms/,

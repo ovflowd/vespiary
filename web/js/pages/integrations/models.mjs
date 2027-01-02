@@ -186,8 +186,7 @@ const FILTERS = {
  */
 const installer = (node, model, reload) => async variant => {
   const sure = await confirmAction({
-    title: `Install ${variant.id}?`,
-    body: `Download ${bytes(variant.sizeBytes)} to ${node.node.name}.`,
+    title: `Install ${variant.id} (${bytes(variant.sizeBytes)}) on ${node.node.name}?`,
     confirmLabel: 'Install',
   });
   if (!sure) {

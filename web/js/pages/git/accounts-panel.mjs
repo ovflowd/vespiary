@@ -54,8 +54,7 @@ export const testAccount = async account => {
  */
 const removeAccount = async account => {
   const ok = await confirmAction({
-    title: `Remove the git account “${account.label}”?`,
-    body: 'This deletes its token or key. Move any projects that use it to another account first.',
+    title: `Delete “${account.label}” and its Git credential?`,
     confirmLabel: 'Remove',
     danger: true,
   });
@@ -96,28 +95,27 @@ export const verifyGrants = async (account, reload) => {
 };
 
 /**
- * Confirm a change to cancellation access for the existing connection.
+ * Ask before granting permission to cancel workflow runs.
  * @param {any} account - Managed GitHub connection
  * @param {()=>Promise<void>} reload - Account listing
  */
 const toggleCiWrite = async (account, reload) => {
   const enabled = account.connection.selection.ci !== 'write';
-  const label = enabled ? 'Allow CI write' : 'Disable CI write';
-  const ok = await confirmAction({
-    title: `${label} for “${account.label}”?`,
-    body: enabled
-      ? 'Vespiary can cancel queued runs for replaced commits where this App has Actions write access.'
-      : 'Vespiary will stop cancelling queued runs with this connection. The existing credential stays in use.',
-    confirmLabel: label,
-  });
-  if (ok) {
-    await api.patch(
-      `/git/accounts/${encodeURIComponent(account.id)}/permissions`,
-      { enableCiWrite: enabled }
-    );
-    toast(enabled ? 'CI write enabled.' : 'CI write disabled.', 'ok');
-    await reload();
+  if (enabled) {
+    const ok = await confirmAction({
+      title: `Allow “${account.label}” to cancel queued CI runs for replaced commits?`,
+      confirmLabel: 'Allow CI write',
+    });
+    if (!ok) {
+      return;
+    }
   }
+  await api.patch(
+    `/git/accounts/${encodeURIComponent(account.id)}/permissions`,
+    { enableCiWrite: enabled }
+  );
+  toast(enabled ? 'CI write enabled.' : 'CI write disabled.', 'ok');
+  await reload();
 };
 
 /**

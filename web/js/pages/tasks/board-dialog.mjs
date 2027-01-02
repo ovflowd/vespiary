@@ -309,7 +309,6 @@ const DeleteBoard = ({ board, onDeleted }) => {
   const remove = async () => {
     const sure = await confirmAction({
       title: 'Delete this board?',
-      body: 'Its tasks stay.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -320,7 +319,7 @@ const DeleteBoard = ({ board, onDeleted }) => {
     }
   };
 
-  return html`<${ActionButton} class="danger" onClick=${remove}>
+  return html`<${ActionButton} class="danger" opensDialog onClick=${remove}>
     Delete board
   <//>`;
 };

@@ -36,13 +36,11 @@ export const controlOrchestrator = async (id, action) => {
     action === 'stop'
       ? {
           title: `Stop orchestrator ${id}?`,
-          body: 'Queued jobs keep running on the swarm, but it coordinates nothing until it starts again.',
           confirmLabel: 'Stop',
           danger: true,
         }
       : {
-          title: `Restart orchestrator ${id}?`,
-          body: 'Its current turn is interrupted; it resumes from the board, open requests and the queue.',
+          title: `Interrupt this turn and restart orchestrator ${id}?`,
           confirmLabel: 'Restart',
           danger: false,
         }
@@ -68,8 +66,7 @@ export const controlOrchestrator = async (id, action) => {
  */
 export const removeOrchestrator = async id => {
   const ok = await confirmAction({
-    title: `Remove orchestrator ${id}?`,
-    body: 'Its session ends and its token is revoked. The requests and jobs it held move to the others.',
+    title: `Remove orchestrator ${id} and revoke its token?`,
     confirmLabel: 'Remove',
     danger: true,
   });

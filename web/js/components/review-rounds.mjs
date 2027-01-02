@@ -5,17 +5,44 @@ import { roundLabel, findingKey } from '../lib/review-history.mjs';
 import { findingRows, findingUrl, sentence } from '../lib/review-rounds.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
+import { Icon } from './icons.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
 import { inlineMarkdown, Markdown } from './markdown.mjs';
 import { SpawnAction } from './relations.mjs';
 import { Timeline } from './timeline.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 const FINDINGS_PER_ROUND = 4;
+
+/**
+ * @param {{root?:string|null,open:boolean,onToggle:()=>void}} props - Link to the root job or open the rounds here
+ * @returns {Markup} Review history controls
+ */
+export const ReviewRoundControl = ({ root, open, onToggle }) => {
+  const view = 'View rounds';
+  return root
+    ? html`<${Tooltip} content=${view} toggleOnClick=${false}>
+          <a
+            class="button ghost small icon"
+            aria-label=${view}
+            href=${href(`${jobPath(root)}?rounds`)}
+            ><${Icon} name="clock"
+          /></a> <//
+        ><${RelatedRunAgain} id=${root} />`
+    : html`<${IconButton}
+        icon="clock"
+        label=${open ? 'Hide rounds' : view}
+        aria-controls="review-history"
+        expanded=${open}
+        onClick=${onToggle}
+      />`;
+};
 
 /**
  * @param {{sha:string}} props - Review target

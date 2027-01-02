@@ -1,11 +1,11 @@
 import { notFound } from '#core/errors.mjs';
 import { fromJson, num } from '#store/columns.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, inProjects, whereClause } from '#store/sql.mjs';
 
 import { toTask } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { TaskDeps, TaskGoal } from './types.d.ts' */
+/** @import { GoalPage, GoalQuery, TaskDeps, TaskGoal } from './types.d.ts' */
 /** @typedef {TaskGoal & { writers: string[], taskCount: number, startedBy: string | null, startedToken: string | null }} StoredGoal */
 
 /**
@@ -74,4 +74,36 @@ export const goalTasks = async (deps, id) => {
   const rows = await goalTaskRows(deps, id);
 
   return rows.map(toTask);
+};
+
+/**
+ * @param {TaskDeps} deps - The store
+ * @param {GoalQuery} query - Readable projects
+ * @returns {Promise<Pick<GoalPage, 'grouped' | 'needsYou'>>} Task counts across goals
+ */
+export const groupedCounts = async ({ store }, { scope, project, state }) => {
+  const goalStage = state === 'done' ? "stage = 'done'" : "stage <> 'done'";
+  const { where, params } = whereClause([
+    inProjects('project_id', scope),
+    project ? ['project_id = ?', project] : null,
+    ['goal_id IS NOT NULL'],
+  ]);
+  const rows = await store.all(
+    `SELECT stage, COUNT(*) AS n,
+       SUM(CASE WHEN stage = 'open' AND state = 'needs-you' AND goal_id IN (
+         SELECT id FROM task_goals WHERE ${goalStage}
+       ) THEN 1 ELSE 0 END) AS attention
+     FROM tasks ${where} GROUP BY stage`,
+    params
+  );
+  /**
+   * @param {string} stage - A stage
+   * @returns {number} How many have it
+   */
+  const of = stage => Number(rows.find(row => row.stage === stage)?.n ?? 0);
+
+  return {
+    grouped: { open: of('open'), done: of('done'), leftOut: of('dropped') },
+    needsYou: Number(rows.find(row => row.stage === 'open')?.attention ?? 0),
+  };
 };

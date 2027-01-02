@@ -58,6 +58,16 @@
 
 /* Nodes */
 
+.tunnel-status-link[data-state='idle'] {
+  color: var(--muted);
+}
+.tunnel-status-link[data-state='listening'] {
+  color: var(--ok);
+}
+.tunnel-status-link[data-state='degraded'] {
+  color: var(--warn);
+}
+
 /* Card content with even spacing, paragraphs included. */
 .card-flow {
   display: grid;

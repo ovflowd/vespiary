@@ -7,7 +7,11 @@ import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { pageAllowed, wizardOpen } from '../lib/rights.mjs';
 import { href, location } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
-import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
+import {
+  TunnelContext,
+  tunnelConnectedCount,
+  tunnelState,
+} from '../lib/tunnel.mjs';
 import { Icon } from './icons.mjs';
 import { MergeCount } from './merge-badge.mjs';
 import { markOverflow } from './tabs.mjs';
@@ -206,7 +210,8 @@ const useNavState = item => {
   let alarm = false;
   if (item.path === '/tunnel' && tunnel) {
     const { data, error } = tunnel;
-    count = (data?.transport === 'hub' && data.connected) || null;
+    count =
+      (data?.transport === 'hub' && tunnelConnectedCount(data, error)) || null;
     alarm = tunnelState(data, error) === 'degraded';
   }
 

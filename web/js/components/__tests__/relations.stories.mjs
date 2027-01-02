@@ -150,14 +150,17 @@ export const StackControls = {
       card.getAllByText('Remove from stack', { exact: true })
     ).toHaveLength(1);
     const remove = card.getByRole('button', { name: 'Remove from stack' });
-    await expect(remove).toHaveClass('danger');
-    await userEvent.click(remove);
-    const confirm = await canvas.findByRole('alertdialog', {
-      name: 'Remove from stack?',
-    });
-    await userEvent.click(
-      within(confirm).getByRole('button', { name: 'Cancel' })
-    );
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await userEvent.click(remove);
+      await expect(post).toHaveBeenCalledExactlyOnceWith(
+        '/jobs/j_part0/stack',
+        { detached: true }
+      );
+      await expect(canvas.queryByRole('alertdialog')).toBeNull();
+    } finally {
+      post.mockRestore();
+    }
     await expect(overflow).toHaveAttribute('aria-expanded', 'false');
   },
 };

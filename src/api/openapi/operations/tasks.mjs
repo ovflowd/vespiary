@@ -4,7 +4,7 @@ import {
   boardCardParams,
   boardTasksQuery,
 } from '#api/routes/task-boards.mjs';
-import { taskJobParams } from '#api/routes/task-links.mjs';
+import { issueConfirmation, taskJobParams } from '#api/routes/task-links.mjs';
 import { idParams } from '#api/validation.mjs';
 import { boardCandidates, boardPlace } from '#services/tasks/board-tasks.mjs';
 import { boardInput, boardPatch } from '#services/tasks/boards.mjs';
@@ -93,6 +93,35 @@ export const TASK_OPERATIONS = [
     projects: 'scoped',
     params: idParams,
     body: taskMove,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/tasks/planned/:id/issue`,
+    id: 'previewTaskIssue',
+    tag: 'Tasks',
+    summary: 'Preview an issue from a task',
+    description:
+      'Returns preview with the exact title and body, repository, visibility and digest. Show these to the person before confirming. Requires an unlinked task and issue writes enabled.',
+    roles: ADMIN,
+    person: 'may `steer` in the project',
+    personOnly: true,
+    projects: 'scoped',
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/tasks/planned/:id/issue`,
+    id: 'makeTaskIssue',
+    tag: 'Tasks',
+    summary: 'Make an issue from a task',
+    description:
+      'Send confirm=true and the preview digest after personal confirmation. Links the issue and returns the task. A changed draft or uncertain delivery returns 409. Retry to look for an existing issue.',
+    roles: ADMIN,
+    person: 'may `steer` in the project',
+    personOnly: true,
+    projects: 'scoped',
+    params: idParams,
+    body: issueConfirmation,
   },
   {
     method: 'GET',

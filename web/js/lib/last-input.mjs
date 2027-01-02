@@ -10,12 +10,21 @@ const FOCUS_KEYS = new Set([
 ]);
 
 /** What the person did last, for telling their focus from a script's. */
-const last = { movesFocus: true, pressed: false };
+const last = {
+  movesFocus: true,
+  pressed: false,
+  button: /** @type {HTMLButtonElement|null} */ (null),
+};
 
 /** @param {Event} event - The latest press or key, before any handler */
 const follow = event => {
   const { type } = event;
   if (type === 'pointerdown' || type === 'keydown') {
+    // A tap on Safari does not put focus on the button.
+    last.button =
+      type === 'pointerdown' && event.target instanceof Element
+        ? event.target.closest('button')
+        : null;
     last.movesFocus =
       type === 'keydown' &&
       FOCUS_KEYS.has(/** @type {KeyboardEvent} */ (event).key);
@@ -44,3 +53,7 @@ export const focusByKeyboard = () => last.movesFocus;
  * @returns {boolean} True between press and release
  */
 export const pointerPressed = () => last.pressed;
+
+/** @returns {Element|null} The control that opened a confirmation */
+export const confirmationSource = () =>
+  last.button?.isConnected ? last.button : document.activeElement;

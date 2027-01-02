@@ -328,15 +328,39 @@ const approve = (rows, { id, revision }, edited) => {
 };
 
 /** @param {any[]} rows - Stored memories
+ * @param {any} q - Approval request
+ * @param {any} edited - Concurrent edit to a single suggestion
+ * @returns {ReturnType<typeof approve>} Approval response and resulting memories
+ */
+const approveRequest = (rows, q, edited) => {
+  if (!q.targets) {
+    return approve(rows, q, edited);
+  }
+  let updated = rows;
+  for (const target of q.targets) {
+    const answer = approve(updated, target);
+    if (answer.error) {
+      return { ...answer, rows };
+    }
+    updated = answer.rows;
+  }
+  return { status: 200, rows: updated };
+};
+
+/** @param {any[]} rows - Stored memories
  * @param {any} q - A command
  * @returns {any[] | null} The rows after an update or a discard */
 const changed = (rows, q) => {
   if (q.action === 'update') {
     return rows.map(item => (item.id === q.id ? { ...item, ...q } : item));
   }
-  return ['reject', 'delete'].includes(q.action)
-    ? rows.filter(item => item.id !== q.id)
-    : null;
+  if (['reject', 'delete'].includes(q.action)) {
+    const ids = q.targets?.map(
+      (/** @type {{ id: string }} */ target) => target.id
+    ) ?? [q.id];
+    return rows.filter(item => !ids.includes(item.id));
+  }
+  return null;
 };
 
 /** Mock the paged command API, including unfiltered counts.
@@ -355,9 +379,14 @@ const page = (records, admin = true, waitForSave, edited) => ({
     navigate('/memory?rows=10', { replace: true });
     const real = globalThis.fetch;
     let rows = [...records];
+    const reads = new Map([
+      ['projects', { projects: [project, other] }],
+      ['status', {}],
+    ]);
     globalThis.fetch = async (input, init) => {
-      if (String(input).endsWith('/projects')) {
-        return Response.json({ projects: [project, other] });
+      const response = reads.get(String(input).replace(/^.*\//, ''));
+      if (response) {
+        return Response.json(response);
       }
       const q = JSON.parse(String(init?.body));
       if (q.action === 'retrieve') {
@@ -432,7 +461,7 @@ const page = (records, admin = true, waitForSave, edited) => ({
         return Response.json({ ids: [q.id] });
       }
       if (q.action === 'approve') {
-        const { status, ...answer } = approve(rows, q, edited);
+        const { status, ...answer } = approveRequest(rows, q, edited);
         ({ rows } = answer);
         return Response.json(answer, { status });
       }
@@ -791,7 +820,7 @@ export const DeleteLastOnPage = {
       name: 'Delete Note 21',
     });
     await userEvent.click(remove);
-    const dialog = await canvas.findByRole('dialog', {
+    const dialog = await canvas.findByRole('alertdialog', {
       name: 'Delete memory?',
     });
     await userEvent.click(
@@ -1282,8 +1311,7 @@ export const ReviewFirstSuggestion = {
     const accept = await canvas.findByRole('button', { name: /^Accept / });
     await userEvent.click(accept);
     await confirmAccept(canvas, suggestion.body);
-    const reset = await canvas.findByRole('button', { name: 'Reset filters' });
-    await userEvent.click(reset);
+    await canvas.findByRole('button', { name: 'Active', pressed: true });
     await canvas.findByText(suggestion.title);
     await expect(canvas.queryByRole('button', { name: /^Accept / })).toBeNull();
   },
@@ -1308,7 +1336,8 @@ export const SuggestionChanged = {
     await expect(canvas.queryByText(suggestion.body)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: /^Accept / }));
     await confirmAccept(canvas, 'Run the setup script first.');
-    await canvas.findByRole('button', { name: 'Reset filters' });
+    await canvas.findByRole('button', { name: 'Active', pressed: true });
+    await canvas.findByText('Run the setup script first.');
     await expect(canvas.queryByRole('button', { name: /^Accept / })).toBeNull();
   },
 };
@@ -1319,6 +1348,122 @@ const several = ['Tests', 'Deploys', 'Reviews', 'Checks'].map((title, i) => ({
   title,
   body: `What a job learned about ${title.toLowerCase()}.`,
 }));
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const NoSuggestions = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    await canvas.findByText(note.title);
+    await userEvent.click(canvas.getByRole('button', { name: 'Suggested' }));
+    await canvas.findByText('No memories match these filters');
+    await expect(
+      canvas.getByRole('button', { name: 'Suggested', pressed: true })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const AcceptAllWithFilters = {
+  ...page([suggestion, { ...several[0], title: 'Package tests' }, note]),
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: /^Projects/ }));
+    const picker = await canvas.findByRole('combobox', { name: 'Project' });
+    await userEvent.selectOptions(picker, project.id);
+    await userEvent.click(canvas.getByRole('button', { name: 'Suggested 2' }));
+    const search = canvas.getByRole('searchbox');
+    await userEvent.type(search, 'missing');
+    await canvas.findByText('No memories match these filters');
+    await expect(
+      canvas.getByRole('button', { name: 'Suggested 2', pressed: true })
+    ).toBeVisible();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'Package');
+    const tags = canvas.getByRole('combobox', { name: 'Tags' });
+    await userEvent.type(tags, 'missing{Enter}');
+    await canvas.findByText('No memories match these filters');
+    await expect(
+      canvas.getByRole('button', { name: 'Suggested 2', pressed: true })
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove missing' })
+    );
+    await userEvent.type(tags, 'beta{Enter}');
+    await canvas.findByRole('button', { name: 'Accept Package layout' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    await userEvent.click(canvas.getByLabelText('Select Package layout'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Accept 1' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    const all = await dialog.findByRole('radio', {
+      name: 'All matching filters 2',
+    });
+    await userEvent.click(all);
+    const submit = await readySubmit(dialog, 'Accept 2 suggestions');
+    await userEvent.click(submit);
+    await canvas.findByRole('button', { name: 'Active', pressed: true });
+    await canvas.findByText('Package tests');
+    await expect(
+      canvas.getByRole('button', { name: /^Projects/, pressed: true })
+    ).toBeVisible();
+    await expect(picker).toHaveValue(project.id);
+    await expect(search).toHaveValue('Package');
+    await expect(
+      canvas.getByRole('button', { name: 'Remove beta' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const DiscardLastInEditor = {
+  ...page([suggestion, note]),
+  play: async ({ canvas }) => {
+    const pending = await canvas.findByRole('button', { name: 'Suggested 1' });
+    await userEvent.click(pending);
+    const edit = await canvas.findByRole('button', {
+      name: 'Edit Package layout',
+    });
+    await userEvent.click(edit);
+    const editor = await canvas.findByRole('dialog', { name: 'Edit memory' });
+    await userEvent.click(
+      within(editor).getByRole('button', { name: 'Discard Package layout' })
+    );
+    const question = await canvas.findByRole('alertdialog', {
+      name: 'Discard this suggestion?',
+    });
+    await userEvent.click(
+      within(question).getByRole('button', { name: 'Discard' })
+    );
+    await canvas.findByRole('button', { name: 'Active', pressed: true });
+    await canvas.findByText(note.title);
+    await waitFor(() => expect(editor).not.toBeVisible());
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const BulkDiscardWithHiddenSuggestion = {
+  ...page([suggestion, several[0], note]),
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
+    const pending = await canvas.findByRole('button', { name: 'Suggested 2' });
+    await userEvent.click(pending);
+    const search = canvas.getByRole('searchbox');
+    await userEvent.type(search, 'Package');
+    await waitFor(() =>
+      expect(canvas.queryByRole('button', { name: 'Discard Tests' })).toBeNull()
+    );
+    await canvas.findByRole('button', { name: 'Discard Package layout' });
+    await discardSelected(canvas);
+    await canvas.findByText('No memories match these filters');
+    await canvas.findByRole('button', { name: 'Suggested 1', pressed: true });
+    await userEvent.clear(search);
+    await canvas.findByRole('button', { name: 'Discard Tests' });
+    await discardSelected(canvas);
+    await canvas.findByRole('button', { name: 'Active', pressed: true });
+    await canvas.findByText(note.title);
+  },
+};
 
 /** @param {{queryAllByRole:Function}} canvas - Page
  * @returns {number} Suggestions that still wait */
@@ -1383,7 +1528,7 @@ export const DiscardAsksFirst = {
     await waitFor(() => expect(waiting(canvas)).toBe(4));
     const [discard] = canvas.getAllByRole('button', { name: /^Discard / });
     await userEvent.dblClick(discard);
-    const dialog = await canvas.findByRole('dialog', {
+    const dialog = await canvas.findByRole('alertdialog', {
       name: 'Discard this suggestion?',
     });
     await expect(dialog).toHaveTextContent('What a job learned about tests.');
@@ -1497,8 +1642,11 @@ export const WarnedBeforeAccept = {
     const asked = within(question);
     await expect(asked.getByText(/Only you can see this/)).toBeVisible();
     await expect(asked.getByText(/Says nearly the same as/)).toBeVisible();
-    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }));
-    await userEvent.click(editor.getByRole('button', { name: 'Cancel' }));
+    await expect(asked.getByText(suggestion.body)).toBeVisible();
+    await userEvent.click(asked.getByRole('button', { name: 'Accept' }));
+    await canvas.findByRole('button', { name: 'Active', pressed: true });
+    await canvas.findByText(suggestion.title);
+    await waitFor(() => expect(dialog).not.toBeVisible());
   },
 };
 
@@ -1585,6 +1733,16 @@ async function readySubmit(dialog, name) {
   const button = await dialog.findByRole('button', { name });
   await waitFor(() => expect(button).toBeEnabled());
   return button;
+}
+
+/** @param {any} canvas - Memory page with one visible suggestion */
+async function discardSelected(canvas) {
+  await openSelection(canvas);
+  await userEvent.click(canvas.getByRole('menuitem', { name: 'Discard 1' }));
+  const modal = await canvas.findByRole('dialog');
+  const submit = await readySubmit(within(modal), 'Discard suggestion');
+  await userEvent.click(submit);
+  await waitFor(() => expect(modal).not.toBeVisible());
 }
 
 /** @type {StoryObj<typeof MemoryList>} */

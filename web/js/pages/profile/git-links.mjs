@@ -110,7 +110,6 @@ const signIn = async ({ host, via }, show) => {
 const unlink = async ({ id, host }, reload) => {
   const ok = await confirmAction({
     title: `Unlink your ${host} account?`,
-    body: `What ${host} shows under it no longer counts as yours.`,
     confirmLabel: 'Unlink',
     danger: true,
   });

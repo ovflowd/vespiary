@@ -359,6 +359,8 @@ export const StartGoal = {
     const button = await canvas.findByRole('button', {
       name: 'Start A monthly newsletter',
     });
+    await expect(button).toHaveClass('icon', 'primary');
+    await expect(button).toHaveTextContent(/^$/);
     await userEvent.click(button);
     const dialog = await canvas.findByRole('dialog', {
       name: 'Start this goal?',

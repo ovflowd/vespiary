@@ -22,14 +22,11 @@ import { expectCardPadding } from './card-padding.mjs';
 /**
  * The details and actions the Integrations page puts below the tags.
  *
- * @param {{ step?: 'pair' }} props - The step left
  * @returns {VNode} The details and actions
  */
-const Body = ({ step }) =>
+const Body = () =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
-    <${CardActions}
-      leading=${step === 'pair' ? html`<button type="button" class="small">Pair</button>` : null}
-    >
+    <${CardActions}>
       <${CardAction} label="Test" icon="check" onClick=${fn()} />
     <//>`;
 
@@ -140,23 +137,22 @@ export const NeedsLogin = {
  * @type {StoryObj<typeof IntegrationCard>}
  */
 export const NeedsPairing = {
-  args: {
-    kind: 'whatsapp',
-    group: 'chat',
-    name: 'Team',
-    description: 'WhatsApp · no group yet · no phone linked yet',
-    tags: ['Chat'],
-    status: INTEGRATION_STATUSES.needs_pairing,
-  },
-  render: args =>
+  render: () =>
     html`<div class="integration-grid">
-      <${IntegrationCard} ...${args}><${Body} step="pair" /><//>
+      <${IntegrationItem}
+        item=${{ id: 'chat:team', ref: 'team', name: 'Team', kind: 'whatsapp', group: 'chat', status: 'needs_pairing', removable: true, acceptance: { person: 'Owner', at: 1 } }}
+        onSignIn=${fn()}
+        onPair=${fn()}
+        reload=${fn()}
+      />
     </div>`,
   play: async ({ canvasElement }) => {
     const card = within(canvasElement);
     await expect(card.getByText('Needs pairing')).toBeVisible();
     await expect(card.queryByText('Error')).toBeNull();
-    await expect(card.getByRole('button', { name: 'Pair' })).toBeVisible();
+    await expect(card.getByRole('button', { name: /^Pair / })).toHaveClass(
+      'icon'
+    );
   },
 };
 

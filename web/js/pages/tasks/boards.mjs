@@ -25,7 +25,7 @@ import { useGoals } from './use-goals.mjs';
 import { taskSort, usePlanned } from './use-planned.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-/** @import { TaskFilters } from './use-tasks.mjs' */
+/** @import { TaskFilters, useTasks } from './use-tasks.mjs' */
 
 /**
  * @param {any} board - A board, or null for all tasks
@@ -129,7 +129,7 @@ export const useWritten = (asked, projects) => {
 };
 
 /**
- * @param {{written:ReturnType<typeof useWritten>,issues:any,value:string}} props - The lists and the current tab
+ * @param {{written:ReturnType<typeof useWritten>,issues:ReturnType<typeof useTasks>,value:string}} props - The lists and the current tab
  * @returns {Markup} The boards and nonempty lists
  */
 export const BoardTabs = ({ written, issues, value }) => {
@@ -237,8 +237,8 @@ const BoardNotes = ({ board, data, filters: { project, q } }) => {
 };
 
 /**
- * A step up or down swaps with the next open task of the project, which a
- * narrowed board may not show: the row would stay where it is.
+ * A narrowed board offers a move to the top. Other tables in project order
+ * also let a task move beside a displayed neighbour.
  *
  * @param {any} board - The board
  * @param {any} data - Its tasks
@@ -368,12 +368,13 @@ export const BoardDialogs = ({ written, projects }) => {
 
 /**
  * @param {ReturnType<typeof useWritten>} written - Boards, tasks and goals
- * @param {any} issues - Issue counts
+ * @param {ReturnType<typeof useTasks>} issues - The issue list
  * @param {string} value - Keep a filtered tab while selected
  * @returns {any[]} Visible tabs
  */
 const tabsOf = ({ boards, planned, goals }, issues, value) => {
-  const goalsPage = goals.data;
+  const { total: openGoals, finished, needsYou } = goals.data ?? {};
+  const { total: issueTotal, counts } = issues.data ?? {};
   const tabs = [
     {
       id: EVERY_TASK,
@@ -390,25 +391,25 @@ const tabsOf = ({ boards, planned, goals }, issues, value) => {
       count: item.needsYou,
     })),
   ];
-  if (goalsPage?.total || goalsPage?.finished || value === 'goals') {
-    tabs.push({
-      id: 'goals',
-      label: 'Goals',
-      icon: 'flag',
-      count: goalsPage?.goals.reduce(
-        (/** @type {number} */ sum, /** @type {any} */ goal) =>
-          sum + goal.needsYou,
-        0
-      ),
-    });
-  }
-  if (issues?.total || value === 'issues') {
-    tabs.push({
-      id: 'issues',
-      label: 'Issues',
-      icon: 'hash',
-      count: issues?.counts?.['needs-attention'],
-    });
+  const discovered = [
+    {
+      visible: openGoals || finished || goals.error,
+      tab: { id: 'goals', label: 'Goals', icon: 'flag', count: needsYou },
+    },
+    {
+      visible: issueTotal || issues.error,
+      tab: {
+        id: 'issues',
+        label: 'Issues',
+        icon: 'hash',
+        count: counts?.['needs-attention'],
+      },
+    },
+  ];
+  for (const { visible, tab } of discovered) {
+    if (visible || value === tab.id) {
+      tabs.push(tab);
+    }
   }
   return tabs;
 };

@@ -11,7 +11,6 @@ import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { DOCS_URL } from '../lib/constants.mjs';
-import { DraftScope } from '../lib/draft-scope.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { pageAllowed } from '../lib/rights.mjs';
@@ -28,6 +27,7 @@ import { CleanUps } from './followups/cleanup.mjs';
 import { followupEvents } from './followups/events.mjs';
 import { defaults, filterFindings } from './followups/filters.mjs';
 import { FindingGroup, occurrences } from './followups/finding-row.mjs';
+import { JobRequestHost } from './followups/job-request.mjs';
 import { FindingFilters } from './followups/toolbar.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -160,7 +160,7 @@ function Detail({ id }) {
   );
   return html`<${Header} id=${id} reload=${reload} />
     <${ErrorNotice} error=${error} />
-    <${DraftScope} name="followupDismissals">
+    <${JobRequestHost}>
       ${loading && html`<${Placeholder} />`}
       ${data && html`<${Results} ...${query} items=${[data]} total=${1} detail=${true} refresh=${reload} selectAll=${() => []} />`}
     <//>`;
@@ -215,7 +215,7 @@ function Registry({ view }) {
   return html`<${Header} reload=${reload} />
     <${Views} view=${view} open=${data?.open} />
     <${ErrorNotice} error=${error} />
-    <${DraftScope} name="followupDismissals"
+    <${JobRequestHost}
       ><${TabPanel} id=${view} class="stack">
         ${view === 'agents' && html`<${AgentTools} query=${query} data=${data} empty=${empty} refresh=${reload} />`}
         ${loading && html`<${Placeholder} decide=${view === 'person'} />`}
@@ -256,22 +256,24 @@ export function FollowupsList({ items, detail, review, refresh }) {
     category: items.map(i => i.finding.class),
     severity: items.map(i => i.finding.severity),
   };
-  if (!items.length && !detail) {
-    return html`<${EmptyRegistry} review=${review} />`;
-  }
-  return html`<${DraftScope} name="followupDismissals"
-    ><div class="stack">
-      ${!detail && html`<${FindingFilters} ...${query} facets=${facets} counts=${counts} />`}
-      <${Results}
-        key=${JSON.stringify(query)}
-        ...${query}
-        items=${detail ? [detail] : visible}
-        total=${groups.length}
-        detail=${Boolean(detail)}
-        refresh=${refresh}
-        selectAll=${() => rows}
-      /></div
-  ><//>`;
+  return html`<${JobRequestHost}>
+    ${
+      !items.length && !detail
+        ? html`<${EmptyRegistry} review=${review} />`
+        : html`<div class="stack">
+            ${!detail && html`<${FindingFilters} ...${query} facets=${facets} counts=${counts} />`}
+            <${Results}
+              key=${JSON.stringify(query)}
+              ...${query}
+              items=${detail ? [detail] : visible}
+              total=${groups.length}
+              detail=${Boolean(detail)}
+              refresh=${refresh}
+              selectAll=${() => rows}
+            />
+          </div>`
+    }
+  <//>`;
 }
 
 /** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,decide?:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */

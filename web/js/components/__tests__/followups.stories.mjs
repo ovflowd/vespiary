@@ -1035,12 +1035,11 @@ export const SelectedPage = {
     if (window.matchMedia('(min-width: 900px)').matches) {
       const primary = controls.getByRole('button', { name });
       await expect(primary).toBeVisible();
-      const gap =
-        menu.getBoundingClientRect().left -
-        primary.getBoundingClientRect().right;
-      await expect(gap).toBeGreaterThanOrEqual(
-        Number.parseFloat(getComputedStyle(bar).columnGap)
+      await expect(menu.getBoundingClientRect().left).toBe(
+        primary.getBoundingClientRect().right
       );
+      await expect(getComputedStyle(primary).borderInlineEndWidth).toBe('0px');
+      await expect(getComputedStyle(menu).borderInlineStartWidth).toBe('1px');
     } else if (window.matchMedia('(max-width: 600px)').matches) {
       await expect(controls.queryByRole('button', { name })).toBeNull();
     }
@@ -1250,3 +1249,197 @@ function separateJobs(submit) {
 
 export const SeparateJobs = separateJobs(false);
 export const PartialQueue = separateJobs(true);
+
+const writer = {
+  ...item,
+  id: 'b'.repeat(64),
+  finding: { ...item.finding, location: { file: 'writer.mjs', line: 34 } },
+};
+
+/** @param {'failed'|'partial'} outcome - How much of the batch saved
+ * @returns {StoryObj} A decision draft can be retried after reading results */
+function retainedDecision(outcome) {
+  const partial = outcome === 'partial';
+  const failure = 'The project source changed since these findings were filed.';
+  const groups = [[item.id], [writer.id]];
+  return {
+    beforeEach: () => {
+      const post = spyOn(api, 'post').mockImplementation(async (_path, body) =>
+        /** @type {{preview?:boolean}} */ (body).preview
+          ? groups
+          : {
+              count: partial ? 1 : 0,
+              groups: [
+                partial
+                  ? { ids: groups[0], jobId: 'j_edit' }
+                  : { ids: groups[0], error: failure },
+                { ids: groups[1], error: failure },
+              ],
+            }
+      );
+      return () => post.mockRestore();
+    },
+    render: () => list([item, writer]),
+    play: async ({ canvas, userEvent }) => {
+      /** Reopen the same selection when neither group saved. */
+      const openBatch = async () => {
+        await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+        await userEvent.click(canvas.getByLabelText('Select page'));
+        await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+        await userEvent.click(
+          canvas.getByRole('menuitem', { name: /Fix with an agent/ })
+        );
+      };
+      await openBatch();
+      const queue = await canvas.findByRole('button', { name: 'Queue 2 jobs' });
+      const note = 'Keep both formats.';
+      await userEvent.type(
+        canvas.getByLabelText('Your decision (optional)'),
+        note
+      );
+      await userEvent.click(queue);
+      const result = await canvas.findByRole('dialog', {
+        name: `${partial ? 1 : 0} of 2 jobs queued`,
+      });
+      await userEvent.click(
+        within(result).getByRole('button', { name: 'Done' })
+      );
+      if (partial) {
+        await userEvent.click(
+          canvas.getByRole('button', {
+            name: 'Fix with an agent writer.mjs:34',
+          })
+        );
+      } else {
+        await openBatch();
+      }
+      await expect(
+        canvas.getByLabelText('Your decision (optional)')
+      ).toHaveValue(note);
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    },
+  };
+}
+
+export const AllFailedDecision = retainedDecision('failed');
+export const PartialDecision = retainedDecision('partial');
+
+/** @param {'page-clamp'|'empty-registry'} refresh - What the live reload removes
+ * @returns {StoryObj} The result survives the registry refresh */
+function partialQueueAfterLiveRefresh(refresh) {
+  const empty = refresh === 'empty-registry';
+  return {
+    beforeEach: () => {
+      const events = new EventTarget();
+      const cases = Array.from({ length: 25 }, (_, index) => ({
+        ...item,
+        id: String(index).padStart(64, '0'),
+        finding: {
+          ...item.finding,
+          location: { file: 'editor.mjs', line: index + 1 },
+        },
+      }));
+      const groups = [cases.map(finding => finding.id), [writer.id]];
+      let queued = false;
+      const get = spyOn(api, 'get').mockImplementation(async path => {
+        if (path.startsWith('/followups/')) {
+          return item;
+        }
+        const params = new URLSearchParams(path.split('?')[1]);
+        let items = cases;
+        if (params.get('grouped') === 'selection') {
+          items = [...cases, writer];
+        } else if (params.get('offset') === '25') {
+          items = queued ? [] : [writer];
+        }
+        const exhausted = queued && empty;
+        return {
+          items: exhausted ? [] : items,
+          facets: {
+            project: exhausted ? [] : [item.project],
+            category: [],
+            severity: [],
+          },
+          total: exhausted ? 0 : cases.length + Number(!queued),
+        };
+      });
+      const post = spyOn(api, 'post').mockImplementation(
+        async (_path, body) => {
+          if (/** @type {{preview?:boolean}} */ (body).preview) {
+            return groups;
+          }
+          queued = true;
+          events.dispatchEvent(
+            new MessageEvent('job.queued', {
+              data: JSON.stringify({ type: 'job.queued' }),
+            })
+          );
+          return {
+            count: 1,
+            groups: [
+              {
+                ids: groups[0],
+                unknown: true,
+                error: 'Check the findings before retrying.',
+              },
+              { ids: groups[1], jobId: 'j_queued' },
+            ],
+          };
+        }
+      );
+      const stream = spyOn(api, 'stream').mockReturnValue(
+        /** @type {EventSource} */ (Object.assign(events, { close() {} }))
+      );
+      connectLive();
+      return () => {
+        disconnectLive();
+        stream.mockRestore();
+        post.mockRestore();
+        get.mockRestore();
+      };
+    },
+    render: () => html`<${FollowupsPage} />`,
+    play: async ({ canvas, userEvent }) => {
+      const next = await canvas.findByRole('button', { name: 'Next' });
+      await userEvent.click(next);
+      await canvas.findByRole('link', { name: 'writer.mjs:34' });
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      const selectAll = canvas.queryByRole('button', {
+        name: 'Select all matching',
+      });
+      if (!selectAll) {
+        await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      }
+      await userEvent.click(
+        selectAll ??
+          canvas.getByRole('menuitem', { name: 'Select all matching' })
+      );
+      await canvas.findByText('26 selected');
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(
+        canvas.getByRole('menuitem', { name: /Fix with an agent/ })
+      );
+      const queue = await canvas.findByRole('button', { name: 'Queue 2 jobs' });
+      await userEvent.click(queue);
+      if (empty) {
+        await canvas.findByText('No follow-ups yet');
+      } else {
+        await canvas.findByRole('link', { name: 'editor.mjs:1' });
+      }
+      const result = canvas.getByRole('dialog', { name: '1 of 2 jobs queued' });
+      await expect(result).toHaveTextContent('Outcome unknown');
+      await expect(result).toHaveTextContent(
+        'Check the findings before retrying.'
+      );
+      await userEvent.click(
+        within(result).getByRole('button', { name: 'Done' })
+      );
+      await expect(canvas.queryByRole('dialog')).toBeNull();
+    },
+  };
+}
+
+export const PartialQueueAfterPageClamp =
+  partialQueueAfterLiveRefresh('page-clamp');
+export const PartialQueueAfterRegistryEmpties =
+  partialQueueAfterLiveRefresh('empty-registry');
