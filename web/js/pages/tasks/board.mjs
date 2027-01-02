@@ -9,7 +9,7 @@ import { taskSort } from './use-planned.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * @param {{ task: any, project: any, said?: boolean, move?: { grip: Markup | null, drop: Record<string, (event: DragEvent) => void> }, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
+ * @param {{ hidden?:string[],sort?:string,task: any, project: any, said?: boolean, move?: { grip: Markup | null, drop: Record<string, (event: DragEvent) => void> }, onOpen: () => void, onJobs: () => void, reload: () => unknown, take?: () => unknown }}
  * props - The task, its project, whether its column says its state already,
  * how it moves, how to open it and its jobs, how to read the board again, and
  * how to take it off a board filled by hand
@@ -17,7 +17,9 @@ import { taskSort } from './use-planned.mjs';
  */
 export const TaskCard = ({
   task,
+  hidden = [],
   project,
+  sort = taskSort(),
   said = ['todo', 'needs-you'].includes(task.state) || task.stage === 'done',
   move,
   onOpen,
@@ -31,18 +33,21 @@ export const TaskCard = ({
     <button type="button" class="task-card-title" onClick=${onOpen}>
       ${task.title}
     </button>
-    <${TaskMeta} task=${task} onJobs=${onJobs} />
+    <${TaskMeta} hidden=${hidden} task=${task} onJobs=${onJobs} />
     <div class="task-card-foot">
-      ${!said && html`<${Badge} tone=${tone}>${words}<//>`}
-      <span class="small truncate">
-        <${ProjectLink} project=${project} fallback=${task.projectId} />
-      </span>
+      ${!hidden.includes('State') && !said && html`<${Badge} tone=${tone}>${words}<//>`}
+      ${
+        !hidden.includes('Project') &&
+        html`<span class="small truncate">
+          <${ProjectLink} project=${project} fallback=${task.projectId} />
+        </span>`
+      }
       <div class="row-actions control-row" data-size="small">
         ${move?.grip}
         <${TaskActions}
           task=${task}
           project=${project}
-          ordered=${taskSort() === 'order'}
+          ordered=${sort === 'order'}
           onEdit=${onOpen}
           onJobs=${onJobs}
           reload=${reload}

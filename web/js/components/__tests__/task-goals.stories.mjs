@@ -196,6 +196,41 @@ const readGoals = url => {
 };
 
 /**
+ * @param {string} pathname - Board route
+ * @param {string} method - Request method
+ * @returns {Response} Board creation, preview and save
+ */
+const boardResponse = (pathname, method) => {
+  if (pathname.endsWith('/tasks/boards')) {
+    const board = {
+      id: 'bd_site',
+      name: 'Bakery',
+      membership: 'matching',
+      layout: 'board',
+      editable: true,
+      shared: false,
+      filter: {},
+      revision: 1,
+      columns: [{ id: 'later', name: 'Later', states: [] }],
+    };
+    return method === 'POST'
+      ? Response.json({ board })
+      : Response.json({
+          boards: daemon.sent.some(item => item.path === '/boards')
+            ? [board]
+            : [],
+        });
+  }
+  if (pathname.endsWith('/boards/bd_site/tasks')) {
+    return Response.json({
+      columns: [{ name: 'Later', id: 'later', states: [], total: 0 }],
+      tasks: [],
+      total: 0,
+    });
+  }
+  return Response.json({ board: {} });
+};
+/**
  * @param {URL} url - The request
  * @param {string} method - Its method
  * @returns {Response | null} The answer, or null for another request
@@ -211,10 +246,9 @@ const answer = (url, method) => {
     return Response.json({ people: [] });
   }
 
-  if (pathname.endsWith('/tasks/boards')) {
-    return Response.json({ boards: [] });
+  if (pathname.includes('/tasks/boards')) {
+    return boardResponse(pathname, method);
   }
-
   if (pathname.includes('/tasks/goals')) {
     return method === 'GET'
       ? readGoals(url)
@@ -529,13 +563,22 @@ export const BoardOfGoal = {
       within(dialog).getByRole('textbox', { name: /^Name/ }),
       'Bakery'
     );
-    const goals = await within(dialog).findByRole('combobox', { name: 'Goal' });
-    await userEvent.selectOptions(goals, 'go_site');
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Create board' })
     );
+    await canvas.findByRole('region', { name: 'Later' });
+    if (matchMedia('(max-width: 600px)').matches) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Filters' }));
+    }
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Board filters' })
+    );
+    const goals = await canvas.findByRole('combobox', { name: 'Goal' });
+    await userEvent.selectOptions(goals, 'go_site');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(daemon.sent[0]?.body.filter).toEqual({ goal: 'go_site' })
+      expect(daemon.sent[1]?.body.filter).toEqual({ goal: 'go_site' })
     );
   },
 };

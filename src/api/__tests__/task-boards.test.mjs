@@ -654,4 +654,33 @@ describe('boards of tasks', () => {
       ['task.board-remove', undefined, undefined],
     ]);
   });
+
+  it('previews filters only for editors, within their read scope and without saving', async () => {
+    const board = await made('steerer', {
+      name: 'Preview',
+      shared: true,
+      projects: ['alpha'],
+      filter: { q: 'no matches here' },
+    });
+    await written('Preview alpha');
+    await written('Preview bravo', { project: 'bravo' });
+    const path = `/${board.id}/tasks`;
+    const draft = encodeURIComponent(
+      JSON.stringify({ projects: null, filter: { q: 'Preview' } })
+    );
+    const query = `${path}?preview=${draft}`;
+    const page = await read('steerer', query);
+    assert.equal(page.total, 1);
+    assert.equal(page.tasks[0].title, 'Preview alpha');
+    const original = await read('steerer', path);
+    assert.equal(original.total, 0);
+    const denied = await request('reader', 'GET', BOARDS + query);
+    assert.equal(denied.status, 403);
+    const malformed = await request(
+      'steerer',
+      'GET',
+      `${BOARDS + path}?preview=bad`
+    );
+    assert.equal(malformed.status, 400);
+  });
 });

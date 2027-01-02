@@ -6830,6 +6830,16 @@
             }
           },
           {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "JSON draft of membership, projects and filter, for board editors",
+            "schema": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          },
+          {
             "name": "column",
             "in": "query",
             "required": false,
