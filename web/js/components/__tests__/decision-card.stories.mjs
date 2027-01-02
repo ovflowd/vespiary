@@ -246,7 +246,7 @@ export const NoteKeptUntilTheCardCloses = {
         onDone=${async () => {}}
       /><${ConfirmHost} />`,
   play: async ({ canvas }) => {
-    const details = canvas.getByText('Details');
+    const details = canvas.getByRole('button', { name: /^Details of / });
     await userEvent.click(details);
     await writeNote(canvas, 'Defer');
     let box = await canvas.findByRole('dialog');
@@ -319,7 +319,7 @@ export const Landing = {
     const name = 'See the change on GitHub';
     // The link shows before anyone opens the details.
     await expect(canvas.getByRole('link')).toBeVisible();
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     // Nothing the orchestrator wrote becomes a link, a heading or an image.
     const link = canvas.getByRole('link');
     await expect(link).toHaveAccessibleName(name);
@@ -409,7 +409,7 @@ export const LandingOptionNamedLikeTheLink = {
     const name = 'See the change on GitHub';
     await expect(canvas.getByRole('link', { name })).toBeVisible();
     await expect(canvas.queryByRole('button', { name })).toBeNull();
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(
       canvas.getByRole('radio', { name: '“Look at GitHub first”' })
     ).toBeVisible();
@@ -437,7 +437,7 @@ export const LandingOfTheQueue = {
     },
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.queryByText('From the orchestrator')).toBeNull();
     const commit = await canvas.findByText(sha, { selector: 'code' });
     await expect(commit).toBeVisible();
@@ -466,7 +466,7 @@ export const LandingOwnWork = {
     await expect(
       canvas.queryByRole('button', { name: 'Choose K7Q2' })
     ).toBeNull();
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     // Parking it would take the request from the others.
     const radios = await canvas.findAllByRole('radio');
     for (const radio of radios) {
@@ -484,7 +484,7 @@ export const LandingSecondApproval = {
   },
   render: Landing.render,
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     const count = await canvas.findByText('1 of 2 approvals (Ada)');
     await expect(count).toBeVisible();
   },
@@ -505,7 +505,7 @@ export const LandingAnswered = {
     },
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     const link = canvas.getByRole('link');
     await expect(link).toHaveAttribute('href', landingChange.url);
     await expect(canvas.getAllByRole('heading')).toHaveLength(1);
@@ -522,7 +522,7 @@ export const LandingInChat = {
     const link = canvas.getByRole('link');
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute('href', landingChange.url);
-    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of / }));
     await expect(canvas.getByText('From the orchestrator')).toBeVisible();
   },
 };

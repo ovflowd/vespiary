@@ -25,7 +25,6 @@ import { useResource } from '../../lib/use-resource.mjs';
 const revokeAllSessions = async () => {
   const ok = await confirmAction({
     title: 'Sign out everywhere?',
-    body: 'Every dashboard session ends, including this one. API tokens are not affected.',
     confirmLabel: 'Sign out everywhere',
     danger: true,
   });

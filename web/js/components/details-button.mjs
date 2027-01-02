@@ -1,5 +1,5 @@
 import { classes, html } from '../lib/html.mjs';
-import { Icon } from './icons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /**
@@ -13,13 +13,12 @@ export const DetailsButton = ({
   of,
   class: extra,
 }) =>
-  html`<button
-    type="button"
-    aria-label=${of && `Details of ${of}`}
-    class=${classes('small ghost details-button', extra)}
-    aria-expanded=${expanded}
+  html`<${IconButton}
+    label=${of ? `Details of ${of}` : 'Details'}
+    tooltip="Details"
+    class=${classes('details-button', extra)}
+    expanded=${expanded}
     aria-controls=${controls}
+    icon=${expanded ? 'up' : 'down'}
     onClick=${onClick}
-  >
-    Details <${Icon} name=${expanded ? 'up' : 'down'} />
-  </button>`;
+  />`;

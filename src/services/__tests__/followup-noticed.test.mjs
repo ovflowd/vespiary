@@ -99,10 +99,30 @@ for (const driver of DRIVERS) {
     const filing = { project, job: source, rule: 'noticed-by-job' };
     const { id } = await followups.add({ ...filing, bug: bug('outside') });
 
-    const { jobId } = await followups.queueJob(all, [id], { by: 'owner' });
-
-    const job = await jobs.get(jobId);
+    const other = await t.services.projects.create({
+      name: 'other',
+      sourceKind: 'path',
+      source: '/srv/other',
+    });
+    const direct = await followups.add({
+      project: other,
+      job: null,
+      rule: 'noticed',
+      bug: bug('ordinary'),
+    });
+    const result = await followups.queueJob(all, [id, direct.id], {
+      by: 'owner',
+    });
+    assert.ok('groups' in result);
+    const [held, ordinary] = result.groups;
+    assert.ok(held.jobId && ordinary.jobId);
+    const job = await jobs.get(held.jobId);
     assert.equal(job.metadata.issueTask, 'held');
+    assert.deepEqual(job.metadata.filedBy, [source.id]);
+    const separate = await jobs.get(ordinary.jobId);
+    assert.equal(separate.projectId, other.id);
+    assert.equal(separate.metadata.issueTask, undefined);
+    assert.equal(separate.metadata.filedBy, undefined);
   });
 
   it(`quotes what an agent asked in the fix prompt (${driver})`, async () => {

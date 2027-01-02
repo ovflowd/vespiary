@@ -166,8 +166,13 @@ const addPersona = async ({ name, group, everywhere }) => {
 before(async () => {
   d = await startTestDaemon({ modules: routeModules() });
   await d.services.settings.update('dashboard', { origins: [ORIGIN] });
-  await createProject(d.services, 'alpha');
-  await createProject(d.services, 'bravo');
+  // A disabled issue policy would refuse even people who may steer work.
+  for (const name of ['alpha', 'bravo']) {
+    const project = await createProject(d.services, name);
+    await d.services.projects.update(project.id, {
+      providerOverrides: { issues: { writes: true } },
+    });
+  }
 
   for (const persona of PERSONAS) {
     await addPersona(persona);

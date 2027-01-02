@@ -7,6 +7,7 @@ import { Icon } from '../components/icons.mjs';
 import { LiveBadge } from '../components/live-badge.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
+import { Tooltip } from '../components/tooltip.mjs';
 import { TunnelSettings } from '../components/tunnel-summary.mjs';
 import { Badge } from '../components/ui/badge.mjs';
 import { Card } from '../components/ui/card.mjs';
@@ -25,7 +26,11 @@ import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { loadSection } from '../lib/settings.mjs';
 import { status } from '../lib/status.mjs';
-import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
+import {
+  TunnelContext,
+  tunnelConnectedCount,
+  tunnelState,
+} from '../lib/tunnel.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
@@ -284,8 +289,14 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
     </div>`;
 };
 
+const TUNNEL_ICONS = {
+  idle: 'circleStop',
+  listening: 'link',
+  degraded: 'alert',
+};
+
 /**
- * Offer enrollment on nodes that accept satellites.
+ * Offer enrollment and tunnel controls according to the node's role.
  *
  * @param {{ description: string, admin: boolean, mode?: string, onAdd: () => void }} props - Cluster summary, permissions, and add action
  * @returns {Markup} The Nodes page header
@@ -293,14 +304,29 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
 export const NodesHeader = ({ description, admin, mode, onAdd }) => {
   const tunnel = useContext(TunnelContext);
   const view = tunnel?.data;
-  const degraded = tunnelState(view, tunnel?.error) === 'degraded';
+  const state = tunnelState(view, tunnel?.error);
+  const connected = tunnelConnectedCount(view, tunnel?.error);
+  const label = `Tunnel: ${state}${connected === null ? '' : `, ${connected} connected`}`;
   const canAdd = admin && mode && mode !== 'satellite';
   return html`<${PageHeader}
     title="Nodes"
     badge=${html`<${LiveBadge} />`}
     description=${description}
   >
-    ${canAdd && (view?.satellites?.length || degraded) ? html`<a class="button" href=${href('/tunnel')}>Tunnel · ${degraded ? 'degraded' : `${view.connected} connected`}</a>` : null}
+    ${
+      canAdd && (view?.satellites?.length || state === 'degraded')
+        ? html`<${Tooltip} content=${label} toggleOnClick=${false}>
+            <a
+              class="button icon ghost tunnel-status-link"
+              href=${href('/tunnel')}
+              aria-label=${label}
+              data-state=${state}
+            >
+              <${Icon} name=${TUNNEL_ICONS[state]} />
+            </a>
+          <//>`
+        : null
+    }
     ${admin && mode === 'satellite' ? html`<${TunnelSettings} />` : null}
     ${
       canAdd

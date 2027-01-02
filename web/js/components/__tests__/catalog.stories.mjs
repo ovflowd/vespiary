@@ -1274,7 +1274,7 @@ export const PreserveHubDraftOnRemove = {
     const ask = async () => {
       await userEvent.click(remove);
       const dialog = await canvas.findByRole('alertdialog', {
-        name: 'Remove archive?',
+        name: 'Remove archive and delete its address, key and trust setting?',
       });
       return within(dialog);
     };

@@ -333,7 +333,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `POST /jobs/:id/push`           | admin         | Push a finished job's branch                                    |
 | `DELETE /jobs/:id`              | admin         | Delete a finished job from the history                          |
 | `POST /jobs/delete`             | admin         | Delete finished jobs from the history                           |
-| `POST /followups/job`           | admin         | Queue one job for open review follow-ups in one project         |
+| `POST /followups/job`           | admin         | Queue a job for each compatible group of review follow-ups      |
 | `POST /followups/clean-up`      | admin         | Queue one job that checks and fixes up to 20 related follow-ups |
 | `GET /followups`                | read          | List registered review follow-ups                               |
 | `GET /followups/:id`            | read          | Read one review follow-up                                       |
@@ -352,6 +352,8 @@ Work somebody wrote down: a list per project, in order, that a person starts one
 | `POST /tasks/planned`                       | may request | Write a task down                           |
 | `PATCH /tasks/planned/:id`                  | may request | Change a task, or close or reopen it        |
 | `POST /tasks/planned/:id/move`              | admin       | Move a task in its project’s list           |
+| `GET /tasks/planned/:id/issue`              | admin       | Preview an issue from a task                |
+| `POST /tasks/planned/:id/issue`             | admin       | Make an issue from a task                   |
 | `GET /tasks/planned/:id/start`              | admin       | Read what Start would queue                 |
 | `POST /tasks/planned/:id/start`             | admin       | Start a task                                |
 | `GET /tasks/planned/:id/jobs`               | admin       | List the jobs that can be linked to a task  |

@@ -192,8 +192,9 @@ export const Compact = {
       claude.queryByRole('button', { name: 'Claude Code update details' })
     ).toBeNull();
 
-    const update = claude.getByRole('button', { name: 'Update' });
-    await expect(update).not.toHaveClass('primary');
+    const update = claude.getByRole('button', { name: 'Update Claude Code' });
+    await expect(update).toHaveClass('icon', 'ghost');
+    await expect(update).toHaveTextContent(/^$/);
     const manual = canvas.getByRole('button', {
       name: 'How to update Node.js',
     });

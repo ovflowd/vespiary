@@ -228,6 +228,8 @@ export interface GoalPage {
   offset: number;
   /** How many goals are done. */
   finished: number;
+  /** The open tasks needing attention across the goals matching the query. */
+  needsYou: number;
   /** The tasks of any goal, which the list of the others leaves out. */
   grouped: { open: number; done: number; leftOut: number };
 }

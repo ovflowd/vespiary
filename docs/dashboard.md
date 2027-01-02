@@ -163,6 +163,32 @@ Use sentence case for badges, chips, status labels, and status table cells. Keep
 such as API and CI uppercase. The dashboard reserves uppercase styling for its small section
 eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 
+## Confirmations
+
+Marking a task done from its menu or board takes effect immediately. **Undo** reopens it if you
+have permission. Removing a job from a stack, draining one or more nodes, switching off agents,
+disabling CI write access, skipping setup and reopening setup also take effect immediately.
+You can reverse each from the same page or, for setup, from Settings.
+
+A short question opens beside the button. **Cancel** has focus. Press Escape or click outside the
+question to cancel it and keep editing. A longer review shows the affected items, a warning or
+fields to complete. A passkey check still applies where required.
+
+| Area                  | Short question                                                                                                                      | Full review                                                                                                                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tasks                 | Delete a board or goal                                                                                                              | Start a task, start or resume a goal                                                                                                                                                                       |
+| Jobs                  | Cancel a job with or without queued sub-jobs, delete a job                                                                          | Run again with a different account or without waiting for runner approval, cancel or requeue sub-jobs, change priority in bulk, cancel selected jobs, clear the queue, delete history                      |
+| Merge queue           | Remove one entry, land a change without extra details                                                                               | Land with a warning, batch or change details, queue for a different branch, reconcile, remove selected entries, retry or remove failed entries, approve waiting landings, grant or renew automatic landing |
+| Approvals and reviews | Stop future rounds, cancel a loop, allow three more rounds, authorize a class sweep                                                 | Approve, deny or dismiss a request, confirm a choice or note, accept findings and queue a commit, dismiss a review loop, decide selected requests                                                          |
+| Alerts and follow-ups | None                                                                                                                                | Dismiss alerts for everyone, dismiss follow-ups, export an issue or request an agent fix                                                                                                                   |
+| Chat and memory       | Clear or delete a chat, delete a memory                                                                                             | Accept, discard or merge suggestions, delete selected memories                                                                                                                                             |
+| Orchestrators         | Stop, restart or remove an orchestrator                                                                                             | Restart after switching provider or account                                                                                                                                                                |
+| Nodes and runners     | None                                                                                                                                | Remove a node, clean up files, accept a drop or fetch, update software or system packages, shrink or remove a pool, stop, drain or restart a pool or slot when live work would end                         |
+| Integrations          | Install a model, remove a hub, server or skill, unlink WhatsApp or remove its channel                                               | Remove a model or use it for the swarm, disconnect or forcibly detach an integration, remove a provider account or another channel, accept terms                                                           |
+| Projects and Git      | Delete a Git account or signing profile, enable CI write access, replace lists with unfinished entries                              | Remove a project, remote, Git token or GitHub Projects token, reset mappings, review branch cleanup                                                                                                        |
+| People and profile    | Delete a group, unlink your Git identity                                                                                            | Remove a person, passkey, personal Git credential or another person's Git account or link                                                                                                                  |
+| Settings and system   | Discard edits, reset a section or memory estimates, revoke a standing approval or token, sign out everywhere, change the backup key | Save despite a warning, allow a token origin, restore a backup, confirm with a passkey                                                                                                                     |
+
 ## Lists
 
 Records you compare or return to, such as Queue history, tasks, the merge queue, requests, people
@@ -309,10 +335,12 @@ shows the original log, which may contain credentials that the transcript masks.
 The page opens on **All tasks**, a [table grouped by status](tasks.md#table-and-board).
 **Add task** writes one task. Its menu offers **From issues** for [open issues](tasks.md#tasks-from-issues),
 **Add many** for a list of titles and **New goal** for a group of tasks. Choose a title to read or
-change a task, **Start** to [queue its job](tasks.md#starting-a-task) and **All jobs** for [its
-jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves it or leaves it
-out. On a board, [drag a card or use its handle](tasks.md#moving-cards). On a phone the other
-filters fold behind **Filters**.
+change a task, the **Start** play icon to [queue its job](tasks.md#starting-a-task), and **All
+jobs** for [its jobs](tasks.md#jobs-of-a-task). The task menu links a job, marks the task done, moves
+it or leaves it out. Marking a task done takes effect immediately. If you can steer the task, choose
+**Undo** in the message or **Open again** in the task menu. On a board, [drag a card or use its
+handle](tasks.md#moving-cards). On a phone the other filters fold behind **Filters**. You see only
+what you [may do](tasks.md#who-may-do-what).
 
 **New board** makes [a board of your own](tasks.md#boards-of-your-own). Choose **Board** or
 **Table** for its layout. To change it later, select the board's tab and choose **Change layout to
@@ -320,7 +348,7 @@ table** or **Change layout to board** in its menu. A count on a tab shows how mu
 If you only have read access, **New board** is hidden and **Add task** explains why it is disabled.
 
 **Goals** and **Issues** follow the boards when there are goals or job-linked issues to show.
-Each [goal](tasks.md#goals) has a card with its progress, **Start**, **Pause** or **Resume**,
+Each [goal](tasks.md#goals) has a card with its progress, an icon for **Start**, **Pause** or **Resume**,
 and its tasks in order when unfolded.
 
 **Issues** groups [issues given to jobs](issues.md#tasks) by status. Use **Add as task** for an
@@ -436,7 +464,7 @@ counts](security.md#sensitive-actions). Each takes its default option. Decisions
 need your own choice. After a bulk decision or **Approve all waiting landings**, follow a request
 reference to see its details. Skipped items come first with their reasons. When more than three
 items succeed, expand **Successful items** to see them. Bulk review loop dismissals also link
-back to the affected jobs.
+back to the affected jobs, even when the last active loops were dismissed.
 
 ## Usage
 
@@ -501,8 +529,10 @@ hours](cluster.md#satellites) if unused.
 ## Tunnel
 
 Owners find **Tunnel** below **Nodes** in the sidebar, and in the Nodes header once satellites
-joined or errors occurred. The badge counts connected satellites, and a warning sign says that a
-tunnel needs attention.
+joined or errors occurred. The sidebar counts connected satellites and shows a warning when the
+tunnel needs attention. The header icon opens **Tunnel** and shows its state by shape and colour.
+Its tooltip names the state and gives the connected satellite count when available. If a refresh
+fails, the sidebar, tooltip and Tunnel page hide the count until a refresh succeeds.
 
 On the primary, copy the endpoint, choose **Add node** or open **Tunnel settings**. The tiles
 summarize the listener and the last hour, above traffic over the last hour and day and recent
@@ -844,7 +874,7 @@ The wizard then walks through agents, accounts, the first project, a chat channe
 ends with what is still open. Every step after the passkey can be skipped. A step counts as done
 only once what it makes exists. Owners can resume at `#/setup` on any device.
 
-**Finish setup**, or a confirmed **Skip setup**, closes the wizard for all owners. Upgraded
+**Finish setup**, or **Skip setup**, closes the wizard for all owners. Upgraded
 installations start with it closed. **Run setup again** under **Settings → Instance → Advanced**
 reopens it and keeps settings and passkeys.
 

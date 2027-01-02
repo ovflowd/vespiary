@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
 
-import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
@@ -17,19 +16,6 @@ const CAPABILITIES = /** @type {const} */ ([
   ['runners', 'Runners', 'Hosts runner pools of any kind'],
   ['files', 'Files', 'Shares the folders named in its own config'],
 ]);
-
-/**
- * Asks before switching `agents` off, since the node then takes no new jobs.
- *
- * @param {any} node - The node
- * @returns {Promise<boolean>} False when the user backed out
- */
-const confirmNoAgents = node =>
-  confirmAction({
-    title: `Stop running agents on ${node.name}?`,
-    body: 'It finishes its running jobs and takes no new ones until you switch agents back on. Its accounts and agent CLIs stay installed.',
-    confirmLabel: 'Switch off agents',
-  });
 
 /**
  * A link to where a runner node's pools are managed, beside its Runners box.
@@ -85,17 +71,6 @@ export const NodeCapabilities = ({ node, reload }) => {
    */
   const change = async (capability, input) => {
     const on = input.checked;
-
-    if (!on && capability === 'agents') {
-      const ok = await confirmNoAgents(node);
-
-      if (!ok) {
-        // Nothing re-renders on a cancel, so put the box back by hand.
-        input.checked = true;
-
-        return;
-      }
-    }
 
     setBusy(true);
 

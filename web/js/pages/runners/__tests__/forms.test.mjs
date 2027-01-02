@@ -578,6 +578,10 @@ const buttonsOf = node => {
 
   const props = node.props ?? {};
 
+  if (node.type?.name === 'RowAction') {
+    return [props.label];
+  }
+
   if (node.type === 'button' || node.type === ActionButton) {
     return [
       [props.children]
@@ -643,8 +647,8 @@ describe('pool cards', () => {
   it('offer the actions of a kind the API lists', () => {
     assert.deepEqual(cardButtons(listed('claude'), 'running'), [
       'Review terms',
-      'Drain',
-      'Restart orchestrator',
+      'Drain p',
+      'Restart orchestrator p',
       'Configure',
       'Stop',
       'Drain',

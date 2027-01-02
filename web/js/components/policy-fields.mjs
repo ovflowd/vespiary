@@ -215,8 +215,7 @@ export async function replacePolicyLists(form, paths, replace) {
   const pending = Object.keys(form?.pending ?? {});
   if (paths.some(root => pending.some(path => withinField(path, root)))) {
     const confirmed = await confirmAction({
-      title: 'Replace lists with unfinished entries?',
-      body: 'Replacing these lists will discard their unfinished entries.',
+      title: 'Replace lists and discard unfinished entries?',
       confirmLabel: 'Replace lists',
       danger: true,
     });

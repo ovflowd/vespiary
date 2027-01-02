@@ -278,7 +278,6 @@ export const TokenRow = ({
 const revokeToken = async token => {
   const ok = await confirmAction({
     title: `Revoke token “${token.label}”?`,
-    body: 'Anything using it loses access immediately.',
     confirmLabel: 'Revoke',
     danger: true,
   });

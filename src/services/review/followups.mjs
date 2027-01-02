@@ -7,7 +7,7 @@ import { inProjects, whereClause } from '#store/sql.mjs';
 import { createAuditService } from '../audit.mjs';
 import { scrubActor } from '../logs/redaction.mjs';
 import { groupedRows } from './followup-groups.mjs';
-import { makeCleanUp, makeQueueJob } from './followup-jobs.mjs';
+import { makeCleanUp } from './followup-jobs.mjs';
 import { makeAdd } from './followup-noticed.mjs';
 import { followupText } from './followup-prompt.mjs';
 import {
@@ -16,6 +16,7 @@ import {
   LEARNED,
   openCondition,
 } from './followup-rules.mjs';
+import { makeQueueJob } from './followup-selection.mjs';
 import { makeTick } from './followup-upkeep.mjs';
 
 /** @import { GroupQuery } from './followup-groups.mjs' */
@@ -272,11 +273,11 @@ const makeGroups =
  * @returns {{ list: ReturnType<typeof makeList>, counts: (scope: Scope) =>
  * Promise<Record<string, number>>, get: (scope: Scope, id: string) =>
  * Promise<Followup>, checks: ReturnType<typeof makeChecks>, groups:
- * ReturnType<typeof makeGroups>, queueJob: ReturnType<typeof makeQueueJob>,
+ * ReturnType<typeof makeGroups>,
  * cleanUp: ReturnType<typeof makeCleanUp>['cleanUp'], cleanUps:
  * ReturnType<typeof makeCleanUp>['cleanUps'], tick: ReturnType<typeof
  * makeTick>, update: ReturnType<typeof makeUpdate>, add: ReturnType<typeof
- * makeAdd> } & ReturnType<typeof exportClaims>} The follow-up operations
+ * makeAdd> } & ReturnType<typeof makeQueueJob> & ReturnType<typeof exportClaims>} The follow-up operations
  */
 export const createFollowupsService = (deps, queue) => {
   /**
@@ -317,7 +318,7 @@ export const createFollowupsService = (deps, queue) => {
     counts,
     checks: makeChecks(deps),
     groups: makeGroups(deps),
-    queueJob: makeQueueJob(deps, queue.enqueue, get),
+    ...makeQueueJob(deps, queue.enqueue, get),
     cleanUp: cleanUps.cleanUp,
     cleanUps: cleanUps.cleanUps,
     tick: makeTick(deps, cleanUps, counts),

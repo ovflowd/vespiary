@@ -42,8 +42,7 @@ export const TaskCard = ({
         <${TaskActions}
           task=${task}
           project=${project}
-          compact=${true}
-          ordered=${taskSort() === 'order' && 'top'}
+          ordered=${taskSort() === 'order'}
           onEdit=${onOpen}
           onJobs=${onJobs}
           reload=${reload}

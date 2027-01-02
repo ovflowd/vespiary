@@ -2,13 +2,13 @@
 
 import { useRef } from 'preact/hooks';
 
-import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { updateStage } from './planned-actions.mjs';
 import { startShown } from './start.mjs';
 import { STARTED_STATES } from './states.mjs';
 import { taskRights } from './task-rights.mjs';
@@ -18,7 +18,7 @@ import { taskRights } from './task-rights.mjs';
 /** @typedef {{ id: string, name: string, states: string[] }} Column */
 /** @typedef {'done' | 'start' | 'place'} Kind */
 /** @typedef {{ task: any, from: string, peers: any[] }} Held */
-/** @typedef {{ column: Column, kind: Kind }} Target */
+/** @typedef {{ column: Column, kind: Kind, steer:boolean }} Target */
 
 /**
  * @param {any} task - A card
@@ -48,37 +48,15 @@ const kindOf = (column, can) => {
 
 /**
  * @param {any} task - A card nobody started
- * @returns {Promise<boolean>} Whether it was marked done, once the person
- * agreed
- */
-const finish = async ({ id, title, revision }) => {
-  const agreed = await confirmAction({
-    title: 'Mark this task as done?',
-    body: html`<p class="task-start-title">${title}</p>
-      <p class="muted small">Nothing is started for it.</p>`,
-    confirmLabel: 'Mark as done',
-  });
-
-  if (!agreed) {
-    return false;
-  }
-
-  await api.patch(`/tasks/planned/${id}`, { revision, stage: 'done' });
-
-  return true;
-};
-
-/**
- * @param {any} task - A card nobody started
  * @param {Target} target - The column and what moving there does
  * @param {string | undefined} boardId - The board somebody made
+ * @param {() => unknown} reload - Refresh after undo
  * @returns {Promise<boolean>} Whether anything changed
  */
-const carryOut = async (task, { column, kind }, boardId) => {
+const carryOut = async (task, { column, kind, steer }, boardId, reload) => {
   if (kind === 'done') {
-    const done = await finish(task);
-
-    return done;
+    const changed = await updateStage(task, 'done', reload, steer);
+    return changed;
   }
 
   if (kind === 'start') {
@@ -223,7 +201,7 @@ const onArrow = (event, held, { columns, moving, boardId, reload }) => {
   if (target) {
     void moving.run(
       held.task,
-      () => carryOut(held.task, target, boardId),
+      () => carryOut(held.task, target, boardId, reload),
       reload
     );
   }
@@ -263,8 +241,8 @@ const menuEntries = (held, { moving, boardId, reload }) => {
       key=${target.column.id}
       words=${`Move to ${target.column.name}`}
       icon=${ICONS[target.kind]}
-      opensDialog=${target.kind !== 'place'}
-      onClick=${() => moving.run(task, () => carryOut(task, target, boardId), reload)}
+      opensDialog=${target.kind === 'start'}
+      onClick=${() => moving.run(task, () => carryOut(task, target, boardId, reload), reload)}
     />`;
   const steps = /** @type {const} */ ([
     ['Move up', 'up', besideNext(held, -1)],
@@ -379,7 +357,7 @@ const dropOnColumn = (column, dragged, { moving, boardId, reload }) => {
       dragged.current = null;
       void moving.run(
         held.task,
-        () => carryOut(held.task, found, boardId),
+        () => carryOut(held.task, found, boardId, reload),
         reload
       );
     },
@@ -471,7 +449,7 @@ const movingOf = ({ columns, projects, place }, busy) => ({
     return columns.flatMap(column => {
       const kind = column.id === from ? false : kindOf(column, can);
 
-      return kind ? [{ column, kind }] : [];
+      return kind ? [{ column, kind, steer: rights.steer }] : [];
     });
   },
   /**

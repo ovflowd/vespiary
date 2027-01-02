@@ -7,14 +7,17 @@ import { may } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { IconActionButton } from './buttons/icon-action-button.mjs';
+import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
-import { RelatedRunAgain } from './job-actions.mjs';
 import { FreshReview, OwnerActions } from './review-decisions.mjs';
 import { ReviewProblem } from './review-problem.mjs';
 import { ReviewProgress } from './review-progress.mjs';
-import { ReviewCommit, ReviewRounds } from './review-rounds.mjs';
+import {
+  ReviewCommit,
+  ReviewRoundControl,
+  ReviewRounds,
+} from './review-rounds.mjs';
 import { SkeletonText } from './skeleton.mjs';
-import { Toggletip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 
@@ -132,37 +135,24 @@ export function ReviewChip({ job }) {
 export function ReviewActions({ job, reload }) {
   const pilot = job.autopilot;
   const active = canStop(job, pilot) && may('steer', { id: job.projectId });
-  /** Stop new rounds without cancelling existing jobs. */
+  /** Stop future rounds while letting current child jobs finish. */
   const stop = async () => {
-    await api.post(`/jobs/${encodeURIComponent(job.id)}/stop-autopilot`, {});
-    reload();
+    const agreed = await confirmAction({
+      title: 'Stop future review rounds and let running jobs finish?',
+      confirmLabel: 'Stop review',
+      danger: true,
+    });
+    if (agreed) {
+      await api.post(`/jobs/${encodeURIComponent(job.id)}/stop-autopilot`, {});
+      reload();
+    }
   };
-  return html`${
+  return (
     active &&
-    html`<${Toggletip}
-      label="Stop review"
-      triggerClass="small"
-      icon=${html`<${Icon} name="circleStop" /> Stop review`}
-      tooltip=${false}
-    >
-      ${(/** @type {()=>void} */ close) =>
-        html`<p>
-            Running child jobs will finish. The review loop will stop and no new
-            rounds will start.
-          </p>
-          <div class="row control-row">
-            <button onClick=${close}>Keep running</button>
-            <${ActionButton}
-              class="danger"
-              onClick=${async () => {
-                await stop();
-                close();
-              }}
-              >Stop review<//
-            >
-          </div>`}
-    <//>`
-  }`;
+    html`<${ActionButton} class="small danger" opensDialog onClick=${stop}
+      ><${Icon} name="circleStop" /> Stop review<//
+    >`
+  );
 }
 
 /**
@@ -241,11 +231,14 @@ function LoopActions({
   reload,
 }) {
   const paused = pilot.status === 'paused';
-  const view = html`<${Icon} name="clock" /> View rounds`;
   return html`${!child && owner && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
-  ${!child && accepted(pilot) && !pilot.ownerAcceptanceConfirmed && may('queue', { id: project }) && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
-  ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
-  ${active && may('steer', { id: project }) && html`<${Controls} paused=${paused} change=${change} />`}`;
+    ${!child && accepted(pilot) && !pilot.ownerAcceptanceConfirmed && may('queue', { id: project }) && html`<${FreshReview} iconOnly id=${pilot.reviewId} reload=${reload} />`}
+    <${ReviewRoundControl}
+      root=${child ? pilot.root : null}
+      open=${open}
+      onToggle=${() => setOpen(!open)}
+    />
+    ${active && may('steer', { id: project }) && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
 /**
  * @param {{job:any,pilot:any}} props - Work item and its review loop
@@ -405,43 +398,30 @@ function statusLabel(pilot) {
  * @returns {Markup} Markup for “Cancel loop”.
  */
 function Controls({ paused, change }) {
-  const panel = useRef(/** @type {HTMLDivElement|null} */ (null));
+  /** Cancellation also ends active review, triage and fix jobs. */
+  const cancel = async () => {
+    const agreed = await confirmAction({
+      title:
+        'Cancel the review loop, stop active review jobs and withdraw pending requests?',
+      confirmLabel: 'Cancel loop',
+      danger: true,
+    });
+    if (agreed) {
+      await change('cancel');
+    }
+  };
   return html`
     <${IconActionButton}
       icon=${paused ? 'play' : 'pause'}
       label=${paused ? 'Resume loop' : 'Pause loop'}
       onClick=${() => change(paused ? 'resume' : 'pause')}
     />
-    <${IconActionButton}
-      icon="circleStop"
+    <${ActionButton}
+      class="small icon danger"
       label="Cancel loop"
-      onClick=${() => panel.current?.showPopover()}
-    />
-    <div
-      popover="auto"
-      ref=${panel}
-      role="dialog"
-      aria-label="Cancel review loop"
-      class="card review-cancel"
-    >
-      <strong>Cancel review loop?</strong>
-      <p>
-        This stops future rounds, cancels any active review, triage or fix job
-        and withdraws pending owner requests.
-      </p>
-      <div class="row control-row">
-        <button
-          type="button"
-          class="small"
-          autofocus
-          onClick=${() => panel.current?.hidePopover()}
-        >
-          Keep loop
-        </button>
-        <${ActionButton} class="small danger" onClick=${() => change('cancel')}
-          >Cancel loop<//
-        >
-      </div>
-    </div>
+      opensDialog
+      onClick=${cancel}
+      ><${Icon} name="circleStop"
+    /><//>
   `;
 }

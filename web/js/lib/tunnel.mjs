@@ -46,3 +46,15 @@ export const tunnelState = (view, error) => {
   }
   return view?.listening ? 'listening' : 'idle';
 };
+
+/** Give the connected count only while the tunnel snapshot is current.
+ * @param {{ connected?: number } | null} [view] - Local tunnel snapshot
+ * @param {Error | null} [error] - Last refresh failure
+ * @returns {number | null} The current count, if known
+ */
+export const tunnelConnectedCount = (view, error) => {
+  const count = view?.connected;
+  return !error && typeof count === 'number' && Number.isInteger(count)
+    ? count
+    : null;
+};

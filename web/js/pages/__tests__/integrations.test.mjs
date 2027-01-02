@@ -165,23 +165,27 @@ const texts = node => {
  * @param {any} node - A rendered component
  * @returns {string[]} Its labels and text
  */
-const componentTexts = node => {
-  switch (node.type?.name) {
+const componentTexts = ({ type, props = {} }) => {
+  switch (type?.name) {
     case 'RemoveAction':
     case 'SignInButton':
     case 'NextStep':
     case 'ItemActions':
     case 'PageActions':
     case 'SignInAction':
-      return texts(node.type(node.props));
+      return texts(type(props));
     case 'ActionButton':
-      return node.props.label ? [node.props.label] : texts(node.props.children);
+      return texts(props.label ?? props.children);
     case 'CardAction':
-      return [node.props.label];
+    case 'IconButton':
+      return [props.label];
     default:
-      return [node.props?.leading, node.props?.children, node.props?.remove]
-        .flat()
-        .flatMap(texts);
+      return texts([
+        props['aria-label'],
+        props.leading,
+        props.children,
+        props.remove,
+      ]);
   }
 };
 
@@ -338,9 +342,9 @@ describe('a step left to do', () => {
     assert.ok(pairsHere(UNPAIRED));
     /** @type {string[]} */
     const text = card(UNPAIRED);
-    assert.ok(text.includes('Pair'));
+    assert.ok(text.includes('Pair Team'));
     assert.ok(
-      text.indexOf('Pair') < text.indexOf('Test Team'),
+      text.indexOf('Pair Team') < text.indexOf('Test Team'),
       'the step comes first'
     );
     assert.ok(text.includes('Open Team'));
@@ -350,7 +354,7 @@ describe('a step left to do', () => {
     assert.ok(!pairsHere({ ...UNPAIRED, kind: 'telegram' }));
     assert.ok(!pairsHere({ ...UNPAIRED, status: 'failing' }));
     assert.ok(!pairsHere({ ...UNPAIRED, status: 'ok' }));
-    assert.ok(!card({ ...UNPAIRED, status: 'failing' }).includes('Pair'));
+    assert.ok(!card({ ...UNPAIRED, status: 'failing' }).includes('Pair Team'));
   });
 
   it('avoids a second link alongside Set up', () => {
@@ -361,10 +365,10 @@ describe('a step left to do', () => {
       kind: 'sftp',
       status: 'needs_setup',
     });
-    assert.ok(text.includes('Set up'));
-    assert.ok(text.indexOf('Set up') < text.indexOf('Test default'));
+    assert.ok(text.includes('Set up default'));
+    assert.ok(text.indexOf('Set up default') < text.indexOf('Test default'));
     assert.ok(!text.includes('Open default'));
-    assert.ok(!card({}).includes('Set up'));
+    assert.ok(!card({}).includes('Set up default'));
   });
 });
 
