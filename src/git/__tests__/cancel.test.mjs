@@ -10,6 +10,7 @@ import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { watchPush } from '../branches/ownership.mjs';
+import { cancellationWorker } from '../ci/cancel-worker.mjs';
 import { cancelReplaced } from '../ci/cancel.mjs';
 import { connect, Limited } from '../ci/client.mjs';
 import { pending, replaced, repositoryKey } from '../ci/replaced.mjs';
@@ -183,7 +184,7 @@ it('records only a confirmed update and cancels only its still queued push', asy
   const others = [
     { head_branch: 'main' },
     { head_sha: next },
-    { status: 'in_progress' },
+    { status: 'waiting' },
     { status: 'completed' },
     { event: 'workflow_dispatch' },
     { event: 'pull_request' },
@@ -202,7 +203,7 @@ it('records only a confirmed update and cancels only its still queued push', asy
   await cancelReplaced(ctx);
   assert.equal(
     calls[0],
-    `GET /actions/runs?branch=${encodeURIComponent(jobBranch)}&head_sha=${sha}&status=queued&event=push&per_page=100&page=1`
+    `GET /actions/runs?branch=${encodeURIComponent(jobBranch)}&head_sha=${sha}&event=push&per_page=100&page=1`
   );
   assert.deepEqual(
     calls.filter(s => s.startsWith('POST')),
@@ -1412,4 +1413,146 @@ it('keeps a commit that a live merge queue still needs', async () => {
     calls.some(s => s.startsWith('POST')),
     false
   );
+});
+
+it('cancels a running push with finished, running and queued jobs', async () => {
+  await using t = await createTestServices();
+  const { api, calls, sweep } = await setup(t);
+  const running = { ...run, status: 'in_progress' };
+  api.set('/actions/runs', { total_count: 1, workflow_runs: [running] });
+  api.set('/actions/runs/1', running);
+  api.set(firstJobs, {
+    total_count: 3,
+    jobs: [
+      task,
+      { ...task, id: 8, status: 'completed' },
+      { ...task, id: 9, status: 'in_progress' },
+    ],
+  });
+  await sweep();
+  assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
+});
+
+it('retries a throttled receipt after the shared cooldown without another push', async () => {
+  await using t = await createTestServices();
+  const { api, calls, ctx, sweep } = await setup(t);
+  api.set(
+    firstJobs,
+    Response.json({}, { status: 429, headers: { 'retry-after': '60' } })
+  );
+  await sweep();
+  const before = calls.length;
+  await cancelReplaced(ctx);
+  assert.equal(calls.length, before);
+  api.set(firstJobs, { total_count: 1, jobs: [task] });
+  t.clock.advance(60_000);
+  await cancelReplaced(ctx);
+  assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
+});
+
+for (const status of ['queued', 'in_progress']) {
+  it(`recovers the ${status} integration push only with matching publication evidence`, async () => {
+    await using t = await createTestServices();
+    const { api, ctx, calls, project } = await setup(t);
+    const { projects, queue, kv } = t.services;
+    await projects.update(project.id, { pushBranches: true });
+    const owner = await queue.enqueue(
+      { project: project.id, title: 'Integrate', prompt: 'Build', mode: 'rw' },
+      { by: 'merge-queue' }
+    );
+    const lease = await queue.lease({ nodeId: 'primary' });
+    assert.ok(lease);
+    const published = `vespiary/${owner.id}`;
+    await queue.markRunning(owner.id, lease.leaseToken, { branch: published });
+    await queue.complete(owner.id, lease.leaseToken, {
+      metadata: {
+        pushed: true,
+        commit: sha,
+        mergeSource: repositoryKey(project.source),
+        mergeBranch: published,
+      },
+    });
+    const item = { ...run, head_branch: published, status };
+    api.set('/actions/runs', {
+      total_count: 3,
+      workflow_runs: [
+        { ...run, status, id: 2 },
+        { ...item, id: 3, head_sha: next },
+        item,
+      ],
+    });
+    api.set('/actions/runs/1', item);
+    const tick = cancellationWorker(ctx);
+    await tick();
+    if (status === 'in_progress') {
+      t.clock.advance(5000);
+      await tick();
+    }
+    const keys = await kv.keys(pending);
+    assert.equal(keys.length, 1);
+    assert.ok(
+      calls.includes(
+        `GET /actions/runs?event=push&status=${status}&per_page=100&page=1`
+      )
+    );
+    t.clock.advance(10_000);
+    await tick();
+    assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
+    const before = calls.length;
+    await tick();
+    assert.equal(calls.length, before);
+  });
+}
+
+it('pages past unrelated pushes and checks running workflows before resting', async () => {
+  await using t = await createTestServices();
+  const { api, ctx, calls, project } = await setup(t);
+  await t.services.projects.update(project.id, { pushBranches: true });
+  const tick = cancellationWorker(ctx);
+  api.set('/actions/runs', {
+    total_count: 101,
+    workflow_runs: Array.from({ length: 100 }, (_, i) => ({
+      ...run,
+      id: i + 1,
+      head_branch: 'main',
+    })),
+  });
+  await tick();
+  api.set('/actions/runs', {
+    total_count: 101,
+    workflow_runs: [{ ...run, id: 101, head_branch: 'main' }],
+  });
+  t.clock.advance(5000);
+  await tick();
+  api.set('/actions/runs', { total_count: 0, workflow_runs: [] });
+  t.clock.advance(5000);
+  await tick();
+  t.clock.advance(5000);
+  await tick();
+  assert.deepEqual(calls, [
+    'GET /actions/runs?event=push&status=queued&per_page=100&page=1',
+    'GET /actions/runs?event=push&status=queued&per_page=100&page=2',
+    'GET /actions/runs?event=push&status=in_progress&per_page=100&page=1',
+  ]);
+});
+
+it('keeps a running push if another branch takes the SHA during inspection', async () => {
+  await using t = await createTestServices();
+  const { ctx, api, calls, sweep } = await setup(t);
+  const running = { ...run, status: 'in_progress' };
+  api.set('/actions/runs', { total_count: 1, workflow_runs: [running] });
+  api.set('/actions/runs/1', running);
+  const fetch = ctx.host.fetch;
+  ctx.host.fetch = async (url, init) => {
+    if (url.endsWith('/actions/runs/1')) {
+      api.set(`/commits/${sha}/branches-where-head`, [{ name: 'release' }]);
+    }
+    return fetch(url, init);
+  };
+  await sweep();
+  assert.equal(
+    calls.filter(call => call.endsWith('/branches-where-head')).length,
+    2
+  );
+  assert.ok(!calls.includes('POST /actions/runs/1/cancel'));
 });

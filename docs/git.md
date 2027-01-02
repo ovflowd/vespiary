@@ -157,10 +157,17 @@ the same primary restores it. It never overwrites an existing branch and starts 
 
 ## Queued GitHub Actions runs
 
-When Vespiary advances or deletes a generated job or integration branch, the leader looks for queued
-push runs of the displaced commit on it, checks each again and asks GitHub to cancel it. A branch
-restore, a landing that makes the commit a branch tip or a merge queue still using it prevents that.
-Custom branch names, manual dispatches, reruns and runs in progress are left alone.
+When Vespiary advances or deletes a generated job or integration branch, the leader looks for
+queued and running GitHub Actions workflows from the displaced push. It checks each run again
+before asking GitHub to cancel it. A branch restore, a landing that makes the commit a branch
+tip or a merge queue still using it prevents cancellation. Custom branches, manual dispatches,
+pull requests and reruns stay untouched.
+
+With [CI write access](git-hosts.md#delivery-and-ci), the leader also looks for older pushes on
+projects with branch pushes enabled. Between updates it scans one page at a time, up to 1,000
+runs per state per pass. It matches the repository, generated branch and commit to a successful
+writing job and checks that the branch belongs to the job or its recorded series. A deleted job
+or missing publication record can leave an old run in place.
 
 When GitHub gives only a short ref name, Vespiary checks the workflow at the displaced commit for
 branch-only push filters, and keeps runs of workflows that also run on tag pushes.
@@ -176,10 +183,26 @@ Vespiary also keeps runs that mention secret scanning in the workflow file or na
 Give a scan hidden in a script a descriptive job name such as **Secret scan**, or make it a required
 check. A later push may cover another range of commits.
 
-Cancellation is best effort and blocks no publication or landing. A run whose state, jobs or
-workflow GitHub cannot confirm stays queued. An incomplete list of runs, missing branch protection
-evidence, lost access or a rate limit stops the sweep for that update. See [GitHub
-permissions](git-hosts.md#delivery-and-ci).
+Cancellation is best effort and blocks no publication or landing. Missing or incomplete evidence
+leaves the run alone. The leader spaces out work according to the number of GitHub requests and
+retries throttled updates after the account's shared cooldown.
+
+### Keep optional workflows off job branches
+
+If a costly workflow supplies no required checks or scans, a project can restrict its push
+trigger to the branches that need it. For example, to run it on pushes to `main` and release
+branches and still run it for pull requests, use this in that workflow:
+
+```yaml
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+```
+
+Keep any other triggers the project needs. Generated job and integration branches use the same
+names, and a reviewed job tip can itself be the landing candidate. Leave every workflow that
+supplies a required check enabled for those pushes. Keep `pushBranches` on for the merge queue.
 
 ## Hooks and landing
 

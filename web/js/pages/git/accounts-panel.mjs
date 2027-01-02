@@ -103,7 +103,7 @@ const toggleCiWrite = async (account, reload) => {
   const enabled = account.connection.selection.ci !== 'write';
   if (enabled) {
     const ok = await confirmAction({
-      title: `Allow “${account.label}” to cancel queued CI runs for replaced commits?`,
+      title: `Allow “${account.label}” to cancel queued and running CI workflows for replaced commits?`,
       confirmLabel: 'Allow CI write',
     });
     if (!ok) {
