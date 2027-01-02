@@ -131,6 +131,13 @@ export const createCiDriver = ({ manifest, dir, now }) => {
       const n = slotOf(unit);
       const file = layout.ciEnv(n);
       const text = await readFile(file, 'utf8');
+      if (!text) {
+        await rm(file);
+        await cleanup(n);
+        ended.set(n, { failed: true, exitStatus: 1 });
+        return;
+      }
+
       const env = parseEnvFile(text);
       const events = eventsDir(layout.root, n);
 
