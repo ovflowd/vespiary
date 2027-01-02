@@ -70,6 +70,7 @@ export const CI_OP_PARAMS = Object.freeze({
     .strictObject({
       slot,
       startId: callId,
+      cleanupOnly: z.literal(true).optional(),
       jitConfig: jitConfig.optional(),
       persistent: persistent.optional(),
       memory: z
@@ -84,8 +85,11 @@ export const CI_OP_PARAMS = Object.freeze({
         .optional(),
     })
     .refine(
-      params => (params.jitConfig === undefined) !== !params.persistent,
-      'pass a JIT config or a persistent registration'
+      params =>
+        [params.cleanupOnly, params.jitConfig, params.persistent].filter(
+          Boolean
+        ).length === 1,
+      'pass a JIT config, a persistent registration or a cleanup request'
     ),
   'ci.stop': z.strictObject({ slot }),
   // The runner GitHub lists for the node's architecture. The node fetches

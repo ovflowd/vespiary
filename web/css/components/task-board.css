@@ -193,10 +193,17 @@ button.link-button:is(:hover, :focus-visible) {
 }
 
 /* Where a dragged card would go. */
+.task-group[data-over],
 .task-column[data-over] {
   border-radius: var(--radius);
   background: color-mix(in oklab, var(--accent) 10%, transparent);
   box-shadow: 0 0 0 0.35rem color-mix(in oklab, var(--accent) 10%, transparent);
+}
+.planned-table tr[data-drop='before'] > td {
+  box-shadow: inset 0 3px var(--accent);
+}
+.planned-table tr[data-drop='after'] > td {
+  box-shadow: inset 0 -3px var(--accent);
 }
 .task-card[data-drop='before'] {
   box-shadow: 0 -3px 0 var(--accent);
@@ -204,11 +211,11 @@ button.link-button:is(:hover, :focus-visible) {
 .task-card[data-drop='after'] {
   box-shadow: 0 3px 0 var(--accent);
 }
-.task-card button.task-grip {
+[data-card] button.task-grip {
   color: var(--muted);
   cursor: grab;
 }
-.task-card button.task-grip:hover {
+[data-card] button.task-grip:hover {
   color: var(--text);
 }
 /* Where nothing drags, the handle is the "Move to" menu and looks like one. */

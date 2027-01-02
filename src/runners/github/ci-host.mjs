@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+
 import { conflict, invalid } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 
@@ -34,10 +36,10 @@ import { githubInstall } from './slot-scripts.mjs';
  * recorded
  */
 const readCleanup = async path => {
-  const text = await readTextFile(path, { maxBytes: 512 });
+  const text = await readTextFile(path, { maxBytes: 512 }).catch(() => null);
   const match = /^(ok|failed) (\d+) ?([\w -]*)$/.exec(text?.trim() ?? '');
 
-  if (!match) {
+  if (!match || !Number.isSafeInteger(Number(match[2]) * 1000)) {
     return null;
   }
 
@@ -122,16 +124,33 @@ export const startCiSlot = async (deps, target) => {
   }
 
   const file = runnerLayout(manifest).ciEnv(n);
-  const env = renderCiEnv({
-    jitConfig: start.jitConfig,
-    persistent: start.persistent,
-  });
+  const env = start.cleanupOnly ? null : renderCiEnv(start);
+
+  if (env === null) {
+    const worker = await deps.host.workerAlive(n);
+
+    if (
+      !states.has(unit) ||
+      !['inactive', 'failed'].includes(state.activeState) ||
+      state.mainPid !== 0 ||
+      worker
+    ) {
+      throw conflict(`GitHub Actions slot ${n} is not idle for cleanup`);
+    }
+
+    // slot-credential refuses an empty file in ExecStartPre. systemd then
+    // runs only ExecStopPost, under the same unit lock as a normal start.
+    // Never replace a pending start or follow a link at its path.
+    await writeFile(file, '', { flag: 'wx', mode: 0o600 });
+  }
 
   const marker = target.marker;
 
   try {
-    await deps.files.write(file, env, 0o600);
-    await limit(deps, target);
+    if (env !== null) {
+      await deps.files.write(file, env, 0o600);
+      await limit(deps, target);
+    }
 
     if (state.activeState === 'failed') {
       await deps.driver.resetFailed(unit);

@@ -338,8 +338,12 @@ these units yet.
   starts the slot user's manager again, so the next job has a dockerd. Root deletes the slot's home
   and work directory whole and fills the new home as the slot user, so a planted link cannot point it
   anywhere else. Between cleanups the daemon reads a slot's job hook files and deletes only files and
-  links there. **If any step fails, the slot goes out of service and an alert is raised**; it stays
-  out until you look and run `vespiary runners restart <pool>`.
+  links there. **A failed or missing cleanup report takes the slot out of service.** If the pool
+  and slot should run, Vespiary retries after 30 seconds, then doubles the wait up to 15 minutes.
+  Each retry uses the installed slot unit. An empty start file deliberately fails the credential
+  check before the listener starts, so systemd runs the cleanup hook. A failed start with
+  `start file refused: empty` in the slot log is expected during a retry. Only a fresh success
+  report from root releases the slot. Normal registration and capacity checks still apply.
 - **No metadata services.** The unit and the slot user's slice deny `169.254.0.0/16` (the AWS, GCP
   and Azure metadata service at 169.254.169.254), `168.63.129.16` (Azure's wire server), IPv6
   link-local and the [other clouds' addresses](security.md#cloud-metadata). Jobs cannot bind the
@@ -485,7 +489,7 @@ group). Neither is tested.
 | `vespiary runners start <pool>`     | Registers a runner in every enabled slot                                                                          |
 | `vespiary runners drain <pool>`     | No new registrations. Each idle runner's registration is deleted first, then it stops; busy ones finish their job |
 | `vespiary runners stop <pool>`      | Deletes the registrations and stops every runner now, cancelling running jobs (asks first)                        |
-| `vespiary runners restart <pool>`   | Brings out-of-service slots back and clears back-offs, after you looked; nothing running ends                     |
+| `vespiary runners restart <pool>`   | Clears back-offs and requests cleanup again for enabled slots with faults. Running jobs continue                  |
 | `vespiary runners drain <pool>/<n>` | The same for one slot                                                                                             |
 | `vespiary runners set <pool> …`     | Changes options, count or credential; the next registration uses them                                             |
 | `vespiary runners rm <pool>`        | Removes a stopped pool once none of its registrations is left on GitHub                                           |
@@ -529,10 +533,13 @@ drops a repository outside the scope, and builds the link itself
 (`https://github.com/<owner>/<repo>/actions/runs/<id>`). The last 50 jobs of each pool are kept,
 and the **Logs** tab of the pool's page on the dashboard lists them.
 
-Alerts, each raised once and cleared once: cannot register (`runner.github.register`), a runner
+Pool alerts cover registration failures (`runner.github.register`), a runner
 offline on GitHub while idle for two minutes (`offline`), the runner version within 14 days of its
 end of life (`version`), a failed cleanup (`cleanup`), free disk under the floor (`disk`) and a
-refused scope (`visibility`). They name the pool only; GitHub's messages stay on the dashboard.
+refused scope (`visibility`). Alerts name the pool only. GitHub's messages stay on the dashboard.
+Each problem raises one warning and clears once. While the pool should run, an unresolved
+`runner.github.cleanup` warning repeats every `runners.alerts.repeatMin` (default 30 minutes).
+Use `vespiary runners show <pool>` to find the affected slots and check their unit logs.
 
 `vespiary runners doctor` checks, for each GitHub pool: outbound HTTPS to `api.github.com` and
 `github.com`, the credential and its read permissions (write is checked at the first
@@ -572,7 +579,9 @@ vespiary runners start github-<satellite name>
   runner's name and id only. A start the tunnel loses is sent again and answered once; the
   satellite keeps the last start's id beside the start file, so one resent after its daemon
   restarted is answered as done too. A start that fails backs that slot off, and its registration
-  is deleted.
+  is deleted. A cleanup retry uses `ci.start` with `cleanupOnly` and no credentials. Upgrade
+  satellites before the primary. Older satellites refuse this request and the slot stays out
+  of service until a retry succeeds.
 - **Root's install on the satellite is the ceiling.** The satellite starts and stops only the
   GitHub slots its root wrote into `/etc/vespiary/runners.json` (`vespiary install runners`), and
   refuses a slot that still runs. The `runners` capability is a switch the primary sets, not a
